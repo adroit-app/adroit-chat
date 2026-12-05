@@ -49,7 +49,7 @@ export function mount(
 /** A frame as tall as the story's canvas, holding what is rendered in it. */
 export function frame(...children: HTMLElement[]): HTMLElement {
   const box = document.createElement("div");
-  box.style.cssText = `height:100vh;display:grid;grid-template-columns:repeat(${children.length},1fr);gap:1px;background:#888`;
+  box.style.cssText = `height:100vh;display:grid;grid-template-columns:repeat(${children.length},minmax(0,1fr));gap:1px;background:#888`;
   box.append(...children);
   return box;
 }
