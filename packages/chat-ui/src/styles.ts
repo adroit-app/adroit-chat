@@ -208,6 +208,16 @@ export const chatStyles = css`
     height: var(--icon, 14px);
     stroke-width: 1.75;
   }
+  /*
+   * A row's chevron is centred on the row as a box of its own: left inline,
+   * its icon would sit on the text's baseline, above the middle of a line.
+   */
+  .chevron {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    align-self: center;
+  }
   button {
     font: inherit;
     color: inherit;
