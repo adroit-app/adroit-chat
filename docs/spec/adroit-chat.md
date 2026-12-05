@@ -53,8 +53,17 @@ now, stopping the work running, and Ctrl+C stops it unless text is selected,
 which it then copies; on macOS Cmd sends as Ctrl does. Escape only closes
 and leaves: a completion list, an ask's text field. `keymap` changes any of these for the built-in composer, as
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
-elsewhere); `effectiveKeymap` is the keymap in effect. The composer's hints
-show the keys in effect.
+elsewhere); `effectiveKeymap` is the keymap in effect, and the composer's tooltips
+spell it out.
+
+## The composer
+
+The built-in composer is one card: what is attached, the text, and a
+toolbar. While a turn runs and the agent side can steer, the toolbar
+chooses when the next prompt goes, after this turn or at once, stopping
+the work; the send key sends as chosen and the steer key always steers.
+Stop shows while a turn runs; Send is disabled with nothing to send. An
+ask or a sign-in that takes the composer's place takes the same card.
 
 ## A host's own input
 

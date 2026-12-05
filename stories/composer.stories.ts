@@ -209,3 +209,58 @@ export const StopKey: Story = {
     await waitFor(() => expect(chat.working).toBe(false));
   },
 };
+
+/** The composer at rest: one card, its text area and its toolbar, Send disabled with nothing to send. */
+export const ComposerIdle: Story = {
+  name: "Composer: idle",
+  render: (args, { globals }) =>
+    frame(mount(scenario("empty"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const root = chat.shadowRoot as ShadowRoot;
+    expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(true);
+    expect(root.querySelector(".composer-button.stop")).toBeNull();
+    expect(root.querySelector(".delivery")).toBeNull();
+  },
+};
+
+/** Text written: Send is ready, and the keys are spelled out in its tooltip. */
+export const ComposerTyping: Story = {
+  name: "Composer: typing",
+  render: (args, { globals }) =>
+    frame(mount(scenario("reply"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const root = chat.shadowRoot as ShadowRoot;
+    const area = root.querySelector("textarea") as HTMLTextAreaElement;
+    await userEvent.type(area, "Now add a test for the empty case.");
+    const send = root.querySelector<HTMLButtonElement>(
+      ".composer-button.send",
+    ) as HTMLButtonElement;
+    await waitFor(() => expect(send.disabled).toBe(false));
+    expect(send.title).toMatch(/^Send \((Cmd|Ctrl)\+Enter\)$/);
+  },
+};
+
+/** While a turn runs: Stop, and the choice of when the next prompt goes. */
+export const ComposerRunning: Story = {
+  name: "Composer: running",
+  render: (args, { globals }) => {
+    const chat = mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark");
+    // An agent side that can stop its work for a prompt, as acp-adapter's.
+    Object.assign(chat.connection as object, { abilities: { steer: true, withdraw: true } });
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".delivery")).not.toBeNull());
+    expect(root().querySelector(".composer-button.stop")).not.toBeNull();
+    const [after, steer] = [...root().querySelectorAll<HTMLButtonElement>(".delivery button")];
+    expect(after?.getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(steer as HTMLButtonElement);
+    await waitFor(() => expect(steer?.getAttribute("aria-checked")).toBe("true"));
+  },
+};

@@ -66,6 +66,7 @@ import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { Follower } from "./follow.ts";
+import { type Delivery, deliveryOf, placeholderOf } from "./composer.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
@@ -111,6 +112,7 @@ export class AdroitChat extends LitElement {
     _composeInstead: { state: true },
     _signInStep: { state: true },
     _completion: { state: true },
+    _delivery: { state: true },
     completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
   };
@@ -162,6 +164,8 @@ export class AdroitChat extends LitElement {
   /** The composer is shown though the agent waits on an answer. */
   declare _composeInstead: boolean;
   /** The completion the caret is in: where, what came, which is chosen. */
+  /** When the next prompt is sent, as the composer's toolbar chose. */
+  declare _delivery: Delivery;
   declare _completion: {
     range: CompletionRange;
     items: CompletionItem[];
@@ -228,6 +232,7 @@ export class AdroitChat extends LitElement {
     this._askIndex = 0;
     this._composeInstead = false;
     this._completion = null;
+    this._delivery = "after";
     this.completionProviders = [];
     this._signInStep = null;
     this.terminalSignIn = null;
@@ -1389,33 +1394,113 @@ export class AdroitChat extends LitElement {
     const working = state ? isWorking(state) : false;
     const completion = this._completion;
     const empty = this._draft.trim() === "";
+    const steerable = working && this.canSteer;
+    const delivery = deliveryOf(this._delivery, { working, canSteer: this.canSteer });
+    const triggers = this.#providers.map((p) => p.trigger);
     return html`<form class="composer" @submit=${(e: Event) => {
       e.preventDefault();
       this.#submit();
     }}>
       ${completion ? this.#completionList(completion) : nothing}
+      <div class="composer-top">${this.#composerTop()}</div>
       <textarea
         rows="1"
         .value=${this._draft}
         ?disabled=${!state}
-        placeholder=${working ? "Write on; the agent takes it in when it can" : "Ask anything, / for commands"}
+        placeholder=${placeholderOf(working, triggers)}
+        title=${this.#keysTitle()}
         @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
         @keydown=${(e: KeyboardEvent) => this.#composerKey(e)}
         @click=${(e: Event) => this.#complete(e.target as HTMLTextAreaElement)}
       ></textarea>
       <div class="composer-foot">
-        <span class="hint">${this.#hint(working)}</span>
+        <span class="tools">${this.#composerTools(state)}</span>
         ${
-          working && empty
-            ? html`<button type="button" class="composer-button stop" title="Stop (${this.#chord("stop")})" @click=${() => this.#controller?.cancel()}>
+          steerable
+            ? html`<span class="delivery" role="radiogroup" aria-label="When the next prompt is sent">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked=${delivery === "after" ? "true" : "false"}
+                  title="The agent takes it in when this turn allows"
+                  @click=${() => {
+                    this._delivery = "after";
+                  }}
+                >After this turn</button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked=${delivery === "steer" ? "true" : "false"}
+                  title="Stop the work running and send it first${this.#chordHint("steer")}"
+                  @click=${() => {
+                    this._delivery = "steer";
+                  }}
+                >Steer now</button>
+              </span>`
+            : nothing
+        }
+        <span class="spacer"></span>
+        ${
+          working
+            ? html`<button
+                type="button"
+                class="composer-button stop"
+                title="Stop${this.#chordHint("stop")}"
+                aria-label="Stop"
+                @click=${() => this.#controller?.cancel()}
+              >
                 ${icon("playerStop", 14)}
               </button>`
-            : html`<button type="submit" class="composer-button" title="Send (${this.#chord("send")})" ?disabled=${empty || !state}>
-                ${icon("arrowUp", 14)}
-              </button>`
+            : nothing
         }
+        <button
+          type="submit"
+          class="composer-button send"
+          title="Send${delivery === "steer" ? " now" : ""}${this.#chordHint("send")}"
+          aria-label="Send"
+          ?disabled=${!this.#canSend(empty) || !state}
+        >
+          ${icon("arrowUp", 14)}
+        </button>
       </div>
     </form>`;
+  }
+
+  /** What sits above the text area: nothing yet; attachments when there are. */
+  #composerTop(): unknown {
+    return nothing;
+  }
+
+  /** The toolbar's own tools, left of the delivery. */
+  #composerTools(_state: ChatState | null): unknown {
+    return nothing;
+  }
+
+  /** Whether there is something to send. */
+  #canSend(empty: boolean): boolean {
+    return !empty;
+  }
+
+  /** ` (Cmd+Enter)`: the first key of `action`, spelled out, for a tooltip. */
+  #chordHint(action: "send" | "newline" | "steer" | "stop"): string {
+    const chord = this.#chord(action);
+    return chord ? ` (${chord})` : "";
+  }
+
+  /** The composer's keys, spelled out, for the text area's tooltip. */
+  #keysTitle(): string {
+    const part = (action: "send" | "newline" | "steer" | "stop", what: string) => {
+      const chord = this.#chord(action);
+      return chord ? `${chord} ${what}` : null;
+    };
+    return [
+      part("send", "sends"),
+      part("steer", "sends now"),
+      part("newline", "writes a new line"),
+      part("stop", "stops"),
+    ]
+      .filter((p) => p !== null)
+      .join(" · ");
   }
 
   /** The completion list over the composer: its items, or that none came yet. */
@@ -1528,7 +1613,8 @@ export class AdroitChat extends LitElement {
       case "send":
       case "steer":
         e.preventDefault();
-        this.#submit(actionOf(e, this.effectiveKeymap) === "steer");
+        // The steer key steers whatever is chosen; the send key sends as chosen.
+        this.#submit(actionOf(e, this.effectiveKeymap) === "steer" ? "steer" : undefined);
         return;
       case "newline": {
         // The textarea writes Enter's new line itself; other keys bound to one need it written.
@@ -1548,28 +1634,17 @@ export class AdroitChat extends LitElement {
     return chord ? chordLabel(chord) : "";
   }
 
-  #hint(working: boolean): unknown {
-    const part = (action: "send" | "newline" | "steer" | "stop", what: string) =>
-      this.effectiveKeymap[action].length > 0
-        ? html`<kbd>${this.#chord(action)}</kbd> ${what}`
-        : nothing;
-    const parts = [
-      working ? part("stop", "stops") : nothing,
-      part("send", "sends"),
-      working && this.canSteer ? part("steer", "sends now") : nothing,
-      part("newline", "new line"),
-    ].filter((p) => p !== nothing);
-    return parts.map((p, i) => (i === 0 ? p : html` · ${p}`));
-  }
-
-  #submit(steer = false): void {
+  #submit(delivery?: Delivery): void {
     const text = this._draft;
     if (!text.trim()) return;
+    const chosen =
+      delivery ?? deliveryOf(this._delivery, { working: this.working, canSteer: this.canSteer });
     const resources = resourceLinks(text, this.#accepted);
     this.send(text, {
-      delivery: steer ? "steer" : "after",
+      delivery: chosen,
       ...(resources.length > 0 ? { resources } : {}),
     });
+    this._delivery = "after";
     this.#accepted = [];
     this.#closeCompletion();
     this._draft = "";

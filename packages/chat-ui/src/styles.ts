@@ -1083,9 +1083,12 @@ export const chatStyles = css`
   slot[hidden] {
     display: none;
   }
+  /* The same card as the composer whose place it takes. */
   .asking {
     flex: none;
     margin: 0 calc(14 * var(--px)) calc(14 * var(--px));
+    padding: calc(12 * var(--px)) calc(14 * var(--px));
+    border-radius: calc(12 * var(--px));
     outline: none;
   }
   .asking:focus-visible {
@@ -1498,8 +1501,11 @@ export const chatStyles = css`
     margin: 0 calc(14 * var(--px)) calc(14 * var(--px));
     background: var(--raised);
     border: 1px solid var(--line-strong);
-    border-radius: calc(10 * var(--px));
+    border-radius: calc(12 * var(--px));
     box-shadow: 0 calc(-6 * var(--px)) calc(24 * var(--px)) var(--shadow);
+  }
+  .composer-top:empty {
+    display: none;
   }
   .composer:focus-within {
     border-color: var(--focus-border);
@@ -1509,7 +1515,7 @@ export const chatStyles = css`
     width: 100%;
     min-height: calc(24 * var(--px));
     max-height: 40vh;
-    padding: calc(10 * var(--px)) calc(14 * var(--px)) calc(4 * var(--px));
+    padding: calc(12 * var(--px)) calc(14 * var(--px)) calc(4 * var(--px));
     border: 0;
     outline: none;
     resize: none;
@@ -1522,36 +1528,81 @@ export const chatStyles = css`
   .composer textarea::placeholder {
     color: var(--text-4);
   }
+  /* The toolbar: its tools and the delivery on the left, stop and send on the right. */
   .composer-foot {
     display: flex;
     align-items: center;
-    gap: calc(10 * var(--px));
-    padding: calc(2 * var(--px)) calc(8 * var(--px)) calc(6 * var(--px)) calc(14 * var(--px));
+    gap: calc(8 * var(--px));
+    padding: calc(4 * var(--px)) calc(8 * var(--px)) calc(8 * var(--px));
     font-size: calc(11.5 * var(--px));
-    color: var(--text-4);
+    color: var(--text-3);
     user-select: none;
   }
-  .composer-foot .hint {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .composer-foot .tools {
+    display: inline-flex;
+    gap: calc(2 * var(--px));
   }
-  .composer-foot kbd {
-    font-family: var(--mono);
-    font-size: calc(10.5 * var(--px));
+  .composer-foot .tools:empty {
+    display: none;
+  }
+  .composer-foot .spacer {
+    flex: 1;
+  }
+  .composer-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(28 * var(--px));
+    height: calc(28 * var(--px));
+    padding: 0;
+    border: 0;
+    border-radius: calc(7 * var(--px));
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .composer-tool:hover:not(:disabled) {
+    background: var(--select);
+    color: var(--text);
+  }
+  .composer-tool:disabled {
+    color: var(--text-4);
+    cursor: default;
+  }
+  /* After this turn, or steer now: the chosen one raised from its track. */
+  .delivery {
+    display: inline-flex;
+    padding: calc(2 * var(--px));
+    border: 1px solid var(--line);
+    border-radius: calc(8 * var(--px));
+    background: var(--panel);
+  }
+  .delivery button {
+    padding: calc(3 * var(--px)) calc(10 * var(--px));
+    border: 0;
+    border-radius: calc(6 * var(--px));
+    background: transparent;
     color: var(--text-3);
+    font: inherit;
+    cursor: pointer;
+  }
+  .delivery button[aria-checked="true"] {
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: 0 1px calc(3 * var(--px)) var(--shadow);
+  }
+  .delivery button[aria-checked="true"]:last-child {
+    color: var(--wait);
   }
   .composer-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: calc(26 * var(--px));
-    height: calc(26 * var(--px));
+    width: calc(30 * var(--px));
+    height: calc(30 * var(--px));
     padding: 0;
     border: 0;
-    border-radius: calc(7 * var(--px));
+    border-radius: calc(8 * var(--px));
     background: var(--run);
     color: #fff;
     cursor: pointer;
@@ -1565,6 +1616,13 @@ export const chatStyles = css`
     background: var(--select);
     color: var(--text);
   }
+  .composer-button:focus-visible,
+  .composer-tool:focus-visible,
+  .delivery button:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: 1px;
+  }
+
   .commands {
     display: flex;
     flex-direction: column;
