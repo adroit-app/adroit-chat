@@ -718,6 +718,87 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "questions",
+    title: "Questions asked of the user",
+    description:
+      "Claude Code's AskUserQuestion: one question answered, two answered, and one cancelled, each row saying what was asked and answered.",
+    steps: [
+      { type: "user", text: "Set up the project." },
+      { type: "start" },
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "q-one",
+        title: "Which UI tech should adroit-chat use?",
+        kind: "think",
+        status: "completed",
+        rawInput: {
+          questions: [
+            {
+              question: "Which UI tech should adroit-chat use?",
+              header: "UI tech",
+              options: [
+                { label: "Tauri + TS", description: "A webview with a TypeScript UI" },
+                { label: "Dioxus", description: "Rust all the way" },
+              ],
+              multiSelect: false,
+            },
+          ],
+        },
+        rawOutput: {
+          answers: [{ question: "Which UI tech should adroit-chat use?", chosen: ["Tauri + TS"] }],
+        },
+      }),
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "q-two",
+        title: "Which platforms first?",
+        kind: "think",
+        status: "completed",
+        rawInput: {
+          questions: [
+            {
+              question: "Which platforms first?",
+              header: "Platforms",
+              options: [{ label: "macOS" }, { label: "Linux" }, { label: "Windows" }],
+              multiSelect: true,
+            },
+            {
+              question: "Ship a CLI too?",
+              header: "CLI",
+              options: [{ label: "Yes" }, { label: "No" }],
+              multiSelect: false,
+            },
+          ],
+        },
+        rawOutput: {
+          answers: [
+            { question: "Which platforms first?", chosen: ["macOS", "Linux"] },
+            { question: "Ship a CLI too?", chosen: [], text: "Later, once the window settles" },
+          ],
+        },
+      }),
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "q-cancelled",
+        title: "Which licence?",
+        kind: "think",
+        status: "cancelled",
+        rawInput: {
+          questions: [
+            {
+              question: "Which licence?",
+              header: "Licence",
+              options: [{ label: "MIT" }, { label: "Apache-2.0" }],
+              multiSelect: false,
+            },
+          ],
+        },
+      }),
+      { type: "say", text: "Set up with Tauri for macOS and Linux." },
+      { type: "stop" },
+    ],
+  },
+  {
     id: "tool-kinds",
     title: "Tools by kind",
     description:

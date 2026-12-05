@@ -192,6 +192,11 @@ call is drawn by its kind and what its input carries:
 - a read, a search, a fetch, a move or a delete as their paths, line ranges,
   patterns, options and URLs in labelled rows;
 - thinking and plans as their text;
+- questions asked of the user (Claude Code's AskUserQuestion, by its
+  `rawInput.questions`) as each question, its options with the chosen
+  marked and what was written, the row saying `? question → answer`, or
+  that it was not answered or cancelled; the answers come from the call's
+  `rawOutput.answers` or from the form the Chat answered for it;
 - any other input as labelled rows when it is flat and JSON when it is not;
 - a tool's text content as Markdown under the policy, as ACP says text
   is wherever it appears; an embedded resource as Markdown only when its

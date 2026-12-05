@@ -30,6 +30,7 @@ import {
   type Transcript,
   type TurnEntry,
   accept,
+  askedQuestions,
   askRecord,
   askSubject,
   askTool,
@@ -46,6 +47,7 @@ import {
   money,
   openAsks,
   promptOf,
+  questionsLine,
   resourceLinks,
   sameInputState,
   textOf,
@@ -637,7 +639,8 @@ export class AdroitChat extends LitElement {
   #tool(tool: ToolEntry, transcript: Transcript): TemplateResult {
     const state = toolState(tool.status);
     const open = this.openTools !== this.#tools.has(tool.id);
-    const detail = toolDetail(tool);
+    const asked = askedQuestions(tool, this.#askFor(tool.id));
+    const detail = asked ? null : toolDetail(tool);
     const took = toolDuration(tool, Date.now());
     const waiting = this._state ? waitingTools(this._state).has(tool.id) : false;
     return html`<details class="part tool ${state}" ?open=${open}>
@@ -650,7 +653,7 @@ export class AdroitChat extends LitElement {
       >
         <span class="status">${icon(statusIcon(tool.status), 13)}</span>
         <span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span>
-        <span class="title">${inline(tool.title || tool.name || tool.toolKind)}</span>
+        <span class="title">${asked ? questionsLine(asked) : inline(tool.title || tool.name || tool.toolKind)}</span>
         <span class=${detail?.code ? "told" : "note"}>${detail?.text ?? ""}</span>
         ${waiting ? html`<span class="waiting">${icon("alertTriangle", 11)} waiting for you</span>` : nothing}
         ${took !== null ? html`<span class="duration" title="How long it took">${formatDuration(took)}</span>` : nothing}
@@ -660,8 +663,15 @@ export class AdroitChat extends LitElement {
     </details>`;
   }
 
+  /** The ask the Chat answered, or waits on, for tool call `id`. */
+  #askFor(id: string): AskEntry | null {
+    return (
+      this._state?.entries.find((e): e is AskEntry => e.kind === "ask" && askTool(e) === id) ?? null
+    );
+  }
+
   #toolBox(tool: ToolEntry, transcript: Transcript): TemplateResult {
-    const parts = drawnParts(tool, this.toolRenderer);
+    const parts = drawnParts(tool, this.toolRenderer, this.#askFor(tool.id));
     const diffs = toolDiffs(tool);
     const terminals = toolTerminals(tool).flatMap((id) => {
       const t = transcript.terminals[id];

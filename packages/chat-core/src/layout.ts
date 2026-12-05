@@ -13,7 +13,11 @@ export type Row =
 const QUIET_KINDS: readonly ToolKind[] = ["think", "switch_mode"];
 
 export function isQuiet(tool: ToolEntry): boolean {
-  return QUIET_KINDS.includes(tool.toolKind);
+  // A call that asks the user questions is no machinery: its row tells them and their answers.
+  const asks = Array.isArray(
+    (tool.rawInput as { questions?: unknown } | null | undefined)?.questions,
+  );
+  return QUIET_KINDS.includes(tool.toolKind) && !asks;
 }
 
 /** The subagent session a call started, when it says it started one. */

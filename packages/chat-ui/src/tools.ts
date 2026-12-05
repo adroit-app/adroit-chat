@@ -1,4 +1,6 @@
 import {
+  type AskEntry,
+  askedQuestions,
   type ContentOf,
   type ToolEntry,
   textOf,
@@ -16,6 +18,8 @@ export interface ToolCallView {
   inputText: string | null;
   /** What it gave back, as text: its text content, or its raw output; null when nothing. */
   outputText: string | null;
+  /** The ask the Chat answered for this call, such as the form of a question it asked; none when none. */
+  ask: AskEntry | null;
 }
 
 /** One labelled value, as a short row. */
@@ -68,7 +72,7 @@ export type Drawn =
   | { as: "group"; parts: Drawn[] }
   | { as: "element"; element: HTMLElement };
 
-export function viewOf(call: ToolEntry): ToolCallView {
+export function viewOf(call: ToolEntry, ask: AskEntry | null = null): ToolCallView {
   const texts = call.content.flatMap((c) =>
     c.type === "content" ? [blockText((c as ContentOf<"content">).content)] : [],
   );
@@ -85,6 +89,7 @@ export function viewOf(call: ToolEntry): ToolCallView {
     call,
     inputText: toolInput(call)?.text ?? null,
     outputText: outputText?.trim() ? outputText : null,
+    ask,
   };
 }
 
@@ -113,8 +118,9 @@ export function composeToolRenderers(...renderers: ToolRenderer[]): ToolRenderer
 export function drawnParts(
   call: ToolEntry,
   renderer: ToolRenderer | null | undefined,
+  ask: AskEntry | null = null,
 ): { input: Drawn | null; output: Drawn | null } {
-  const view = viewOf(call);
+  const view = viewOf(call, ask);
   const chosen = composeToolRenderers(renderer ?? defaultToolRenderer, defaultToolRenderer)(view);
   return {
     input: settle(chosen?.input, view.inputText),
@@ -220,6 +226,32 @@ function together(...parts: Rendering[]): Rendering {
 function at(path: string, line: number | null | undefined): string {
   return line != null ? `${path}:${line}` : path;
 }
+
+/** Questions asked of the user: each with its options, the chosen marked, and what was written. */
+const questionRenderer: ToolRenderer = ({ call, ask }) => {
+  const asked = askedQuestions(call, ask);
+  if (!asked) return undefined;
+  const parts: Rendering[] = asked.questions.flatMap((q): Rendering[] => [
+    fieldsOf([field(q.header ?? "question", q.question)]),
+    {
+      as: "plain",
+      text: [
+        ...q.options.map(
+          (o) =>
+            `${q.chosen.includes(o.label) ? "●" : "○"} ${o.label}${o.description ? ` — ${o.description}` : ""}`,
+        ),
+        ...q.chosen.filter((c) => !q.options.some((o) => o.label === c)).map((c) => `● ${c}`),
+        ...(q.text ? [`✎ ${q.text}`] : []),
+      ].join("\n"),
+    },
+  ]);
+  if (asked.status !== "answered") {
+    parts.push(
+      fieldsOf([field("answer", asked.status === "cancelled" ? "cancelled" : "not answered")]),
+    );
+  }
+  return { input: together(...parts), output: { as: "none" } };
+};
 
 /** A command, whatever kind its call is, as shell. */
 const commandRenderer: ToolRenderer = ({ call }) => {
@@ -402,6 +434,7 @@ const outputRenderer: ToolRenderer = ({ call, outputText }) => {
 
 /** The default renderers, one per kind of call, which a host can compose with its own. */
 export const toolRenderers = {
+  question: questionRenderer,
   command: commandRenderer,
   edit: editRenderer,
   read: readRenderer,

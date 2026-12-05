@@ -353,3 +353,50 @@ describe("a host renderer", () => {
     expect(parts.output).toBeNull();
   });
 });
+
+describe("defaultToolRenderer: questions asked of the user", () => {
+  const asking = call({
+    title: "Which UI tech?",
+    name: "AskUserQuestion",
+    toolKind: "think",
+    content: [],
+    rawInput: {
+      questions: [
+        {
+          question: "Which UI tech?",
+          header: "UI tech",
+          options: [{ label: "Tauri + TS", description: "A webview" }, { label: "Dioxus" }],
+        },
+      ],
+    },
+    rawOutput: {
+      answers: [{ question: "Which UI tech?", chosen: ["Tauri + TS"], text: "for now" }],
+    },
+  });
+
+  test("lists each question with its options, the chosen marked, and what was written", () => {
+    expect(drawnParts(asking, undefined)).toEqual({
+      input: {
+        as: "group",
+        parts: [
+          { as: "fields", fields: [{ label: "UI tech", value: "Which UI tech?" }] },
+          {
+            as: "code",
+            language: "plaintext",
+            text: "● Tauri + TS — A webview\n○ Dioxus\n✎ for now",
+          },
+        ],
+      },
+      output: null,
+    });
+  });
+
+  test("says when the question was not answered", () => {
+    const waiting = { ...asking, rawOutput: undefined, status: "cancelled" as const };
+    const parts = (drawnParts(waiting, undefined).input as { parts: unknown[] }).parts;
+    expect(parts.at(-1)).toEqual({
+      as: "fields",
+      fields: [{ label: "answer", value: "cancelled" }],
+    });
+  });
+});

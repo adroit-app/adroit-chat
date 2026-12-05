@@ -84,6 +84,7 @@ export const Usage = story("usage");
 export const LongConversation = story("long-conversation");
 export const ToolKinds = story("tool-kinds", { openTools: true });
 export const MixedTurn = story("mixed-turn");
+export const Questions = story("questions", { openTools: true });
 export const ToolOutput = story("tool-output", { openTools: true });
 
 /** One scenario in both themes, side by side. */
