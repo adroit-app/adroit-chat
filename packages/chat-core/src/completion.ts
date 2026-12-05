@@ -98,8 +98,9 @@ export async function collect(
 }
 
 /**
- * The agent's slash commands, as `/` completes them. A command acp-adapter
- * marks as a skill (`_meta.acpAdapter.kind`) is listed as one.
+ * The agent's slash commands, as `/` completes them: each with its
+ * description and the hint of what it takes. acp-adapter lists Claude
+ * Code's skills among them the same way, unmarked.
  */
 export function commandProvider(commands: () => AvailableCommand[]): CompletionProvider {
   return {
@@ -109,13 +110,12 @@ export function commandProvider(commands: () => AvailableCommand[]): CompletionP
       return commands()
         .filter((c) => c.name.toLowerCase().startsWith(typed))
         .map((c) => {
-          const meta = (c as { _meta?: { acpAdapter?: { kind?: unknown } } | null })._meta;
           const hint = (c as { input?: { hint?: string } | null }).input?.hint;
           return {
             label: `/${c.name}`,
             insertText: hint ? `/${c.name} ${hint}` : `/${c.name}`,
             ...(c.description ? { detail: c.description } : {}),
-            kind: meta?.acpAdapter?.kind === "skill" ? "skill" : "command",
+            kind: "command",
             ...(hint ? { hint } : {}),
           };
         });

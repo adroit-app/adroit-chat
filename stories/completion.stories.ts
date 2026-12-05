@@ -21,7 +21,7 @@ const COMMANDS = [
   { name: "review", description: "Review a pull request", input: { hint: "<pr>" } },
   { name: "release", description: "Cut a release" },
   { name: "compact", description: "Summarise the conversation so far" },
-  { name: "pdf", description: "Read and fill PDF forms", _meta: { acpAdapter: { kind: "skill" } } },
+  { name: "pdf", description: "Read and fill PDF forms", input: { hint: "<file>" } },
 ];
 
 function chatWith(
@@ -90,7 +90,7 @@ export const Commands: Story = {
   },
 };
 
-/** Skills are listed with the commands, marked as skills. */
+/** Skills are listed with the commands, as acp-adapter sends them: described, with what they take. */
 export const Skills: Story = {
   name: "Skills",
   render: (args, { globals }) => chatWith(args, globals),
@@ -99,10 +99,11 @@ export const Skills: Story = {
     await waitFor(() => expect(area.disabled).toBe(false));
     type(area, "/p");
     await waitFor(() =>
-      expect(chat.shadowRoot?.querySelector(".commands .command.skill .name")?.textContent).toBe(
-        "/pdf",
+      expect(chat.shadowRoot?.querySelector(".commands .command .description")?.textContent).toBe(
+        "Read and fill PDF forms",
       ),
     );
+    expect(chat.shadowRoot?.querySelector(".commands .command .hint")?.textContent).toBe("<file>");
   },
 };
 

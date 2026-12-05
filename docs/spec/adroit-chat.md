@@ -104,8 +104,8 @@ interface CompletionItem {
 ```
 
 The Chat's own provider completes `/` with the agent's commands
-(`available_commands_update`), skills among them when the agent marks
-them so, a command's input hint written after its name. A host adds its
+(`available_commands_update`), skills among them as acp-adapter sends
+them, a command's input hint written after its name. A host adds its
 own with `completionProviders`; `@` paths come only from a host, since the
 Chat reads no files itself. A provider is asked once typing settles, and a
 query typing has passed is aborted through its signal and its answer never

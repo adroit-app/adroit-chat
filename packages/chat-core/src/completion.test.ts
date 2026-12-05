@@ -75,7 +75,8 @@ describe("commandProvider", () => {
   const commands = [
     { name: "init", description: "Write CLAUDE.md" },
     { name: "review", description: "Review a PR", input: { hint: "<pr>" } },
-    { name: "pdf", description: "", _meta: { acpAdapter: { kind: "skill" } } },
+    // A skill comes from acp-adapter as a command like any other, described.
+    { name: "pdf", description: "Read and fill PDF forms", input: { hint: "<file>" } },
   ];
 
   test("lists the agent's commands whose names start with the query", async () => {
@@ -92,10 +93,16 @@ describe("commandProvider", () => {
     ]);
   });
 
-  test("a skill is told from a command", async () => {
+  test("a skill is listed as acp-adapter sends it: a command with its description and hint", async () => {
     const provider = commandProvider(() => commands as never);
     const items = await collect(provider.complete("p", { signal: new AbortController().signal }));
-    expect(items[0]).toMatchObject({ label: "/pdf", kind: "skill" });
+    expect(items[0]).toEqual({
+      label: "/pdf",
+      insertText: "/pdf <file>",
+      detail: "Read and fill PDF forms",
+      kind: "command",
+      hint: "<file>",
+    });
   });
 });
 
