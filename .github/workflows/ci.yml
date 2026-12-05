@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # The crates take acp-adapter by path until it is on crates.io.
+      - run: git clone --depth 1 https://github.com/adroit-app/acp-adapter ../acp-adapter
       - uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |

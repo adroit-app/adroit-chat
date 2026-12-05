@@ -2,6 +2,9 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# The checkout of acp-adapter the crates take by path until it is published.
+acp_adapter := "../acp-adapter"
+
 # List the recipes.
 default:
     @just --list
@@ -10,27 +13,47 @@ default:
 install:
     bun install --frozen-lockfile
 
+# Fail, saying why, when the acp-adapter checkout the crates build with is missing.
+acp-adapter:
+    @test -f {{ acp_adapter }}/crates/acp-adapter/Cargo.toml || { echo "error: {{ acp_adapter }} is missing. The crates take acp-adapter by path until it is on crates.io: clone https://github.com/adroit-app/acp-adapter beside this checkout." >&2; exit 1; }
+
 # Format every source.
-fmt:
+fmt: acp-adapter
     bunx biome format --write .
     nixfmt flake.nix
+    cargo fmt --all
 
 # Check formatting without changing files.
-fmt-check:
+fmt-check: fmt-check-web fmt-check-rust
+
+fmt-check-web:
     bunx biome format .
     nixfmt --check flake.nix
 
+fmt-check-rust: acp-adapter
+    cargo fmt --all --check
+
 # Lint with every warning as an error.
-lint:
+lint: lint-web lint-rust
+
+lint-web:
     bunx biome lint --error-on-warnings .
 
-# Type-check every package, the stories and the configs.
+lint-rust: acp-adapter
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# Type-check every package, the stories, the app's page and the configs.
 typecheck:
     bunx tsc --noEmit -p .
 
 # Run the unit tests.
-test:
+test: test-web test-rust
+
+test-web:
     bunx vitest run --project unit
+
+test-rust: acp-adapter
+    cargo test --workspace
 
 # The npm `playwright` must be the version of the browsers the dev shell
 # carries (flake.nix).
@@ -58,12 +81,16 @@ visual *args: playwright-pin
 # Everything CI runs that opens no port.
 check: fmt-check lint typecheck test storybook-build
 
+# `just check` without the Rust crates, which need the acp-adapter checkout.
+check-web: fmt-check-web lint-web typecheck test-web storybook-build
+
 # Everything CI runs: every story is played, but compared with its screenshot
 # only in the VM (`just ci-vm`), where the baselines were taken.
 ci: check stories
 
-# `just ci` in a throwaway vitro VM of `image`, the one the screenshots are
-# taken in (README.md), with the screenshots it wrote copied back.
+# The web half of `just ci` and the screenshot comparison in a throwaway vitro
+# VM of `image`, the one the screenshots are taken in (README.md), with the
+# screenshots it wrote copied back.
 ci-vm image="linux":
     scripts/ci-vm.sh {{ image }}
 
@@ -71,3 +98,16 @@ ci-vm image="linux":
 # disk (no port), into dist/shots, for a person to look at.
 shots *stories: storybook-build
     node scripts/shots.mjs {{ stories }}
+
+# Build the Chat's page the adroit-chat crate embeds.
+ui:
+    bunx vite build --config crates/adroit-chat/ui/vite.config.ts --logLevel warn
+
+# Build the app, bundled for this platform, into target/release/bundle.
+build: acp-adapter ui
+    cd crates/adroit-chat-app && bunx tauri build
+
+# Run the app from source with `args`: `just run -- claude`.
+[positional-arguments]
+run *args: acp-adapter ui
+    if [ "${1:-}" = "--" ]; then shift; fi; cargo run -p adroit-chat-app -- "$@"

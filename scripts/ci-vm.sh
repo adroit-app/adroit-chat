@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs `just ci` in a throwaway vitro VM, so the visual tests, which open a
-# local port, never run on the workstation, and copies back the screenshots
-# they took: the baselines, and any diffs.
+# Runs the web half of `just ci` in a throwaway vitro VM, so the visual
+# tests, which open a local port, never run on the workstation, and copies
+# back the screenshots they took: the baselines, and any diffs.
 #
 # The baselines are taken in this image; compared in another, fonts differ.
 set -euo pipefail
