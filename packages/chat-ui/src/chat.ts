@@ -44,8 +44,12 @@ import {
   isWorking,
   lastTurn,
   layOut,
+  linkTarget,
+  type Location,
+  looksLikePath,
   money,
   openAsks,
+  parseLocation,
   promptOf,
   questionsLine,
   resourceLinks,
@@ -95,6 +99,10 @@ export class AdroitChat extends LitElement {
     keymap: { attribute: false },
     foldThinking: { type: Boolean, attribute: "fold-thinking" },
     toolWrap: { attribute: "tool-wrap" },
+    openLocation: { attribute: false },
+    openLink: { attribute: false },
+    openLocationEnabled: { type: Boolean, attribute: "open-location-enabled" },
+    linkifyPaths: { attribute: false },
     _state: { state: true },
     _draft: { state: true },
     _askIndex: { state: true },
@@ -129,6 +137,17 @@ export class AdroitChat extends LitElement {
   declare foldThinking: boolean;
   /** How long lines in a tool call's box start: `wrap` (the default) or `scroll`; each section can switch. */
   declare toolWrap: "wrap" | "scroll";
+  /**
+   * Opens a file the user clicked: true, or `preventDefault` on the
+   * `open-location` event, says it was. The Chat never opens files itself.
+   */
+  declare openLocation: ((location: OpenLocation) => boolean | undefined) | null;
+  /** Opens a web or mail link the user clicked, as `openLocation` does files. */
+  declare openLink: ((url: string) => boolean | undefined) | null;
+  /** A listener of `open-location` opens files: paths are drawn as links. */
+  declare openLocationEnabled: boolean;
+  /** Inline code in replies that names a file under the session's folder opens it. */
+  declare linkifyPaths: boolean;
   declare _state: ChatState | null;
   declare _draft: string;
   /** Which of the open asks is shown, when there are several. */
@@ -192,6 +211,10 @@ export class AdroitChat extends LitElement {
     this.keymap = null;
     this.foldThinking = false;
     this.toolWrap = "wrap";
+    this.openLocation = null;
+    this.openLink = null;
+    this.openLocationEnabled = false;
+    this.linkifyPaths = true;
     this._state = null;
     this._draft = "";
     this._askIndex = 0;
@@ -339,6 +362,7 @@ export class AdroitChat extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    this.toggleAttribute("data-can-open", this.#canOpen);
     this.#tick();
     const area = this.renderRoot.querySelector<HTMLElement>(".asking");
     // An ask that takes the composer's place takes its focus too.
@@ -353,6 +377,95 @@ export class AdroitChat extends LitElement {
   }
 
   #retheme = (): void => this.requestUpdate();
+
+  /** Files can be opened: the host said so, or gave `openLocation`. */
+  get #canOpen(): boolean {
+    return this.openLocationEnabled || this.openLocation !== null;
+  }
+
+  /** Asks the host to open `location`; the Chat does nothing else with it. */
+  #open(location: Location, source: OpenLocation["source"], toolCallId?: string): void {
+    const detail: OpenLocation = { ...location, source, ...(toolCallId ? { toolCallId } : {}) };
+    if (this.openLocation?.(detail) === true) return;
+    this.dispatchEvent(
+      new CustomEvent<OpenLocation>("open-location", {
+        detail,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+  }
+
+  #openUrl(url: string): void {
+    if (this.openLink?.(url) === true) return;
+    this.dispatchEvent(
+      new CustomEvent<{ url: string }>("open-link", {
+        detail: { url },
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+  }
+
+  /** A path written in the Chat, drawn as a link when the host opens files. */
+  #pathLink(written: string, source: OpenLocation["source"], toolCallId?: string): unknown {
+    const location = parseLocation(written, this.cwd);
+    if (!this.#canOpen || !location) return written;
+    return html`<a
+      class="loc"
+      href="#"
+      title="Open ${location.absolutePath ?? location.path}"
+      @click=${(e: Event) => {
+        e.preventDefault();
+        this.#open(location, source, toolCallId);
+      }}
+    >${written}</a>`;
+  }
+
+  /**
+   * Links in the transcript's Markdown never navigate the webview: files go
+   * to the host as `open-location`, web and mail links as `open-link`; inline
+   * code in a reply that names a file under the session's folder opens it too.
+   */
+  #onTranscriptClick = (e: MouseEvent): void => {
+    const path = e.composedPath().filter((n): n is Element => n instanceof Element);
+    // arto-markdown draws a link to a file as a span carrying its target.
+    const anchor = path.find(
+      (n) => (n.tagName === "A" && n.hasAttribute("href")) || n.hasAttribute("data-md-link"),
+    );
+    if (anchor && !anchor.classList.contains("loc")) {
+      const href = anchor.getAttribute("href") ?? anchor.getAttribute("data-md-link") ?? "";
+      if (href.startsWith("#")) return;
+      e.preventDefault();
+      const target = linkTarget(href, this.cwd);
+      if (target?.type === "link") this.#openUrl(target.url);
+      if (target?.type === "location") {
+        const mention = (anchor.textContent ?? "").startsWith("@");
+        this.#open(target.location, mention ? "mention" : "link");
+      }
+      return;
+    }
+    const code = path.find((n) => n.tagName === "CODE");
+    if (!code || !this.#canOpen || !this.linkifyPaths || path.some((n) => n.tagName === "PRE")) {
+      return;
+    }
+    if (!path.some((n) => n.classList?.contains("agent"))) return;
+    const text = code.textContent ?? "";
+    const location = looksLikePath(text, this.cwd) ? parseLocation(text, this.cwd) : null;
+    if (location) this.#open(location, "code");
+  };
+
+  /** Marks inline code that would open a file, so it reads as clickable under the pointer. */
+  #onTranscriptOver = (e: PointerEvent): void => {
+    if (!this.#canOpen || !this.linkifyPaths) return;
+    const code = e
+      .composedPath()
+      .find((n): n is Element => n instanceof Element && n.tagName === "CODE");
+    if (!code || code.closest("pre") || !code.closest(".message.agent")) return;
+    code.classList.toggle("loc-code", looksLikePath(code.textContent ?? "", this.cwd));
+  };
 
   #ticker: ReturnType<typeof setInterval> | null = null;
 
@@ -406,7 +519,12 @@ export class AdroitChat extends LitElement {
     return html`<div class="chat">
       ${this.#head(state)}
       <div class="parts-wrap">
-        <div class="parts" tabindex="-1">
+        <div
+          class="parts"
+          tabindex="-1"
+          @click=${this.#onTranscriptClick}
+          @pointerover=${this.#onTranscriptOver}
+        >
           <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
           ${!state || state.entries.length === 0 ? this.#empty(state) : nothing}
         </div>
@@ -570,8 +688,16 @@ export class AdroitChat extends LitElement {
   #user(entry: MessageEntry): TemplateResult {
     return html`<div class="part message user">
       <div class="who">${icon("messageUp", 13)} You</div>
-      ${this.#markdown(textOf(entry.content))} ${this.#attachments(entry.content)}
+      ${this.#markdown(this.#mentions(textOf(entry.content)))} ${this.#attachments(entry.content)}
     </div>`;
+  }
+
+  /** The user's `@path` mentions as links, when the host opens files. */
+  #mentions(text: string): string {
+    if (!this.#canOpen) return text;
+    return text.replace(/(^|\s)@([\w./-]*[\w/])(?=\s|$)/g, (whole, space: string, path: string) =>
+      looksLikePath(path, this.cwd) || path.endsWith("/") ? `${space}[@${path}](<${path}>)` : whole,
+    );
   }
 
   #fromParent(entry: SessionMessageEntry): TemplateResult {
@@ -678,8 +804,8 @@ export class AdroitChat extends LitElement {
       return t ? [t] : [];
     });
     return html`<div class="tool-box">
-      ${parts.input ? this.#section(tool.id, "input", "Input", this.#drawn(parts.input)) : nothing}
-      ${parts.output ? this.#section(tool.id, "output", "Output", this.#drawn(parts.output)) : nothing}
+      ${parts.input ? this.#section(tool.id, "input", "Input", this.#drawn(parts.input, tool.id)) : nothing}
+      ${parts.output ? this.#section(tool.id, "output", "Output", this.#drawn(parts.output, tool.id)) : nothing}
       ${diffs.map((diff, n) =>
         this.#section(
           tool.id,
@@ -687,7 +813,7 @@ export class AdroitChat extends LitElement {
           "Changes",
           html`${diff.changes.map(
             (c) =>
-              html`<div class="path">${c.operation} ${c.oldPath ? html`${c.oldPath} → ` : nothing}${c.path}</div>`,
+              html`<div class="path">${c.operation} ${c.oldPath ? html`${this.#pathLink(c.oldPath, "diff", tool.id)} → ` : nothing}${this.#pathLink(c.path, "diff", tool.id)}</div>`,
           )}
           ${diff.patch ? this.#code("diff", diff.patch) : nothing}`,
         ),
@@ -724,7 +850,7 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #drawn(drawn: Drawn): unknown {
+  #drawn(drawn: Drawn, toolCallId?: string): unknown {
     switch (drawn.as) {
       case "code":
         return this.#code(drawn.language, drawn.text);
@@ -733,11 +859,14 @@ export class AdroitChat extends LitElement {
       case "fields":
         return html`<dl class="fields">
           ${drawn.fields.map(
-            (f) => html`<dt>${f.label}</dt><dd class=${f.as ?? "text"}>${f.value}</dd>`,
+            (f) =>
+              html`<dt>${f.label}</dt><dd class=${f.as ?? "text"}>${
+                f.as === "path" ? this.#pathLink(f.value, "tool", toolCallId) : f.value
+              }</dd>`,
           )}
         </dl>`;
       case "group":
-        return drawn.parts.map((part) => this.#drawn(part));
+        return drawn.parts.map((part) => this.#drawn(part, toolCallId));
       case "element":
         return drawn.element;
     }
@@ -1514,6 +1643,12 @@ function replyTokens(entries: Entry[]): Map<string, number> {
   }
   close();
   return counts;
+}
+
+/** A file the user clicked in the Chat, for the host to open. */
+export interface OpenLocation extends Location {
+  source: "tool" | "diff" | "mention" | "link" | "code";
+  toolCallId?: string;
 }
 
 function keyOf(row: Row, entries: Entry[]): string {

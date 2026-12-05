@@ -183,3 +183,48 @@ export const ToolBoxWrap: Story = {
     expect(chat.shadowRoot?.querySelector(".section.output.wrap")).not.toBeNull();
   },
 };
+
+/** Paths and links open through the host: here a handler that only logs what it was asked to open. */
+export const OpenLocations: Story = {
+  name: "Open locations",
+  args: { openTools: true },
+  render: (args, { globals }) => {
+    const chat = mount(scenario("many-tools"), args, globals.theme === "light" ? "light" : "dark");
+    const opened: unknown[] = [];
+    (window as unknown as { opened: unknown[] }).opened = opened;
+    chat.openLocation = (location) => {
+      opened.push(location);
+      return true;
+    };
+    chat.addEventListener("open-link", (e) => opened.push((e as CustomEvent).detail));
+    void chat.updateComplete.then(() =>
+      chat.send("Also look at @src/config.ts and [the docs](https://example.com/docs)."),
+    );
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const opened = (window as unknown as { opened: Array<Record<string, unknown>> }).opened;
+    const root = () => chat.shadowRoot;
+    await waitFor(() => expect(root()?.querySelector(".tool-box a.loc")).toBeTruthy());
+    root()?.querySelector<HTMLAnchorElement>(".tool-box a.loc")?.click();
+    expect(opened.at(-1)).toMatchObject({ source: "tool", absolutePath: "/work/app/src" });
+
+    const code = [...(root()?.querySelectorAll(".message.agent code") ?? [])].find(
+      (c) => c.textContent === "src/server/login.ts",
+    ) as HTMLElement;
+    code.click();
+    expect(opened.at(-1)).toMatchObject({ source: "code", path: "src/server/login.ts" });
+
+    await waitFor(() => expect(root()?.querySelector(".message.user [data-md-link]")).toBeTruthy());
+    const mention = root()?.querySelector<HTMLElement>(".message.user [data-md-link]");
+    const docs = root()?.querySelector<HTMLElement>(".message.user a[href]");
+    mention?.click();
+    expect(opened.at(-1)).toMatchObject({
+      source: "mention",
+      absolutePath: "/work/app/src/config.ts",
+    });
+    docs?.click();
+    expect(opened.at(-1)).toEqual({ url: "https://example.com/docs" });
+  },
+};

@@ -116,6 +116,25 @@ A path taken from a completion whose item names a `uri` is sent as written,
 `@path` in the text, and, while it is still written there, as a
 `resource_link` after it.
 
+## Opening files and links
+
+The Chat never opens a file or navigates. What the user clicks, or presses
+Enter on, goes to the host:
+
+- a path in a tool call's box, a changed file's name, an `@path` the user
+  wrote, a link in Markdown whose target is a file (relative, absolute or
+  `file://`), and, unless `linkifyPaths` is false, inline code in a reply
+  that names a file under the session's folder: an `open-location` event,
+  or `openLocation(location)`, with the path as written, `absolutePath`
+  resolved against `cwd` when it can be, `line` and `column` when known,
+  `source` (`tool`, `diff`, `mention`, `link` or `code`) and `toolCallId`;
+- a web or mail link: an `open-link` event, or `openLink(url)`.
+
+Both events bubble out of the element and can be cancelled; a handler
+that returns true, or cancels the event, has handled it. Unhandled, nothing
+happens. Paths are drawn as links only when the host opens files: it sets
+`openLocation`, or says it listens with `openLocationEnabled`.
+
 ## Asks
 
 A permission request or a form the agent waits on takes the composer's

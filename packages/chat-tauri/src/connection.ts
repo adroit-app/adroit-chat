@@ -162,6 +162,17 @@ export function pathProvider(transport: Transport = pluginTransport()): Completi
   };
 }
 
+/** Opening what the user clicks with the system, through the Rust side: files in their app, links in the browser. */
+export function systemOpener(transport: Transport = pluginTransport()): {
+  openFile(path: string): Promise<void>;
+  openLink(url: string): Promise<void>;
+} {
+  return {
+    openFile: (path) => transport.invoke<void>("open_location", { path }),
+    openLink: (url) => transport.invoke<void>("open_link", { url }),
+  };
+}
+
 /** A host's `terminalSignIn` for the Chat: the Rust side runs the method in a terminal. */
 export function terminalSignIn(
   transport: Transport = pluginTransport(),

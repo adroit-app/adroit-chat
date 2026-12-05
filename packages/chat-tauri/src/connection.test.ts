@@ -5,6 +5,7 @@ import {
   type ToUi,
   type Transport,
   pathProvider,
+  systemOpener,
   tauriConnection,
   terminalSignIn,
 } from "./connection.ts";
@@ -234,5 +235,18 @@ describe("path completion", () => {
     const stale = new AbortController();
     stale.abort();
     expect(await pathProvider(host).complete("", { signal: stale.signal })).toEqual([]);
+  });
+});
+
+describe("systemOpener", () => {
+  test("asks the Rust side to open a file or a link", async () => {
+    const host = new Host();
+    const opener = systemOpener(host);
+    await opener.openFile("/work/app/a.ts");
+    await opener.openLink("https://example.com");
+    expect(host.calls.slice(-2)).toEqual([
+      { command: "open_location", args: { path: "/work/app/a.ts" } },
+      { command: "open_link", args: { url: "https://example.com" } },
+    ]);
   });
 });

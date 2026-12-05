@@ -102,7 +102,9 @@ where
             answer,
             authenticate,
             sign_in_terminal,
-            complete_path
+            complete_path,
+            open_location,
+            open_link
         ])
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
         .setup(move |app, _api| {
@@ -149,6 +151,21 @@ async fn complete_path(
     tauri::async_runtime::spawn_blocking(move || crate::paths::complete(&cwd, &query, PATHS))
         .await
         .map_err(|e| UiError::invalid(e.to_string()))
+}
+
+/// Opens a file the user clicked in the Chat in the system's app for it.
+#[tauri::command]
+fn open_location(path: String) -> Result<(), UiError> {
+    crate::opener::open_file(&path).map_err(|e| UiError::invalid(e.to_string()))
+}
+
+/// Opens a web or mail link the user clicked in the system's browser.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), UiError> {
+    if !crate::opener::is_web_link(&url) {
+        return Err(UiError::invalid(format!("not a web link: {url}")));
+    }
+    crate::opener::open(&url).map_err(|e| UiError::invalid(e.to_string()))
 }
 
 /// The most paths one completion lists.

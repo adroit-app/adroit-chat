@@ -1,6 +1,6 @@
 ## Default Permission
 
-Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in and completing paths.
+Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths and opening what the user clicks.
 
 #### This default permission set includes the following:
 
@@ -13,6 +13,8 @@ Everything the Chat's page calls: the session, its messages, prompts, cancelling
 - `allow-authenticate`
 - `allow-sign-in-terminal`
 - `allow-complete-path`
+- `allow-open-location`
+- `allow-open-link`
 
 ## Permission Table
 
@@ -149,6 +151,58 @@ Enables the connect command without any pre-configured scope.
 <td>
 
 Denies the connect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-open-link`
+
+</td>
+<td>
+
+Enables the open_link command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-open-link`
+
+</td>
+<td>
+
+Denies the open_link command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-open-location`
+
+</td>
+<td>
+
+Enables the open_location command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-open-location`
+
+</td>
+<td>
+
+Denies the open_location command without any pre-configured scope.
 
 </td>
 </tr>

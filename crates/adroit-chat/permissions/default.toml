@@ -1,7 +1,7 @@
 "$schema" = "schemas/schema.json"
 
 [default]
-description = "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in and completing paths."
+description = "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths and opening what the user clicks."
 permissions = [
   "allow-session",
   "allow-connect",
@@ -12,4 +12,6 @@ permissions = [
   "allow-authenticate",
   "allow-sign-in-terminal",
   "allow-complete-path",
+  "allow-open-location",
+  "allow-open-link",
 ]

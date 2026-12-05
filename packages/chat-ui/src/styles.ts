@@ -1160,6 +1160,23 @@ export const chatStyles = css`
     text-overflow: ellipsis;
   }
 
+  /* Paths the host can open: links only when it can, and only under the pointer. */
+  a.loc {
+    color: inherit;
+    text-decoration: none;
+    border-radius: 2px;
+  }
+  a.loc:hover,
+  a.loc:focus-visible {
+    color: var(--run);
+    text-decoration: underline;
+    outline: none;
+  }
+  :host([data-can-open]) .message.agent .markdown-body code.loc-code {
+    cursor: pointer;
+    text-decoration: underline dotted;
+  }
+
   /* An ask's trace in the transcript: where it waits, then how it was answered. */
   .ask-record.waiting,
   .tool .waiting {

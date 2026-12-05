@@ -12,3 +12,4 @@ export * from "./text.ts";
 export * from "./timing.ts";
 export * from "./v1.ts";
 export * from "./questions.ts";
+export * from "./locations.ts";

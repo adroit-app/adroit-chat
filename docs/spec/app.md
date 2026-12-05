@@ -62,6 +62,11 @@ terminal. Keys it does not know are ignored.
 }
 ```
 
+## Opening what is clicked
+
+A file clicked in the Chat opens in the app the system opens it with, and
+a web or mail link in the browser; the window itself never navigates.
+
 ## Embedding the Chat in another Tauri app
 
 The `adroit-chat` crate is a Tauri plugin. A host starts an agent with

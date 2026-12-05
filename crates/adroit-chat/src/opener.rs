@@ -1,0 +1,72 @@
+//! Opening what the user clicks in the Chat with the system: a file in its
+//! default app, a web or mail link in the browser. The Chat's page never
+//! navigates; it asks for these through the plugin.
+
+use std::path::Path;
+
+/// Whether `url` is one the system may be asked to open: a web or mail link.
+pub fn is_web_link(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme) && lower.len() > scheme.len())
+}
+
+/// Opens `target` (an existing file's absolute path, or a web link) with the
+/// program the system opens it with.
+pub fn open(target: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", ""]);
+        command
+    };
+    command.arg(target).spawn().map(|_| ())
+}
+
+/// Opens the file at `path`, which must be absolute and exist.
+pub fn open_file(path: &str) -> std::io::Result<()> {
+    let file = Path::new(path);
+    if !file.is_absolute() || !file.exists() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("no file at {path}"),
+        ));
+    }
+    open(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_and_mail_links_may_be_opened() {
+        assert!(is_web_link("https://example.com/docs"));
+        assert!(is_web_link("HTTP://example.com"));
+        assert!(is_web_link("mailto:a@example.com"));
+    }
+
+    #[test]
+    fn other_schemes_and_bare_schemes_may_not() {
+        for url in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "https://",
+            "ftp://x",
+            "/a",
+        ] {
+            assert!(!is_web_link(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_or_not_absolute_is_not_opened() {
+        assert!(open_file("relative.ts").is_err());
+        assert!(open_file("/no/such/file/anywhere.ts").is_err());
+    }
+}

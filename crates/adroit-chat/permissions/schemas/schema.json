@@ -355,6 +355,30 @@
           "markdownDescription": "Denies the connect command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-link",
+          "markdownDescription": "Enables the open_link command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-link",
+          "markdownDescription": "Denies the open_link command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_location command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-location",
+          "markdownDescription": "Enables the open_location command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_location command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-location",
+          "markdownDescription": "Denies the open_location command without any pre-configured scope."
+        },
+        {
           "description": "Enables the prompt command without any pre-configured scope.",
           "type": "string",
           "const": "allow-prompt",
@@ -403,10 +427,10 @@
           "markdownDescription": "Denies the sign_in_terminal command without any pre-configured scope."
         },
         {
-          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in and completing paths.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`",
+          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths and opening what the user clicks.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in and completing paths.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`"
+          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths and opening what the user clicks.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`"
         }
       ]
     }

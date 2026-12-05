@@ -1,6 +1,6 @@
 // The adroit-chat window's page: the Chat, connected to the session the
 // Rust side runs, through the `adroit-chat` Tauri plugin.
-import { pathProvider, tauriChat, terminalSignIn } from "@adroit-app/chat-tauri";
+import { pathProvider, systemOpener, tauriChat, terminalSignIn } from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
 import type { Keymap } from "@adroit-app/chat-ui";
 
@@ -17,6 +17,16 @@ async function main(): Promise<void> {
   chat.cwd = info.cwd;
   chat.terminalSignIn = terminalSignIn();
   chat.completionProviders = [pathProvider()];
+  // What the user clicks opens with the system: files in their app, links in the browser.
+  const opener = systemOpener();
+  chat.openLocationEnabled = true;
+  chat.addEventListener("open-location", (event) => {
+    const { absolutePath } = (event as CustomEvent<{ absolutePath?: string }>).detail;
+    if (absolutePath) void opener.openFile(absolutePath);
+  });
+  chat.addEventListener("open-link", (event) => {
+    void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
+  });
   const keymap = info.settings?.keymap;
   if (keymap && typeof keymap === "object") chat.keymap = keymap as Partial<Keymap>;
   if (info.settings?.foldThinking === true) chat.foldThinking = true;
