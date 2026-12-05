@@ -28,6 +28,7 @@ function chatWith(
   args: ChatArgs,
   globals: Record<string, unknown>,
   setUp: (chat: AdroitChat) => void = () => {},
+  commands: unknown[] = COMMANDS,
 ): HTMLElement {
   const chat = mount(empty, args, globals.theme === "light" ? "light" : "dark");
   setUp(chat);
@@ -37,7 +38,7 @@ function chatWith(
         type: "update",
         update: {
           sessionUpdate: "available_commands_update",
-          availableCommands: COMMANDS,
+          availableCommands: commands,
         } as never,
       },
     ]),
@@ -163,5 +164,45 @@ export const EmptyResults: Story = {
     );
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(chat.shadowRoot?.querySelector(".commands")).toBeNull());
+  },
+};
+
+/** More commands than the list shows at once: the chosen one stays in view as it moves. */
+export const ManyCommands: Story = {
+  name: "Many commands",
+  render: (args, { globals }) =>
+    chatWith(
+      args,
+      globals,
+      () => {},
+      Array.from({ length: 40 }, (_, n) => ({
+        name: `command-${String(n + 1).padStart(2, "0")}`,
+        description: `The command numbered ${n + 1}`,
+      })),
+    ),
+  play: async ({ canvasElement }) => {
+    const { chat, area } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "/command");
+    const root = chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root.querySelectorAll(".commands .command").length).toBe(40));
+    const list = root.querySelector(".commands") as HTMLElement;
+    const inView = () => {
+      const selected = root.querySelector(".commands .command.selected") as HTMLElement;
+      const box = list.getBoundingClientRect();
+      const item = selected.getBoundingClientRect();
+      return item.top >= box.top - 1 && item.bottom <= box.bottom + 1;
+    };
+    for (let n = 0; n < 25; n++) {
+      await userEvent.keyboard("{Control>}n{/Control}");
+      await waitFor(() => expect(inView()).toBe(true));
+    }
+    expect(area.getAttribute("aria-activedescendant")).toBe("completion-25");
+    await userEvent.keyboard("{End}");
+    await waitFor(() => expect(inView()).toBe(true));
+    // From the last, the next is the first, scrolled back into view.
+    await userEvent.keyboard("{Control>}n{/Control}");
+    await waitFor(() => expect(area.getAttribute("aria-activedescendant")).toBe("completion-0"));
+    await waitFor(() => expect(inView()).toBe(true));
   },
 };

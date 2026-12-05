@@ -73,7 +73,13 @@ import { html, LitElement, nothing, type PropertyValues, type TemplateResult } f
 import { repeat } from "lit/directives/repeat.js";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { Follower } from "./follow.ts";
-import { type Delivery, deliveryOf, emptyCompletionText, placeholderOf } from "./composer.ts";
+import {
+  type Delivery,
+  deliveryOf,
+  emptyCompletionText,
+  movedSelection,
+  placeholderOf,
+} from "./composer.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
@@ -515,6 +521,12 @@ export class AdroitChat extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     this.toggleAttribute("data-can-open", this.#canOpen);
+    // The chosen completion stays in view as it moves, and as items come or go.
+    if (changed.has("_completion")) {
+      this.renderRoot
+        .querySelector<HTMLElement>(".commands .command.selected")
+        ?.scrollIntoView({ block: "nearest" });
+    }
     this.#tick();
     const area = this.renderRoot.querySelector<HTMLElement>(".asking");
     // An ask that takes the composer's place takes its focus too.
@@ -1639,6 +1651,11 @@ export class AdroitChat extends LitElement {
         .value=${this._draft}
         ?disabled=${!state}
         placeholder=${placeholderOf(working, triggers)}
+        aria-controls=${completion ? "completion-list" : nothing}
+        aria-expanded=${completion ? "true" : "false"}
+        aria-activedescendant=${
+          completion && completion.items.length > 0 ? `completion-${completion.selected}` : nothing
+        }
         title=${this.#keysTitle()}
         @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
         @keydown=${(e: KeyboardEvent) => this.#composerKey(e)}
@@ -1807,7 +1824,7 @@ export class AdroitChat extends LitElement {
 
   /** The completion list over the composer: its items, or that none came yet. */
   #completionList(completion: NonNullable<AdroitChat["_completion"]>): TemplateResult {
-    return html`<div class="commands" role="listbox">
+    return html`<div class="commands" role="listbox" id="completion-list">
       ${
         completion.items.length === 0
           ? html`<div class="completion-empty">${emptyCompletionText({
@@ -1819,6 +1836,8 @@ export class AdroitChat extends LitElement {
               (item, n) => html`<button
                 type="button"
                 role="option"
+                id="completion-${n}"
+                tabindex="-1"
                 aria-selected=${n === completion.selected ? "true" : "false"}
                 class="command ${item.kind} ${n === completion.selected ? "selected" : ""}"
                 @mousedown=${(e: Event) => e.preventDefault()}
@@ -1886,8 +1905,6 @@ export class AdroitChat extends LitElement {
     const completion = this._completion;
     if (!completion) return false;
     const count = completion.items.length;
-    const next = e.key === "ArrowDown" || (e.ctrlKey && e.key === "n");
-    const previous = e.key === "ArrowUp" || (e.ctrlKey && e.key === "p");
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -1895,12 +1912,10 @@ export class AdroitChat extends LitElement {
       return true;
     }
     if (count === 0) return false;
-    if (next || previous) {
+    const moved = movedSelection(completion.selected, count, e);
+    if (moved !== null) {
       e.preventDefault();
-      this._completion = {
-        ...completion,
-        selected: (completion.selected + (next ? 1 : count - 1)) % count,
-      };
+      this._completion = { ...completion, selected: moved };
       return true;
     }
     const plainEnter = e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;

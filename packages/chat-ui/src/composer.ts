@@ -29,3 +29,26 @@ export function emptyCompletionText(state: {
   if (!state.commands) return "No matches";
   return state.reported ? "No matching commands" : "No commands from the agent yet";
 }
+
+/** How many items a page key moves a completion list by. */
+const PAGE = 8;
+
+/**
+ * Where a key moves the selection in a completion list of `count` items:
+ * the arrows and Ctrl+N and Ctrl+P go round, a page stops at the ends, Home
+ * and End go to them. Null for a key that does not move it.
+ */
+export function movedSelection(
+  selected: number,
+  count: number,
+  e: { key: string; ctrlKey: boolean },
+): number | null {
+  if (count === 0) return null;
+  if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) return (selected + 1) % count;
+  if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) return (selected + count - 1) % count;
+  if (e.key === "PageDown") return Math.min(count - 1, selected + PAGE);
+  if (e.key === "PageUp") return Math.max(0, selected - PAGE);
+  if (e.key === "Home") return 0;
+  if (e.key === "End") return count - 1;
+  return null;
+}

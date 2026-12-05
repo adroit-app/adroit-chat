@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { deliveryOf, emptyCompletionText, placeholderOf } from "./composer.ts";
+import { deliveryOf, emptyCompletionText, movedSelection, placeholderOf } from "./composer.ts";
 
 describe("the composer's placeholder", () => {
   test("names the completions there are", () => {
@@ -47,5 +47,34 @@ describe("what an empty completion list says", () => {
     expect(emptyCompletionText({ loading: false, commands: false, reported: true })).toBe(
       "No matches",
     );
+  });
+});
+
+describe("moving through a completion list", () => {
+  const key = (k: string, ctrl = false) => ({ key: k, ctrlKey: ctrl });
+
+  test("down and Ctrl+N go to the next item, from the last back to the first", () => {
+    expect(movedSelection(0, 5, key("ArrowDown"))).toBe(1);
+    expect(movedSelection(4, 5, key("n", true))).toBe(0);
+  });
+
+  test("up and Ctrl+P go to the one before, from the first round to the last", () => {
+    expect(movedSelection(2, 5, key("ArrowUp"))).toBe(1);
+    expect(movedSelection(0, 5, key("p", true))).toBe(4);
+  });
+
+  test("a page moves by a page, stopping at either end", () => {
+    expect(movedSelection(0, 30, key("PageDown"))).toBe(8);
+    expect(movedSelection(27, 30, key("PageDown"))).toBe(29);
+    expect(movedSelection(3, 30, key("PageUp"))).toBe(0);
+  });
+
+  test("Home and End go to the first and the last", () => {
+    expect(movedSelection(7, 30, key("Home"))).toBe(0);
+    expect(movedSelection(7, 30, key("End"))).toBe(29);
+  });
+
+  test("any other key does not move it", () => {
+    expect(movedSelection(3, 30, key("a"))).toBeNull();
   });
 });
