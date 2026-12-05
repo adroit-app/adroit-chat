@@ -216,6 +216,24 @@ export const chatStyles = css`
   }
   * {
     box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  /* Thin, quiet scrollbars, brighter under the pointer (WebKit, as WKWebView draws them). */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--text-4);
   }
   .icon {
     display: inline-flex;
@@ -720,6 +738,27 @@ export const chatStyles = css`
     font-size: 11.5px;
     line-height: 1.5;
   }
+  /*
+   * A section's code scrolls, when taller than it may be, inside its code
+   * element; the block around it never does. The copy button sits in that
+   * block, so a block that scrolled counted the button as content and showed
+   * a vertical scrollbar under two lines of text.
+   */
+  .tool-box .markdown-viewer .markdown-body pre:has(> code) {
+    overflow: visible;
+    max-height: none;
+  }
+  .tool-box .section pre > code {
+    max-height: 24em;
+    overflow-y: auto;
+  }
+  /* The copy button keeps clear of the scrollbar, as the section's own button does. */
+  .tool-box .markdown-body .copy-button {
+    right: 12px;
+  }
+  .tool-box .section > .label {
+    padding-right: 10px;
+  }
   /* Long lines wrap, indentation kept, long tokens broken; a section can scroll them instead. */
   .tool-box .section.wrap pre,
   .tool-box .section.wrap pre code {
@@ -731,6 +770,8 @@ export const chatStyles = css`
   .tool-box .section.scroll pre code {
     white-space: pre;
     overflow-wrap: normal;
+  }
+  .tool-box .section.scroll pre > code {
     overflow-x: auto;
   }
   .tool-box .section > .label {

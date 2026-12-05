@@ -181,6 +181,13 @@ export const ToolBoxWrap: Story = {
     chat.shadowRoot?.querySelector<HTMLButtonElement>(".section.input .wrap-toggle")?.click();
     await waitFor(() => expect(getComputedStyle(pre() as HTMLElement).whiteSpace).toBe("pre"));
     expect(chat.shadowRoot?.querySelector(".section.output.wrap")).not.toBeNull();
+    // A section scrolls only when its content is taller than it may be: the
+    // block around the code never scrolls, so the copy button in it adds none.
+    for (const pre of chat.shadowRoot?.querySelectorAll<HTMLElement>(".section pre") ?? []) {
+      expect(getComputedStyle(pre).overflowY).toBe("visible");
+      const code = pre.querySelector("code") as HTMLElement;
+      expect(code.scrollHeight).toBeLessThanOrEqual(code.clientHeight);
+    }
   },
 };
 
