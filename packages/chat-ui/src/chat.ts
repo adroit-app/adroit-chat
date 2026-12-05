@@ -47,10 +47,10 @@ import { Follower } from "./follow.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
 import {
+  fenced,
   type MarkdownHost,
   type MarkdownPolicy,
   SAFE_MARKDOWN,
-  fenced,
 } from "./markdown/render.ts";
 import "./markdown/view.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
@@ -540,6 +540,14 @@ export class AdroitChat extends LitElement {
         return this.#code(drawn.language, drawn.text);
       case "markdown":
         return this.#markdown(drawn.text, drawn.options);
+      case "fields":
+        return html`<dl class="fields">
+          ${drawn.fields.map(
+            (f) => html`<dt>${f.label}</dt><dd class=${f.as ?? "text"}>${f.value}</dd>`,
+          )}
+        </dl>`;
+      case "group":
+        return drawn.parts.map((part) => this.#drawn(part));
       case "element":
         return drawn.element;
     }

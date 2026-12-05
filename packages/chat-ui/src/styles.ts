@@ -635,6 +635,36 @@ export const chatStyles = css`
     font-size: 11px;
     color: var(--text-2);
   }
+  /* Labelled rows: a call's path, pattern or URL, one short value each. */
+  .tool-box .fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 1px 12px;
+    margin: 0;
+    font-size: 12px;
+  }
+  .tool-box .fields dt {
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--text-3);
+  }
+  .tool-box .fields dd {
+    margin: 0;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--text);
+  }
+  .tool-box .fields dd.path,
+  .tool-box .fields dd.code,
+  .tool-box .fields dd.url {
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+  .tool-box .fields dd.code {
+    color: var(--shell);
+  }
   .tool-box .terminal {
     margin: 0;
     max-height: 24em;

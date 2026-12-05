@@ -55,6 +55,7 @@ export const Interrupted = story("interrupted");
 export const Failed = story("failed");
 export const Usage = story("usage");
 export const LongConversation = story("long-conversation");
+export const ToolKinds = story("tool-kinds", { openTools: true });
 
 /** One scenario in both themes, side by side. */
 export const BothThemes: StoryObj<ChatArgs & { scenario: string }> = {

@@ -551,6 +551,121 @@ export const SCENARIOS: Scenario[] = [
       read("src/index.ts"),
     ],
   },
+  {
+    id: "tool-kinds",
+    title: "Tools by kind",
+    description:
+      "Claude Code's well-known tools, each drawn from its kind and its input: reads, searches, edits known only by their input, a fetch, a subagent's prompt, a move and an unknown tool.",
+    steps: turn("Tidy the session code and check the docs.", [
+      {
+        type: "tool",
+        title: "Read /work/app/src/server/session.ts",
+        kind: "read",
+        input: { file_path: "/work/app/src/server/session.ts", offset: 40, limit: 30 },
+        output:
+          '40  export function setSession(res: Response, id: string) {\n41    res.cookie("sid", id, { httpOnly: true });\n42  }',
+        ms: 250,
+      },
+      {
+        type: "tool",
+        title: "Search for `res.cookie`",
+        kind: "search",
+        input: {
+          pattern: "res\\.cookie",
+          path: "/work/app/src",
+          glob: "*.ts",
+          output_mode: "content",
+          "-n": true,
+        },
+        output: 'src/server/session.ts:41:    res.cookie("sid", id, { httpOnly: true });',
+        ms: 300,
+      },
+      {
+        type: "tool",
+        title: "Find **/*.test.ts",
+        kind: "search",
+        input: { pattern: "**/*.test.ts" },
+        output: "src/server/session.test.ts\nsrc/server/login.test.ts",
+        ms: 200,
+      },
+      {
+        type: "tool",
+        title: "Edit /work/app/src/server/session.ts",
+        kind: "edit",
+        input: {
+          file_path: "/work/app/src/server/session.ts",
+          old_string: '  res.cookie("sid", id, { httpOnly: true });',
+          new_string: '  res.cookie("sid", id, { httpOnly: true, sameSite: "lax" });',
+        },
+        ms: 300,
+      },
+      {
+        type: "tool",
+        title: "Edit /work/app/src/config.ts",
+        kind: "edit",
+        input: {
+          file_path: "/work/app/src/config.ts",
+          edits: [
+            { old_string: "SESSION_TTL = 3600", new_string: "SESSION_TTL = 7200" },
+            { old_string: "SECURE = false", new_string: "SECURE = true" },
+          ],
+        },
+        ms: 300,
+      },
+      {
+        type: "tool",
+        title: "Write /work/app/src/server/cookies.ts",
+        kind: "edit",
+        input: {
+          file_path: "/work/app/src/server/cookies.ts",
+          content: 'export const SESSION_COOKIE = "sid";\nexport const SAME_SITE = "lax";\n',
+        },
+        ms: 300,
+      },
+      {
+        type: "tool",
+        title: "Fetch https://expressjs.com/en/api.html",
+        kind: "fetch",
+        input: { url: "https://expressjs.com/en/api.html", prompt: "What does res.cookie take?" },
+        output: "res.cookie(name, value [, options]) sets cookie name to value.",
+        ms: 400,
+      },
+      {
+        type: "tool",
+        title: "Check the other cookies",
+        kind: "think",
+        input: {
+          description: "Check the other cookies",
+          subagent_type: "general-purpose",
+          prompt: "List every cookie the server sets and whether it has sameSite.",
+        },
+        output: "Only `sid` is set, now with sameSite.",
+        ms: 400,
+      },
+      {
+        type: "tool",
+        title: "Move the old helper",
+        kind: "move",
+        input: {
+          source: "/work/app/src/util/cookie.ts",
+          destination: "/work/app/src/server/cookie-old.ts",
+        },
+        ms: 200,
+      },
+      {
+        type: "tool",
+        title: "mcp__github__create_issue",
+        kind: "other",
+        input: { owner: "acme", repo: "app", title: "Session cookie lacks sameSite", draft: false },
+        output: '{"number":42,"url":"https://github.com/acme/app/issues/42"}',
+        ms: 300,
+      },
+      {
+        type: "say",
+        text: "The session cookie is now `sameSite: lax`, and an issue tracks the rest.",
+      },
+    ]),
+  },
 ];
 
 /** One reply with raw HTML, a remote image, math and a diagram, to compare Markdown policies. */

@@ -82,10 +82,26 @@ message unless the host loosens the policy.
 `toolRenderer` is shown each call — its ACP kind, title, status, content,
 locations, raw input and output, and their text — and returns how its input
 and output are drawn: `plain`, `code` in a language, `json`, `markdown`
-(under the policy, with options over it), `diff`, or an `element` the host
-built. What it leaves out is drawn the default way: a command as shell,
-other input as JSON, output as JSON when it parses and plain otherwise,
-never as Markdown.
+(under the policy, with options over it), `diff`, labelled `fields`, a
+`group` of these, `none`, or an `element` the host built. A rendering that
+takes text may bring its own in place of the part's.
+
+The Chat's own presentation is `defaultToolRenderer`, a renderer like any
+host's, built from per-kind renderers (`toolRenderers`) that a host can
+compose with its own through `composeToolRenderers`. What a host's renderer
+leaves out is drawn as `defaultToolRenderer` draws it, and the Chat with no
+renderer set draws exactly as with `defaultToolRenderer` set. By default a
+call is drawn by its kind and what its input carries:
+
+- a command as shell, whatever the kind;
+- an edit or a write as its file and its change, a diff; when the agent sent
+  the change as ACP diff content, that diff alone, with no input of its own;
+- a read, a search, a fetch, a move or a delete as their paths, line ranges,
+  patterns, options and URLs in labelled rows;
+- thinking and plans as their text;
+- any other input as labelled rows when it is flat and JSON when it is not;
+- output as JSON when it parses as an object or a list and plain otherwise,
+  never as Markdown.
 
 ## What the user can rely on
 

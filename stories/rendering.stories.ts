@@ -1,6 +1,12 @@
-import { SAFE_MARKDOWN, type ToolRenderer } from "@adroit-app/chat-ui";
-import { MARKDOWN_SAMPLE, TOOL_SAMPLE } from "@adroit-app/fake-agent";
+import {
+  type AdroitChat,
+  defaultToolRenderer,
+  SAFE_MARKDOWN,
+  type ToolRenderer,
+} from "@adroit-app/chat-ui";
+import { MARKDOWN_SAMPLE, SCENARIOS, type Scenario, TOOL_SAMPLE } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import { type ChatArgs, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -38,11 +44,34 @@ export const Loosened: Story = {
   render: (args, { globals }) => frame(mount(MARKDOWN_SAMPLE, args, theme(globals))),
 };
 
-/** Tool calls drawn the default way: input as JSON, output plain or JSON. */
+/** Tool calls drawn the default way: input by its kind, output plain or JSON. */
 export const ToolsByDefault: Story = {
   name: "Tools: default",
   args: { openTools: true },
   render: (args, { globals }) => frame(mount(TOOL_SAMPLE, args, theme(globals))),
+};
+
+/** No renderer set, and `defaultToolRenderer` set: the two draw the same. */
+export const DefaultRendererSet: Story = {
+  name: "Tools: no renderer and the default renderer",
+  args: { openTools: true },
+  render: (args, { globals }) => {
+    const kinds = SCENARIOS.find((s) => s.id === "tool-kinds") as Scenario;
+    return frame(
+      mount(kinds, args, theme(globals)),
+      mount(kinds, args, theme(globals), defaultToolRenderer),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const [unset, set] = [...canvasElement.querySelectorAll("adroit-chat")] as AdroitChat[];
+    const transcript = (chat: AdroitChat | undefined) =>
+      chat?.shadowRoot?.querySelector(".parts-inner")?.innerHTML ?? "";
+    await waitFor(() => expect(unset?.working).toBe(false));
+    await waitFor(() => expect(set?.working).toBe(false));
+    await Promise.all([unset?.updateComplete, set?.updateComplete]);
+    expect(transcript(unset)).toContain('class="fields"');
+    expect(transcript(set)).toBe(transcript(unset));
+  },
 };
 
 /** A bar chart a host might draw a tool's numbers with. */
