@@ -1,0 +1,13 @@
+{
+  "name": "@adroit-app/fake-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@adroit-app/chat-core": "workspace:*",
+    "@agentclientprotocol/sdk": "^2.12.1"
+  }
+}

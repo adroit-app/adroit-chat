@@ -1,0 +1,12 @@
+{
+  "name": "@adroit-app/chat-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.12.1"
+  }
+}
