@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the answer command without any pre-configured scope."
         },
         {
+          "description": "Enables the authenticate command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-authenticate",
+          "markdownDescription": "Enables the authenticate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the authenticate command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-authenticate",
+          "markdownDescription": "Denies the authenticate command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cancel command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cancel",
@@ -367,10 +379,22 @@
           "markdownDescription": "Denies the session command without any pre-configured scope."
         },
         {
-          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt and answering the agent.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`",
+          "description": "Enables the sign_in_terminal command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sign-in-terminal",
+          "markdownDescription": "Enables the sign_in_terminal command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sign_in_terminal command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sign-in-terminal",
+          "markdownDescription": "Denies the sign_in_terminal command without any pre-configured scope."
+        },
+        {
+          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent and signing in.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt and answering the agent.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`"
+          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent and signing in.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`"
         }
       ]
     }

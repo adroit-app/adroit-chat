@@ -10,6 +10,8 @@ const COMMANDS: &[&str] = &[
     "cancel",
     "queue_remove",
     "answer",
+    "authenticate",
+    "sign_in_terminal",
 ];
 
 fn main() {

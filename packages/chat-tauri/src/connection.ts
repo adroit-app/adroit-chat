@@ -1,4 +1,4 @@
-import type { HeldPrompt, V1, V1Client, V1Connection } from "@adroit-app/chat-core";
+import type { HeldPrompt, SignInMethod, V1, V1Client, V1Connection } from "@adroit-app/chat-core";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 /** The session the Rust side opened, as its `session` command gives it. */
@@ -13,6 +13,10 @@ export interface SessionInfo {
   settings?: Record<string, unknown> | null;
   /** How the host names the agent, for the window's title. */
   label?: string;
+  /** The session could not open until the user signs in; `sessionId` is empty until then. */
+  signInRequired?: boolean;
+  /** The ways to sign in the agent offers (ACP's `authMethods`). */
+  authMethods?: SignInMethod[];
 }
 
 /** A message from the Rust side, as `adroit_chat::bridge::ToUi` writes it. */
@@ -49,8 +53,12 @@ export function pluginTransport(): Transport {
  */
 export async function tauriConnection(
   transport: Transport = pluginTransport(),
+  options: {
+    /** A session opened by signing in, with its own connection for the page to show. */
+    onReopen?: (connection: V1Connection, info: SessionInfo) => void;
+  } = {},
 ): Promise<{ connection: V1Connection; info: SessionInfo }> {
-  const info = await transport.invoke<SessionInfo>("session");
+  let info = await transport.invoke<SessionInfo>("session");
   let client: V1Client | null = null;
   let listening = false;
   const answer = (id: number, response: unknown) =>
@@ -92,8 +100,18 @@ export async function tauriConnection(
     }
   };
 
-  const connection: V1Connection = {
-    sessionId: info.sessionId,
+  const build = (opened: SessionInfo): V1Connection => ({
+    sessionId: opened.sessionId,
+    ...(opened.signInRequired ? { signInRequired: true } : {}),
+    auth: {
+      methods: opened.authMethods ?? [],
+      async authenticate(methodId) {
+        const next = await transport.invoke<SessionInfo>("authenticate", { methodId });
+        if (next.sessionId === info.sessionId) return;
+        info = next;
+        options.onReopen?.(build(next), next);
+      },
+    },
     prompt: ({ prompt, _meta }) =>
       transport.invoke<V1.PromptResponse>("prompt", { prompt, meta: _meta ?? null }),
     cancel: () => transport.invoke<void>("cancel"),
@@ -107,13 +125,20 @@ export async function tauriConnection(
         if (client === next) client = null;
       };
     },
-    ...(info.extensions
+    ...(opened.extensions
       ? {
           queue: {
             remove: (promptId: string) => transport.invoke<boolean>("queue_remove", { promptId }),
           },
         }
       : {}),
-  };
-  return { connection, info };
+  });
+  return { connection: build(info), info };
+}
+
+/** A host's `terminalSignIn` for the Chat: the Rust side runs the method in a terminal. */
+export function terminalSignIn(
+  transport: Transport = pluginTransport(),
+): (method: SignInMethod) => Promise<string | null> {
+  return (method) => transport.invoke<string | null>("sign_in_terminal", { methodId: method.id });
 }

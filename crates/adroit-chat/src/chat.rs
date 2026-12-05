@@ -91,6 +91,8 @@ pub struct Chat {
     commands: mpsc::UnboundedSender<Command>,
     shared: Arc<Shared>,
     info: watch::Receiver<Option<Result<SessionInfo, UiError>>>,
+    /// The program a terminal sign-in method runs, with the method's arguments.
+    terminal_program: Option<PathBuf>,
 }
 
 impl Chat {
@@ -144,7 +146,24 @@ impl Chat {
             commands,
             shared,
             info,
+            terminal_program: None,
         })
+    }
+
+    /// The agent's program, which its terminal sign-in methods run with their
+    /// arguments.
+    pub fn with_terminal_program(mut self, program: PathBuf) -> Self {
+        self.terminal_program = Some(program);
+        self
+    }
+
+    /// The command line a terminal sign-in method `method_id` runs; none for
+    /// another method, or before the agent has said its methods.
+    pub fn terminal_command(&self, method_id: &str) -> Option<String> {
+        let info = self.info.borrow().clone()?.ok()?;
+        let args = crate::bridge::terminal_args(&info.auth_methods, method_id)?;
+        let program = self.terminal_program.as_ref()?;
+        Some(crate::terminal::command_line(program, &args))
     }
 
     /// The session, once it is open; the error when it could not be.

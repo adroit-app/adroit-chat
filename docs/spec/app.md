@@ -21,6 +21,17 @@ adroit-chat --acp -- <agent that speaks ACP>…
 Started with no agent, as from Finder, it opens a window that says how to
 start it, and prints the same.
 
+## Signing in
+
+When Claude Code is not signed in, the window opens with the Chat asking
+for a sign-in instead of a session: with a Claude subscription or an
+Anthropic Console account. Either opens a terminal window that runs
+Claude Code's own login (`claude auth login`); on a platform where no
+terminal can be opened, the Chat shows the command to run instead. Once
+the login is done, Continue opens the session. A session whose sign-in
+ends between turns asks the same way, and offers the failed prompt again
+after.
+
 ## Settings
 
 The user's settings are a JSON object in `settings.json`, in the app's
@@ -56,9 +67,11 @@ The `adroit-chat` crate is a Tauri plugin. A host starts an agent with
 `AgentSpec::start`, registers `adroit_chat::plugin::init` with the session,
 grants its window `adroit-chat:default`, and opens `plugin::page_url()` in a
 webview. A program that runs Claude Code this way calls
-`adroit_chat::serve_permission_tool` first thing in `main`, since Claude
-Code starts the program again to ask its permissions.
+`adroit_chat::run_claude_login` and `adroit_chat::serve_permission_tool`
+first thing in `main`, since Claude Code's sign-in and its permission asks
+start the program again.
 
 A page of the host's own builds its connection with
 `@adroit-app/chat-tauri`'s `tauriConnection()` and hands it to the Chat
-through `fromV1`.
+through `fromV1`. Its `terminalSignIn` runs terminal sign-in methods through the
+plugin.

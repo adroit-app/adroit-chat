@@ -11,6 +11,10 @@ use crate::chat::Chat;
 /// Code's permission prompt tool; see [`serve_permission_tool`].
 pub const PERMISSION_TOOL: &str = "--acp-permission-tool";
 
+/// The argument after which this program runs Claude Code's own login, as
+/// the terminal sign-in methods it offers start it; see [`run_claude_login`].
+pub const CLAUDE_LOGIN: &str = "--acp-claude-login";
+
 /// An agent the Chat can run.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AgentSpec {
@@ -49,14 +53,34 @@ impl AgentSpec {
                 let mut config = ClaudeConfig::new(permission_helper);
                 config.model = model;
                 config.resume = resume;
-                Chat::start(claude::adapter(config), cwd, true)
+                config.login_methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
+                let program = std::env::current_exe()?;
+                Ok(Chat::start(claude::adapter(config), cwd, true)?.with_terminal_program(program))
             }
             Self::Acp { program, args } => {
                 // A wrapped agent is passed through as it is, without the queue.
-                Chat::start(acp_adapter::wrap::wrap(program, args), cwd, false)
+                let path = std::path::PathBuf::from(&program);
+                Ok(
+                    Chat::start(acp_adapter::wrap::wrap(program, args), cwd, false)?
+                        .with_terminal_program(path),
+                )
             }
         }
     }
+}
+
+/// When `args` (the program's own, its name first) start it as a terminal
+/// sign-in method for Claude Code, runs `claude auth login` in this terminal
+/// and returns its exit code. A program embedding the Chat calls this first
+/// thing in `main`, beside [`serve_permission_tool`].
+pub fn run_claude_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
+    if args.get(1).and_then(|a| a.to_str()) != Some(CLAUDE_LOGIN) {
+        return Ok(None);
+    }
+    let console = args.iter().any(|a| a == "--console");
+    let (program, login) = claude::auth::login_command(std::path::Path::new("claude"), console);
+    let status = std::process::Command::new(program).args(login).status()?;
+    Ok(Some(status.code().unwrap_or(1)))
 }
 
 /// This program run as Claude Code's permission prompt tool: itself with
@@ -103,6 +127,19 @@ mod tests {
             args: vec!["--acp".into()],
         };
         assert_eq!(spec.label(), "gemini");
+    }
+
+    #[test]
+    fn a_program_started_otherwise_runs_no_login() {
+        let args: Vec<OsString> = vec!["adroit-chat".into(), "claude".into()];
+        assert_eq!(run_claude_login(&args).unwrap(), None);
+    }
+
+    #[test]
+    fn claude_s_login_methods_start_this_program_with_the_login_marker() {
+        let methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
+        let json = serde_json::to_value(&methods).unwrap();
+        assert_eq!(json[0]["args"][0], CLAUDE_LOGIN);
     }
 
     #[test]

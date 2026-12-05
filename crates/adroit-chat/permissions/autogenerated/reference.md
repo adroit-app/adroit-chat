@@ -1,6 +1,6 @@
 ## Default Permission
 
-Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt and answering the agent.
+Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent and signing in.
 
 #### This default permission set includes the following:
 
@@ -10,6 +10,8 @@ Everything the Chat's page calls: the session, its messages, prompts, cancelling
 - `allow-cancel`
 - `allow-queue-remove`
 - `allow-answer`
+- `allow-authenticate`
+- `allow-sign-in-terminal`
 
 ## Permission Table
 
@@ -42,6 +44,32 @@ Enables the answer command without any pre-configured scope.
 <td>
 
 Denies the answer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-authenticate`
+
+</td>
+<td>
+
+Enables the authenticate command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-authenticate`
+
+</td>
+<td>
+
+Denies the authenticate command without any pre-configured scope.
 
 </td>
 </tr>
@@ -172,6 +200,32 @@ Enables the session command without any pre-configured scope.
 <td>
 
 Denies the session command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-sign-in-terminal`
+
+</td>
+<td>
+
+Enables the sign_in_terminal command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-sign-in-terminal`
+
+</td>
+<td>
+
+Denies the sign_in_terminal command without any pre-configured scope.
 
 </td>
 </tr>

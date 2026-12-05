@@ -1,6 +1,12 @@
 import type { HeldPrompt, V1, V1Client } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
-import { type SessionInfo, type ToUi, type Transport, tauriConnection } from "./connection.ts";
+import {
+  type SessionInfo,
+  type ToUi,
+  type Transport,
+  tauriConnection,
+  terminalSignIn,
+} from "./connection.ts";
 
 const INFO: SessionInfo = {
   sessionId: "s1",
@@ -148,5 +154,63 @@ describe("tauriConnection", () => {
     stop();
     host.send({ type: "queueChanged", sessionId: "s1", prompts: [] });
     expect(c.seen).toEqual([]);
+  });
+});
+
+describe("signing in", () => {
+  const METHODS = [
+    { id: "claude-login", name: "Claude subscription", type: "terminal", args: ["--login"] },
+  ];
+
+  test("a session that could not open asks for sign-in with the agent's methods", async () => {
+    const host = new Host();
+    host.replies.set("session", {
+      ...INFO,
+      sessionId: "",
+      signInRequired: true,
+      authMethods: METHODS,
+    });
+    const { connection } = await tauriConnection(host);
+    expect(connection.signInRequired).toBe(true);
+    expect(connection.auth?.methods).toEqual(METHODS);
+  });
+
+  test("signing in opens the session, and the page is given its connection", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
+    host.replies.set("authenticate", { ...INFO, sessionId: "s2", signInRequired: false });
+    const reopened: string[] = [];
+    const { connection } = await tauriConnection(host, {
+      onReopen: (next) => reopened.push(next.sessionId),
+    });
+    await connection.auth?.authenticate("claude-login");
+    expect(host.calls).toContainEqual({
+      command: "authenticate",
+      args: { methodId: "claude-login" },
+    });
+    expect(reopened).toEqual(["s2"]);
+  });
+
+  test("signing in again on an open session keeps its connection", async () => {
+    const host = new Host();
+    host.replies.set("authenticate", INFO);
+    const reopened: string[] = [];
+    const { connection } = await tauriConnection(host, {
+      onReopen: (next) => reopened.push(next.sessionId),
+    });
+    await connection.auth?.authenticate("claude-login");
+    expect(reopened).toEqual([]);
+  });
+
+  test("a terminal sign-in is run by the host, which says what to run when it could not", async () => {
+    const host = new Host();
+    host.replies.set("sign_in_terminal", "'adroit-chat' '--login'");
+    expect(await terminalSignIn(host)({ id: "claude-login", name: "Claude" })).toBe(
+      "'adroit-chat' '--login'",
+    );
+    expect(host.calls).toContainEqual({
+      command: "sign_in_terminal",
+      args: { methodId: "claude-login" },
+    });
   });
 });

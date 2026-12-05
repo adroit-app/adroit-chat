@@ -99,7 +99,9 @@ where
             prompt,
             cancel,
             queue_remove,
-            answer
+            answer,
+            authenticate,
+            sign_in_terminal
         ])
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
         .setup(move |app, _api| {
@@ -114,13 +116,47 @@ where
 #[tauri::command]
 async fn session(hosted: State<'_, Hosted>) -> Result<Value, UiError> {
     let info = hosted.chat.info().await?;
-    let mut value = serde_json::to_value(info).map_err(|e| UiError::invalid(e.to_string()))?;
-    if let (Some(value), Some(page)) = (value.as_object_mut(), hosted.page.as_object()) {
+    Ok(with_page(info, &hosted.page))
+}
+
+fn with_page(info: crate::chat::SessionInfo, page: &Value) -> Value {
+    let mut value = serde_json::to_value(info).unwrap_or(Value::Null);
+    if let (Some(value), Some(page)) = (value.as_object_mut(), page.as_object()) {
         for (key, field) in page {
             value.entry(key.clone()).or_insert_with(|| field.clone());
         }
     }
-    Ok(value)
+    value
+}
+
+/// Signs in with `method_id` and resolves with the session, opened if it
+/// was waiting for the sign-in.
+#[tauri::command]
+async fn authenticate(hosted: State<'_, Hosted>, method_id: String) -> Result<Value, UiError> {
+    let info = hosted.chat.authenticate(method_id).await?;
+    Ok(with_page(info, &hosted.page))
+}
+
+/// Runs terminal sign-in method `method_id` in a terminal window; resolves
+/// with the command for the user to run when no terminal could be opened.
+#[tauri::command]
+async fn sign_in_terminal(
+    hosted: State<'_, Hosted>,
+    method_id: String,
+) -> Result<Option<String>, UiError> {
+    let line = hosted
+        .chat
+        .terminal_command(&method_id)
+        .ok_or_else(|| UiError::invalid(format!("no terminal sign-in method {method_id}")))?;
+    let cwd = hosted.chat.info().await?.cwd;
+    match crate::terminal::open(&line, &cwd) {
+        Ok(true) => Ok(None),
+        Ok(false) => Ok(Some(line)),
+        Err(error) => {
+            tracing::warn!(%error, "could not open a terminal");
+            Ok(Some(line))
+        }
+    }
 }
 
 /// Starts the messages for the page on `on_message`, the held ones first.

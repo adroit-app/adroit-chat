@@ -11,6 +11,7 @@ pub mod agent;
 pub mod bridge;
 pub mod chat;
 pub mod plugin;
+pub mod terminal;
 
-pub use agent::{AgentSpec, permission_helper, serve_permission_tool};
+pub use agent::{AgentSpec, permission_helper, run_claude_login, serve_permission_tool};
 pub use chat::{Chat, SessionInfo};

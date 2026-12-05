@@ -12,6 +12,15 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
+    // A terminal sign-in method starts this program again to run Claude Code's login.
+    match adroit_chat::run_claude_login(&args) {
+        Ok(Some(code)) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("adroit-chat: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
     // Claude Code starts this program again as its permission prompt tool.
     match adroit_chat::serve_permission_tool(&args) {
         Ok(true) => return ExitCode::SUCCESS,
