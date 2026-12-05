@@ -6,6 +6,9 @@ import {
   type CompactionEntry,
   type ContentBlock,
   type ElicitationPropertySchema,
+  type AvailableCommand,
+  type InputState,
+  type SendOptions,
   type Entry,
   type MessageEntry,
   type NoticeEntry,
@@ -21,12 +24,15 @@ import {
   attachmentsOf,
   contextShare,
   firstLine,
+  inputStateOf,
   isLong,
   isQuiet,
   isWorking,
   lastTurn,
   layOut,
   money,
+  promptOf,
+  sameInputState,
   textOf,
   toolDiffs,
   toolLine,
@@ -103,6 +109,7 @@ export class AdroitChat extends LitElement {
   #whole = new Set<string>();
   #cards = new Set<string>();
   #command = 0;
+  #inputState: InputState = inputStateOf(null, {});
   #dark = matchMedia("(prefers-color-scheme: dark)");
 
   constructor() {
@@ -123,9 +130,45 @@ export class AdroitChat extends LitElement {
     return this.#controller;
   }
 
-  /** Sends `text` as a prompt, as the composer does. */
-  send(text: string): void {
-    if (text.trim()) this.#controller?.send(text);
+  /**
+   * Sends `text`, with any images, as a prompt, as the composer does.
+   * Delivered with `steer`, it stops the work running and runs first when
+   * `canSteer`; otherwise the agent takes it in when it can.
+   */
+  send(text: string, options: SendOptions = {}): void {
+    const sent = promptOf(text, options, this.#inputState);
+    if (sent) this.#controller?.send(sent.prompt, { steer: sent.steer });
+  }
+
+  /** Stops the work running, as Escape does in the Chat. */
+  stop(): void {
+    if (this.#inputState.working) this.#controller?.cancel();
+  }
+
+  /** The agent is working in the foreground, or waiting on the user. */
+  get working(): boolean {
+    return this.#inputState.working;
+  }
+
+  /** A prompt sent now with `delivery: "steer"` stops the work running and runs first. */
+  get canSteer(): boolean {
+    return this.#inputState.canSteer;
+  }
+
+  /** The slash commands the agent offers. */
+  get commands(): AvailableCommand[] {
+    return this.#inputState.commands;
+  }
+
+  /** Moves focus to the input: the element in the `composer` slot, or the Chat's own. */
+  focusInput(): void {
+    const slotted = this.querySelector<HTMLElement>(':scope > [slot="composer"]');
+    (slotted ?? this.renderRoot.querySelector<HTMLElement>("textarea"))?.focus();
+  }
+
+  /** Moves focus to the transcript, where the keys scroll it and answer asks. */
+  focusTranscript(): void {
+    this.renderRoot.querySelector<HTMLElement>(".parts")?.focus();
   }
 
   /** Scrolls the transcript to its start, as a reader going back up does. */
@@ -159,9 +202,11 @@ export class AdroitChat extends LitElement {
       this.#controller?.dispose();
       this.#controller = this.connection ? new ChatController(this.connection) : null;
       this._state = this.#controller?.state ?? null;
+      this.#inputChanged();
       this.#unsubscribe =
         this.#controller?.subscribe((state) => {
           this._state = state;
+          this.#inputChanged();
         }) ?? null;
     }
   }
@@ -175,6 +220,20 @@ export class AdroitChat extends LitElement {
   }
 
   #retheme = (): void => this.requestUpdate();
+
+  /** Tells the host, by `input-state-change`, when what an input needs has changed. */
+  #inputChanged(): void {
+    const next = inputStateOf(this._state, this.#controller?.abilities ?? {});
+    if (sameInputState(next, this.#inputState)) return;
+    this.#inputState = next;
+    this.dispatchEvent(
+      new CustomEvent<InputState>("input-state-change", {
+        detail: next,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
 
   get #themeName(): "light" | "dark" {
     return this.theme ?? (this.#dark.matches ? "dark" : "light");
@@ -197,7 +256,7 @@ export class AdroitChat extends LitElement {
     return html`<div class="chat">
       ${this.#head(state)}
       <div class="parts-wrap">
-        <div class="parts">
+        <div class="parts" tabindex="-1">
           <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
           ${!state || state.entries.length === 0 ? this.#empty(state) : nothing}
         </div>
@@ -205,7 +264,8 @@ export class AdroitChat extends LitElement {
           ${icon("arrowBarToDown", 14)} New output
         </button>
       </div>
-      ${state ? this.#foot(state) : nothing} ${this.#composer(state)}
+      ${state ? this.#foot(state) : nothing}
+      <slot name="composer">${this.#composer(state)}</slot>
     </div>`;
   }
 
@@ -904,11 +964,7 @@ export class AdroitChat extends LitElement {
   #submit(steer = false): void {
     const text = this._draft;
     if (!text.trim()) return;
-    if (steer && this._state && isWorking(this._state) && this.#controller?.abilities.steer) {
-      this.#controller.send(text, { steer: true });
-    } else {
-      this.send(text);
-    }
+    this.send(text, { delivery: steer ? "steer" : "after" });
     this._draft = "";
     const area = this.renderRoot.querySelector("textarea");
     if (area) area.style.height = "auto";
@@ -917,7 +973,7 @@ export class AdroitChat extends LitElement {
 
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
-    if (!state || e.isComposing) return;
+    if (!state || e.isComposing || this.#fromSlot(e)) return;
     if (e.key === "Escape" && isWorking(state)) {
       this.#controller?.cancel();
       return;
@@ -934,6 +990,16 @@ export class AdroitChat extends LitElement {
     const option = ask.ask.request.options[n - 1];
     if (option) this.#controller?.answerPermission(ask.id, option.optionId);
   };
+
+  /** The key comes from the host's input in the `composer` slot, which owns its keys. */
+  #fromSlot(e: KeyboardEvent): boolean {
+    return e
+      .composedPath()
+      .some(
+        (node) =>
+          node instanceof Element && node.slot === "composer" && node.parentElement === this,
+      );
+  }
 
   #toggle(set: Set<string>, id: string): void {
     if (!set.delete(id)) set.add(id);

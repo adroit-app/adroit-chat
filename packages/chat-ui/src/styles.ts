@@ -222,6 +222,14 @@ export const chatStyles = css`
     font-size: 13px;
     line-height: 1.55;
   }
+  /* A host's own input takes the composer's place, below the queue and the plan. */
+  ::slotted([slot="composer"]) {
+    flex: none;
+  }
+  /* Focused to take the keys, as focusTranscript() does; the view shows no ring. */
+  .parts:focus {
+    outline: none;
+  }
 
   /* The session's name and how its last turn went. */
   .head {

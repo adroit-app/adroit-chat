@@ -1,0 +1,100 @@
+import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import type { AdroitChat } from "@adroit-app/chat-ui";
+import type { InputState } from "@adroit-app/chat-core";
+import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, waitFor } from "storybook/test";
+import { type ChatArgs, frame, mount } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Host input",
+  args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+function scenario(id: string): Scenario {
+  const found = SCENARIOS.find((s) => s.id === id);
+  if (!found) throw new Error(`no scenario ${id}`);
+  return found;
+}
+
+/**
+ * The input a host puts in the composer's place: here a contenteditable line,
+ * as an embedded editor would be. Enter sends, Ctrl/⌘+Enter sends now.
+ */
+function hostInput(chat: AdroitChat): HTMLElement {
+  const input = document.createElement("div");
+  input.slot = "composer";
+  input.contentEditable = "true";
+  input.setAttribute("role", "textbox");
+  input.setAttribute("aria-label", "Host input");
+  input.style.cssText =
+    "margin:8px 16px 14px;padding:10px 12px;border:1px dashed #7a8aa0;border-radius:6px;font:13px/1.5 monospace;min-height:20px;outline:none";
+  const show = (state: InputState) => {
+    input.dataset.working = String(state.working);
+    input.dataset.canSteer = String(state.canSteer);
+    input.title = state.working ? "Working: Enter sends after, Ctrl+Enter now" : "Enter sends";
+  };
+  chat.addEventListener("input-state-change", (e) => show((e as CustomEvent<InputState>).detail));
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    e.preventDefault();
+    chat.send(input.textContent ?? "", {
+      delivery: e.metaKey || e.ctrlKey ? "steer" : "after",
+    });
+    input.textContent = "";
+  });
+  return input;
+}
+
+function withHostInput(id: string, args: ChatArgs, theme: "light" | "dark"): AdroitChat {
+  const chat = mount(scenario(id), args, theme);
+  chat.append(hostInput(chat));
+  return chat;
+}
+
+/** The Chat's own composer gives way to the host's input; the queue and asks stay. */
+export const HostInput: Story = {
+  name: "Host input",
+  render: (args, { globals }) =>
+    frame(withHostInput("queued", args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const input = chat.querySelector<HTMLElement>('[slot="composer"]') as HTMLElement;
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".queued")).not.toBeNull());
+    // The Chat's own composer stays as the slot's fallback, drawn nowhere.
+    expect(chat.shadowRoot?.querySelector("textarea")?.getClientRects().length ?? 0).toBe(0);
+    const queue = chat.shadowRoot?.querySelector(".foot") as HTMLElement;
+    expect(input.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      queue.getBoundingClientRect().bottom,
+    );
+  },
+};
+
+/** Focus moves between the host's input and the transcript; the input's keys stay its own. */
+export const HostInputKeys: Story = {
+  name: "Host input keys",
+  render: (args, { globals }) =>
+    frame(withHostInput("permission", args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const input = chat.querySelector<HTMLElement>('[slot="composer"]') as HTMLElement;
+    const open = () => chat.shadowRoot?.querySelector(".ask.open");
+    await waitFor(() => expect(open()).not.toBeNull());
+    expect(chat.working).toBe(true);
+
+    chat.focusInput();
+    expect(document.activeElement).toBe(input);
+    await userEvent.keyboard("1");
+    await userEvent.keyboard("{Escape}");
+    expect(open()).not.toBeNull();
+    expect(chat.working).toBe(true);
+
+    chat.focusTranscript();
+    expect(chat.shadowRoot?.activeElement?.classList.contains("parts")).toBe(true);
+    await userEvent.keyboard("1");
+    await waitFor(() => expect(open()).toBeNull());
+  },
+};

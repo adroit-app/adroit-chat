@@ -16,7 +16,10 @@ the element, gives it a connection, and may set how it renders.
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
 | `openTools` | `open-tools` | Tool calls start opened, folds included |
 
-`send(text)` sends a prompt as the composer does.
+`send(text, { delivery, images })` sends a prompt, with any images, as the
+composer does: `after` (the default) lets the agent take it in when it can,
+`steer` stops the work running and runs it first when the agent side can.
+`stop()` stops the work running, as Escape does.
 
 ```ts
 interface ChatConnection {
@@ -38,6 +41,26 @@ interface ChatClient {
 The types are those of `@agentclientprotocol/sdk/experimental/v2/unstable`.
 For v1, `V1Connection` takes the v1 SDK's types and, when the agent side is
 acp-adapter, its `queue.remove` and the `queueChanged` notification.
+
+## A host's own input
+
+An element the host puts in the `composer` slot takes the composer's place;
+the held prompts, the asks and the plan stay where they are. With the slot
+empty the Chat shows its own composer.
+
+What an input needs is readable on the element, and `input-state-change`
+is dispatched whenever any of it changes:
+
+| Property | What it is |
+| --- | --- |
+| `working` | The agent works in the foreground, or waits on the user |
+| `canSteer` | A prompt sent with `delivery: "steer"` would stop the work and run first |
+| `commands` | The slash commands the agent offers |
+
+Keys typed in the slotted element are its own: the Chat does not act on
+them, Escape and the numbers of a permission ask included.
+`focusInput()` and `focusTranscript()` move the focus between the input and
+the transcript.
 
 ## Rendering policy
 
