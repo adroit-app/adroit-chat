@@ -39,6 +39,7 @@ terminal. Keys it does not know are ignored.
 | Key | Value |
 | --- | --- |
 | `keymap` | The composer's keys: an object with any of `send`, `newline`, `steer` and `stop`, each a list of chords as `<adroit-chat>`'s `keymap` takes them |
+| `foldThinking` | `true` starts the agent's thinking folded to its header; it is open by default |
 
 ```json
 {

@@ -81,6 +81,7 @@ export class AdroitChat extends LitElement {
     imageBaseUrl: { attribute: "image-base-url" },
     openTools: { type: Boolean, attribute: "open-tools" },
     keymap: { attribute: false },
+    foldThinking: { type: Boolean, attribute: "fold-thinking" },
     _state: { state: true },
     _draft: { state: true },
     _askIndex: { state: true },
@@ -107,6 +108,8 @@ export class AdroitChat extends LitElement {
   declare openTools: boolean;
   /** The composer's keys, over the default (`defaultKeymap`): each action named takes its keys from here. */
   declare keymap: Partial<Keymap> | null;
+  /** Thinking starts folded to its header, each opening on a click. */
+  declare foldThinking: boolean;
   declare _state: ChatState | null;
   declare _draft: string;
   /** Which of the open asks is shown, when there are several. */
@@ -120,6 +123,8 @@ export class AdroitChat extends LitElement {
   #folds = new Set<string>();
   #tools = new Set<string>();
   #whole = new Set<string>();
+  /** Thinking the user folded or opened, against `foldThinking`. */
+  #thoughts = new Set<string>();
   #cards = new Set<string>();
   #command = 0;
   #inputState: InputState = inputStateOf(null, {});
@@ -137,6 +142,7 @@ export class AdroitChat extends LitElement {
     this.imageBaseUrl = null;
     this.openTools = false;
     this.keymap = null;
+    this.foldThinking = false;
     this._state = null;
     this._draft = "";
     this._askIndex = 0;
@@ -515,11 +521,22 @@ export class AdroitChat extends LitElement {
     }
     const long = isLong(text);
     const whole = this.#whole.has(entry.id);
-    return html`<div class="part thinking">
-      <span class="label">${icon("notes", 11)}<span class=${now ? "shimmer" : ""}>thinking</span></span>
-      <div class="clamped ${long && !whole ? "cut" : ""}">${this.#markdown(text)}</div>
+    const open = this.foldThinking === this.#thoughts.has(entry.id);
+    return html`<div class="part thinking ${open ? "open" : ""}">
+      <button
+        class="thinking-head"
+        aria-expanded=${open ? "true" : "false"}
+        title=${open ? "Fold this thinking" : "Show this thinking"}
+        @click=${() => this.#toggle(this.#thoughts, entry.id)}
+      >
+        <span class="chevron">${icon("chevronRight", 12)}</span>
+        ${icon("notes", 11)}<span class=${now ? "shimmer" : ""}>Thinking${
+          entry.thinkingTokens ? ` for ~${tokens(entry.thinkingTokens)} tokens` : ""
+        }</span>
+      </button>
+      ${open ? html`<div class="clamped ${long && !whole ? "cut" : ""}">${this.#markdown(text)}</div>` : nothing}
       ${
-        long
+        open && long
           ? html`<button class="read-more" tabindex="-1" @click=${() => this.#toggle(this.#whole, entry.id)}>
               ${whole ? "Show less" : "Read more"}
             </button>`

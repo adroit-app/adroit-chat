@@ -241,7 +241,7 @@ export const SCENARIOS: Scenario[] = [
       {
         type: "say",
         thought: true,
-        text: "The component re-mounts on every route change, so a cache there is lost each time. The store outlives it, and two other views read the same list. But the store is persisted to localStorage, so a stale list would survive a reload; it needs an expiry.\n\nHow often does the list change? The API says hourly at most. An expiry of a few minutes keeps it fresh enough without refetching on every visit.\n\nOne more thing: the admin view edits the list, so it has to invalidate the cache on save.",
+        text: "The component re-mounts on every route change, so a cache there is lost each time. The **store** outlives it, and two other views read the same list. But the store is persisted to `localStorage`, so a stale list would survive a reload; it needs an *expiry*.\n\nHow often does the list change? The API says hourly at most. An expiry of a few minutes keeps it fresh enough without refetching on every visit.\n\nOne more thing: the admin view edits the list, so it has to:\n\n- invalidate the cache on save\n- refetch once saved",
       },
       {
         type: "say",

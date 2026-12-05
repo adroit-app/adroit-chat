@@ -19,6 +19,8 @@ const dark = css`
   --text-2: #9b9ea2;
   --text-3: #858a8f;
   --text-4: #6a7078;
+  /* Thinking: near the quietest text, 3.7:1 on the ground. */
+  --thinking: #6e747c;
   --wait: #dbc074;
   --run: #719cd6;
   --done: #81b29a;
@@ -52,6 +54,8 @@ const light = css`
   --text-2: #707388;
   --text-3: #838699;
   --text-4: #9ea0af;
+  /* Thinking: near the quietest text, 2.9:1 on the ground. */
+  --thinking: #8f92a4;
   --wait: #df8e1d;
   --run: #1e66f5;
   --done: #40a02b;
@@ -138,6 +142,16 @@ export const documentTokens = css`
     --pele-surface: var(--panel);
     --pele-border: var(--text-3);
     --pele-accent: var(--run);
+  }
+  /* Thinking: every colour its document draws text in is the thinking colour. */
+  .chat .thinking .markdown-viewer[data-theme] {
+    --fgColor-default: var(--thinking);
+    --fgColor-muted: var(--thinking);
+    --fgColor-accent: var(--thinking);
+  }
+  .chat .thinking .markdown-viewer .markdown-body,
+  .chat .thinking .markdown-viewer .markdown-body * {
+    color: var(--thinking);
   }
   .chat .markdown-viewer {
     padding: 0;
@@ -474,18 +488,30 @@ export const chatStyles = css`
     border-left: 2px solid var(--line-strong);
     border-radius: 0;
   }
-  .thinking .label {
+  .thinking-head {
     display: flex;
     align-items: center;
     gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     font-size: 10.5px;
     color: var(--text-4);
+    cursor: pointer;
     user-select: none;
+  }
+  .thinking-head:hover {
+    color: var(--text-3);
+  }
+  .thinking-head .chevron {
+    transition: transform 0.12s;
+  }
+  .thinking.open .thinking-head .chevron {
+    transform: rotate(90deg);
   }
   .thinking .markdown-viewer .markdown-body {
     font-size: 12px;
     font-style: italic;
-    color: var(--text-3);
   }
 
   /* What runs long, cut to its first lines and faded out. */

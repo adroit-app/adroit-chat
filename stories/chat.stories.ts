@@ -1,6 +1,7 @@
-import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import { type ChatArgs, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -44,7 +45,30 @@ export const Reply = story("reply");
 export const ManyTools = story("many-tools");
 export const LongOutput = story("long-output", { openTools: true });
 export const Edits = story("edits", { openTools: true });
-export const Thinking = story("thinking");
+export const Thinking: Story = {
+  ...story("thinking"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot;
+    await waitFor(() => expect(root()?.querySelector(".thinking .markdown-body li")).toBeTruthy());
+    const colour = (el: Element | null | undefined) => (el ? getComputedStyle(el).color : "");
+    const thinking = getComputedStyle(root()?.querySelector(".chat") as Element)
+      .getPropertyValue("--thinking")
+      .trim();
+    const probe = document.createElement("span");
+    probe.style.color = thinking;
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).color;
+    probe.remove();
+    // Every part of the thinking is drawn in the thinking colour, unlike the reply.
+    for (const selector of ["p", "strong", "em", "code", "li"]) {
+      const el = root()?.querySelector(`.thinking .markdown-body ${selector}`);
+      expect(colour(el), selector).toBe(expected);
+    }
+    const reply = root()?.querySelector(".message.agent .markdown-body p, .agent .markdown-body p");
+    expect(colour(reply)).not.toBe(expected);
+  },
+};
 export const Plan = story("plan");
 export const Subagent = story("subagent");
 export const Permission = story("permission");
@@ -65,4 +89,26 @@ export const BothThemes: StoryObj<ChatArgs & { scenario: string }> = {
   argTypes: { scenario: { control: "select", options: SCENARIOS.map((s) => s.id) } },
   render: ({ scenario: id, ...args }) =>
     frame(mount(scenario(id), args, "light"), mount(scenario(id), args, "dark")),
+};
+
+/** Thinking started folded, as a host can choose; a click on its header opens it. */
+export const ThinkingFolded: Story = {
+  name: "Thinking, folded",
+  render: (args, { globals }) => {
+    const chat = mount(scenario("thinking"), args, globals.theme === "light" ? "light" : "dark");
+    chat.foldThinking = true;
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const head = () => chat.shadowRoot?.querySelector<HTMLButtonElement>(".thinking-head");
+    await waitFor(() => expect(head()).toBeTruthy());
+    expect(chat.shadowRoot?.querySelector(".thinking .clamped")).toBeNull();
+    head()?.click();
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".thinking .clamped")).not.toBeNull(),
+    );
+    head()?.click();
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".thinking .clamped")).toBeNull());
+  },
 };
