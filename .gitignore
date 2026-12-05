@@ -7,3 +7,4 @@ dist/
 test-results/
 playwright-report/
 target/
+/crates/adroit-chat-app/gen/

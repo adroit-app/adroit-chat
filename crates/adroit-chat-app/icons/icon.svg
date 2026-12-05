@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>adroit-chat</title>
+  <rect width="1024" height="1024" rx="224" fill="#1d2633"/>
+  <path d="M232 300a84 84 0 0 1 84-84h392a84 84 0 0 1 84 84v280a84 84 0 0 1-84 84H472L330 790V664h-14a84 84 0 0 1-84-84z" fill="#5b9cf5"/>
+  <circle cx="392" cy="440" r="40" fill="#1d2633"/>
+  <circle cx="512" cy="440" r="40" fill="#1d2633"/>
+  <circle cx="632" cy="440" r="40" fill="#1d2633"/>
+</svg>
