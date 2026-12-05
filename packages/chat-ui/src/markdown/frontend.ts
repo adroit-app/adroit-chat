@@ -90,6 +90,9 @@ function load(library: Library): Promise<void> {
  * diagrams, formulas, embeds and copy buttons — once the libraries the
  * policy allows have loaded.
  */
+/** The latest draw of each viewer, by count. */
+const drawing = new WeakMap<HTMLElement, number>();
+
 export async function draw(
   viewer: HTMLElement,
   libraries: readonly Library[],
@@ -103,9 +106,14 @@ export async function draw(
       code.dataset.highlighted = "yes";
     }
   }
+  const turn = (drawing.get(viewer) ?? 0) + 1;
+  drawing.set(viewer, turn);
   // A library that does not load leaves its blocks as written; the rest is still drawn.
   await Promise.allSettled(libraries.map(load));
-  if (!viewer.isConnected) return;
+  // Only the latest draw goes on: an earlier one, waiting on fewer libraries,
+  // would give a diagram its copy button first, and a block holding an icon
+  // counts as drawn.
+  if (!viewer.isConnected || drawing.get(viewer) !== turn) return;
   renderMath(viewer);
   highlightCodeBlocks(viewer);
   void renderDiagrams(viewer);
