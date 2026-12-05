@@ -91,6 +91,7 @@ export class AdroitChat extends LitElement {
     openTools: { type: Boolean, attribute: "open-tools" },
     keymap: { attribute: false },
     foldThinking: { type: Boolean, attribute: "fold-thinking" },
+    toolWrap: { attribute: "tool-wrap" },
     _state: { state: true },
     _draft: { state: true },
     _askIndex: { state: true },
@@ -123,6 +124,8 @@ export class AdroitChat extends LitElement {
   declare keymap: Partial<Keymap> | null;
   /** Thinking starts folded to its header, each opening on a click. */
   declare foldThinking: boolean;
+  /** How long lines in a tool call's box start: `wrap` (the default) or `scroll`; each section can switch. */
+  declare toolWrap: "wrap" | "scroll";
   declare _state: ChatState | null;
   declare _draft: string;
   /** Which of the open asks is shown, when there are several. */
@@ -157,6 +160,8 @@ export class AdroitChat extends LitElement {
   #follower: Follower | null = null;
   #tools = new Set<string>();
   #whole = new Set<string>();
+  /** Tool box sections the user switched against `toolWrap`, by call and section. */
+  #rewrapped = new Set<string>();
   /** Thinking the user folded or opened, against `foldThinking`. */
   #thoughts = new Set<string>();
   #cards = new Set<string>();
@@ -183,6 +188,7 @@ export class AdroitChat extends LitElement {
     this.openTools = false;
     this.keymap = null;
     this.foldThinking = false;
+    this.toolWrap = "wrap";
     this._state = null;
     this._draft = "";
     this._askIndex = 0;
@@ -639,21 +645,49 @@ export class AdroitChat extends LitElement {
       return t ? [t] : [];
     });
     return html`<div class="tool-box">
-      ${parts.input ? html`<div class="label">Input</div><div class="input">${this.#drawn(parts.input)}</div>` : nothing}
-      ${parts.output ? html`<div class="label">Output</div><div class="output">${this.#drawn(parts.output)}</div>` : nothing}
-      ${diffs.map(
-        (diff) => html`<div class="label">Changes</div>
-          ${diff.changes.map(
+      ${parts.input ? this.#section(tool.id, "input", "Input", this.#drawn(parts.input)) : nothing}
+      ${parts.output ? this.#section(tool.id, "output", "Output", this.#drawn(parts.output)) : nothing}
+      ${diffs.map((diff, n) =>
+        this.#section(
+          tool.id,
+          `diff-${n}`,
+          "Changes",
+          html`${diff.changes.map(
             (c) =>
               html`<div class="path">${c.operation} ${c.oldPath ? html`${c.oldPath} → ` : nothing}${c.path}</div>`,
           )}
           ${diff.patch ? this.#code("diff", diff.patch) : nothing}`,
+        ),
       )}
-      ${terminals.map(
-        (t) => html`<div class="label">Terminal${t.command ? html` · ${t.command}` : nothing}</div>
-          <pre class="terminal">${t.output}</pre>
-          ${t.exitStatus ? html`<div class="path">exit ${t.exitStatus.exitCode ?? t.exitStatus.signal}</div>` : nothing}`,
+      ${terminals.map((t, n) =>
+        this.#section(
+          tool.id,
+          `terminal-${n}`,
+          html`Terminal${t.command ? html` · ${t.command}` : nothing}`,
+          html`<pre class="terminal">${t.output}</pre>
+            ${t.exitStatus ? html`<div class="path">exit ${t.exitStatus.exitCode ?? t.exitStatus.signal}</div>` : nothing}`,
+        ),
       )}
+    </div>`;
+  }
+
+  /** One part of a tool's box: its label, a switch between wrapping and scrolling long lines, and what it holds. */
+  #section(id: string, name: string, label: unknown, body: unknown): TemplateResult {
+    const key = `${id}:${name}`;
+    const wrap = (this.toolWrap !== "scroll") !== this.#rewrapped.has(key);
+    return html`<div class="section ${name} ${wrap ? "wrap" : "scroll"}">
+      <div class="label">
+        <span>${label}</span>
+        <button
+          class="wrap-toggle"
+          aria-pressed=${wrap ? "false" : "true"}
+          title=${wrap ? "Don't wrap long lines: scroll them instead" : "Wrap long lines"}
+          @click=${() => this.#toggle(this.#rewrapped, key)}
+        >
+          ${icon(wrap ? "arrowsHorizontal" : "textWrap", 11)}${wrap ? "No wrap" : "Wrap"}
+        </button>
+      </div>
+      <div class="body">${body}</div>
     </div>`;
   }
 

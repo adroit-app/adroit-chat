@@ -19,6 +19,7 @@ async function main(): Promise<void> {
   const keymap = info.settings?.keymap;
   if (keymap && typeof keymap === "object") chat.keymap = keymap as Partial<Keymap>;
   if (info.settings?.foldThinking === true) chat.foldThinking = true;
+  if (info.settings?.toolWrap === "scroll") chat.toolWrap = "scroll";
   chat.connection = fromV1(connection);
   document.body.append(chat);
   await chat.updateComplete;

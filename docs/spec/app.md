@@ -51,6 +51,7 @@ terminal. Keys it does not know are ignored.
 | --- | --- |
 | `keymap` | The composer's keys: an object with any of `send`, `newline`, `steer` and `stop`, each a list of chords as `<adroit-chat>`'s `keymap` takes them |
 | `foldThinking` | `true` starts the agent's thinking folded to its header; it is open by default |
+| `toolWrap` | `"scroll"` starts long lines in tool boxes scrolling; they wrap by default |
 
 ```json
 {

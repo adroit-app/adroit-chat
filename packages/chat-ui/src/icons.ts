@@ -11,6 +11,8 @@ import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
 import code from "@tabler/icons/outline/code.svg?raw";
 import file from "@tabler/icons/outline/file.svg?raw";
 import folder from "@tabler/icons/outline/folder.svg?raw";
+import textWrap from "@tabler/icons/outline/text-wrap.svg?raw";
+import arrowsHorizontal from "@tabler/icons/outline/arrows-horizontal.svg?raw";
 import slash from "@tabler/icons/outline/slash.svg?raw";
 import sparkles from "@tabler/icons/outline/sparkles.svg?raw";
 import filePencil from "@tabler/icons/outline/file-pencil.svg?raw";
@@ -52,6 +54,8 @@ const ICONS = {
   slash,
   sparkles,
   folder,
+  textWrap,
+  arrowsHorizontal,
   filePencil,
   fold,
   infoCircle,

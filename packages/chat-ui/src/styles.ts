@@ -175,6 +175,12 @@ export const documentTokens = css`
   .chat .markdown-body > :last-child {
     margin-bottom: 0 !important;
   }
+  /* A reply's code wraps its long lines rather than scrolling them, indentation kept. */
+  .chat .message .markdown-body pre,
+  .chat .message .markdown-body pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .chat .markdown-body pre {
     font-size: 12px;
     background: var(--panel);
@@ -658,6 +664,49 @@ export const chatStyles = css`
     border-radius: 0;
     font-size: 11.5px;
     line-height: 1.5;
+  }
+  /* Long lines wrap, indentation kept, long tokens broken; a section can scroll them instead. */
+  .tool-box .section.wrap pre,
+  .tool-box .section.wrap pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+  }
+  .tool-box .section.scroll pre,
+  .tool-box .section.scroll pre code {
+    white-space: pre;
+    overflow-wrap: normal;
+    overflow-x: auto;
+  }
+  .tool-box .section > .label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tool-box .section > .label > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .tool-box .wrap-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 5px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: transparent;
+    font-size: 10px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .tool-box .wrap-toggle:hover {
+    color: var(--text);
+    background: var(--raised);
+  }
+  .tool-box .section + .section {
+    margin-top: 4px;
   }
   .tool.failed .tool-box .output pre {
     color: var(--fail);

@@ -140,3 +140,44 @@ export const RetryAfterSignIn: Story = {
     );
   },
 };
+
+const LONG = `jj log -r 'trunk()..@ | @- | bookmarks() & ~remote_bookmarks()' -T 'change_id.short() ++ " " ++ description.first_line() ++ " " ++ author.email() ++ "\\n"' --no-graph --color never`;
+
+/** Long lines in a tool box wrap, indentation kept; a section's button scrolls them instead. */
+export const ToolBoxWrap: Story = {
+  name: "Tool box wrap",
+  args: { openTools: true },
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        {
+          id: "tool-box-wrap",
+          title: "Tool box wrap",
+          description: "A long command and a long output line.",
+          steps: [
+            { type: "user", text: "Show me the stack." },
+            { type: "start" },
+            {
+              type: "tool",
+              title: "`jj log`",
+              kind: "execute",
+              input: { command: LONG },
+              output: `${"0123456789abcdef".repeat(14)}\n    indented line kept indented`,
+            },
+            { type: "stop" },
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const pre = () => chat.shadowRoot?.querySelector<HTMLElement>(".tool-box .section.input pre");
+    await waitFor(() => expect(pre()).toBeTruthy());
+    expect(getComputedStyle(pre() as HTMLElement).whiteSpace).toBe("pre-wrap");
+    chat.shadowRoot?.querySelector<HTMLButtonElement>(".section.input .wrap-toggle")?.click();
+    await waitFor(() => expect(getComputedStyle(pre() as HTMLElement).whiteSpace).toBe("pre"));
+    expect(chat.shadowRoot?.querySelector(".section.output.wrap")).not.toBeNull();
+  },
+};

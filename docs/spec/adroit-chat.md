@@ -17,6 +17,7 @@ the element, gives it a connection, and may set how it renders.
 | `openTools` | `open-tools` | Tool calls start opened |
 | `keymap` | — | The composer's keys for sending, a new line, sending now and stopping, over the defaults |
 | `foldThinking` | `fold-thinking` | Thinking starts folded to its header |
+| `toolWrap` | `tool-wrap` | `wrap` (the default) or `scroll`: how long lines in a tool's box start; each section switches with its own button |
 
 `send(text, { delivery, images })` sends a prompt, with any images, as the
 composer does: `after` (the default) lets the agent take it in when it can,
