@@ -41,6 +41,15 @@ pub enum Agent {
         #[arg(long)]
         resume: Option<String>,
     },
+    /// The user's own Codex, signed in as it is.
+    Codex {
+        /// The model Codex uses; the settings' `codex.model` when left out.
+        #[arg(long)]
+        model: Option<String>,
+        /// A Codex thread to continue.
+        #[arg(long)]
+        resume: Option<String>,
+    },
 }
 
 /// What the program does when started.
@@ -88,10 +97,13 @@ pub fn launch(
                 resume,
             }),
         ) => claude(settings, model, permission_mode, resume, helper),
+        (false, Some(Agent::Codex { model, resume })) => codex(settings, model, resume),
         // Started from Finder the folder is the root, where no one works.
-        (false, None) if settings["defaultAgent"] == "claude" && here != Path::new("/") => {
+        (false, None) if here == Path::new("/") => return Ok(Launch::Usage),
+        (false, None) if settings["defaultAgent"] == "claude" => {
             claude(settings, None, None, None, helper)
         }
+        (false, None) if settings["defaultAgent"] == "codex" => codex(settings, None, None),
         (false, None) => return Ok(Launch::Usage),
     };
     let cwd = match cli.cwd {
@@ -120,6 +132,14 @@ fn claude(
     }
 }
 
+/// Codex, with what the command line leaves out from `settings`.
+fn codex(settings: &Value, model: Option<String>, resume: Option<String>) -> AgentSpec {
+    AgentSpec::Codex {
+        model: model.or_else(|| settings["codex"]["model"].as_str().map(str::to_string)),
+        resume,
+    }
+}
+
 /// The window's title: the folder, then the agent.
 pub fn title(cwd: &Path, agent: &AgentSpec) -> String {
     let folder = cwd
@@ -134,6 +154,7 @@ pub const USAGE: &str = "\
 adroit-chat opens a chat with a coding agent in a folder. Start it from a terminal, in the folder:
 
   adroit-chat claude [--model <model>] [--resume <session>]
+  adroit-chat codex [--model <model>] [--resume <thread>]
   adroit-chat --acp -- <agent that speaks ACP>…
 
 --cwd <dir> works in another folder.";
@@ -174,6 +195,85 @@ mod tests {
                 title: "app — Claude Code".into(),
             }
         );
+    }
+
+    #[test]
+    fn codex_runs_in_the_current_directory_with_its_model_and_thread() {
+        assert_eq!(
+            run(&[
+                "adroit-chat",
+                "codex",
+                "--model",
+                "gpt-5.5",
+                "--resume",
+                "t1"
+            ])
+            .unwrap(),
+            Launch::Chat {
+                agent: AgentSpec::Codex {
+                    model: Some("gpt-5.5".into()),
+                    resume: Some("t1".into()),
+                },
+                cwd: "/work/app".into(),
+                title: "app — Codex".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn the_settings_say_which_model_codex_uses_when_the_command_line_does_not() {
+        let settings = serde_json::json!({ "codex": { "model": "gpt-5.5" } });
+        let Launch::Chat { agent, .. } = run_with(&["adroit-chat", "codex"], &settings).unwrap()
+        else {
+            panic!("a chat")
+        };
+        assert_eq!(
+            agent,
+            AgentSpec::Codex {
+                model: Some("gpt-5.5".into()),
+                resume: None
+            }
+        );
+        let Launch::Chat { agent, .. } =
+            run_with(&["adroit-chat", "codex", "--model", "o4"], &settings).unwrap()
+        else {
+            panic!("a chat")
+        };
+        assert_eq!(
+            agent,
+            AgentSpec::Codex {
+                model: Some("o4".into()),
+                resume: None
+            }
+        );
+    }
+
+    #[test]
+    fn codex_as_the_default_agent_runs_when_none_is_named() {
+        let settings = serde_json::json!({ "defaultAgent": "codex", "codex": { "model": "o4" } });
+        let Launch::Chat { agent, title, .. } = run_with(&["adroit-chat"], &settings).unwrap()
+        else {
+            panic!("a chat")
+        };
+        assert_eq!(
+            agent,
+            AgentSpec::Codex {
+                model: Some("o4".into()),
+                resume: None
+            }
+        );
+        assert_eq!(title, "app — Codex");
+    }
+
+    #[test]
+    fn acp_and_codex_together_are_refused() {
+        assert!(run(&["adroit-chat", "--acp", "codex"]).is_err());
+    }
+
+    #[test]
+    fn the_usage_says_how_to_start_each_agent() {
+        assert!(USAGE.contains("adroit-chat claude"));
+        assert!(USAGE.contains("adroit-chat codex"));
     }
 
     #[test]

@@ -39,12 +39,13 @@ async function main(): Promise<void> {
     event.preventDefault();
     void openImage((event as CustomEvent<Record<string, unknown>>).detail);
   });
-  // The window is named after the session, then its folder.
+  // The window is named after the session, then its folder and the agent.
   if (info.label) {
     const folder = info.cwd.split(/[\\/]/).filter(Boolean).pop() ?? info.cwd;
+    const agent = info.label;
     chat.addEventListener("title-change", (event) => {
       const { title } = (event as CustomEvent<{ title: string }>).detail;
-      void getCurrentWindow().setTitle(`${title} — ${folder}`);
+      void getCurrentWindow().setTitle(`${title} — ${folder} — ${agent}`);
     });
   }
   chat.addEventListener("open-link", (event) => {

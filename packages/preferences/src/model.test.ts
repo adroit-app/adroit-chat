@@ -62,6 +62,14 @@ describe("the sections", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
+  test("offer every agent the window runs as the default agent", () => {
+    const field = SECTIONS.flatMap((s) => s.fields).find(
+      (f) => f.path.join(".") === "defaultAgent",
+    );
+    const values = field?.kind === "choice" ? field.options.map((o) => o.value) : [];
+    expect(values).toEqual(["", "claude", "codex"]);
+  });
+
   test("cover what the settings file holds", () => {
     const paths = new Set(SECTIONS.flatMap((s) => s.fields.map((f) => f.path.join("."))));
     for (const path of [
@@ -85,6 +93,7 @@ describe("the sections", () => {
       "markdown.htmlEmbed",
       "claude.model",
       "claude.permissionMode",
+      "codex.model",
       "images.maxDimension",
     ]) {
       expect(paths, path).toContain(path);

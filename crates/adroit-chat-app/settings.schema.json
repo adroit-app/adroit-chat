@@ -89,7 +89,7 @@
     },
     "defaultAgent": {
       "description": "The agent `adroit-chat` runs when started from a terminal with none named.",
-      "enum": ["claude"]
+      "enum": ["claude", "codex"]
     },
     "claude": {
       "description": "How Claude Code is run when the command line does not say.",
@@ -103,6 +103,18 @@
         "permissionMode": {
           "description": "Claude Code's --permission-mode; its own settings decide when left out.",
           "enum": ["default", "acceptEdits", "plan", "bypassPermissions"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "codex": {
+      "description": "How Codex is run when the command line does not say.",
+      "type": "object",
+      "properties": {
+        "model": {
+          "description": "The model Codex uses; its own configuration decides when left out.",
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false

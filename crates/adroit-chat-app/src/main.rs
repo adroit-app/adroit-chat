@@ -14,13 +14,15 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
-    // A terminal sign-in method starts this program again to run Claude Code's login.
-    match adroit_chat::run_claude_login(&args) {
-        Ok(Some(code)) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
-        Ok(None) => {}
-        Err(error) => {
-            eprintln!("adroit-chat: {error}");
-            return ExitCode::FAILURE;
+    // A terminal sign-in method starts this program again to run the agent's own login.
+    for login in [adroit_chat::run_claude_login, adroit_chat::run_codex_login] {
+        match login(&args) {
+            Ok(Some(code)) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("adroit-chat: {error}");
+                return ExitCode::FAILURE;
+            }
         }
     }
     // Claude Code starts this program again as its permission prompt tool.
@@ -73,6 +75,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         }
         Launch::Chat { agent, cwd, title } => {
             let label = agent.label();
+            let agent_name = label.clone();
             let chat = agent.start(cwd)?;
             let signing = chat.clone();
             let opening = chat.clone();
@@ -110,13 +113,13 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                     preferences_save
                 ])
                 .setup(move |app| {
-                    // About names the ACP the agent speaks once the session says.
+                    // About names the agent, and the ACP it speaks once the session says.
                     let handle = app.handle().clone();
                     tauri::async_runtime::spawn(async move {
                         let Ok(info) = opening.info().await else {
                             return;
                         };
-                        let about = menu::about_line(info.protocol, &info.acp);
+                        let about = menu::about_line(&agent_name, info.protocol, &info.acp);
                         match menu::build_with_about(&handle, Some(about)) {
                             Ok(menu) => {
                                 let _ = handle.set_menu(menu);

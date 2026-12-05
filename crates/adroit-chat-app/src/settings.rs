@@ -279,6 +279,16 @@ mod tests {
     }
 
     #[test]
+    fn codex_can_be_the_default_agent_with_its_model() {
+        let settings = json!({ "defaultAgent": "codex", "codex": { "model": "gpt-5.5" } });
+        assert_eq!(check(&settings), Vec::new());
+        let unknown = check(&json!({ "defaultAgent": "gemini", "codex": { "effort": "high" } }));
+        let mut paths: Vec<_> = unknown.iter().map(|p| p.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, ["/codex", "/defaultAgent"]);
+    }
+
+    #[test]
     fn a_value_of_the_wrong_kind_is_a_problem_where_it_is() {
         let problems = check(&json!({ "theme": "blue", "keymap": { "send": "Enter" } }));
         let paths: Vec<&str> = problems.iter().map(|p| p.path.as_str()).collect();

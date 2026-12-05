@@ -24,12 +24,13 @@ The repository is <https://github.com/adroit-app/adroit-chat>.
 
 ```sh
 adroit-chat claude [--model <model>] [--resume <session>]
+adroit-chat codex [--model <model>] [--resume <thread>]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
 `adroit-chat` opens a window with the Chat on one agent's session, in the
-current folder (or `--cwd <dir>`). `claude` runs your own Claude Code,
-installed and signed in, through
+current folder (or `--cwd <dir>`). `claude` runs your own Claude Code and
+`codex` your own Codex, installed and signed in, through
 [acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;
 `--acp` runs any agent that speaks ACP. The composer's keys can be set in a
 settings file; where it lives and what it holds is in
@@ -82,6 +83,7 @@ just ci-vm    # the web half of `just ci` and the screenshot comparison, in a vi
 just ui       # build the Chat's page the adroit-chat crate embeds
 just build    # the bundled app, into target/release/bundle
 just run -- claude  # the app from source
+just run -- codex   # the same with Codex
 ```
 
 The stories run in Chromium through a local port, so on a workstation they

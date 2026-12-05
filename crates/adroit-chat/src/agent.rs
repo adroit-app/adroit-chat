@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use acp_adapter::claude::{self, ClaudeConfig};
+use acp_adapter::codex::{self, CodexConfig};
 
 use crate::chat::Chat;
 
@@ -14,6 +15,11 @@ pub const PERMISSION_TOOL: &str = "--acp-permission-tool";
 /// The argument after which this program runs Claude Code's own login, as
 /// the terminal sign-in methods it offers start it; see [`run_claude_login`].
 pub const CLAUDE_LOGIN: &str = "--acp-claude-login";
+
+/// The argument after which this program runs Codex's own login, as the
+/// terminal sign-in methods it offers for Codex start it; see
+/// [`run_codex_login`].
+pub const CODEX_LOGIN: &str = "--acp-codex-login";
 
 /// An agent the Chat can run.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +34,12 @@ pub enum AgentSpec {
         /// prompt tool; [`permission_helper`] for this program.
         permission_helper: Vec<OsString>,
     },
+    /// The user's own Codex, through acp-adapter in-process.
+    Codex {
+        model: Option<String>,
+        /// A Codex thread to continue.
+        resume: Option<String>,
+    },
     /// A program that speaks ACP itself, passed through acp-adapter.
     Acp { program: String, args: Vec<String> },
 }
@@ -37,6 +49,7 @@ impl AgentSpec {
     pub fn label(&self) -> String {
         match self {
             Self::Claude { .. } => "Claude Code".into(),
+            Self::Codex { .. } => "Codex".into(),
             Self::Acp { program, .. } => std::path::Path::new(program)
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -60,6 +73,19 @@ impl AgentSpec {
                 let program = std::env::current_exe()?;
                 let make = move || claude::adapter(config.clone());
                 // A session continued is resumed, so its history is in the transcript.
+                let chat = match resume {
+                    Some(id) => Chat::resume_v2(make, cwd, id)?,
+                    None => Chat::start_v2(make, cwd)?,
+                };
+                Ok(chat.with_terminal_program(program))
+            }
+            Self::Codex { model, resume } => {
+                let mut config = CodexConfig::new();
+                config.model = model;
+                config.login_methods = codex::auth::login_methods(&[CODEX_LOGIN.into()]);
+                let program = std::env::current_exe()?;
+                let make = move || codex::adapter(config.clone());
+                // A thread continued is resumed, so its history is in the transcript.
                 let chat = match resume {
                     Some(id) => Chat::resume_v2(make, cwd, id)?,
                     None => Chat::start_v2(make, cwd)?,
@@ -92,6 +118,31 @@ pub fn run_claude_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
     let (program, login) = claude::auth::login_command(std::path::Path::new("claude"), console);
     let status = std::process::Command::new(program).args(login).status()?;
     Ok(Some(status.code().unwrap_or(1)))
+}
+
+/// When `args` (the program's own, its name first) start it as a terminal
+/// sign-in method for Codex, runs `codex login` in this terminal and returns
+/// its exit code. A program embedding the Chat calls this first thing in
+/// `main`, beside [`run_claude_login`].
+pub fn run_codex_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
+    let Some((program, login)) = codex_login(args) else {
+        return Ok(None);
+    };
+    let status = std::process::Command::new(program).args(login).status()?;
+    Ok(Some(status.code().unwrap_or(1)))
+}
+
+/// The login [`run_codex_login`] runs for `args`; none when they are not a
+/// Codex sign-in method's.
+fn codex_login(args: &[OsString]) -> Option<(PathBuf, Vec<String>)> {
+    if args.get(1).and_then(|a| a.to_str()) != Some(CODEX_LOGIN) {
+        return None;
+    }
+    let device = args.iter().any(|a| a == "--device-auth");
+    Some(codex::auth::login_command(
+        std::path::Path::new("codex"),
+        device,
+    ))
 }
 
 /// This program run as Claude Code's permission prompt tool: itself with
@@ -151,6 +202,50 @@ mod tests {
         let methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
         let json = serde_json::to_value(&methods).unwrap();
         assert_eq!(json[0]["args"][0], CLAUDE_LOGIN);
+    }
+
+    #[test]
+    fn codex_is_named_codex() {
+        let spec = AgentSpec::Codex {
+            model: None,
+            resume: None,
+        };
+        assert_eq!(spec.label(), "Codex");
+    }
+
+    #[test]
+    fn a_program_started_otherwise_runs_no_codex_login() {
+        let args: Vec<OsString> = vec!["adroit-chat".into(), "codex".into()];
+        assert_eq!(run_codex_login(&args).unwrap(), None);
+    }
+
+    #[test]
+    fn codex_s_login_methods_start_this_program_with_the_codex_login_marker() {
+        let methods = codex::auth::login_methods(&[CODEX_LOGIN.into()]);
+        let json = serde_json::to_value(&methods).unwrap();
+        assert_eq!(json[0]["args"][0], CODEX_LOGIN);
+        assert_eq!(json[1]["args"][0], CODEX_LOGIN);
+        assert_ne!(CODEX_LOGIN, CLAUDE_LOGIN);
+    }
+
+    #[test]
+    fn codex_s_login_runs_codex_login_and_by_device_code_when_asked() {
+        let browser: Vec<OsString> =
+            vec!["adroit-chat".into(), CODEX_LOGIN.into(), "--login".into()];
+        assert_eq!(
+            codex_login(&browser),
+            Some(("codex".into(), vec!["login".into()]))
+        );
+        let device: Vec<OsString> = vec![
+            "adroit-chat".into(),
+            CODEX_LOGIN.into(),
+            "--login".into(),
+            "--device-auth".into(),
+        ];
+        assert_eq!(
+            codex_login(&device),
+            Some(("codex".into(), vec!["login".into(), "--device-auth".into()]))
+        );
     }
 
     #[test]

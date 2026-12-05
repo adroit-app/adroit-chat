@@ -62,7 +62,7 @@ a workstation, `just check` runs all of it but the visual tests, and
 | `stories/`, `.storybook/` | Storybook: one story per scenario, and the visual tests run from them |
 | `scripts/` | scripts the justfile runs |
 | `crates/adroit-chat/` | the Rust library: runs an agent through acp-adapter in-process as its ACP client, and the Tauri plugin that bridges it to the Chat's page and serves that page (`ui/`), so another Tauri app (Adroit) can embed the Chat with it |
-| `crates/adroit-chat-app/` | the Tauri application: window, bundle, icons, settings and command-line arguments; its binary is `adroit-chat` (`adroit-chat claude`), and started without an agent it says how to start it |
+| `crates/adroit-chat-app/` | the Tauri application: window, bundle, icons, settings and command-line arguments; its binary is `adroit-chat` (`adroit-chat claude`, `adroit-chat codex`), and started without an agent it says how to start it |
 | `docs/` | concept, ADRs, specs |
 
 ## Language

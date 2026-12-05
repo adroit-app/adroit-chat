@@ -8,21 +8,26 @@ nothing else needs to be installed but the agent itself.
 
 ```sh
 adroit-chat claude [--model <model>] [--resume <session>]
+adroit-chat codex [--model <model>] [--resume <thread>]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
 - `claude` runs the user's own Claude Code, signed in as it is, with what
   acp-adapter adds: prompts written while it works are held and can be
   withdrawn or sent at once, and its permission asks come to the window.
+- `codex` runs the user's own Codex the same way, with the user's Codex
+  configuration; its approvals come to the window as permission asks.
 - `--acp -- <command>…` runs any agent that speaks ACP, as it is.
 - The agent works in the current folder, or in the one `--cwd <dir>` names.
 - The window's title is the session's, as the Chat shows it, then the
-  folder's name; before the session opens, the folder's and the agent's.
-- `--resume <session>` continues one of Claude Code's sessions in the folder:
-  the window shows what was said in it before it takes a prompt.
+  folder's name and the agent's; before the session opens, the folder's
+  and the agent's.
+- `--resume <session>` continues one of Claude Code's sessions in the
+  folder, and `codex --resume <thread>` one of Codex's threads: the window
+  shows what was said in it before it takes a prompt.
 - Closing the window ends the session: the agent is told, and stops.
-- About, in the app's menu, says which ACP the agent speaks: its version
-  and, with acp-adapter, the revision and the SDK.
+- About, in the app's menu, says which agent runs and which ACP it speaks:
+  its version and, with acp-adapter, the revision and the SDK.
 
 Started with no agent, as from Finder, it opens a window that says how to
 start it, and prints the same.
@@ -37,6 +42,10 @@ terminal can be opened, the Chat shows the command to run instead. Once
 the login is done, Continue opens the session. A session whose sign-in
 ends between turns asks the same way, and offers the failed prompt again
 after.
+
+Codex asks the same way when it has no account it needs: with a ChatGPT
+account in the browser, or by a code entered on another device. Either
+runs Codex's own login (`codex login`) in a terminal window.
 
 Sign Out, in the app's menu, signs the agent out (ACP's `auth/logout`); the
 next prompt then asks for a sign-in. An agent that cannot sign out leaves
@@ -78,8 +87,9 @@ and ignored.
 | `completion` | `{ "paths": false }` leaves `@` uncompleted |
 | `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid` and `htmlEmbed` |
 | `images` | `{ "maxDimension": 1568 }`: the longest side, in pixels, an attached image is sent at |
-| `defaultAgent` | `"claude"`: started from a terminal with no agent named, `adroit-chat` runs Claude Code in the current folder |
+| `defaultAgent` | `"claude"` or `"codex"`: started from a terminal with no agent named, `adroit-chat` runs that agent in the current folder |
 | `claude` | How Claude Code runs when the command line does not say: `model`, and `permissionMode` (`default`, `acceptEdits`, `plan` or `bypassPermissions`); they apply from the next window |
+| `codex` | How Codex runs when the command line does not say: `model`; it applies from the next window |
 
 ```json
 {
@@ -127,7 +137,8 @@ windows images open in. A program that runs Claude
 Code this way calls
 `adroit_chat::run_claude_login` and `adroit_chat::serve_permission_tool`
 first thing in `main`, since Claude Code's sign-in and its permission asks
-start the program again.
+start the program again; one that runs Codex calls
+`adroit_chat::run_codex_login`, since Codex's sign-in does.
 
 A page of the host's own builds its connection with
 `@adroit-app/chat-tauri`'s `tauriChat()`: ACP v2 with acp-adapter, an agent

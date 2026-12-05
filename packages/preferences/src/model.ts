@@ -75,6 +75,7 @@ export const SECTIONS: Section[] = [
         [
           ["", "None: say how to start one"],
           ["claude", "Claude Code"],
+          ["codex", "Codex"],
         ],
         "",
         "What adroit-chat runs when started from a terminal with no agent named.",
@@ -242,6 +243,13 @@ export const SECTIONS: Section[] = [
         "",
         "Takes effect in the next window.",
       ),
+      {
+        kind: "text",
+        path: ["codex", "model"],
+        label: "Codex's model",
+        placeholder: "Codex's own configuration",
+        description: "Takes effect in the next window; --model still wins.",
+      },
     ],
   },
 ];

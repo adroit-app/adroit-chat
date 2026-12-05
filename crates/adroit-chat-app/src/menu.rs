@@ -143,10 +143,11 @@ pub fn build_with_about<R: Runtime>(
     Menu::with_items(app, &[&app_menu, &edit, &view, &window])
 }
 
-/// What About says of the ACP the agent speaks: its version and, from
-/// acp-adapter (`SessionInfo.acp`), the v2 revision and the SDK.
-pub fn about_line(protocol: u8, acp: &Value) -> String {
-    let mut line = format!("ACP v{protocol}");
+/// What About says of the agent: its name (`AgentSpec::label`), and the ACP
+/// it speaks: its version and, from acp-adapter (`SessionInfo.acp`), the v2
+/// revision and the SDK.
+pub fn about_line(agent: &str, protocol: u8, acp: &Value) -> String {
+    let mut line = format!("{agent}, over ACP v{protocol}");
     if let Some(revision) = acp["v2Revision"].as_str() {
         line.push_str(&format!(", revision {revision}"));
     }
@@ -203,18 +204,18 @@ mod tests {
     }
 
     #[test]
-    fn about_names_the_acp_revision_acp_adapter_speaks() {
+    fn about_names_the_agent_and_the_acp_revision_acp_adapter_speaks() {
         let acp =
             serde_json::json!({ "protocols": [1, 2], "v2Revision": "2026-11-30", "sdk": "5.6.1" });
         assert_eq!(
-            about_line(2, &acp),
-            "ACP v2, revision 2026-11-30, SDK 5.6.1"
+            about_line("Codex", 2, &acp),
+            "Codex, over ACP v2, revision 2026-11-30, SDK 5.6.1"
         );
     }
 
     #[test]
-    fn about_names_only_the_version_of_another_agent() {
-        assert_eq!(about_line(1, &Value::Null), "ACP v1");
+    fn about_names_another_agent_and_only_its_acp_version() {
+        assert_eq!(about_line("gemini", 1, &Value::Null), "gemini, over ACP v1");
     }
 
     #[test]
