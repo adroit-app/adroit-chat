@@ -1,6 +1,7 @@
 //! `adroit-chat`: a window with a coding agent's session in the Chat.
 
 mod cli;
+mod menu;
 mod settings;
 
 use std::ffi::OsString;
@@ -8,7 +9,7 @@ use std::process::ExitCode;
 
 use cli::Launch;
 use serde_json::json;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
@@ -68,15 +69,23 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             let chat = agent.start(cwd)?;
             tauri::Builder::default()
                 .plugin(adroit_chat::plugin::init(chat, move |app| {
-                    let settings = app
-                        .path()
-                        .app_config_dir()
-                        .map(|dir| settings::read(&dir.join(settings::FILE)))
+                    let settings = settings_path(app)
+                        .map(|path| settings::read(&path))
                         .unwrap_or_else(|_| json!({}));
                     json!({ "label": label, "settings": settings })
                 }))
+                .menu(menu::build)
+                .on_menu_event(|app, event| {
+                    if let Some(menu::Action::Zoom(step)) =
+                        menu::Action::from_id(event.id().as_ref())
+                    {
+                        zoom(app, step);
+                    }
+                })
+                .invoke_handler(tauri::generate_handler![zoom_in])
                 .setup(move |app| {
                     WebviewWindowBuilder::new(app, "chat", adroit_chat::plugin::page_url())
+                        .initialization_script(menu::ZOOM_IN_SCRIPT)
                         .title(title)
                         .inner_size(880.0, 820.0)
                         .min_inner_size(420.0, 360.0)
@@ -87,4 +96,32 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// Where the user's settings are kept.
+fn settings_path<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<std::path::PathBuf> {
+    Ok(app.path().app_config_dir()?.join(settings::FILE))
+}
+
+/// Scales the Chat's text by `step`, keeps the scale in the settings and
+/// shows it in every Chat at once.
+fn zoom<R: Runtime>(app: &AppHandle<R>, step: settings::Zoom) {
+    let Ok(path) = settings_path(app) else {
+        return;
+    };
+    let current = settings::read(&path);
+    let scale = settings::zoomed(settings::font_scale(&current), step);
+    let next = settings::with_font_scale(current, scale);
+    if let Err(error) = settings::write(&path, &next) {
+        tracing::warn!(path = %path.display(), %error, "could not keep the font scale");
+    }
+    if let Err(error) = adroit_chat::plugin::send_settings(app, &next) {
+        tracing::warn!(%error, "could not tell the Chat the font scale");
+    }
+}
+
+/// Cmd++ in the page, which no menu item takes.
+#[tauri::command]
+fn zoom_in<R: Runtime>(app: AppHandle<R>) {
+    zoom(&app, settings::Zoom::In);
 }

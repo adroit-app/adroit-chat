@@ -18,6 +18,7 @@ the element, gives it a connection, and may set how it renders.
 | `keymap` | — | The composer's keys for sending, a new line, sending now and stopping, over the defaults |
 | `foldThinking` | `fold-thinking` | Thinking starts folded to its header |
 | `toolWrap` | `tool-wrap` | `wrap` (the default) or `scroll`: how long lines in a tool's box start; each section switches with its own button |
+| `fontScale` | `font-scale` | How large text is drawn, and the spacing that goes with it: 1 as designed; unset, the page's `--adroit-chat-font-scale` CSS property says, 1 when it does not |
 
 `send(text, { delivery, images })` sends a prompt, with any images, as the
 composer does: `after` (the default) lets the agent take it in when it can,

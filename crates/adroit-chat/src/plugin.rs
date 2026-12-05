@@ -17,13 +17,13 @@
 //! The app's capability grants the page `adroit-chat:default`.
 
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use include_dir::{Dir, include_dir};
 use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::plugin::{Builder, TauriPlugin};
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::bridge::{ToUi, UiError};
 use crate::chat::Chat;
@@ -81,7 +81,32 @@ fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
 /// The Chat and what the page is told besides the session.
 struct Hosted {
     chat: Chat,
-    page: Value,
+    page: Mutex<Value>,
+}
+
+impl Hosted {
+    fn page(&self) -> Value {
+        self.page
+            .lock()
+            .map(|page| page.clone())
+            .unwrap_or(Value::Null)
+    }
+}
+
+/// The event the page hears the user's settings by when they change, as
+/// `@adroit-app/chat-tauri`'s `listenSettings` listens for it.
+pub const SETTINGS_EVENT: &str = "adroit-chat:settings";
+
+/// Tells every page the user's settings changed to `settings`, which apply at
+/// once; a page opened after is told them with the session.
+pub fn send_settings<R: Runtime>(app: &AppHandle<R>, settings: &Value) -> tauri::Result<()> {
+    if let Some(hosted) = app.try_state::<Hosted>()
+        && let Ok(mut page) = hosted.page.lock()
+        && let Some(page) = page.as_object_mut()
+    {
+        page.insert("settings".into(), settings.clone());
+    }
+    app.emit(SETTINGS_EVENT, settings)
 }
 
 /// The plugin for `chat`. `page` gives what the page is told besides the
@@ -109,7 +134,10 @@ where
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
         .setup(move |app, _api| {
             let page = page(app);
-            app.manage(Hosted { chat, page });
+            app.manage(Hosted {
+                chat,
+                page: Mutex::new(page),
+            });
             Ok(())
         })
         .build()
@@ -119,7 +147,7 @@ where
 #[tauri::command]
 async fn session(hosted: State<'_, Hosted>) -> Result<Value, UiError> {
     let info = hosted.chat.info().await?;
-    Ok(with_page(info, &hosted.page))
+    Ok(with_page(info, &hosted.page()))
 }
 
 fn with_page(info: crate::chat::SessionInfo, page: &Value) -> Value {
@@ -137,7 +165,7 @@ fn with_page(info: crate::chat::SessionInfo, page: &Value) -> Value {
 #[tauri::command]
 async fn authenticate(hosted: State<'_, Hosted>, method_id: String) -> Result<Value, UiError> {
     let info = hosted.chat.authenticate(method_id).await?;
-    Ok(with_page(info, &hosted.page))
+    Ok(with_page(info, &hosted.page()))
 }
 
 /// The paths completing `query` in the session's folder, for the Chat's `@`.

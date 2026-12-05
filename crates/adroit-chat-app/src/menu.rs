@@ -1,0 +1,152 @@
+//! The window's menu bar: the app's menu, Edit, View and Window.
+
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Runtime};
+
+use crate::settings::Zoom;
+
+/// What a menu item of the app's own does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Zoom(Zoom),
+}
+
+const ITEMS: &[(Action, &str, &str, &str)] = &[
+    (
+        Action::Zoom(Zoom::Reset),
+        "view.actual-size",
+        "Actual Size",
+        "CmdOrCtrl+0",
+    ),
+    (
+        Action::Zoom(Zoom::In),
+        "view.zoom-in",
+        "Zoom In",
+        "CmdOrCtrl+=",
+    ),
+    (
+        Action::Zoom(Zoom::Out),
+        "view.zoom-out",
+        "Zoom Out",
+        "CmdOrCtrl+-",
+    ),
+];
+
+impl Action {
+    /// The action of the menu item with `id`; none for an item of the system's.
+    pub fn from_id(id: &str) -> Option<Self> {
+        ITEMS
+            .iter()
+            .find(|(_, item, _, _)| *item == id)
+            .map(|(action, ..)| *action)
+    }
+
+    /// The id, the title and the key of the menu item for this action.
+    pub fn item(self) -> (&'static str, &'static str, &'static str) {
+        let (_, id, title, keys) = ITEMS
+            .iter()
+            .find(|(action, ..)| *action == self)
+            .expect("every action has an item");
+        (id, title, keys)
+    }
+}
+
+fn item<R: Runtime>(app: &AppHandle<R>, action: Action) -> tauri::Result<MenuItem<R>> {
+    let (id, title, keys) = action.item();
+    MenuItem::with_id(app, id, title, true, Some(keys))
+}
+
+/// The menu bar.
+pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let name = app.package_info().name.clone();
+    let separator = || PredefinedMenuItem::separator(app);
+    let app_menu = Submenu::with_items(
+        app,
+        &name,
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &separator()?,
+            &PredefinedMenuItem::services(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+    // The webview's text fields take their clipboard keys from these.
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &item(app, Action::Zoom(Zoom::Reset))?,
+            &item(app, Action::Zoom(Zoom::In))?,
+            &item(app, Action::Zoom(Zoom::Out))?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&app_menu, &edit, &view, &window])
+}
+
+/// Zooms in on Cmd++ (Ctrl++), the shifted key no menu item can share
+/// with Cmd+=, before the Chat's own keys see it.
+pub const ZOOM_IN_SCRIPT: &str = r#"
+addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === "+") {
+    e.preventDefault();
+    e.stopPropagation();
+    window.__TAURI_INTERNALS__.invoke("zoom_in");
+  }
+}, true);
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn each_zoom_item_is_found_again_by_its_id() {
+        for zoom in [Zoom::In, Zoom::Out, Zoom::Reset] {
+            let (id, ..) = Action::Zoom(zoom).item();
+            assert_eq!(Action::from_id(id), Some(Action::Zoom(zoom)));
+        }
+    }
+
+    #[test]
+    fn zoom_takes_the_keys_browsers_take() {
+        assert_eq!(Action::Zoom(Zoom::In).item().2, "CmdOrCtrl+=");
+        assert_eq!(Action::Zoom(Zoom::Out).item().2, "CmdOrCtrl+-");
+        assert_eq!(Action::Zoom(Zoom::Reset).item().2, "CmdOrCtrl+0");
+    }
+
+    #[test]
+    fn an_item_of_the_system_s_is_no_action() {
+        assert_eq!(Action::from_id("copy"), None);
+    }
+}

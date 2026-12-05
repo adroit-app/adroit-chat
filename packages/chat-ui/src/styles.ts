@@ -88,6 +88,8 @@ export const tokens = css`
     }
   }
   :host {
+    /* Every length but a hairline is a multiple of this, so one number scales the Chat. */
+    --px: calc(var(--adroit-chat-font-scale, 1) * 1px);
     --mono: "SF Mono", Menlo, ui-monospace, "Hiragino Kaku Gothic ProN", monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI",
       sans-serif;
@@ -97,6 +99,7 @@ export const tokens = css`
 /** Arto's document colours, taken from the Chat's as the desktop takes them from its theme. */
 export const documentTokens = css`
   .chat .markdown-viewer[data-theme] {
+    --font-size-base: calc(14 * var(--px));
     --bgColor-default: transparent;
     --bgColor-muted: var(--raised);
     --bgColor-neutral-muted: var(--select);
@@ -161,7 +164,7 @@ export const documentTokens = css`
   }
   .chat .markdown-viewer .markdown-body {
     font-family: var(--sans);
-    font-size: 13.5px;
+    font-size: calc(13.5 * var(--px));
     line-height: 1.6;
     max-width: none;
     padding: 0;
@@ -182,7 +185,7 @@ export const documentTokens = css`
     overflow-wrap: anywhere;
   }
   .chat .markdown-body pre {
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     background: var(--panel);
     border: 1px solid var(--line);
   }
@@ -221,8 +224,8 @@ export const chatStyles = css`
   }
   /* Thin, quiet scrollbars, brighter under the pointer (WebKit, as WKWebView draws them). */
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: calc(6 * var(--px));
+    height: calc(6 * var(--px));
   }
   ::-webkit-scrollbar-track,
   ::-webkit-scrollbar-corner {
@@ -230,7 +233,7 @@ export const chatStyles = css`
   }
   ::-webkit-scrollbar-thumb {
     background: var(--line-strong);
-    border-radius: 3px;
+    border-radius: calc(3 * var(--px));
   }
   ::-webkit-scrollbar-thumb:hover {
     background: var(--text-4);
@@ -242,8 +245,8 @@ export const chatStyles = css`
     justify-content: center;
   }
   .icon svg {
-    width: var(--icon, 14px);
-    height: var(--icon, 14px);
+    width: var(--icon, calc(14 * var(--px)));
+    height: var(--icon, calc(14 * var(--px)));
     stroke-width: 1.75;
   }
   /*
@@ -267,7 +270,7 @@ export const chatStyles = css`
     background: var(--ground);
     color: var(--text);
     font-family: var(--sans);
-    font-size: 13px;
+    font-size: calc(13 * var(--px));
     line-height: 1.55;
   }
   /* A host's own input takes the composer's place, below the queue and the plan. */
@@ -284,11 +287,11 @@ export const chatStyles = css`
     flex: none;
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-height: 34px;
-    padding: 0 16px;
+    gap: calc(10 * var(--px));
+    min-height: calc(34 * var(--px));
+    padding: 0 calc(16 * var(--px));
     border-bottom: 1px solid var(--line);
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     color: var(--text-2);
     user-select: none;
   }
@@ -304,7 +307,7 @@ export const chatStyles = css`
   .head .meta {
     flex: none;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-3);
     white-space: nowrap;
   }
@@ -315,7 +318,7 @@ export const chatStyles = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
   }
   .head .ended.failed {
     color: var(--fail);
@@ -331,7 +334,7 @@ export const chatStyles = css`
   }
   .head .sep {
     width: 1px;
-    height: 14px;
+    height: calc(14 * var(--px));
     background: var(--line-strong);
   }
 
@@ -346,24 +349,24 @@ export const chatStyles = css`
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 12px 20px 20px;
+    padding: calc(12 * var(--px)) calc(20 * var(--px)) calc(20 * var(--px));
     user-select: text;
     cursor: auto;
   }
   .parts-inner {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: calc(4 * var(--px));
   }
   .empty {
     margin: auto;
-    padding: 48px 24px;
+    padding: calc(48 * var(--px)) calc(24 * var(--px));
     text-align: center;
     color: var(--text-3);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: calc(8 * var(--px));
     user-select: none;
   }
   .empty .icon {
@@ -371,19 +374,19 @@ export const chatStyles = css`
   }
   .empty strong {
     color: var(--text);
-    font-size: 15px;
+    font-size: calc(15 * var(--px));
     font-weight: 500;
   }
   .part {
     position: relative;
-    padding: 2px 10px;
-    border-radius: 4px;
+    padding: calc(2 * var(--px)) calc(10 * var(--px));
+    border-radius: calc(4 * var(--px));
   }
   .who {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 11px;
+    gap: calc(6 * var(--px));
+    font-size: calc(11 * var(--px));
     font-weight: 600;
     color: var(--text-3);
     letter-spacing: 0.02em;
@@ -392,44 +395,44 @@ export const chatStyles = css`
 
   /* Where output came in while the transcript was read further up. */
   .part[data-new-from] {
-    margin-top: 26px;
+    margin-top: calc(26 * var(--px));
   }
   .part[data-new-from]::before {
     content: "";
     position: absolute;
     left: 0;
     right: 0;
-    top: -9px;
+    top: calc(-9 * var(--px));
     border-top: 1px solid var(--fail);
   }
   .part[data-new-from]::after {
     content: "New";
     position: absolute;
     right: 0;
-    top: -24px;
+    top: calc(-24 * var(--px));
     color: var(--fail);
-    font-size: 10px;
+    font-size: calc(10 * var(--px));
     font-weight: 600;
-    line-height: 12px;
+    line-height: calc(12 * var(--px));
     user-select: none;
   }
   .jump-latest {
     position: absolute;
     left: 50%;
-    bottom: 12px;
-    transform: translate(-50%, 8px);
+    bottom: calc(12 * var(--px));
+    transform: translate(-50%, calc(8 * var(--px)));
     opacity: 0;
     pointer-events: none;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 12px 3px 10px;
+    gap: calc(6 * var(--px));
+    padding: calc(3 * var(--px)) calc(12 * var(--px)) calc(3 * var(--px)) calc(10 * var(--px));
     border: 1px solid var(--line-strong);
     border-radius: 999px;
     background: var(--raised);
     color: var(--text);
-    font-size: 12px;
-    box-shadow: 0 2px 8px var(--shadow);
+    font-size: calc(12 * var(--px));
+    box-shadow: 0 calc(2 * var(--px)) calc(8 * var(--px)) var(--shadow);
     cursor: pointer;
     transition:
       opacity 0.15s,
@@ -443,15 +446,15 @@ export const chatStyles = css`
 
   /* The user's words: where one exchange ends and the next begins. */
   .message.user {
-    margin-top: 18px;
-    padding: 8px 12px;
+    margin-top: calc(18 * var(--px));
+    padding: calc(8 * var(--px)) calc(12 * var(--px));
     background: var(--run-tint-soft);
     border: 1px solid var(--line);
-    border-left: 3px solid var(--run);
+    border-left: calc(3 * var(--px)) solid var(--run);
   }
   .message.user .who {
     color: var(--run);
-    margin-bottom: 2px;
+    margin-bottom: calc(2 * var(--px));
   }
   .parts-inner > .message.user:first-child,
   .parts-inner > .turn:first-child + .message.user {
@@ -475,38 +478,38 @@ export const chatStyles = css`
 
   /* The agent's words: what the transcript is read for. */
   .message.agent {
-    padding-top: 8px;
-    padding-bottom: 8px;
+    padding-top: calc(8 * var(--px));
+    padding-bottom: calc(8 * var(--px));
   }
   .message.agent .markdown-viewer .markdown-body {
-    font-size: 14px;
+    font-size: calc(14 * var(--px));
     line-height: 1.65;
   }
   .attachments {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 6px;
+    gap: calc(6 * var(--px));
+    margin-top: calc(6 * var(--px));
   }
   .attachments img {
     max-width: 100%;
-    max-height: 320px;
-    border-radius: 4px;
+    max-height: calc(320 * var(--px));
+    border-radius: calc(4 * var(--px));
     border: 1px solid var(--line);
   }
   .attachments .link {
-    padding: 0 6px;
+    padding: 0 calc(6 * var(--px));
     border: 1px solid var(--line-strong);
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-2);
   }
   .streaming {
     display: inline-block;
-    width: 7px;
-    height: 14px;
-    margin-left: 2px;
+    width: calc(7 * var(--px));
+    height: calc(14 * var(--px));
+    margin-left: calc(2 * var(--px));
     vertical-align: text-bottom;
     background: var(--run);
     animation: blink 1s steps(2, start) infinite;
@@ -514,16 +517,16 @@ export const chatStyles = css`
 
   /* Thinking: shown, quieter than what the agent says. */
   .thinking {
-    margin: 2px 0;
+    margin: calc(2 * var(--px)) 0;
   }
   .thinking-head {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: calc(4 * var(--px));
     padding: 0;
     border: 0;
     background: transparent;
-    font-size: 10.5px;
+    font-size: calc(10.5 * var(--px));
     color: var(--text-4);
     cursor: pointer;
     user-select: none;
@@ -538,7 +541,7 @@ export const chatStyles = css`
     transform: rotate(90deg);
   }
   .thinking .markdown-viewer .markdown-body {
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     font-style: italic;
   }
 
@@ -550,12 +553,12 @@ export const chatStyles = css`
   }
   .read-more {
     display: inline-block;
-    margin-top: 2px;
+    margin-top: calc(2 * var(--px));
     padding: 0;
     border: 0;
     background: transparent;
     color: var(--run);
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     cursor: pointer;
     user-select: none;
   }
@@ -567,7 +570,7 @@ export const chatStyles = css`
   .tool {
     padding-top: 1px;
     padding-bottom: 1px;
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
   }
   /*
    * Every row of the transcript shares one grid: a status column, an icon
@@ -577,19 +580,19 @@ export const chatStyles = css`
   .thinking-head {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: calc(6 * var(--px));
     min-width: 0;
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     color: var(--text-3);
   }
   /* A row is a part of its own, its text where a tool row's summary puts it. */
   .part.row {
-    padding: 1px 10px;
+    padding: 1px calc(10 * var(--px));
   }
   .thinking-head {
-    padding: 1px 4px;
-    margin: 0 -4px;
+    padding: 1px calc(4 * var(--px));
+    margin: 0 calc(-4 * var(--px));
   }
   .tool .status,
   .tool .kind,
@@ -600,7 +603,7 @@ export const chatStyles = css`
     flex: none;
     display: inline-flex;
     justify-content: center;
-    width: 16px;
+    width: calc(16 * var(--px));
   }
   .row .kind,
   .thinking-head .kind {
@@ -614,8 +617,8 @@ export const chatStyles = css`
   }
   .row.quiet {
     font-family: var(--sans);
-    font-size: 12px;
-    gap: 6px;
+    font-size: calc(12 * var(--px));
+    gap: calc(6 * var(--px));
     color: var(--text-4);
   }
   .tool .duration {
@@ -623,21 +626,21 @@ export const chatStyles = css`
     margin-left: auto;
     min-width: 4.5ch;
     text-align: right;
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     font-variant-numeric: tabular-nums;
     color: var(--text-4);
   }
   .tool > summary {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: calc(6 * var(--px));
     min-width: 0;
-    padding: 1px 4px;
-    margin: 0 -4px;
+    padding: 1px calc(4 * var(--px));
+    margin: 0 calc(-4 * var(--px));
     color: var(--text-3);
     cursor: pointer;
     list-style: none;
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     user-select: none;
   }
   .tool > summary::-webkit-details-marker {
@@ -683,14 +686,14 @@ export const chatStyles = css`
   .tool .title code,
   .ask .title code {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     color: var(--coord);
   }
   .tool .told {
     flex: 1;
     min-width: 0;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-4);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -699,25 +702,25 @@ export const chatStyles = css`
   .tool .note {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     color: var(--text-3);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .tool-box {
-    margin: 4px 0 8px 19px;
-    padding: 8px 10px;
+    margin: calc(4 * var(--px)) 0 calc(8 * var(--px)) calc(19 * var(--px));
+    padding: calc(8 * var(--px)) calc(10 * var(--px));
     border: 1px solid var(--line-strong);
-    border-radius: 6px;
+    border-radius: calc(6 * var(--px));
     background: var(--panel);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: calc(4 * var(--px));
     min-width: 0;
   }
   .tool-box .label {
-    font-size: 10px;
+    font-size: calc(10 * var(--px));
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -725,7 +728,7 @@ export const chatStyles = css`
     user-select: none;
   }
   .tool-box .label:not(:first-child) {
-    margin-top: 4px;
+    margin-top: calc(4 * var(--px));
   }
   .tool-box .markdown-viewer .markdown-body pre {
     margin: 0;
@@ -735,7 +738,7 @@ export const chatStyles = css`
     background: transparent;
     border: 0;
     border-radius: 0;
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     line-height: 1.5;
   }
   /*
@@ -754,10 +757,10 @@ export const chatStyles = css`
   }
   /* The copy button keeps clear of the scrollbar, as the section's own button does. */
   .tool-box .markdown-body .copy-button {
-    right: 12px;
+    right: calc(12 * var(--px));
   }
   .tool-box .section > .label {
-    padding-right: 10px;
+    padding-right: calc(10 * var(--px));
   }
   /* Long lines wrap, indentation kept, long tokens broken; a section can scroll them instead. */
   .tool-box .section.wrap pre,
@@ -777,7 +780,7 @@ export const chatStyles = css`
   .tool-box .section > .label {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: calc(8 * var(--px));
   }
   .tool-box .section > .label > span {
     flex: 1;
@@ -786,12 +789,12 @@ export const chatStyles = css`
   .tool-box .wrap-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    padding: 1px 5px;
+    gap: calc(3 * var(--px));
+    padding: 1px calc(5 * var(--px));
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     background: transparent;
-    font-size: 10px;
+    font-size: calc(10 * var(--px));
     letter-spacing: 0;
     text-transform: none;
     color: var(--text-3);
@@ -802,33 +805,33 @@ export const chatStyles = css`
     background: var(--raised);
   }
   .tool-box .section + .section {
-    margin-top: 4px;
+    margin-top: calc(4 * var(--px));
   }
   .tool.failed .tool-box .output pre {
     color: var(--fail);
   }
   .tool-box .path {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-2);
   }
   /* Labelled rows: a call's path, pattern or URL, one short value each. */
   .tool-box .fields {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
-    gap: 1px 12px;
+    gap: 1px calc(12 * var(--px));
     margin: 0;
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
   }
   .tool-box .fields dt {
     font-family: var(--mono);
-    font-size: 11px;
-    line-height: 18px;
+    font-size: calc(11 * var(--px));
+    line-height: calc(18 * var(--px));
     color: var(--text-3);
   }
   .tool-box .fields dd {
     margin: 0;
-    line-height: 18px;
+    line-height: calc(18 * var(--px));
     overflow-wrap: anywhere;
     white-space: pre-wrap;
     color: var(--text);
@@ -837,7 +840,7 @@ export const chatStyles = css`
   .tool-box .fields dd.code,
   .tool-box .fields dd.url {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
   }
   .tool-box .fields dd.code {
     color: var(--shell);
@@ -847,7 +850,7 @@ export const chatStyles = css`
     max-height: 24em;
     overflow: auto;
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     white-space: pre-wrap;
     color: var(--text);
   }
@@ -858,9 +861,9 @@ export const chatStyles = css`
     padding-bottom: 0;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: calc(5 * var(--px));
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-4);
     user-select: none;
   }
@@ -869,11 +872,11 @@ export const chatStyles = css`
   .turn {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: calc(6 * var(--px));
     padding-top: 0;
     padding-bottom: 0;
-    margin: 4px 0 2px;
-    font-size: 10.5px;
+    margin: calc(4 * var(--px)) 0 calc(2 * var(--px));
+    font-size: calc(10.5 * var(--px));
     color: var(--text-4);
     user-select: none;
   }
@@ -891,10 +894,10 @@ export const chatStyles = css`
   .working {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 2px 10px;
+    gap: calc(6 * var(--px));
+    padding: calc(2 * var(--px)) calc(10 * var(--px));
     color: var(--text-4);
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     user-select: none;
   }
   .working.blocked {
@@ -902,12 +905,12 @@ export const chatStyles = css`
   }
   .dots {
     display: inline-flex;
-    gap: 2px;
+    gap: calc(2 * var(--px));
     color: var(--run);
   }
   .dots span {
-    width: 3px;
-    height: 3px;
+    width: calc(3 * var(--px));
+    height: calc(3 * var(--px));
     border-radius: 50%;
     background: currentColor;
     animation: bounce 1.2s ease-in-out infinite;
@@ -931,8 +934,8 @@ export const chatStyles = css`
   .notice {
     display: flex;
     align-items: baseline;
-    gap: 6px;
-    font-size: 12px;
+    gap: calc(6 * var(--px));
+    font-size: calc(12 * var(--px));
     color: var(--text-3);
   }
   .notice .icon {
@@ -950,13 +953,13 @@ export const chatStyles = css`
     color: var(--text-4);
   }
   .compaction {
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     color: var(--text-4);
   }
   .compaction > summary {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: calc(8 * var(--px));
     list-style: none;
     cursor: pointer;
     user-select: none;
@@ -971,20 +974,20 @@ export const chatStyles = css`
     border-top: 1px solid var(--line);
   }
   .compaction .summary {
-    margin: 4px 0 6px;
-    padding: 6px 10px;
-    border-left: 2px solid var(--line-strong);
+    margin: calc(4 * var(--px)) 0 calc(6 * var(--px));
+    padding: calc(6 * var(--px)) calc(10 * var(--px));
+    border-left: calc(2 * var(--px)) solid var(--line-strong);
   }
 
   /* An ask: headed by what it asks, answered by its buttons. */
   .ask {
-    margin: 8px 0;
-    padding: 8px 10px;
+    margin: calc(8 * var(--px)) 0;
+    padding: calc(8 * var(--px)) calc(10 * var(--px));
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: calc(6 * var(--px));
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: calc(6 * var(--px));
   }
   .ask.open {
     background: var(--wait-tint-soft);
@@ -993,9 +996,9 @@ export const chatStyles = css`
   .ask-head {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: calc(6 * var(--px));
     min-width: 0;
-    font-size: 12.5px;
+    font-size: calc(12.5 * var(--px));
   }
   .ask-head .icon {
     color: var(--wait);
@@ -1011,18 +1014,18 @@ export const chatStyles = css`
     color: var(--text-2);
   }
   .ask .description {
-    font-size: 12.5px;
+    font-size: calc(12.5 * var(--px));
     color: var(--text-2);
   }
   .ask-line {
     margin: 0;
-    padding: 4px 8px;
+    padding: calc(4 * var(--px)) calc(8 * var(--px));
     max-height: 12em;
     overflow: auto;
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     background: var(--raised);
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -1032,18 +1035,18 @@ export const chatStyles = css`
   .ask-answers {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: calc(6 * var(--px));
   }
   .ask-answer {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 10px 0 4px;
+    gap: calc(6 * var(--px));
+    height: calc(24 * var(--px));
+    padding: 0 calc(10 * var(--px)) 0 calc(4 * var(--px));
     border: 1px solid var(--wait);
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     background: var(--panel);
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     cursor: pointer;
   }
   .ask-answer:hover {
@@ -1054,25 +1057,25 @@ export const chatStyles = css`
     color: var(--text-2);
   }
   .ask-answer.primary {
-    padding: 0 10px;
+    padding: 0 calc(10 * var(--px));
     background: var(--wait);
     color: var(--ground);
     font-weight: 500;
   }
   .ask-answer kbd {
-    min-width: 16px;
-    padding: 0 4px;
+    min-width: calc(16 * var(--px));
+    padding: 0 calc(4 * var(--px));
     border: 1px solid var(--line-strong);
-    border-radius: 3px;
+    border-radius: calc(3 * var(--px));
     font-family: var(--mono);
-    font-size: 10.5px;
-    line-height: 16px;
+    font-size: calc(10.5 * var(--px));
+    line-height: calc(16 * var(--px));
     text-align: center;
     color: var(--text-3);
     background: var(--ground);
   }
   .ask-answered {
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     color: var(--text-3);
   }
 
@@ -1082,26 +1085,26 @@ export const chatStyles = css`
   }
   .asking {
     flex: none;
-    margin: 0 14px 14px;
+    margin: 0 calc(14 * var(--px)) calc(14 * var(--px));
     outline: none;
   }
   .asking:focus-visible {
-    box-shadow: 0 0 0 2px var(--wait-tint);
+    box-shadow: 0 0 0 calc(2 * var(--px)) var(--wait-tint);
   }
   .asking .ask-head .pager {
     margin-left: auto;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    font-size: 11.5px;
+    gap: calc(4 * var(--px));
+    font-size: calc(11.5 * var(--px));
     color: var(--text-3);
     white-space: nowrap;
   }
   .asking .pager button {
     display: inline-flex;
-    padding: 2px;
+    padding: calc(2 * var(--px));
     border: 0;
-    border-radius: 3px;
+    border-radius: calc(3 * var(--px));
     background: transparent;
     color: var(--text-2);
     cursor: pointer;
@@ -1119,14 +1122,14 @@ export const chatStyles = css`
   }
   .ask-reason {
     width: 100%;
-    height: 26px;
-    padding: 0 8px;
+    height: calc(26 * var(--px));
+    padding: 0 calc(8 * var(--px));
     border: 1px solid var(--line-strong);
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     background: var(--ground);
     color: var(--text);
     font: inherit;
-    font-size: 12.5px;
+    font-size: calc(12.5 * var(--px));
   }
   .ask-reason:focus {
     outline: none;
@@ -1136,8 +1139,8 @@ export const chatStyles = css`
   .ask-waiting {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 11.5px;
+    gap: calc(8 * var(--px));
+    font-size: calc(11.5 * var(--px));
     color: var(--text-3);
   }
   .ask-foot .hint {
@@ -1145,11 +1148,11 @@ export const chatStyles = css`
   }
   .ask-foot kbd {
     font-family: var(--mono);
-    font-size: 10.5px;
+    font-size: calc(10.5 * var(--px));
   }
   .ask-waiting {
     flex: none;
-    margin: 0 16px 6px;
+    margin: 0 calc(16 * var(--px)) calc(6 * var(--px));
     color: var(--wait);
   }
   .link {
@@ -1157,7 +1160,7 @@ export const chatStyles = css`
     border: 0;
     background: transparent;
     color: var(--run);
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     cursor: pointer;
   }
   .link:hover {
@@ -1166,9 +1169,9 @@ export const chatStyles = css`
 
   /* A reply's metadata, such as its turn's thinking tokens: small, faint, out of the way. */
   .reply-meta {
-    margin-top: 2px;
+    margin-top: calc(2 * var(--px));
     text-align: right;
-    font-size: 10.5px;
+    font-size: calc(10.5 * var(--px));
     line-height: 1.4;
     color: var(--text-4);
     user-select: none;
@@ -1176,16 +1179,16 @@ export const chatStyles = css`
 
   /* Sign-in: why it failed, and the prompt to send again once signed in. */
   .signin-error {
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     color: var(--fail);
   }
   .retry {
     flex: none;
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 0 14px 6px;
-    font-size: 12px;
+    gap: calc(8 * var(--px));
+    margin: 0 calc(14 * var(--px)) calc(6 * var(--px));
+    font-size: calc(12 * var(--px));
     color: var(--text-2);
   }
   .retry .first {
@@ -1205,7 +1208,7 @@ export const chatStyles = css`
   a.loc {
     color: inherit;
     text-decoration: none;
-    border-radius: 2px;
+    border-radius: calc(2 * var(--px));
   }
   a.loc:hover,
   a.loc:focus-visible {
@@ -1227,18 +1230,18 @@ export const chatStyles = css`
     flex: none;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    font-size: 11.5px;
+    gap: calc(3 * var(--px));
+    font-size: calc(11.5 * var(--px));
   }
   .form {
     display: grid;
-    grid-template-columns: minmax(110px, max-content) 1fr;
-    gap: 6px 12px;
+    grid-template-columns: minmax(calc(110 * var(--px)), max-content) 1fr;
+    gap: calc(6 * var(--px)) calc(12 * var(--px));
     align-items: start;
-    font-size: 12.5px;
+    font-size: calc(12.5 * var(--px));
   }
   .form label {
-    padding-top: 3px;
+    padding-top: calc(3 * var(--px));
     color: var(--text-2);
   }
   .form label .required {
@@ -1247,22 +1250,22 @@ export const chatStyles = css`
   .form .field {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: calc(2 * var(--px));
     min-width: 0;
   }
   .form .hint {
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-4);
   }
   .form input[type="text"],
   .form input[type="number"],
   .form select {
     width: 100%;
-    max-width: 360px;
-    height: 24px;
-    padding: 0 6px;
+    max-width: calc(360 * var(--px));
+    height: calc(24 * var(--px));
+    padding: 0 calc(6 * var(--px));
     border: 1px solid var(--line-strong);
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     background: var(--panel);
     color: var(--text);
     font: inherit;
@@ -1275,24 +1278,24 @@ export const chatStyles = css`
   .form .choices {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 12px;
-    padding-top: 3px;
+    gap: calc(4 * var(--px)) calc(12 * var(--px));
+    padding-top: calc(3 * var(--px));
   }
   .form .choices label,
   .form .check {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: calc(4 * var(--px));
     padding: 0;
     color: var(--text);
   }
 
   /* A subagent, as one card. */
   .subagent {
-    margin: 6px 0;
+    margin: calc(6 * var(--px)) 0;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: calc(6 * var(--px));
     overflow: hidden;
   }
   .subagent.running {
@@ -1304,13 +1307,13 @@ export const chatStyles = css`
   .subagent-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: calc(8 * var(--px));
     width: 100%;
     min-width: 0;
-    padding: 4px 10px;
+    padding: calc(4 * var(--px)) calc(10 * var(--px));
     border: 0;
     background: var(--raised);
-    font-size: 12.5px;
+    font-size: calc(12.5 * var(--px));
     text-align: left;
     cursor: pointer;
     user-select: none;
@@ -1333,7 +1336,7 @@ export const chatStyles = css`
   .subagent-head .count {
     flex: none;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-4);
   }
   .subagent-head .chevron {
@@ -1344,22 +1347,22 @@ export const chatStyles = css`
     transform: rotate(90deg);
   }
   .subagent-steps {
-    padding: 4px 8px 4px 14px;
+    padding: calc(4 * var(--px)) calc(8 * var(--px)) calc(4 * var(--px)) calc(14 * var(--px));
     border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: calc(2 * var(--px));
   }
   .subagent-steps:empty {
     display: none;
   }
   .subagent-more {
-    padding: 0 10px;
-    font-size: 11px;
+    padding: 0 calc(10 * var(--px));
+    font-size: calc(11 * var(--px));
     color: var(--text-4);
   }
   .subagent-result {
-    padding: 6px 10px;
+    padding: calc(6 * var(--px)) calc(10 * var(--px));
     border-top: 1px solid var(--line);
     max-height: 16em;
     overflow: auto;
@@ -1368,33 +1371,33 @@ export const chatStyles = css`
   /* Under the transcript: the plan and the prompts waiting. */
   .foot {
     flex: none;
-    padding: 0 20px 6px;
+    padding: 0 calc(20 * var(--px)) calc(6 * var(--px));
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: calc(2 * var(--px));
   }
   .foot:empty {
     display: none;
   }
   .plan {
     border-top: 1px solid var(--line);
-    padding-top: 6px;
-    font-size: 12px;
+    padding-top: calc(6 * var(--px));
+    font-size: calc(12 * var(--px));
     color: var(--text-2);
   }
   .plan-head,
   .queued-head {
     display: flex;
     align-items: center;
-    gap: 5px;
-    font-size: 10.5px;
+    gap: calc(5 * var(--px));
+    font-size: calc(10.5 * var(--px));
     color: var(--text-4);
     user-select: none;
   }
   .plan .item {
     display: flex;
-    gap: 6px;
-    padding-left: 2px;
+    gap: calc(6 * var(--px));
+    padding-left: calc(2 * var(--px));
   }
   .plan .item .mark {
     flex: none;
@@ -1420,20 +1423,20 @@ export const chatStyles = css`
     display: flex;
     flex-direction: column;
     gap: 1px;
-    padding-top: 6px;
+    padding-top: calc(6 * var(--px));
     border-top: 1px solid var(--line);
   }
   .queued {
-    font-size: 12px;
+    font-size: calc(12 * var(--px));
     color: var(--text-3);
   }
   .queued > summary {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: calc(4 * var(--px));
     min-width: 0;
-    padding: 1px 4px;
-    border-radius: 3px;
+    padding: 1px calc(4 * var(--px));
+    border-radius: calc(3 * var(--px));
     cursor: pointer;
     list-style: none;
   }
@@ -1462,27 +1465,27 @@ export const chatStyles = css`
   }
   .queued .actions {
     display: inline-flex;
-    gap: 4px;
+    gap: calc(4 * var(--px));
   }
   .queued .actions button {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    padding: 0 6px;
+    gap: calc(3 * var(--px));
+    padding: 0 calc(6 * var(--px));
     border: 1px solid var(--line-strong);
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     background: transparent;
-    font-size: 11px;
+    font-size: calc(11 * var(--px));
     color: var(--text-2);
     cursor: pointer;
   }
   .queued-whole {
-    margin: 2px 0 4px 15px;
-    padding: 6px 8px;
+    margin: calc(2 * var(--px)) 0 calc(4 * var(--px)) calc(15 * var(--px));
+    padding: calc(6 * var(--px)) calc(8 * var(--px));
     max-height: 30vh;
     overflow: auto;
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: calc(4 * var(--px));
     background: var(--panel);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -1492,11 +1495,11 @@ export const chatStyles = css`
   /* Where a prompt is written. */
   .composer {
     flex: none;
-    margin: 0 14px 14px;
+    margin: 0 calc(14 * var(--px)) calc(14 * var(--px));
     background: var(--raised);
     border: 1px solid var(--line-strong);
-    border-radius: 10px;
-    box-shadow: 0 -6px 24px var(--shadow);
+    border-radius: calc(10 * var(--px));
+    box-shadow: 0 calc(-6 * var(--px)) calc(24 * var(--px)) var(--shadow);
   }
   .composer:focus-within {
     border-color: var(--focus-border);
@@ -1504,16 +1507,16 @@ export const chatStyles = css`
   .composer textarea {
     display: block;
     width: 100%;
-    min-height: 24px;
+    min-height: calc(24 * var(--px));
     max-height: 40vh;
-    padding: 10px 14px 4px;
+    padding: calc(10 * var(--px)) calc(14 * var(--px)) calc(4 * var(--px));
     border: 0;
     outline: none;
     resize: none;
     background: transparent;
     color: var(--text);
     font-family: var(--sans);
-    font-size: 13.5px;
+    font-size: calc(13.5 * var(--px));
     line-height: 1.5;
   }
   .composer textarea::placeholder {
@@ -1522,9 +1525,9 @@ export const chatStyles = css`
   .composer-foot {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 2px 8px 6px 14px;
-    font-size: 11.5px;
+    gap: calc(10 * var(--px));
+    padding: calc(2 * var(--px)) calc(8 * var(--px)) calc(6 * var(--px)) calc(14 * var(--px));
+    font-size: calc(11.5 * var(--px));
     color: var(--text-4);
     user-select: none;
   }
@@ -1537,18 +1540,18 @@ export const chatStyles = css`
   }
   .composer-foot kbd {
     font-family: var(--mono);
-    font-size: 10.5px;
+    font-size: calc(10.5 * var(--px));
     color: var(--text-3);
   }
   .composer-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: calc(26 * var(--px));
+    height: calc(26 * var(--px));
     padding: 0;
     border: 0;
-    border-radius: 7px;
+    border-radius: calc(7 * var(--px));
     background: var(--run);
     color: #fff;
     cursor: pointer;
@@ -1565,18 +1568,18 @@ export const chatStyles = css`
   .commands {
     display: flex;
     flex-direction: column;
-    padding: 4px;
+    padding: calc(4 * var(--px));
     border-bottom: 1px solid var(--line);
     max-height: 30vh;
     overflow: auto;
   }
   .command {
     display: flex;
-    gap: 10px;
+    gap: calc(10 * var(--px));
     align-items: baseline;
-    padding: 4px 10px;
+    padding: calc(4 * var(--px)) calc(10 * var(--px));
     border: 0;
-    border-radius: 6px;
+    border-radius: calc(6 * var(--px));
     background: transparent;
     text-align: left;
     cursor: pointer;
@@ -1587,7 +1590,7 @@ export const chatStyles = css`
   }
   .command .name {
     font-family: var(--mono);
-    font-size: 12.5px;
+    font-size: calc(12.5 * var(--px));
     color: var(--text);
   }
   .command {
@@ -1602,7 +1605,7 @@ export const chatStyles = css`
   }
   .command .hint {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     color: var(--text-4);
   }
   .command .description {
@@ -1612,12 +1615,12 @@ export const chatStyles = css`
     white-space: nowrap;
   }
   .command .description {
-    font-size: 11.5px;
+    font-size: calc(11.5 * var(--px));
     color: var(--text-3);
   }
   .completion-empty {
-    padding: 4px 10px;
-    font-size: 11.5px;
+    padding: calc(4 * var(--px)) calc(10 * var(--px));
+    font-size: calc(11.5 * var(--px));
     color: var(--text-4);
   }
 
@@ -1640,7 +1643,7 @@ export const chatStyles = css`
     }
     40% {
       opacity: 1;
-      transform: translateY(-3px);
+      transform: translateY(calc(-3 * var(--px)));
     }
   }
   @keyframes shimmer {

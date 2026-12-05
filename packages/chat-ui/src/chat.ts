@@ -76,6 +76,7 @@ import {
   SAFE_MARKDOWN,
 } from "./markdown/render.ts";
 import "./markdown/view.ts";
+import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -103,6 +104,7 @@ export class AdroitChat extends LitElement {
     openLink: { attribute: false },
     openLocationEnabled: { type: Boolean, attribute: "open-location-enabled" },
     linkifyPaths: { attribute: false },
+    fontScale: { type: Number, attribute: "font-scale" },
     _state: { state: true },
     _draft: { state: true },
     _askIndex: { state: true },
@@ -148,6 +150,11 @@ export class AdroitChat extends LitElement {
   declare openLocationEnabled: boolean;
   /** Inline code in replies that names a file under the session's folder opens it. */
   declare linkifyPaths: boolean;
+  /**
+   * How large the Chat draws its text, and the spacing that goes with it: 1
+   * as designed. Unset, the page's `--adroit-chat-font-scale` says, if it does.
+   */
+  declare fontScale: number | null;
   declare _state: ChatState | null;
   declare _draft: string;
   /** Which of the open asks is shown, when there are several. */
@@ -215,6 +222,7 @@ export class AdroitChat extends LitElement {
     this.openLink = null;
     this.openLocationEnabled = false;
     this.linkifyPaths = true;
+    this.fontScale = null;
     this._state = null;
     this._draft = "";
     this._askIndex = 0;
@@ -346,6 +354,11 @@ export class AdroitChat extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("fontScale")) {
+      const scale = fontScaleProperty(this.fontScale);
+      if (scale === null) this.style.removeProperty(FONT_SCALE_PROPERTY);
+      else this.style.setProperty(FONT_SCALE_PROPERTY, scale);
+    }
     if (changed.has("_composeInstead")) this.#inputChanged();
     if (changed.has("connection")) {
       this.#unsubscribe?.();
@@ -1175,7 +1188,7 @@ export class AdroitChat extends LitElement {
             </div>`;
         })}
       </div>
-      <div class="ask-answers" style="margin-top:8px">
+      <div class="ask-answers" style="margin-top:calc(8 * var(--px))">
         <button class="ask-answer primary" type="submit">Submit</button>
         <button
           class="ask-answer reject"

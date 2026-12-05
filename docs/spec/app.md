@@ -52,6 +52,7 @@ terminal. Keys it does not know are ignored.
 | `keymap` | The composer's keys: an object with any of `send`, `newline`, `steer` and `stop`, each a list of chords as `<adroit-chat>`'s `keymap` takes them |
 | `foldThinking` | `true` starts the agent's thinking folded to its header; it is open by default |
 | `toolWrap` | `"scroll"` starts long lines in tool boxes scrolling; they wrap by default |
+| `fontScale` | How large the Chat's text is drawn: a number, 1 as designed |
 
 ```json
 {
@@ -61,6 +62,15 @@ terminal. Keys it does not know are ignored.
   }
 }
 ```
+
+## Zoom
+
+View's Zoom In (Cmd+= or Cmd++), Zoom Out (Cmd+-) and Actual Size (Cmd+0)
+make the Chat's text, and the spacing that goes with it, a tenth larger or
+smaller, between half and twice the designed size, or the designed size
+again; on Linux and Windows, Ctrl takes Cmd's place. They work wherever
+the focus is, and the Chat's own keys never see them. The size is kept as
+`fontScale` in the settings, so the window opens at it again.
 
 ## Opening what is clicked
 

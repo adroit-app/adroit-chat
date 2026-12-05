@@ -81,7 +81,7 @@ export type IconName = keyof typeof ICONS;
 
 /** `name` drawn in the text's colour, `size` pixels square. */
 export function icon(name: IconName, size = 14): TemplateResult {
-  return html`<span class="icon" style="--icon:${size}px" aria-hidden="true"
+  return html`<span class="icon" style="--icon:calc(${size} * var(--px))" aria-hidden="true"
     >${unsafeHTML(ICONS[name])}</span
   >`;
 }

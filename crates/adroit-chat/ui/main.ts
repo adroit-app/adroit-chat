@@ -1,8 +1,14 @@
 // The adroit-chat window's page: the Chat, connected to the session the
 // Rust side runs, through the `adroit-chat` Tauri plugin.
-import { pathProvider, systemOpener, tauriChat, terminalSignIn } from "@adroit-app/chat-tauri";
+import {
+  applySettings,
+  listenSettings,
+  pathProvider,
+  systemOpener,
+  tauriChat,
+  terminalSignIn,
+} from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
-import type { Keymap } from "@adroit-app/chat-ui";
 
 async function main(): Promise<void> {
   const chat = document.createElement("adroit-chat");
@@ -27,10 +33,9 @@ async function main(): Promise<void> {
   chat.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });
-  const keymap = info.settings?.keymap;
-  if (keymap && typeof keymap === "object") chat.keymap = keymap as Partial<Keymap>;
-  if (info.settings?.foldThinking === true) chat.foldThinking = true;
-  if (info.settings?.toolWrap === "scroll") chat.toolWrap = "scroll";
+  applySettings(chat, info.settings ?? {});
+  // The host sends the settings again whenever they change: from its menu, or its settings window.
+  await listenSettings((settings) => applySettings(chat, settings));
   chat.connection = connection;
   document.body.append(chat);
   await chat.updateComplete;
