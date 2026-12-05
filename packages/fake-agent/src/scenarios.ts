@@ -896,4 +896,26 @@ export const V1_SCENARIOS: V1Scenario[] = [
       { type: "stop", usage: usage(9_100, 2_400) },
     ],
   },
+  {
+    id: "v1-thinking-tokens",
+    title: "ACP v1 through acp-adapter: a turn's thinking tokens",
+    description:
+      "acp-adapter counts the tokens a turn thought with its usage; the count shows under the turn's reply.",
+    extensions: true,
+    steps: [
+      { type: "send", text: "Why does the cache miss after a reload?" },
+      { type: "start" },
+      {
+        type: "say",
+        text: "The store is persisted without its expiry, so a reload restores an entry that already expired.",
+      },
+      update({
+        sessionUpdate: "usage_update",
+        used: 18_400,
+        size: 200_000,
+        _meta: { acpAdapter: { thinkingTokens: 640 } },
+      }),
+      { type: "stop", usage: usage(6_200, 310) },
+    ],
+  },
 ];

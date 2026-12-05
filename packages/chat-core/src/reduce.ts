@@ -236,7 +236,16 @@ function applyUpdate(state: ChatState, notification: UpdateSessionNotification):
     case "usage_update": {
       const u = update as UpdateOf<"usage_update">;
       const cost = u.cost === undefined ? (state.context?.cost ?? null) : u.cost;
-      return { ...state, context: { used: u.used, size: u.size, cost } };
+      const context = { used: u.used, size: u.size, cost };
+      // acp-adapter counts the turn's thinking with its usage; the count is the turn's.
+      const thought = thinkingTokens(u._meta);
+      const turn = lastTurn(state);
+      if (thought === null || !turn) return { ...state, context };
+      return {
+        ...state,
+        context,
+        entries: state.entries.map((e) => (e === turn ? { ...turn, thinkingTokens: thought } : e)),
+      };
     }
     case "subagent_update": {
       const u = update as UpdateOf<"subagent_update">;

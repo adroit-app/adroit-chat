@@ -1063,6 +1063,16 @@ export const chatStyles = css`
     text-decoration: underline;
   }
 
+  /* A reply's metadata, such as its turn's thinking tokens: small, faint, out of the way. */
+  .reply-meta {
+    margin-top: 2px;
+    text-align: right;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: var(--text-4);
+    user-select: none;
+  }
+
   /* Sign-in: why it failed, and the prompt to send again once signed in. */
   .signin-error {
     font-size: 12px;

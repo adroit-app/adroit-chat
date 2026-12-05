@@ -169,7 +169,7 @@ call is drawn by its kind and what its input carries:
   drawn.
 - The agent's thinking is drawn fainter than its replies, and each block
   folds to its header and opens again on a click or a key.
-  Thinking the agent only counted is no block of its own: the count shows
-  beside the turn's usage.
+  Thinking the agent only counted is no block of its own: the turn's count
+  shows, small, under its last reply.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

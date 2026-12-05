@@ -142,6 +142,8 @@ export class AdroitChat extends LitElement {
   #inputState: InputState = inputStateOf(null, {});
   #asking = false;
   #askFocused = false;
+  /** The thinking tokens of each turn, by the turn's last reply. */
+  #replyTokens = new Map<string, number>();
   #dark = matchMedia("(prefers-color-scheme: dark)");
 
   constructor() {
@@ -362,7 +364,6 @@ export class AdroitChat extends LitElement {
     const turn = state ? lastTurn(state) : undefined;
     const working = state ? isWorking(state) : false;
     const usage = turn?.outcome === "ended" && turn.usage ? turn.usage : null;
-    const thought = turn?.thinkingTokens ?? null;
     const context = state?.context;
     return html`<header class="head">
       <span class="title">${state?.title ?? "New session"}</span>
@@ -388,15 +389,7 @@ export class AdroitChat extends LitElement {
                 ? html`<span class="ended cancelled">stopped: ${turn.stopReason.replaceAll("_", " ")}</span>`
                 : nothing
       }
-      ${
-        usage || thought
-          ? html`<span class="meta"
-              >${usage ? `${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out` : ""}${
-                usage && thought ? " · " : ""
-              }${thought ? `${tokens(thought)} thinking` : ""}</span
-            >`
-          : nothing
-      }
+      ${usage ? html`<span class="meta">${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out</span>` : nothing}
       ${
         context
           ? html`<span class="sep"></span
@@ -417,6 +410,7 @@ export class AdroitChat extends LitElement {
   }
 
   #transcript(state: ChatState): unknown {
+    this.#replyTokens = replyTokens(state.entries);
     const rows = layOut(state.entries, this.#openedFolds(state.entries));
     const last = lastMessage(state.entries);
     // A turn is drawn by how it went wrong, if it did, after its last line.
@@ -538,6 +532,11 @@ export class AdroitChat extends LitElement {
     return html`<div class="part message agent">
       ${text.trim() ? this.#markdown(text) : nothing} ${this.#attachments(entry.content)}
       ${streaming ? html`<span class="streaming"></span>` : nothing}
+      ${
+        this.#replyTokens.has(entry.id)
+          ? html`<div class="reply-meta">${tokens(this.#replyTokens.get(entry.id) ?? 0)} thinking tokens</div>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -1317,6 +1316,27 @@ export class AdroitChat extends LitElement {
     if (!set.delete(id)) set.add(id);
     this.requestUpdate();
   }
+}
+
+/** Each turn's thinking tokens, by the id of the last reply in it. */
+function replyTokens(entries: Entry[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  let turn: TurnEntry | null = null;
+  let reply: string | null = null;
+  const close = () => {
+    if (turn?.thinkingTokens && reply) counts.set(reply, turn.thinkingTokens);
+  };
+  for (const entry of entries) {
+    if (entry.kind === "turn") {
+      close();
+      turn = entry;
+      reply = null;
+    } else if (entry.kind === "agent") {
+      reply = entry.id;
+    }
+  }
+  close();
+  return counts;
 }
 
 function keyOf(row: Row, entries: Entry[]): string {

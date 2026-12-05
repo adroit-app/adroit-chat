@@ -25,15 +25,30 @@ function story(id: string): Story {
 
 export const AdapterQueue = story("v1-adapter-queue");
 export const PlainQueue = story("v1-plain-queue");
+export const ThinkingTokens: Story = {
+  ...story("v1-thinking-tokens"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".reply-meta")?.textContent).toContain(
+        "640 thinking tokens",
+      ),
+    );
+  },
+};
+
 export const ThoughtTally: Story = {
   ...story("v1-thought-tally"),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     await waitFor(() =>
-      expect(chat.shadowRoot?.querySelector(".head")?.textContent).toContain("2.3k thinking"),
+      expect(chat.shadowRoot?.querySelector(".head")?.textContent).toContain("9.1k in"),
     );
-    // A count is no thinking to read: no block for it in the transcript.
+    // A count is no thinking to read: no block for it, and it goes under the turn's reply.
     expect(chat.shadowRoot?.querySelector(".thinking")).toBeNull();
-    expect(chat.shadowRoot?.querySelector(".head")?.textContent).toContain("2.3k thinking");
+    expect(chat.shadowRoot?.querySelector(".reply-meta")?.textContent).toContain(
+      "2.3k thinking tokens",
+    );
+    expect(chat.shadowRoot?.querySelector(".head")?.textContent).not.toContain("thinking");
   },
 };

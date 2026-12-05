@@ -587,3 +587,32 @@ describe("thought tallies", () => {
     expect(lastTurn(state)?.thinkingTokens).toBeNull();
   });
 });
+
+describe("a turn's thinking tokens", () => {
+  test("come with the usage acp-adapter reports for the turn", () => {
+    const state = play(
+      running,
+      update({
+        sessionUpdate: "usage_update",
+        used: 100,
+        size: 1000,
+        _meta: { acpAdapter: { thinkingTokens: 12 } },
+      } as SessionUpdate),
+    );
+    expect(lastTurn(state)?.thinkingTokens).toBe(12);
+  });
+
+  test("reported after the turn ended still belong to it", () => {
+    const state = play(
+      running,
+      update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" }),
+      update({
+        sessionUpdate: "usage_update",
+        used: 100,
+        size: 1000,
+        _meta: { acpAdapter: { thinkingTokens: 30 } },
+      } as SessionUpdate),
+    );
+    expect(lastTurn(state)?.thinkingTokens).toBe(30);
+  });
+});
