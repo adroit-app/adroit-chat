@@ -20,6 +20,26 @@ and promises is in [docs/spec/adroit-chat.md](docs/spec/adroit-chat.md).
 
 The repository is <https://github.com/adroit-app/adroit-chat>.
 
+## The window
+
+```sh
+adroit-chat claude [--model <model>] [--resume <session>]
+adroit-chat --acp -- <agent that speaks ACP>…
+```
+
+`adroit-chat` opens a window with the Chat on one agent's session, in the
+current folder (or `--cwd <dir>`). `claude` runs your own Claude Code,
+installed and signed in, through
+[acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;
+`--acp` runs any agent that speaks ACP. The composer's keys can be set in a
+settings file; where it lives and what it holds is in
+[docs/spec/app.md](docs/spec/app.md). A settings window, and a folder and
+agent picker when started without arguments, are still to come.
+
+Not released yet: build it from this repository (see Development), with
+`just build` for the bundled app or `just run -- claude` to run it from
+source.
+
 ## Install
 
 Not published yet. Inside this repository the packages are Bun workspaces:
@@ -29,6 +49,11 @@ Not published yet. Inside this repository the packages are Bun workspaces:
 | `@adroit-app/chat-core` | the view model of a session, its controller, and the ACP v1 adapter |
 | `@adroit-app/chat-ui` | the `<adroit-chat>` element |
 | `@adroit-app/fake-agent` | a scripted agent for the design and the tests |
+| `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin |
+
+The Rust crates are a Cargo workspace: `adroit-chat`, the library and Tauri
+plugin another Tauri app embeds the Chat with, and `adroit-chat-app`, the
+window.
 
 ## Usage
 
@@ -41,15 +66,21 @@ themes into `dist/shots/`, from the build opened from disk, without a port.
 
 ## Development
 
-Enter the development shell with `nix develop` (or copy `.envrc.sample` to
-`.envrc` and `direnv allow`), then:
+The crates take acp-adapter by path until it is on crates.io: clone
+<https://github.com/adroit-app/acp-adapter> beside this checkout
+(`../acp-adapter`). Then enter the development shell with `nix develop` (or
+copy `.envrc.sample` to `.envrc` and `direnv allow`), which carries Bun,
+Node, Rust and, on Linux, the libraries Tauri builds against, and:
 
 ```sh
 just install  # the dependencies bun.lock pins
 just fmt      # format every source
-just check    # format check, lint, types, unit tests, Storybook build
+just check    # format check, lint, types, unit tests (TS and Rust), Storybook build
 just ci       # all of the above, and every story played in Chromium
-just ci-vm    # `just ci` and the screenshot comparison, in a vitro VM
+just ci-vm    # the web half of `just ci` and the screenshot comparison, in a vitro VM
+just ui       # build the Chat's page the adroit-chat crate embeds
+just build    # the bundled app, into target/release/bundle
+just run -- claude  # the app from source
 ```
 
 The stories run in Chromium through a local port, so on a workstation they

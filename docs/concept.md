@@ -42,6 +42,7 @@ changed, and what it is waiting for.
 ## What it does not do
 
 - Run an agent, manage sessions or spawn processes. The host connects the
-  Chat to a session.
+  Chat to a session; in the desktop window that host is the `adroit-chat`
+  crate, which runs the agent through acp-adapter.
 - Show more than one session in a window.
 - Edit files or run terminals itself; it shows what the agent reports.
