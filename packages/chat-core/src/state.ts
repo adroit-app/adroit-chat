@@ -50,6 +50,12 @@ export interface ToolEntry {
   locations: ToolCallLocation[];
   rawInput: unknown;
   rawOutput: unknown;
+  /**
+   * When the call started and ended (ms since the epoch): the agent's own
+   * times when it gave them, otherwise when this Chat saw it start and end.
+   * None for a call first seen already finished, as in a replay.
+   */
+  times?: { startedAt: number | null; endedAt: number | null; agent: boolean };
 }
 
 /** How a stretch of foreground work went. */

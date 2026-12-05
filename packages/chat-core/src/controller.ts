@@ -28,7 +28,8 @@ export class ChatController {
     this.#connection = connection;
     this.#state = initialState(connection.sessionId);
     this.#disconnect = connection.connect({
-      sessionUpdate: (notification) => this.#apply({ type: "update", notification }),
+      sessionUpdate: (notification) =>
+        this.#apply({ type: "update", notification, at: Date.now() }),
       requestPermission: (request) =>
         new Promise<RequestPermissionResponse>((resolve) => {
           const id = this.#id("ask");

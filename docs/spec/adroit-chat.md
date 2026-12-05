@@ -216,5 +216,11 @@ call is drawn by its kind and what its input carries:
   Thinking the agent only counted is no block of its own: the turn's count
   shows, small, under its last reply.
 - Every tool call is a row of its own; a row, once drawn, keeps its place.
+- Every row shares one grid: a status column, an icon column, then its text.
+  A tool row says what the call is for only when that adds to its title,
+  and how long it took: by the agent's own times when it gives them
+  (`_meta.acpAdapter.startedAt` and `endedAt`), otherwise as the Chat saw
+  it, counting on while it runs; a call first seen finished, as in a
+  replay, shows no time unless the agent gave one.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

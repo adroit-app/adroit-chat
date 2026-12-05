@@ -44,6 +44,10 @@ export function askSubject(entry: AskEntry, state: ChatState): string {
 
 /** The tool call an ask is about, when it is about one. */
 export function askTool(entry: AskEntry): string | null {
+  if (entry.ask.type === "elicitation") {
+    const id = (entry.ask.request as { toolCallId?: unknown }).toolCallId;
+    return typeof id === "string" ? id : null;
+  }
   const subject = subjectOf(entry);
   if (subject?.type === "tool_call") return subject.toolCall.toolCallId;
   if (subject?.type === "command") return subject.toolCallId ?? null;
@@ -87,11 +91,22 @@ export function askRecord(entry: AskEntry, state: ChatState): string {
     };
     if (response.action === "accept") {
       const fields = Object.entries(response.content ?? {})
-        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
+        .map(([k, v]) => `${fieldTitle(entry, k)}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
         .join(" · ");
       return fields ? `Sent — ${fields}` : "Done";
     }
     return response.action === "decline" ? "Declined" : "Cancelled";
   }
   return "";
+}
+
+/** How a form's field is named to the user: its title, or its description, never its id. */
+function fieldTitle(entry: AskEntry, key: string): string {
+  const schema = (
+    entry.ask.request as {
+      requestedSchema?: { properties?: Record<string, { title?: string; description?: string }> };
+    }
+  ).requestedSchema;
+  const field = schema?.properties?.[key];
+  return field?.title ?? field?.description ?? key;
 }

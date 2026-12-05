@@ -676,6 +676,48 @@ export const SCENARIOS: Scenario[] = [
     ]),
   },
   {
+    id: "mixed-turn",
+    title: "A turn of every kind of row",
+    description:
+      "Thinking, tool calls with and without a description that adds to the title, a quiet call, an ask answered, and the reply: every row on one grid.",
+    steps: [
+      { type: "user", text: "Clean the build and check the session code." },
+      { type: "start" },
+      {
+        type: "say",
+        thought: true,
+        text: "The old build has to go first; then the session code, then the tests.",
+      },
+      {
+        type: "tool",
+        title: "Review src/parser.ts",
+        kind: "other",
+        input: { description: "Review src/parser.ts" },
+        output: "Nothing to fix.",
+        ms: 400,
+      },
+      run("npm test -- session", "Run the session tests", "ok", { ms: 1200 }),
+      { type: "tool", title: "Update the plan", kind: "think", ms: 100 },
+      {
+        type: "update",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "timed",
+          title: "Read src/server/session.ts",
+          kind: "read",
+          status: "completed",
+          rawInput: { file_path: "/work/app/src/server/session.ts" },
+          _meta: { acpAdapter: { startedAt: 1_796_489_629_033, endedAt: 1_796_489_694_500 } },
+        } as SessionUpdate,
+      },
+      {
+        type: "say",
+        text: "The build is clean and the session tests pass.",
+      },
+      { type: "stop", usage: usage(4_200, 380) },
+    ],
+  },
+  {
     id: "tool-kinds",
     title: "Tools by kind",
     description:

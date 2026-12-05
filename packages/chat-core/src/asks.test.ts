@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { askRecord, askSubject, openAsks, reasonOf, waitingTools } from "./asks.ts";
+import { askRecord, askSubject, askTool, openAsks, reasonOf, waitingTools } from "./asks.ts";
 import type { RequestPermissionRequest } from "./acp.ts";
 import { reduce } from "./reduce.ts";
 import { type AskEntry, type ChatState, initialState } from "./state.ts";
@@ -123,5 +123,39 @@ describe("reasonOf", () => {
   test("is the reason a permission answer carries", () => {
     expect(reasonOf({ outcome: "selected", optionId: "r", _meta: { reason: "no" } })).toBe("no");
     expect(reasonOf({ outcome: "cancelled" })).toBeNull();
+  });
+});
+
+describe("an answered form", () => {
+  const form = (toolCallId?: string) =>
+    reduce(
+      reduce(initialState("s1"), {
+        type: "elicitation-asked",
+        id: "e1",
+        request: {
+          sessionId: "s1",
+          mode: "form",
+          message: "Which?",
+          ...(toolCallId ? { toolCallId } : {}),
+          requestedSchema: {
+            type: "object",
+            properties: { q0: { type: "string", title: "Scope", description: "Which scope?" } },
+          },
+        } as never,
+      }),
+      {
+        type: "elicitation-answered",
+        id: "e1",
+        response: { action: "accept", content: { q0: "whole repo" } } as never,
+      },
+    );
+
+  test("is recorded by its questions' titles, never their field ids", () => {
+    const state = form();
+    expect(askRecord(state.entries[0] as AskEntry, state)).toBe("Sent — Scope: whole repo");
+  });
+
+  test("asked for a tool call belongs to that call", () => {
+    expect(askTool(form("t9").entries[0] as AskEntry)).toBe("t9");
   });
 });

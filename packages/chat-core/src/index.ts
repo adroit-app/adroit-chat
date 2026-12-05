@@ -9,4 +9,5 @@ export * from "./layout.ts";
 export * from "./reduce.ts";
 export * from "./state.ts";
 export * from "./text.ts";
+export * from "./timing.ts";
 export * from "./v1.ts";

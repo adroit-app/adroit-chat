@@ -26,7 +26,8 @@ import {
 
 /** Everything the Chat is told: what the agent sent, and what became of the requests it made. */
 export type ChatEvent =
-  | { type: "update"; notification: UpdateSessionNotification }
+  /** What the agent sent, and when it came (ms since the epoch), which times its tool calls. */
+  | { type: "update"; notification: UpdateSessionNotification; at?: number }
   | { type: "prompt-sent"; id: string; prompt: ContentBlock[]; idempotencyKey: string }
   | { type: "prompt-inserted"; id: string; messageId: string }
   | { type: "prompt-failed"; id: string; error: string; code?: number }
@@ -49,7 +50,7 @@ export type ChatEvent =
 export function reduce(state: ChatState, event: ChatEvent): ChatState {
   switch (event.type) {
     case "update":
-      return applyNotification(state, event.notification);
+      return applyNotification(state, event.notification, event.at);
     case "prompt-sent": {
       const submission = {
         id: event.id,
@@ -179,8 +180,12 @@ function answer(state: ChatState, id: string, answer: AskEntry["answer"]): ChatS
   };
 }
 
-function applyNotification(state: ChatState, notification: UpdateSessionNotification): ChatState {
-  const next = applyUpdate(state, notification);
+function applyNotification(
+  state: ChatState,
+  notification: UpdateSessionNotification,
+  at?: number,
+): ChatState {
+  const next = applyUpdate(state, notification, at);
   if (notification.sessionId !== state.sessionId || !authRequired(notification.update)) return next;
   return { ...next, signIn: { reason: "signed_out", retry: state.lastSubmission, error: null } };
 }
@@ -201,7 +206,11 @@ function authRequired(update: UpdateSessionNotification["update"]): boolean {
   );
 }
 
-function applyUpdate(state: ChatState, notification: UpdateSessionNotification): ChatState {
+function applyUpdate(
+  state: ChatState,
+  notification: UpdateSessionNotification,
+  at?: number,
+): ChatState {
   const { sessionId, update } = notification;
   const serial = state.serial + 1;
   if (sessionId !== state.sessionId) {
@@ -209,7 +218,7 @@ function applyUpdate(state: ChatState, notification: UpdateSessionNotification):
     const subagent = known ?? newSubagent(sessionId);
     const next: Subagent = {
       ...subagent,
-      ...applyToTranscript(subagent, update, `e${state.serial}`),
+      ...applyToTranscript(subagent, update, `e${state.serial}`, at),
     };
     return withSubagent(known ? state : announce(state, sessionId), next, serial);
   }
@@ -259,7 +268,7 @@ function applyUpdate(state: ChatState, notification: UpdateSessionNotification):
       return withSubagent(known ? state : announce(state, u.sessionId), subagent, serial);
     }
     default: {
-      const transcript = applyToTranscript(state, update, `e${state.serial}`);
+      const transcript = applyToTranscript(state, update, `e${state.serial}`, at);
       const settled = transcript.activity === "idle" && state.activity !== "idle";
       const background =
         update.sessionUpdate === "state_update"
@@ -296,7 +305,12 @@ function withSubagent(state: ChatState, subagent: Subagent, serial: number): Cha
 }
 
 /** What `update` changes of a transcript; `id` names an entry that has no id of its own. */
-function applyToTranscript(transcript: Transcript, update: SessionUpdate, id: string): Transcript {
+function applyToTranscript(
+  transcript: Transcript,
+  update: SessionUpdate,
+  id: string,
+  at?: number,
+): Transcript {
   const { entries, terminals } = transcript;
   switch (update.sessionUpdate) {
     case "state_update": {
@@ -356,7 +370,12 @@ function applyToTranscript(transcript: Transcript, update: SessionUpdate, id: st
     }
     case "tool_call_update": {
       const u = update as UpdateOf<"tool_call_update">;
-      return { ...transcript, entries: upsertTool(entries, u.toolCallId, (t) => patchTool(t, u)) };
+      return {
+        ...transcript,
+        entries: upsertTool(entries, u.toolCallId, (t, fresh) =>
+          timed(patchTool(t, u), t, fresh, u, at),
+        ),
+      };
     }
     case "tool_call_content_chunk": {
       const u = update as UpdateOf<"tool_call_content_chunk">;
@@ -543,10 +562,46 @@ function upsertCompaction(
   return entries.map((e, i) => (i === index && e.kind === "compaction" ? change(e) : e));
 }
 
-function upsertTool(entries: Entry[], id: string, make: (known: ToolEntry) => ToolEntry): Entry[] {
+function upsertTool(
+  entries: Entry[],
+  id: string,
+  make: (known: ToolEntry, fresh: boolean) => ToolEntry,
+): Entry[] {
   const index = entries.findIndex((e) => e.kind === "tool" && e.id === id);
-  if (index < 0) return [...entries, make(blankTool(id))];
-  return entries.map((e, i) => (i === index && e.kind === "tool" ? make(e) : e));
+  if (index < 0) return [...entries, make(blankTool(id), true)];
+  return entries.map((e, i) => (i === index && e.kind === "tool" ? make(e, false) : e));
+}
+
+const FINISHED = ["completed", "failed", "cancelled"];
+
+/**
+ * `tool` with its times: the agent's `_meta.acpAdapter.startedAt`/`endedAt`
+ * when it sends them, otherwise when it came (`at`) first and finished.
+ */
+function timed(
+  tool: ToolEntry,
+  known: ToolEntry,
+  fresh: boolean,
+  update: { _meta?: Record<string, unknown> | null },
+  at: number | undefined,
+): ToolEntry {
+  const meta = (update._meta?.acpAdapter ?? null) as {
+    startedAt?: unknown;
+    endedAt?: unknown;
+  } | null;
+  if (typeof meta?.startedAt === "number") {
+    const endedAt = typeof meta.endedAt === "number" ? meta.endedAt : null;
+    return { ...tool, times: { startedAt: meta.startedAt, endedAt, agent: true } };
+  }
+  if (known.times?.agent || at === undefined) return tool;
+  const finished = FINISHED.includes(tool.status);
+  if (fresh) {
+    return finished ? tool : { ...tool, times: { startedAt: at, endedAt: null, agent: false } };
+  }
+  if (known.times && known.times.endedAt === null && finished) {
+    return { ...tool, times: { ...known.times, endedAt: at } };
+  }
+  return tool;
 }
 
 function blankTool(id: string): ToolEntry {

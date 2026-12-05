@@ -496,10 +496,7 @@ export const chatStyles = css`
 
   /* Thinking: shown, quieter than what the agent says. */
   .thinking {
-    margin: 2px 0 2px 10px;
-    padding: 0 0 0 10px;
-    border-left: 2px solid var(--line-strong);
-    border-radius: 0;
+    margin: 2px 0;
   }
   .thinking-head {
     display: flex;
@@ -553,6 +550,64 @@ export const chatStyles = css`
     padding-top: 1px;
     padding-bottom: 1px;
     font-size: 12px;
+  }
+  /*
+   * Every row of the transcript shares one grid: a status column, an icon
+   * column, then its text in the UI's font (code only where it is code).
+   */
+  .row,
+  .thinking-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-family: var(--sans);
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  /* A row is a part of its own, its text where a tool row's summary puts it. */
+  .part.row {
+    padding: 1px 10px;
+  }
+  .thinking-head {
+    padding: 1px 4px;
+    margin: 0 -4px;
+  }
+  .tool .status,
+  .tool .kind,
+  .row .status,
+  .row .kind,
+  .thinking-head .status,
+  .thinking-head .kind {
+    flex: none;
+    display: inline-flex;
+    justify-content: center;
+    width: 16px;
+  }
+  .row .kind,
+  .thinking-head .kind {
+    color: var(--text-4);
+  }
+  .row .title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row.quiet {
+    font-family: var(--sans);
+    font-size: 12px;
+    gap: 6px;
+    color: var(--text-4);
+  }
+  .tool .duration {
+    flex: none;
+    margin-left: auto;
+    min-width: 4.5ch;
+    text-align: right;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-4);
   }
   .tool > summary {
     display: flex;
@@ -1106,13 +1161,6 @@ export const chatStyles = css`
   }
 
   /* An ask's trace in the transcript: where it waits, then how it was answered. */
-  .ask-record {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12px;
-    color: var(--text-3);
-  }
   .ask-record.waiting,
   .tool .waiting {
     color: var(--wait);

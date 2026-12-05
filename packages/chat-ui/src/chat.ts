@@ -37,6 +37,7 @@ import {
   contextShare,
   findTrigger,
   firstLine,
+  formatDuration,
   inputStateOf,
   isLong,
   isWorking,
@@ -49,8 +50,8 @@ import {
   sameInputState,
   textOf,
   toolDiffs,
-  toolLine,
-  toolNote,
+  toolDetail,
+  toolDuration,
   toolTerminals,
   waitingTools,
   tokens,
@@ -309,6 +310,8 @@ export class AdroitChat extends LitElement {
     this.#dark.removeEventListener("change", this.#retheme);
     this.removeEventListener("keydown", this.#onKey);
     this.#follower?.dispose();
+    if (this.#ticker !== null) clearInterval(this.#ticker);
+    this.#ticker = null;
     this.#follower = null;
   }
 
@@ -334,6 +337,7 @@ export class AdroitChat extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    this.#tick();
     const area = this.renderRoot.querySelector<HTMLElement>(".asking");
     // An ask that takes the composer's place takes its focus too.
     if (area && !this.#askFocused && this.#hasFocus()) area.focus();
@@ -347,6 +351,21 @@ export class AdroitChat extends LitElement {
   }
 
   #retheme = (): void => this.requestUpdate();
+
+  #ticker: ReturnType<typeof setInterval> | null = null;
+
+  /** While a timed call runs, redraws once a second so its count runs. */
+  #tick(): void {
+    const running = (this._state?.entries ?? []).some(
+      (e) => e.kind === "tool" && e.times && e.times.startedAt !== null && e.times.endedAt === null,
+    );
+    if (running && this.#ticker === null) {
+      this.#ticker = setInterval(() => this.requestUpdate(), 1000);
+    } else if (!running && this.#ticker !== null) {
+      clearInterval(this.#ticker);
+      this.#ticker = null;
+    }
+  }
 
   /** Tells the host, by `input-state-change`, when what an input needs has changed. */
   #inputChanged(): void {
@@ -509,7 +528,10 @@ export class AdroitChat extends LitElement {
     switch (row.type) {
       case "quiet": {
         const tool = entries[row.index] as ToolEntry;
-        return html`<div class="part quiet">${icon(kindIcon(tool.toolKind), 11)} ${tool.title || tool.toolKind}</div>`;
+        return html`<div class="part row quiet">
+          <span class="status"></span><span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span
+          ><span class="title">${inline(tool.title || tool.toolKind)}</span>
+        </div>`;
       }
       case "subagent":
         return this.#subagent(state, row.sessionId, entries[row.index] as Entry);
@@ -584,8 +606,8 @@ export class AdroitChat extends LitElement {
         title=${open ? "Fold this thinking" : "Show this thinking"}
         @click=${() => this.#toggle(this.#thoughts, entry.id)}
       >
-        <span class="chevron">${icon("chevronRight", 12)}</span>
-        ${icon("notes", 11)}<span class=${now ? "shimmer" : ""}>Thinking${
+        <span class="status"><span class="chevron">${icon("chevronRight", 12)}</span></span
+        ><span class="kind">${icon("notes", 13)}</span><span class="title ${now ? "shimmer" : ""}">Thinking${
           entry.thinkingTokens ? ` for ~${tokens(entry.thinkingTokens)} tokens` : ""
         }</span>
       </button>
@@ -615,8 +637,8 @@ export class AdroitChat extends LitElement {
   #tool(tool: ToolEntry, transcript: Transcript): TemplateResult {
     const state = toolState(tool.status);
     const open = this.openTools !== this.#tools.has(tool.id);
-    const note = toolNote(tool);
-    const told = note ? null : toolLine(tool);
+    const detail = toolDetail(tool);
+    const took = toolDuration(tool, Date.now());
     const waiting = this._state ? waitingTools(this._state).has(tool.id) : false;
     return html`<details class="part tool ${state}" ?open=${open}>
       <summary
@@ -629,8 +651,9 @@ export class AdroitChat extends LitElement {
         <span class="status">${icon(statusIcon(tool.status), 13)}</span>
         <span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span>
         <span class="title">${inline(tool.title || tool.name || tool.toolKind)}</span>
-        ${note ? html`<span class="note">${note}</span>` : html`<span class="told">${told}</span>`}
+        <span class=${detail?.code ? "told" : "note"}>${detail?.text ?? ""}</span>
         ${waiting ? html`<span class="waiting">${icon("alertTriangle", 11)} waiting for you</span>` : nothing}
+        ${took !== null ? html`<span class="duration" title="How long it took">${formatDuration(took)}</span>` : nothing}
         <span class="chevron">${icon("chevronRight", 12)}</span>
       </summary>
       ${open ? this.#toolBox(tool, transcript) : nothing}
@@ -720,20 +743,23 @@ export class AdroitChat extends LitElement {
 
   /** An ask's trace in the transcript: where it waits, then how it was answered. */
   #ask(entry: AskEntry, state: ChatState): unknown {
+    // An ask about a tool call is told in that call's row.
+    if (askTool(entry) !== null && entry.ask.type === "elicitation") return nothing;
     if (entry.answer !== null) {
-      return html`<div class="part ask-record">
-        ${icon(entry.ask.type === "permission" ? "check" : "listCheck", 11)}
-        <span>${askRecord(entry, state)}</span>
+      return html`<div class="part row ask-record">
+        <span class="status">${icon("check", 13)}</span
+        ><span class="kind">${icon(entry.ask.type === "permission" ? "lock" : "listCheck", 13)}</span
+        ><span class="title">${askRecord(entry, state)}</span>
       </div>`;
     }
-    // A permission about a tool call marks that call's row instead.
     if (askTool(entry) !== null) return nothing;
     const title =
       entry.ask.type === "permission"
         ? entry.ask.request.title
         : (entry.ask.request as { message: string }).message;
-    return html`<div class="part ask-record waiting">
-      ${icon("alertTriangle", 11)}<span>Waiting for you · ${inline(firstLine(title))}</span>
+    return html`<div class="part row ask-record waiting">
+      <span class="status">${icon("alertTriangle", 13)}</span><span class="kind"></span
+      ><span class="title">Waiting for you · ${inline(firstLine(title))}</span>
     </div>`;
   }
 
