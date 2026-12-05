@@ -104,3 +104,11 @@ describe("promptOf", () => {
     expect(promptOf("now", { delivery: "steer" }, inputStateOf(running, {}))?.steer).toBe(false);
   });
 });
+
+describe("promptOf with resources", () => {
+  test("resources follow the text and images", () => {
+    const link = { type: "resource_link", uri: "file:///w/a.ts", name: "a.ts" } as never;
+    const sent = promptOf("see @a.ts", { resources: [link] }, inputStateOf(idle, {}));
+    expect(sent?.prompt).toEqual([{ type: "text", text: "see @a.ts" }, link]);
+  });
+});

@@ -1,6 +1,6 @@
 ## Default Permission
 
-Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent and signing in.
+Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in and completing paths.
 
 #### This default permission set includes the following:
 
@@ -12,6 +12,7 @@ Everything the Chat's page calls: the session, its messages, prompts, cancelling
 - `allow-answer`
 - `allow-authenticate`
 - `allow-sign-in-terminal`
+- `allow-complete-path`
 
 ## Permission Table
 
@@ -96,6 +97,32 @@ Enables the cancel command without any pre-configured scope.
 <td>
 
 Denies the cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-complete-path`
+
+</td>
+<td>
+
+Enables the complete_path command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-complete-path`
+
+</td>
+<td>
+
+Denies the complete_path command without any pre-configured scope.
 
 </td>
 </tr>

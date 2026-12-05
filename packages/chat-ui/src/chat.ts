@@ -3,6 +3,12 @@ import {
   type ChatConnection,
   ChatController,
   type ChatState,
+  Completer,
+  type CompletionItem,
+  type CompletionProvider,
+  type CompletionRange,
+  collect,
+  commandProvider,
   type CompactionEntry,
   type ContentBlock,
   type ElicitationPropertySchema,
@@ -23,11 +29,13 @@ import {
   type ToolEntry,
   type Transcript,
   type TurnEntry,
+  accept,
   askRecord,
   askSubject,
   askTool,
   attachmentsOf,
   contextShare,
+  findTrigger,
   firstLine,
   inputStateOf,
   isLong,
@@ -38,6 +46,7 @@ import {
   money,
   openAsks,
   promptOf,
+  resourceLinks,
   sameInputState,
   textOf,
   toolDiffs,
@@ -88,6 +97,8 @@ export class AdroitChat extends LitElement {
     _askIndex: { state: true },
     _composeInstead: { state: true },
     _signInStep: { state: true },
+    _completion: { state: true },
+    completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
   };
 
@@ -119,6 +130,19 @@ export class AdroitChat extends LitElement {
   declare _askIndex: number;
   /** The composer is shown though the agent waits on an answer. */
   declare _composeInstead: boolean;
+  /** The completion the caret is in: where, what came, which is chosen. */
+  declare _completion: {
+    range: CompletionRange;
+    items: CompletionItem[];
+    selected: number;
+    loading: boolean;
+  } | null;
+  /**
+   * The host's completions, after the Chat's own for the agent's `/`
+   * commands: what follows each provider's trigger is completed from what it
+   * answers. The Chat reads no files itself; paths come from a provider.
+   */
+  declare completionProviders: CompletionProvider[];
   /** A terminal sign-in the user started, waiting for them to finish it. */
   declare _signInStep: { method: SignInMethod; command: string | null } | null;
   /**
@@ -138,7 +162,11 @@ export class AdroitChat extends LitElement {
   /** Thinking the user folded or opened, against `foldThinking`. */
   #thoughts = new Set<string>();
   #cards = new Set<string>();
-  #command = 0;
+  #completer = new Completer(80, (items) => {
+    if (this._completion) this._completion = { ...this._completion, items, loading: false };
+  });
+  /** Paths accepted in the draft, sent beside it as resource links while still written. */
+  #accepted: CompletionItem[] = [];
   #inputState: InputState = inputStateOf(null, {});
   #asking = false;
   #askFocused = false;
@@ -161,8 +189,29 @@ export class AdroitChat extends LitElement {
     this._draft = "";
     this._askIndex = 0;
     this._composeInstead = false;
+    this._completion = null;
+    this.completionProviders = [];
     this._signInStep = null;
     this.terminalSignIn = null;
+  }
+
+  /** The Chat's own provider, the agent's `/` commands, then the host's. */
+  get #providers(): CompletionProvider[] {
+    return [this.#commandProvider, ...this.completionProviders];
+  }
+
+  #commandProvider = commandProvider(() => this._state?.commands ?? []);
+
+  /**
+   * What the provider for `trigger` completes `query` with: the same
+   * providers the composer uses, for a host's own input to show its own way.
+   */
+  async complete(trigger: string, query: string, signal?: AbortSignal): Promise<CompletionItem[]> {
+    const provider = this.#providers.find((p) =>
+      typeof p.trigger === "string" ? p.trigger === trigger : p.trigger.test(trigger),
+    );
+    if (!provider) return [];
+    return collect(provider.complete(query, { signal: signal ?? new AbortController().signal }));
   }
 
   /** The controller of the session shown; none before a connection is set. */
@@ -1146,34 +1195,21 @@ export class AdroitChat extends LitElement {
 
   #composer(state: ChatState | null): TemplateResult {
     const working = state ? isWorking(state) : false;
-    const commands = this.#commands(state);
+    const completion = this._completion;
     const empty = this._draft.trim() === "";
     return html`<form class="composer" @submit=${(e: Event) => {
       e.preventDefault();
       this.#submit();
     }}>
-      ${
-        commands.length > 0
-          ? html`<div class="commands">
-              ${commands.map(
-                (c, n) => html`<button
-                  type="button"
-                  class="command ${n === this.#command ? "selected" : ""}"
-                  @click=${() => this.#pick(c.name)}
-                >
-                  <span class="name">/${c.name}</span><span class="description">${c.description}</span>
-                </button>`,
-              )}
-            </div>`
-          : nothing
-      }
+      ${completion ? this.#completionList(completion) : nothing}
       <textarea
         rows="1"
         .value=${this._draft}
         ?disabled=${!state}
         placeholder=${working ? "Write on; the agent takes it in when it can" : "Ask anything, / for commands"}
         @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
-        @keydown=${(e: KeyboardEvent) => this.#composerKey(e, commands)}
+        @keydown=${(e: KeyboardEvent) => this.#composerKey(e)}
+        @click=${(e: Event) => this.#complete(e.target as HTMLTextAreaElement)}
       ></textarea>
       <div class="composer-foot">
         <span class="hint">${this.#hint(working)}</span>
@@ -1190,41 +1226,112 @@ export class AdroitChat extends LitElement {
     </form>`;
   }
 
-  #commands(state: ChatState | null): Array<{ name: string; description: string }> {
-    const draft = this._draft;
-    if (!state || !draft.startsWith("/") || /\s/.test(draft)) return [];
-    const typed = draft.slice(1).toLowerCase();
-    return state.commands
-      .map((c) => ({ name: c.name, description: c.description }))
-      .filter((c) => c.name.toLowerCase().startsWith(typed));
-  }
-
-  #pick(name: string): void {
-    this._draft = `/${name} `;
-    this.renderRoot.querySelector("textarea")?.focus();
+  /** The completion list over the composer: its items, or that none came yet. */
+  #completionList(completion: NonNullable<AdroitChat["_completion"]>): TemplateResult {
+    return html`<div class="commands" role="listbox">
+      ${
+        completion.items.length === 0
+          ? html`<div class="completion-empty">${completion.loading ? "Looking…" : "No matches"}</div>`
+          : completion.items.map(
+              (item, n) => html`<button
+                type="button"
+                role="option"
+                aria-selected=${n === completion.selected ? "true" : "false"}
+                class="command ${item.kind} ${n === completion.selected ? "selected" : ""}"
+                @mousedown=${(e: Event) => e.preventDefault()}
+                @click=${() => this.#accept(item)}
+              >
+                ${icon(completionIcon(item.kind), 12)}<span class="name">${item.label}</span
+                >${item.hint ? html`<span class="hint">${item.hint}</span>` : nothing}<span class="description"
+                  >${item.detail ?? ""}</span
+                >
+              </button>`,
+            )
+      }
+    </div>`;
   }
 
   #input(area: HTMLTextAreaElement): void {
     this._draft = area.value;
-    this.#command = 0;
     area.style.height = "auto";
     area.style.height = `${area.scrollHeight}px`;
+    this.#complete(area);
   }
 
-  #composerKey(e: KeyboardEvent, commands: Array<{ name: string }>): void {
+  /** Opens, follows or closes the completion the caret is in. */
+  #complete(area: HTMLTextAreaElement): void {
+    const found = findTrigger(area.value, area.selectionStart, this.#providers);
+    if (!found) {
+      this.#closeCompletion();
+      return;
+    }
+    // Until the provider answers, what it gave before stays only where it still fits.
+    const typed = area.value.slice(found.start, area.selectionStart).toLowerCase();
+    this._completion = {
+      range: { start: found.start, end: area.selectionStart },
+      items: (this._completion?.items ?? []).filter((i) =>
+        i.insertText.toLowerCase().startsWith(typed),
+      ),
+      selected: 0,
+      loading: true,
+    };
+    this.#completer.update(found.provider, found.query);
+  }
+
+  #closeCompletion(): void {
+    this.#completer.close();
+    this._completion = null;
+  }
+
+  #accept(item: CompletionItem): void {
+    const completion = this._completion;
+    const area = this.renderRoot.querySelector("textarea");
+    if (!completion || !area) return;
+    const done = accept(this._draft, completion.range, item);
+    if (item.uri) this.#accepted.push(item);
+    this._draft = done.text;
+    area.value = done.text;
+    area.setSelectionRange(done.caret, done.caret);
+    area.focus();
+    if (done.again) this.#complete(area);
+    else this.#closeCompletion();
+  }
+
+  /** The keys of an open completion list: moving, accepting, closing. */
+  #completionKey(e: KeyboardEvent): boolean {
+    const completion = this._completion;
+    if (!completion) return false;
+    const count = completion.items.length;
+    const next = e.key === "ArrowDown" || (e.ctrlKey && e.key === "n");
+    const previous = e.key === "ArrowUp" || (e.ctrlKey && e.key === "p");
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#closeCompletion();
+      return true;
+    }
+    if (count === 0) return false;
+    if (next || previous) {
+      e.preventDefault();
+      this._completion = {
+        ...completion,
+        selected: (completion.selected + (next ? 1 : count - 1)) % count,
+      };
+      return true;
+    }
+    const plainEnter = e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (e.key === "Tab" || plainEnter) {
+      e.preventDefault();
+      const item = completion.items[completion.selected] ?? completion.items[0];
+      if (item) this.#accept(item);
+      return true;
+    }
+    return false;
+  }
+
+  #composerKey(e: KeyboardEvent): void {
     if (e.isComposing) return;
-    if (commands.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      this.#command =
-        (this.#command + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length;
-      this.requestUpdate();
-      return;
-    }
-    if (commands.length > 0 && e.key === "Tab") {
-      e.preventDefault();
-      this.#pick((commands[this.#command] ?? commands[0])?.name ?? "");
-      return;
-    }
+    if (this.#completionKey(e)) return;
     switch (actionOf(e, this.effectiveKeymap)) {
       case "send":
       case "steer":
@@ -1266,7 +1373,13 @@ export class AdroitChat extends LitElement {
   #submit(steer = false): void {
     const text = this._draft;
     if (!text.trim()) return;
-    this.send(text, { delivery: steer ? "steer" : "after" });
+    const resources = resourceLinks(text, this.#accepted);
+    this.send(text, {
+      delivery: steer ? "steer" : "after",
+      ...(resources.length > 0 ? { resources } : {}),
+    });
+    this.#accepted = [];
+    this.#closeCompletion();
     this._draft = "";
     const area = this.renderRoot.querySelector("textarea");
     if (area) area.style.height = "auto";
@@ -1436,5 +1549,18 @@ if (!customElements.get("adroit-chat")) customElements.define("adroit-chat", Adr
 declare global {
   interface HTMLElementTagNameMap {
     "adroit-chat": AdroitChat;
+  }
+}
+
+function completionIcon(kind: string): IconName {
+  switch (kind) {
+    case "file":
+      return "file";
+    case "directory":
+      return "folder";
+    case "skill":
+      return "sparkles";
+    default:
+      return "slash";
   }
 }

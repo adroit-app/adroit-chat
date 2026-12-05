@@ -101,7 +101,8 @@ where
             queue_remove,
             answer,
             authenticate,
-            sign_in_terminal
+            sign_in_terminal,
+            complete_path
         ])
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
         .setup(move |app, _api| {
@@ -136,6 +137,22 @@ async fn authenticate(hosted: State<'_, Hosted>, method_id: String) -> Result<Va
     let info = hosted.chat.authenticate(method_id).await?;
     Ok(with_page(info, &hosted.page))
 }
+
+/// The paths completing `query` in the session's folder, for the Chat's `@`.
+#[tauri::command]
+async fn complete_path(
+    hosted: State<'_, Hosted>,
+    query: String,
+) -> Result<Vec<crate::paths::PathItem>, UiError> {
+    let cwd = hosted.chat.info().await?.cwd;
+    // Walking a folder blocks; it runs off the runtime's threads.
+    tauri::async_runtime::spawn_blocking(move || crate::paths::complete(&cwd, &query, PATHS))
+        .await
+        .map_err(|e| UiError::invalid(e.to_string()))
+}
+
+/// The most paths one completion lists.
+const PATHS: usize = 200;
 
 /// Runs terminal sign-in method `method_id` in a terminal window; resolves
 /// with the command for the user to run when no terminal could be opened.

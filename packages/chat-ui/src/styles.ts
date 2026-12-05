@@ -1479,9 +1479,35 @@ export const chatStyles = css`
     font-size: 12.5px;
     color: var(--text);
   }
+  .command {
+    align-items: center;
+  }
+  .command .icon {
+    color: var(--text-4);
+  }
+  .command.directory .icon,
+  .command.skill .icon {
+    color: var(--run);
+  }
+  .command .hint {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-4);
+  }
+  .command .description {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .command .description {
     font-size: 11.5px;
     color: var(--text-3);
+  }
+  .completion-empty {
+    padding: 4px 10px;
+    font-size: 11.5px;
+    color: var(--text-4);
   }
 
   @keyframes spin {

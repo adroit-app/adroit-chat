@@ -1,0 +1,166 @@
+import type { AdroitChat } from "@adroit-app/chat-ui";
+import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, waitFor } from "storybook/test";
+import { type ChatArgs, frame, mount } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Completion",
+  args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+const empty = SCENARIOS.find((s) => s.id === "empty") as Scenario;
+
+/** The commands and skills a Claude Code session offers. */
+const COMMANDS = [
+  { name: "init", description: "Write a CLAUDE.md for this project" },
+  { name: "review", description: "Review a pull request", input: { hint: "<pr>" } },
+  { name: "release", description: "Cut a release" },
+  { name: "compact", description: "Summarise the conversation so far" },
+  { name: "pdf", description: "Read and fill PDF forms", _meta: { acpAdapter: { kind: "skill" } } },
+];
+
+function chatWith(
+  args: ChatArgs,
+  globals: Record<string, unknown>,
+  setUp: (chat: AdroitChat) => void = () => {},
+): HTMLElement {
+  const chat = mount(empty, args, globals.theme === "light" ? "light" : "dark");
+  setUp(chat);
+  void chat.updateComplete.then(() =>
+    (chat.connection as FakeAgent).play([
+      {
+        type: "update",
+        update: {
+          sessionUpdate: "available_commands_update",
+          availableCommands: COMMANDS,
+        } as never,
+      },
+    ]),
+  );
+  return frame(chat);
+}
+
+/**
+ * Writes `text` at the caret as typing does. user-event keeps its own idea of
+ * where the caret is, which accepting a completion moves behind its back.
+ */
+function type(area: HTMLTextAreaElement, text: string): void {
+  area.focus();
+  for (const char of text) {
+    area.setRangeText(char, area.selectionStart, area.selectionEnd, "end");
+    area.dispatchEvent(new InputEvent("input", { bubbles: true, data: char }));
+  }
+}
+
+async function composer(canvasElement: HTMLElement) {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  await chat.updateComplete;
+  const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+  area.focus();
+  const labels = () =>
+    [...(chat.shadowRoot?.querySelectorAll(".commands .command .name") ?? [])].map(
+      (n) => n.textContent,
+    );
+  return { chat, area, labels };
+}
+
+/** `/` lists the agent's commands, filtered as the user types; Enter takes the chosen one. */
+export const Commands: Story = {
+  name: "Commands",
+  render: (args, { globals }) => chatWith(args, globals),
+  play: async ({ canvasElement }) => {
+    const { area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "/re");
+    await waitFor(() => expect(labels()).toEqual(["/review", "/release"]));
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(area.value).toBe("/release ");
+    await waitFor(() => expect(labels()).toEqual([]));
+    area.value = "";
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    type(area, "/rev");
+    await waitFor(() => expect(labels()).toEqual(["/review"]));
+    await userEvent.keyboard("{Tab}");
+    expect(area.value).toBe("/review <pr> ");
+  },
+};
+
+/** Skills are listed with the commands, marked as skills. */
+export const Skills: Story = {
+  name: "Skills",
+  render: (args, { globals }) => chatWith(args, globals),
+  play: async ({ canvasElement }) => {
+    const { chat, area } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "/p");
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".commands .command.skill .name")?.textContent).toBe(
+        "/pdf",
+      ),
+    );
+  },
+};
+
+/** `@` completes paths from the host's provider; a folder opens on to what is in it. */
+export const NestedPaths: Story = {
+  name: "Nested paths",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "Look at @sr");
+    await waitFor(() => expect(labels()).toEqual(["src/"]));
+    await userEvent.keyboard("{Tab}");
+    expect(area.value).toBe("Look at @src/");
+    await waitFor(() => expect(labels()).toContain("server/"));
+    type(area, "ma");
+    await waitFor(() => expect(labels()).toEqual(["main.ts"]));
+    await userEvent.keyboard("{Enter}");
+    expect(area.value).toBe("Look at @src/main.ts ");
+    expect(await chat.complete("@", "src/server/")).toHaveLength(3);
+  },
+};
+
+/** A provider slow to answer: the list says it is looking until the answer comes. */
+export const SlowProvider: Story = {
+  name: "Slow provider",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider(undefined, { delay: 5_000 })];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "@src/");
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".completion-empty")?.textContent).toBe("Looking…"),
+    );
+  },
+};
+
+/** Nothing matches: the list says so, and Escape closes it. */
+export const EmptyResults: Story = {
+  name: "Empty results",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "@zzz");
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".completion-empty")?.textContent).toBe("No matches"),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".commands")).toBeNull());
+  },
+};

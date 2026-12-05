@@ -35,6 +35,8 @@ export interface SendOptions {
    */
   delivery?: "after" | "steer";
   images?: ImageAttachment[];
+  /** More content to send after the text and images, such as `resource_link`s for paths. */
+  resources?: ContentBlock[];
 }
 
 export function inputStateOf(state: ChatState | null, abilities: Abilities): InputState {
@@ -74,6 +76,7 @@ export function promptOf(
       ...(image.uri !== undefined ? { uri: image.uri } : {}),
     } as ContentBlock);
   }
+  prompt.push(...(options.resources ?? []));
   if (prompt.length === 0) return null;
   return { prompt, steer: options.delivery === "steer" && input.canSteer };
 }

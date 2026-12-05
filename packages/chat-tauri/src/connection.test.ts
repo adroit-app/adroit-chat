@@ -4,6 +4,7 @@ import {
   type SessionInfo,
   type ToUi,
   type Transport,
+  pathProvider,
   tauriConnection,
   terminalSignIn,
 } from "./connection.ts";
@@ -212,5 +213,26 @@ describe("signing in", () => {
       command: "sign_in_terminal",
       args: { methodId: "claude-login" },
     });
+  });
+});
+
+describe("path completion", () => {
+  test("asks the Rust side for the paths completing the query", async () => {
+    const host = new Host();
+    const items = [{ label: "main.ts", insertText: "@src/main.ts", kind: "file" }];
+    host.replies.set("complete_path", items);
+    const answer = await pathProvider(host).complete("src/ma", {
+      signal: new AbortController().signal,
+    });
+    expect(answer).toEqual(items);
+    expect(host.calls).toContainEqual({ command: "complete_path", args: { query: "src/ma" } });
+  });
+
+  test("a stale query's answer is dropped", async () => {
+    const host = new Host();
+    host.replies.set("complete_path", [{ label: "a", insertText: "@a", kind: "file" }]);
+    const stale = new AbortController();
+    stale.abort();
+    expect(await pathProvider(host).complete("", { signal: stale.signal })).toEqual([]);
   });
 });

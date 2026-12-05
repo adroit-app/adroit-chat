@@ -1,0 +1,193 @@
+import { describe, expect, test } from "vitest";
+import {
+  accept,
+  type CompletionItem,
+  type CompletionProvider,
+  Completer,
+  commandProvider,
+  collect,
+  findTrigger,
+  resourceLinks,
+} from "./completion.ts";
+
+const slash: CompletionProvider = { trigger: "/", complete: async () => [] };
+const at: CompletionProvider = { trigger: "@", complete: async () => [] };
+
+describe("findTrigger", () => {
+  test("a trigger at the start of a line starts a completion of what follows it", () => {
+    expect(findTrigger("/ini", 4, [slash, at])).toEqual({
+      provider: slash,
+      start: 0,
+      query: "ini",
+    });
+  });
+
+  test("a trigger after whitespace starts one too", () => {
+    expect(findTrigger("look at @src/ma", 15, [slash, at])).toMatchObject({
+      provider: at,
+      start: 8,
+      query: "src/ma",
+    });
+    expect(findTrigger("first line\n/re", 14, [slash])).toMatchObject({ start: 11, query: "re" });
+  });
+
+  test("a trigger inside a word is just text", () => {
+    expect(findTrigger("a/b", 3, [slash])).toBeNull();
+    expect(findTrigger("me@example.com", 14, [at])).toBeNull();
+  });
+
+  test("whitespace after the query ends the completion", () => {
+    expect(findTrigger("/init now", 9, [slash])).toBeNull();
+  });
+
+  test("only the text before the caret counts", () => {
+    expect(findTrigger("/init now", 3, [slash])).toMatchObject({ query: "in" });
+  });
+
+  test("a provider's trigger may be a pattern", () => {
+    const hash: CompletionProvider = { trigger: /#/, complete: async () => [] };
+    expect(findTrigger("see #12", 7, [hash])).toMatchObject({ provider: hash, query: "12" });
+  });
+});
+
+describe("accept", () => {
+  const file: CompletionItem = { label: "main.ts", insertText: "@src/main.ts", kind: "file" };
+  const dir: CompletionItem = { label: "lib/", insertText: "@src/lib/", kind: "directory" };
+
+  test("an item replaces the trigger and its query, followed by a space", () => {
+    expect(accept("see @src/ma and", { start: 4, end: 11 }, file)).toEqual({
+      text: "see @src/main.ts  and",
+      caret: 17,
+      again: false,
+    });
+  });
+
+  test("a directory keeps the completion going inside it", () => {
+    expect(accept("@sr", { start: 0, end: 3 }, dir)).toEqual({
+      text: "@src/lib/",
+      caret: 9,
+      again: true,
+    });
+  });
+});
+
+describe("commandProvider", () => {
+  const commands = [
+    { name: "init", description: "Write CLAUDE.md" },
+    { name: "review", description: "Review a PR", input: { hint: "<pr>" } },
+    { name: "pdf", description: "", _meta: { acpAdapter: { kind: "skill" } } },
+  ];
+
+  test("lists the agent's commands whose names start with the query", async () => {
+    const provider = commandProvider(() => commands as never);
+    const items = await collect(provider.complete("re", { signal: new AbortController().signal }));
+    expect(items).toEqual([
+      {
+        label: "/review",
+        insertText: "/review <pr>",
+        detail: "Review a PR",
+        kind: "command",
+        hint: "<pr>",
+      },
+    ]);
+  });
+
+  test("a skill is told from a command", async () => {
+    const provider = commandProvider(() => commands as never);
+    const items = await collect(provider.complete("p", { signal: new AbortController().signal }));
+    expect(items[0]).toMatchObject({ label: "/pdf", kind: "skill" });
+  });
+});
+
+describe("Completer", () => {
+  const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  test("asks the provider once the typing settles, with the latest query", async () => {
+    const asked: string[] = [];
+    const provider: CompletionProvider = {
+      trigger: "@",
+      async complete(query) {
+        asked.push(query);
+        return [{ label: query, insertText: query, kind: "file" }];
+      },
+    };
+    const shown: string[][] = [];
+    const completer = new Completer(10, (items) => shown.push(items.map((i) => i.label)));
+    completer.update(provider, "s");
+    completer.update(provider, "sr");
+    completer.update(provider, "src");
+    await tick(40);
+    expect(asked).toEqual(["src"]);
+    expect(shown.at(-1)).toEqual(["src"]);
+  });
+
+  test("a stale query is aborted and its answer never shown", async () => {
+    const signals: AbortSignal[] = [];
+    const provider: CompletionProvider = {
+      trigger: "@",
+      async complete(query, { signal }) {
+        signals.push(signal);
+        await tick(query === "slow" ? 50 : 1);
+        return [{ label: query, insertText: query, kind: "file" }];
+      },
+    };
+    const shown: string[][] = [];
+    const completer = new Completer(0, (items) => shown.push(items.map((i) => i.label)));
+    completer.update(provider, "slow");
+    await tick(5);
+    completer.update(provider, "fast");
+    await tick(80);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(shown.flat()).not.toContain("slow");
+    expect(shown.at(-1)).toEqual(["fast"]);
+  });
+
+  test("items a provider streams are shown as they come", async () => {
+    const provider: CompletionProvider = {
+      trigger: "@",
+      async *complete() {
+        yield [{ label: "a", insertText: "a", kind: "file" as const }];
+        yield [{ label: "b", insertText: "b", kind: "file" as const }];
+      },
+    };
+    const shown: string[][] = [];
+    const completer = new Completer(0, (items) => shown.push(items.map((i) => i.label)));
+    completer.update(provider, "");
+    await tick(10);
+    expect(shown.at(-1)).toEqual(["a", "b"]);
+  });
+
+  test("closing aborts what is in flight", async () => {
+    let signal: AbortSignal | undefined;
+    const provider: CompletionProvider = {
+      trigger: "@",
+      async complete(_, context) {
+        signal = context.signal;
+        await tick(20);
+        return [];
+      },
+    };
+    const completer = new Completer(0, () => {});
+    completer.update(provider, "x");
+    await tick(2);
+    completer.close();
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe("resourceLinks", () => {
+  test("paths accepted and still written as @path become resource links", () => {
+    const accepted = [
+      {
+        label: "main.ts",
+        insertText: "@src/main.ts",
+        kind: "file" as const,
+        uri: "file:///w/src/main.ts",
+      },
+      { label: "gone.ts", insertText: "@gone.ts", kind: "file" as const, uri: "file:///w/gone.ts" },
+    ];
+    expect(resourceLinks("look at @src/main.ts please", accepted)).toEqual([
+      { type: "resource_link", uri: "file:///w/src/main.ts", name: "src/main.ts" },
+    ]);
+  });
+});

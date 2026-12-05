@@ -12,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "answer",
     "authenticate",
     "sign_in_terminal",
+    "complete_path",
 ];
 
 fn main() {

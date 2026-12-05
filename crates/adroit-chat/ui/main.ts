@@ -1,7 +1,7 @@
 // The adroit-chat window's page: the Chat, connected to the session the
 // Rust side runs, through the `adroit-chat` Tauri plugin.
 import { fromV1 } from "@adroit-app/chat-core";
-import { tauriConnection, terminalSignIn } from "@adroit-app/chat-tauri";
+import { pathProvider, tauriConnection, terminalSignIn } from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
 import type { Keymap } from "@adroit-app/chat-ui";
 
@@ -15,6 +15,7 @@ async function main(): Promise<void> {
   });
   chat.cwd = info.cwd;
   chat.terminalSignIn = terminalSignIn();
+  chat.completionProviders = [pathProvider()];
   const keymap = info.settings?.keymap;
   if (keymap && typeof keymap === "object") chat.keymap = keymap as Partial<Keymap>;
   if (info.settings?.foldThinking === true) chat.foldThinking = true;

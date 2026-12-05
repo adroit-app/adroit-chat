@@ -10,6 +10,7 @@
 pub mod agent;
 pub mod bridge;
 pub mod chat;
+pub mod paths;
 pub mod plugin;
 pub mod terminal;
 

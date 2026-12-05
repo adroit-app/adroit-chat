@@ -1,4 +1,12 @@
-import type { HeldPrompt, SignInMethod, V1, V1Client, V1Connection } from "@adroit-app/chat-core";
+import type {
+  CompletionItem,
+  CompletionProvider,
+  HeldPrompt,
+  SignInMethod,
+  V1,
+  V1Client,
+  V1Connection,
+} from "@adroit-app/chat-core";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 /** The session the Rust side opened, as its `session` command gives it. */
@@ -134,6 +142,20 @@ export async function tauriConnection(
       : {}),
   });
   return { connection: build(info), info };
+}
+
+/**
+ * `@` path completion over the session's folder, listed by the Rust side,
+ * which leaves out what Git ignores. A stale query's answer is dropped.
+ */
+export function pathProvider(transport: Transport = pluginTransport()): CompletionProvider {
+  return {
+    trigger: "@",
+    async complete(query, { signal }) {
+      const items = await transport.invoke<CompletionItem[]>("complete_path", { query });
+      return signal.aborted ? [] : items;
+    },
+  };
 }
 
 /** A host's `terminalSignIn` for the Chat: the Rust side runs the method in a terminal. */

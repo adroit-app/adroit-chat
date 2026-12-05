@@ -74,6 +74,46 @@ them, Escape and the numbers of a permission ask included.
 the transcript.
 A slotted input can read `effectiveKeymap` to take the same keys.
 
+## Completion
+
+A word the composer's caret is in that starts, at the start of a line or
+after whitespace, with a provider's trigger is completed from that
+provider: a list over the composer, filtered as the user types, moved
+through with the arrow keys or Ctrl+N and Ctrl+P, taken with Tab or Enter
+and closed with Escape; the mouse works too. Taking an item writes it in
+the place of what was typed, with a space after; taking a folder goes on
+completing inside it.
+
+```ts
+interface CompletionProvider {
+  trigger: string | RegExp;
+  complete(query: string, context: { signal: AbortSignal }):
+    CompletionItem[] | Promise<CompletionItem[]> | AsyncIterable<CompletionItem[]>;
+}
+
+interface CompletionItem {
+  label: string;
+  insertText: string; // the trigger included
+  detail?: string;
+  kind: "command" | "skill" | "file" | "directory" | string;
+  hint?: string;
+  uri?: string;
+}
+```
+
+The Chat's own provider completes `/` with the agent's commands
+(`available_commands_update`), skills among them when the agent marks
+them so, a command's input hint written after its name. A host adds its
+own with `completionProviders`; `@` paths come only from a host, since the
+Chat reads no files itself. A provider is asked once typing settles, and a
+query typing has passed is aborted through its signal and its answer never
+shown; a provider may stream its items. `complete(trigger, query)` asks the
+same providers for a host's own input.
+
+A path taken from a completion whose item names a `uri` is sent as written,
+`@path` in the text, and, while it is still written there, as a
+`resource_link` after it.
+
 ## Asks
 
 A permission request or a form the agent waits on takes the composer's
