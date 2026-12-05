@@ -1,0 +1,101 @@
+import { ChatController, textOf } from "@adroit-app/chat-core";
+import { describe, expect, test } from "vitest";
+import { chunks, FakeAgent } from "./agent.ts";
+
+function setup(options: ConstructorParameters<typeof FakeAgent>[0] = {}) {
+  const agent = new FakeAgent({ pace: "instant", ...options });
+  const chat = new ChatController(agent);
+  agent.driver = { send: (text) => chat.send(text), scrollUp: () => {} };
+  return { agent, chat };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("the fake agent", () => {
+  test("streams a message a few words at a time under one id", async () => {
+    const { agent, chat } = setup();
+
+    await agent.play([{ type: "say", text: "one two three four five" }]);
+
+    expect(chat.state.entries).toHaveLength(1);
+    const entry = chat.state.entries[0];
+    expect(entry?.kind === "agent" && entry.content.length).toBe(2);
+    expect(entry?.kind === "agent" && textOf(entry.content)).toBe("one two three four five");
+  });
+
+  test("plays a tool call from pending to completed with its output", async () => {
+    const { agent, chat } = setup();
+
+    await agent.play([{ type: "tool", title: "Read a.ts", kind: "read", output: "body" }]);
+
+    expect(chat.state.entries[0]).toMatchObject({
+      kind: "tool",
+      title: "Read a.ts",
+      toolKind: "read",
+      status: "completed",
+    });
+  });
+
+  test("holds a prompt sent while it works, and inserts it when the work ends", async () => {
+    const { agent, chat } = setup();
+
+    await agent.play([{ type: "start" }, { type: "send", text: "later" }]);
+    expect(chat.state.pending).toHaveLength(1);
+
+    await agent.play([{ type: "stop" }]);
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.some((e) => e.kind === "user")).toBe(true);
+  });
+
+  test("inserts a prompt at once when it steers the work running", async () => {
+    const { agent, chat } = setup({ whileWorking: "steer" });
+
+    await agent.play([{ type: "start" }, { type: "send", text: "also this" }]);
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.activity).toBe("running");
+  });
+
+  test("cancel stops the work and drops the prompts it held", async () => {
+    const { agent, chat } = setup();
+
+    await agent.play([{ type: "start" }, { type: "send", text: "held" }]);
+    chat.cancel();
+    await settle();
+
+    expect(chat.state.activity).toBe("idle");
+    expect(chat.state.pending[0]?.error).toBe("Request cancelled");
+  });
+
+  test("stops at an ask when it plays at once, leaving the ask open", async () => {
+    const { agent, chat } = setup();
+
+    await agent.play([
+      {
+        type: "permission",
+        request: { title: "Run?", options: [{ optionId: "y", name: "Yes", kind: "allow_once" }] },
+      },
+      { type: "say", text: "never reached" },
+    ]);
+
+    expect(chat.state.entries.map((e) => e.kind)).toEqual(["ask"]);
+  });
+
+  test("answers a prompt the user sends while idle", async () => {
+    const { chat } = setup();
+
+    chat.send("hi");
+    await settle();
+    await settle();
+
+    expect(chat.state.entries.map((e) => e.kind)).toEqual(["user", "turn", "agent"]);
+  });
+});
+
+test("text is streamed in pieces that join back into it", () => {
+  const text = "Hello there, this is  a test\nwith lines.";
+  expect(chunks(text).join("")).toBe(text);
+});

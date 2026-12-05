@@ -1,0 +1,613 @@
+import type { SessionUpdate, Usage } from "@adroit-app/chat-core";
+import type { Step, WhileWorking } from "./agent.ts";
+
+/** A session the fake agent plays from the start. */
+export interface Scenario {
+  id: string;
+  title: string;
+  description: string;
+  steps: Step[];
+  whileWorking?: WhileWorking;
+}
+
+type ToolStep = Extract<Step, { type: "tool" }>;
+
+const usage = (input: number, output: number): Usage => ({
+  inputTokens: input,
+  outputTokens: output,
+  totalTokens: input + output,
+});
+
+const update = (u: Record<string, unknown>, session?: string): Step => ({
+  type: "update",
+  update: u as SessionUpdate,
+  ...(session ? { session } : {}),
+});
+
+const state = (s: "running" | "requires_action"): Step =>
+  update({ sessionUpdate: "state_update", state: s });
+
+/** A finished exchange: the user's prompt and the work that answered it. */
+function turn(
+  prompt: string,
+  work: Step[],
+  end: Step = { type: "stop", usage: usage(1800, 240) },
+): Step[] {
+  return [{ type: "user", text: prompt }, { type: "start" }, ...work, end];
+}
+
+const read = (path: string, output = `// ${path}\nexport {};\n`): ToolStep => ({
+  type: "tool",
+  title: `Read ${path}`,
+  kind: "read",
+  input: { file_path: `/work/app/${path}` },
+  output,
+  ms: 250,
+});
+
+const search = (pattern: string, output: string): ToolStep => ({
+  type: "tool",
+  title: `Search for \`${pattern}\``,
+  kind: "search",
+  input: { pattern, path: "/work/app/src" },
+  output,
+  ms: 300,
+});
+
+const run = (
+  command: string,
+  description: string,
+  output: string,
+  extra: Partial<ToolStep> = {},
+): ToolStep => ({
+  type: "tool",
+  title: `\`${command}\``,
+  kind: "execute",
+  input: { command, description },
+  output,
+  ms: 700,
+  ...extra,
+});
+
+const plan = (items: Array<["pending" | "in_progress" | "completed", string]>): Step =>
+  update({
+    sessionUpdate: "plan_update",
+    plan: {
+      type: "items",
+      planId: "plan",
+      entries: items.map(([status, content]) => ({ content, status, priority: "medium" })),
+    },
+  });
+
+const REPLY = `The login loop comes from \`refreshToken\` retrying on **every** 401, including the one the refresh endpoint itself returns.
+
+### What happens
+
+1. The access token expires and a request gets a 401.
+2. \`refreshToken\` calls \`/auth/refresh\`, whose session is gone too, so it also gets a 401.
+3. That 401 goes through the same interceptor, and the cycle repeats.
+
+### The fix
+
+Skip the interceptor for the refresh call, and send the user to sign in when it fails:
+
+\`\`\`ts
+api.interceptors.response.use(undefined, async (error) => {
+  const request = error.config;
+  if (error.response?.status !== 401 || request.url === "/auth/refresh") {
+    throw error;
+  }
+  await refreshToken().catch(() => router.push("/login"));
+  return api(request);
+});
+\`\`\`
+
+| File | Change |
+| --- | --- |
+| \`src/api/client.ts\` | skip the refresh call |
+| \`src/auth/session.ts\` | redirect on failure |
+
+> The tests in \`auth.test.ts\` cover the redirect, so \`npm test\` will tell you whether this holds.`;
+
+const PATCH = [
+  "diff --git a/src/api/client.ts b/src/api/client.ts",
+  "--- a/src/api/client.ts",
+  "+++ b/src/api/client.ts",
+  "@@ -12,7 +12,10 @@ export const api = axios.create({ baseURL });",
+  " api.interceptors.response.use(undefined, async (error) => {",
+  "   const request = error.config;",
+  "-  if (error.response?.status !== 401) throw error;",
+  "-  await refreshToken();",
+  '+  if (error.response?.status !== 401 || request.url === "/auth/refresh") {',
+  "+    throw error;",
+  "+  }",
+  '+  await refreshToken().catch(() => router.push("/login"));',
+  "   return api(request);",
+  " });",
+].join("\n");
+
+const permissionThen = (status: string, reply: string): Step[] => [
+  state("running"),
+  update({ sessionUpdate: "tool_call_update", toolCallId: "rm", status }),
+  { type: "say", text: reply },
+  { type: "stop" },
+];
+
+export const SCENARIOS: Scenario[] = [
+  {
+    id: "empty",
+    title: "Empty",
+    description: "A new session: nothing said yet.",
+    steps: [],
+  },
+  {
+    id: "reply",
+    title: "Reply with Markdown and code",
+    description: "A plain reply: headings, a list, code, a table and a quote.",
+    steps: turn("Why does the app keep sending me back to the login page?", [
+      { type: "say", text: REPLY },
+    ]),
+  },
+  {
+    id: "many-tools",
+    title: "Many tools in a row",
+    description: "Finished reads and searches fold into one line telling the last.",
+    steps: turn("Find where the session cookie is set.", [
+      { type: "say", text: "I'll look through the auth code." },
+      search("setCookie", "src/auth/session.ts:42\nsrc/server/login.ts:17"),
+      read("src/auth/session.ts"),
+      read("src/server/login.ts"),
+      search("SESSION_TTL", "src/config.ts:8"),
+      read("src/config.ts"),
+      read("src/server/middleware.ts"),
+      {
+        type: "say",
+        text: "The cookie is set in `src/server/login.ts` (line 17), with its lifetime from `SESSION_TTL` in `src/config.ts`.",
+      },
+    ]),
+  },
+  {
+    id: "long-output",
+    title: "A long tool output",
+    description: "A command whose output runs long: plain text, never Markdown.",
+    steps: turn("Run the test suite.", [
+      run(
+        "npm test",
+        "Run the tests",
+        [
+          "> app@1.4.0 test",
+          "> vitest run",
+          "",
+          ...Array.from(
+            { length: 40 },
+            (_, i) =>
+              ` ✓ src/module-${i + 1}.test.ts (${((i * 7) % 23) + 2} tests) ${((i * 13) % 90) + 5}ms`,
+          ),
+          "",
+          " # Not a heading, ** not bold **, - [ ] not a task",
+          "",
+          " Test Files  40 passed (40)",
+          "      Tests  503 passed (503)",
+        ].join("\n"),
+      ),
+      { type: "say", text: "All 503 tests pass." },
+    ]),
+  },
+  {
+    id: "edits",
+    title: "Edits with diffs",
+    description: "File edits, each with the patch it applied.",
+    steps: turn("Apply the fix.", [
+      {
+        type: "tool",
+        title: "Edit src/api/client.ts",
+        kind: "edit",
+        input: { file_path: "/work/app/src/api/client.ts" },
+        content: [
+          {
+            type: "diff",
+            changes: [{ operation: "modify", path: "/work/app/src/api/client.ts" }],
+            patch: { format: "git_patch", text: PATCH },
+          },
+        ],
+      },
+      {
+        type: "tool",
+        title: "Create src/auth/redirect.ts",
+        kind: "edit",
+        input: { file_path: "/work/app/src/auth/redirect.ts" },
+        content: [
+          {
+            type: "diff",
+            changes: [{ operation: "add", path: "/work/app/src/auth/redirect.ts" }],
+            patch: {
+              format: "git_patch",
+              text: '--- /dev/null\n+++ b/src/auth/redirect.ts\n@@ -0,0 +1,3 @@\n+export function toLogin(router: Router) {\n+  return router.push("/login");\n+}',
+            },
+          },
+        ],
+      },
+      {
+        type: "say",
+        text: "Both files are updated. The refresh call no longer goes through the interceptor.",
+      },
+    ]),
+  },
+  {
+    id: "thinking",
+    title: "Thinking",
+    description: "The agent's reasoning, faint above its reply.",
+    steps: turn("Should the cache live in the store or the component?", [
+      {
+        type: "say",
+        thought: true,
+        text: "The component re-mounts on every route change, so a cache there is lost each time. The store outlives it, and two other views read the same list. But the store is persisted to localStorage, so a stale list would survive a reload; it needs an expiry.\n\nHow often does the list change? The API says hourly at most. An expiry of a few minutes keeps it fresh enough without refetching on every visit.\n\nOne more thing: the admin view edits the list, so it has to invalidate the cache on save.",
+      },
+      {
+        type: "say",
+        text: "Put it in the **store**, with a short expiry: the component is re-created on every route change, and two other views read the same list.",
+      },
+    ]),
+  },
+  {
+    id: "plan",
+    title: "Plan",
+    description: "A plan the agent keeps up to date as it works.",
+    steps: [
+      { type: "user", text: "Migrate the settings page to the new form library." },
+      { type: "start" },
+      plan([
+        ["completed", "Read the current settings form"],
+        ["completed", "Add the form library"],
+        ["in_progress", "Port each section to the new form"],
+        ["pending", "Move validation into schemas"],
+        ["pending", "Run the tests and fix what breaks"],
+      ]),
+      read("src/settings/SettingsPage.tsx"),
+      { type: "say", text: "Porting the *Profile* section first." },
+      { type: "tool", title: "Edit src/settings/Profile.tsx", kind: "edit", open: true },
+    ],
+  },
+  {
+    id: "subagent",
+    title: "Subagent",
+    description: "Work handed to a subagent, shown as one card with its latest steps.",
+    steps: [
+      { type: "user", text: "Find every place we parse dates by hand." },
+      { type: "start" },
+      { type: "say", text: "I'll have a subagent sweep the codebase." },
+      update({
+        sessionUpdate: "subagent_update",
+        sessionId: "explore-1",
+        title: "Explore",
+        description: "Find hand-written date parsing",
+        state: { state: "running" },
+      }),
+      update(
+        {
+          sessionUpdate: "session_message",
+          messageId: "task",
+          senderSessionId: "fake-session",
+          content: [
+            {
+              type: "text",
+              text: "Find every place that parses dates without the date library.",
+            },
+          ],
+        },
+        "explore-1",
+      ),
+      { type: "start", session: "explore-1" },
+      {
+        ...search("new Date\\(", "src/report.ts:12\nsrc/export/csv.ts:40\nsrc/import.ts:88"),
+        session: "explore-1",
+      },
+      { ...read("src/report.ts"), session: "explore-1" },
+      { ...read("src/export/csv.ts"), session: "explore-1" },
+      { ...search('split\\("-"\\)', "src/import.ts:91"), session: "explore-1" },
+      { ...read("src/import.ts"), session: "explore-1", open: true },
+    ],
+  },
+  {
+    id: "permission",
+    title: "Permission ask",
+    description: "The agent asks before running a command, with the options it offers.",
+    steps: [
+      { type: "user", text: "Clean the build and rebuild." },
+      { type: "start" },
+      { type: "say", text: "I need to remove the old build first." },
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "rm",
+        title: "`rm -rf dist`",
+        kind: "delete",
+        status: "pending",
+        rawInput: { command: "rm -rf dist", description: "Remove the old build" },
+      }),
+      state("requires_action"),
+      {
+        type: "permission",
+        request: {
+          title: "Run `rm -rf dist`?",
+          description: "Removes the build output before rebuilding.",
+          subject: {
+            type: "command",
+            command: "rm -rf dist",
+            cwd: "/work/app",
+            toolCallId: "rm",
+          },
+          options: [
+            { optionId: "once", name: "Allow once", kind: "allow_once" },
+            { optionId: "always", name: "Always allow rm here", kind: "allow_always" },
+            { optionId: "reject", name: "Reject", kind: "reject_once" },
+          ],
+        },
+        after: {
+          once: permissionThen("completed", "Removed. Rebuilding now."),
+          always: permissionThen("completed", "Removed, and I won't ask about `rm` here again."),
+          reject: permissionThen("cancelled", "Understood, I'll leave `dist` alone."),
+        },
+      },
+    ],
+  },
+  {
+    id: "elicitation",
+    title: "Form ask",
+    description: "The agent asks for details it needs, as a form.",
+    steps: [
+      { type: "user", text: "Open a pull request for this." },
+      { type: "start" },
+      state("requires_action"),
+      {
+        type: "elicitation",
+        request: {
+          mode: "form",
+          message: "How should the pull request be opened?",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              base: { type: "string", title: "Base branch", default: "main" },
+              title: {
+                type: "string",
+                title: "Title",
+                description: "Shown at the top of the pull request",
+              },
+              draft: { type: "boolean", title: "Open as draft", default: true },
+              reviewers: {
+                type: "array",
+                title: "Reviewers",
+                items: { type: "string", enum: ["alice", "bob", "carol"] },
+              },
+              priority: {
+                type: "string",
+                title: "Priority",
+                oneOf: [
+                  { const: "low", title: "Low" },
+                  { const: "normal", title: "Normal" },
+                  { const: "high", title: "High" },
+                ],
+              },
+            },
+            required: ["base", "title"],
+          },
+        },
+        after: [
+          state("running"),
+          { type: "say", text: "Opened the pull request." },
+          { type: "stop" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "queued",
+    title: "Prompts sent while it works",
+    description: "Prompts sent during a turn wait, held by the agent, until the turn ends.",
+    steps: [
+      { type: "user", text: "Upgrade every dependency and fix what breaks." },
+      { type: "start" },
+      { type: "say", text: "Upgrading the dependencies one by one." },
+      run(
+        "npm outdated",
+        "List outdated packages",
+        "Package  Current  Wanted  Latest\nreact    18.3.1   18.3.1  19.2.0\nvite     6.3.0    6.3.5   8.4.1",
+      ),
+      { type: "send", text: "Also update the README badges when you're done." },
+      {
+        type: "send",
+        text: "And then write a short summary of what changed\nwith one line per package,\nand note anything I need to check by hand.",
+      },
+      {
+        type: "tool",
+        title: "`npm install react@19`",
+        kind: "execute",
+        input: { command: "npm install react@19" },
+        open: true,
+      },
+    ],
+  },
+  {
+    id: "steer",
+    title: "Steering the work",
+    description: "A prompt sent during a turn that the agent takes in at once, changing course.",
+    whileWorking: "steer",
+    steps: [
+      { type: "user", text: "Rename `getUser` to `fetchUser` everywhere." },
+      { type: "start" },
+      search(
+        "getUser",
+        "src/api/user.ts:4\nsrc/pages/Profile.tsx:9\nsrc/pages/Admin.tsx:31\nsrc/legacy/old.ts:2",
+      ),
+      { type: "tool", title: "Edit src/api/user.ts", kind: "edit", ms: 400 },
+      { type: "send", text: "Skip anything under src/legacy." },
+      { type: "say", text: "Got it — I'll leave `src/legacy` as it is." },
+      { type: "tool", title: "Edit src/pages/Profile.tsx", kind: "edit", ms: 400 },
+      { type: "tool", title: "Edit src/pages/Admin.tsx", kind: "edit", ms: 400 },
+      {
+        type: "say",
+        text: "Renamed in three files; `src/legacy/old.ts` still calls `getUser`.",
+      },
+      { type: "stop", usage: usage(5200, 610) },
+    ],
+  },
+  {
+    id: "interrupted",
+    title: "Interrupted turn",
+    description: "The user stopped the work midway.",
+    steps: turn(
+      "Reformat the whole repository.",
+      [
+        { type: "say", text: "Running the formatter over every package." },
+        run("npx prettier --write .", "Format", "src/a.ts 41ms\nsrc/b.ts 12ms", { failed: true }),
+      ],
+      { type: "stop", reason: "cancelled" },
+    ),
+  },
+  {
+    id: "failed",
+    title: "Failed turn",
+    description: "The work ended on an error from the agent.",
+    steps: turn(
+      "Summarize the open issues.",
+      [
+        { type: "say", text: "Fetching the issues from GitHub." },
+        {
+          type: "tool",
+          title: "Fetch issues",
+          kind: "fetch",
+          input: { url: "https://api.github.com/repos/acme/app/issues" },
+          failed: true,
+          output: "HTTP 401 Unauthorized",
+        },
+      ],
+      {
+        type: "stop",
+        reason: "error",
+        error: "Authentication required: the GitHub token has expired.",
+      },
+    ),
+  },
+  {
+    id: "usage",
+    title: "Usage, notices and compaction",
+    description: "What a turn used, the context window, a notice, and a compaction.",
+    steps: [
+      ...turn(
+        "Explain the build pipeline.",
+        [{ type: "say", text: "It has three stages: lint, test, and package." }],
+        { type: "stop", usage: usage(12_400, 1_830) },
+      ),
+      update({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+        summary: [
+          {
+            type: "text",
+            text: "The user asked how the build pipeline works; it lints, tests and packages.",
+          },
+        ],
+      }),
+      update({
+        sessionUpdate: "notice",
+        severity: "warning",
+        title: "Rate limited",
+        description: "Retrying in 20 seconds.",
+      }),
+      ...turn(
+        "And how long does it take?",
+        [{ type: "say", text: "About four minutes, most of it in the tests." }],
+        { type: "stop", usage: usage(14_900, 420) },
+      ),
+      update({
+        sessionUpdate: "usage_update",
+        used: 61_000,
+        size: 200_000,
+        cost: { amount: 0.42, currency: "USD" },
+      }),
+    ],
+  },
+  {
+    id: "long-conversation",
+    title: "Long conversation",
+    description: "New output arrives while the user reads further up: a New mark and a way down.",
+    steps: [
+      ...Array.from({ length: 6 }, (_, i) =>
+        turn(`What does module ${i + 1} do?`, [
+          read(`src/module-${i + 1}.ts`),
+          {
+            type: "say",
+            text: `Module ${i + 1} ${["parses the config", "loads plugins", "talks to the API", "caches responses", "renders the list", "handles errors"][i]}. It is small, and its tests cover every branch.\n\nTwo other modules use it.`,
+          },
+        ]),
+      ).flat(),
+      { type: "user", text: "Now summarize all of them." },
+      { type: "start" },
+      { type: "scroll-up" },
+      {
+        type: "say",
+        text: "Here is a summary of the six modules, from configuration to error handling.",
+      },
+      read("src/index.ts"),
+    ],
+  },
+];
+
+/** One reply with raw HTML, a remote image, math and a diagram, to compare Markdown policies. */
+export const MARKDOWN_SAMPLE: Scenario = {
+  id: "markdown-sample",
+  title: "Markdown an agent wrote",
+  description: "Raw HTML, a remote image, math and a diagram in one reply.",
+  steps: turn("Show me what you can render.", [
+    {
+      type: "say",
+      text: [
+        'Raw HTML: <kbd>Ctrl</kbd>+<kbd>C</kbd>, and a <span style="color:red;font-size:30px">styled span</span>.',
+        "",
+        "<details><summary>A details block</summary>Hidden text.</details>",
+        "",
+        "A remote image: ![tracking pixel](https://example.com/pixel.png?leak=secret)",
+        "",
+        "Shell variables: echo $HOME/$USER, and a formula: $e^{i\\pi} + 1 = 0$.",
+        "",
+        "```mermaid",
+        "graph LR",
+        "  A[Prompt] --> B[Agent] --> C[Transcript]",
+        "```",
+      ].join("\n"),
+    },
+  ]),
+};
+
+/** Tool calls whose input and output a host may want drawn its own way. */
+export const TOOL_SAMPLE: Scenario = {
+  id: "tool-sample",
+  title: "Tools a host renders its own way",
+  description: "A web fetch that returns Markdown, a query in SQL, and numbers for a chart.",
+  steps: turn("Look up the deploy docs and last week's numbers.", [
+    {
+      type: "tool",
+      title: "Fetch https://docs.example.com/deploy",
+      kind: "fetch",
+      input: { url: "https://docs.example.com/deploy" },
+      output:
+        "# Deploying\n\nRun `make deploy` from a clean checkout.\n\n- Staging deploys on every merge\n- Production deploys on a tag",
+    },
+    {
+      type: "tool",
+      title: "Build the weekly query",
+      kind: "other",
+      input: { table: "deploys", range: "7d" },
+      output:
+        "SELECT day, count(*) AS deploys\nFROM deploys\nWHERE day > now() - interval '7 days'\nGROUP BY day ORDER BY day;",
+    },
+    {
+      type: "tool",
+      title: "Chart deploys per day",
+      kind: "other",
+      input: { series: [3, 5, 2, 6, 4, 1, 5] },
+      output: "[3,5,2,6,4,1,5]",
+    },
+    { type: "say", text: "Deploys follow the docs above; last week averaged four a day." },
+  ]),
+};

@@ -1,0 +1,327 @@
+import type {
+  ChatClient,
+  ChatConnection,
+  ContentBlock,
+  CreateElicitationRequest,
+  PromptResponse,
+  RequestPermissionRequest,
+  SessionUpdate,
+  ToolCallContent,
+  ToolKind,
+  Usage,
+} from "@adroit-app/chat-core";
+
+/** `T` without `K`, kept a union when `T` is one. */
+type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** One thing a scenario does. */
+export type Step =
+  /** An update sent as it is, to the session or to a subagent's. */
+  | { type: "update"; update: SessionUpdate; session?: string }
+  /** A message from the agent, streamed a few words at a time. */
+  | { type: "say"; text: string; thought?: boolean; session?: string }
+  /** A user message already in the session, as a replay tells it. */
+  | { type: "user"; text: string }
+  /** A tool call from pending to its end, with what it gave back. */
+  | {
+      type: "tool";
+      title: string;
+      kind: ToolKind;
+      input?: unknown;
+      output?: string;
+      content?: ToolCallContent[];
+      failed?: boolean;
+      /** How long it runs, live. */
+      ms?: number;
+      session?: string;
+      /** Left running when the scenario ends. */
+      open?: boolean;
+    }
+  /** Foreground work starts. */
+  | { type: "start"; session?: string }
+  /** Foreground work ends. */
+  | {
+      type: "stop";
+      reason?: string;
+      usage?: Usage;
+      error?: string;
+      session?: string;
+    }
+  | { type: "wait"; ms: number }
+  /** Asks the user's permission and, live, goes on with what the chosen option leads to. */
+  | {
+      type: "permission";
+      request: Without<RequestPermissionRequest, "sessionId">;
+      after?: Record<string, Step[]>;
+    }
+  /** Asks the user to fill a form and, live, goes on once it is answered. */
+  | { type: "elicitation"; request: Without<CreateElicitationRequest, "sessionId">; after?: Step[] }
+  /** The user sends a prompt through the Chat. */
+  | { type: "send"; text: string }
+  /** The user scrolls the transcript up to read. */
+  | { type: "scroll-up" };
+
+/** How a fake agent treats a prompt that arrives while it works. */
+export type WhileWorking = "hold" | "steer";
+
+/** What the fake agent can ask of the page it plays in. */
+export interface Driver {
+  send(text: string): void;
+  scrollUp(): void;
+}
+
+export interface FakeAgentOptions {
+  sessionId?: string;
+  /** `live` waits as a real agent would; `instant` plays at once, stopping at the first ask. */
+  pace?: "live" | "instant";
+  whileWorking?: WhileWorking;
+  /** What it does with a prompt the user sends; by default, it says it got it. */
+  reply?: (text: string) => Step[];
+}
+
+class Stopped extends Error {}
+
+/** A scripted ACP agent the Chat can be connected to in place of a real one. */
+export class FakeAgent implements ChatConnection {
+  readonly sessionId: string;
+  readonly pace: "live" | "instant";
+  driver: Driver | null = null;
+  #client: ChatClient | null = null;
+  #working = false;
+  #generation = 0;
+  #held: Array<{
+    prompt: ContentBlock[];
+    resolve: (r: PromptResponse) => void;
+    reject: (e: unknown) => void;
+  }> = [];
+  #serial = 0;
+  readonly #whileWorking: WhileWorking;
+  readonly #reply: (text: string) => Step[];
+
+  constructor(options: FakeAgentOptions = {}) {
+    this.sessionId = options.sessionId ?? "fake-session";
+    this.pace = options.pace ?? "live";
+    this.#whileWorking = options.whileWorking ?? "hold";
+    this.#reply =
+      options.reply ??
+      ((text) => [
+        {
+          type: "say",
+          text: `You said: *${text.split("\n")[0]}*. This is a fake agent; it only answers.`,
+        },
+      ]);
+  }
+
+  connect(client: ChatClient): () => void {
+    this.#client = client;
+    return () => {
+      if (this.#client === client) this.#client = null;
+    };
+  }
+
+  prompt(request: { prompt: ContentBlock[]; idempotencyKey: string }): Promise<PromptResponse> {
+    if (this.#working && this.#whileWorking === "hold") {
+      return new Promise((resolve, reject) =>
+        this.#held.push({ prompt: request.prompt, resolve, reject }),
+      );
+    }
+    const messageId = this.#insert(request.prompt);
+    if (!this.#working) void this.#answer(request.prompt);
+    return Promise.resolve({ messageId });
+  }
+
+  async cancel(): Promise<void> {
+    this.#generation++;
+    for (const held of this.#held.splice(0)) {
+      held.reject({ code: -32800, message: "Request cancelled" });
+    }
+    if (this.#working) {
+      this.#working = false;
+      this.#send({ sessionUpdate: "state_update", state: "idle", stopReason: "cancelled" });
+    }
+  }
+
+  /** Plays `steps`; resolves when they are played or the work is cancelled. */
+  async play(steps: Step[]): Promise<void> {
+    const generation = this.#generation;
+    try {
+      await this.#run(steps, generation);
+    } catch (e) {
+      if (!(e instanceof Stopped)) throw e;
+    }
+  }
+
+  async #answer(prompt: ContentBlock[]): Promise<void> {
+    const text = prompt
+      .map((b) => (b.type === "text" ? (b as { text: string }).text : ""))
+      .join("");
+    await this.play([
+      { type: "start" },
+      ...this.#reply(text),
+      { type: "stop", reason: "end_turn" },
+    ]);
+  }
+
+  #insert(prompt: ContentBlock[]): string {
+    const messageId = this.#id("user");
+    this.#send({ sessionUpdate: "user_message", messageId, content: prompt });
+    return messageId;
+  }
+
+  async #run(steps: Step[], generation: number): Promise<void> {
+    for (const step of steps) {
+      if (generation !== this.#generation) throw new Stopped();
+      await this.#step(step, generation);
+    }
+  }
+
+  async #step(step: Step, generation: number): Promise<void> {
+    switch (step.type) {
+      case "update":
+        this.#send(step.update, step.session);
+        return;
+      case "user":
+        this.#insert([{ type: "text", text: step.text }]);
+        return;
+      case "say": {
+        const messageId = this.#id(step.thought ? "thought" : "msg");
+        const tag = step.thought ? "agent_thought_chunk" : "agent_message_chunk";
+        for (const chunk of chunks(step.text)) {
+          this.#send(
+            {
+              sessionUpdate: tag,
+              messageId,
+              content: { type: "text", text: chunk },
+            } as SessionUpdate,
+            step.session,
+          );
+          await this.#wait(18 + Math.random() * 30, generation);
+        }
+        return;
+      }
+      case "tool": {
+        const toolCallId = this.#id("call");
+        this.#send(
+          {
+            sessionUpdate: "tool_call_update",
+            toolCallId,
+            title: step.title,
+            kind: step.kind,
+            status: "pending",
+            ...(step.input !== undefined ? { rawInput: step.input } : {}),
+          },
+          step.session,
+        );
+        await this.#wait(120, generation);
+        this.#send(
+          { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress" },
+          step.session,
+        );
+        if (step.open) return;
+        await this.#wait(step.ms ?? 500, generation);
+        const content: ToolCallContent[] = [
+          ...(step.output !== undefined
+            ? [{ type: "content" as const, content: { type: "text" as const, text: step.output } }]
+            : []),
+          ...(step.content ?? []),
+        ];
+        this.#send(
+          {
+            sessionUpdate: "tool_call_update",
+            toolCallId,
+            status: step.failed ? "failed" : "completed",
+            ...(content.length > 0 ? { content } : {}),
+          },
+          step.session,
+        );
+        return;
+      }
+      case "start":
+        if (!step.session) this.#working = true;
+        this.#send({ sessionUpdate: "state_update", state: "running" }, step.session);
+        return;
+      case "stop": {
+        this.#send(
+          {
+            sessionUpdate: "state_update",
+            state: "idle",
+            stopReason: step.reason ?? "end_turn",
+            ...(step.usage ? { usage: step.usage } : {}),
+            ...(step.error ? { error: { code: -32603, message: step.error } } : {}),
+          } as SessionUpdate,
+          step.session,
+        );
+        if (!step.session) {
+          this.#working = false;
+          this.#release();
+        }
+        return;
+      }
+      case "wait":
+        await this.#wait(step.ms, generation);
+        return;
+      case "permission": {
+        const client = this.#client;
+        if (!client) return;
+        const answered = client.requestPermission({ ...step.request, sessionId: this.sessionId });
+        if (this.pace === "instant") throw new Stopped();
+        const response = await answered;
+        const outcome = response.outcome as { outcome: string; optionId?: string };
+        const next = outcome.optionId ? step.after?.[outcome.optionId] : undefined;
+        if (next) await this.#run(next, generation);
+        return;
+      }
+      case "elicitation": {
+        const client = this.#client;
+        if (!client) return;
+        const answered = client.createElicitation({
+          ...step.request,
+          sessionId: this.sessionId,
+        } as CreateElicitationRequest);
+        if (this.pace === "instant") throw new Stopped();
+        await answered;
+        if (step.after) await this.#run(step.after, generation);
+        return;
+      }
+      case "send":
+        this.driver?.send(step.text);
+        await this.#wait(0, generation);
+        return;
+      case "scroll-up":
+        this.driver?.scrollUp();
+        await this.#wait(50, generation);
+        return;
+    }
+  }
+
+  /** Inserts the prompts held while working, oldest first, and answers the first. */
+  #release(): void {
+    const held = this.#held.shift();
+    if (!held) return;
+    held.resolve({ messageId: this.#insert(held.prompt) });
+    void this.#answer(held.prompt);
+  }
+
+  #send(update: SessionUpdate, session?: string): void {
+    this.#client?.sessionUpdate({ sessionId: session ?? this.sessionId, update });
+  }
+
+  #id(prefix: string): string {
+    return `${prefix}-${this.#serial++}`;
+  }
+
+  #wait(ms: number, generation: number): Promise<void> {
+    if (this.pace === "instant") return Promise.resolve();
+    return new Promise((resolve, reject) =>
+      setTimeout(() => (generation === this.#generation ? resolve() : reject(new Stopped())), ms),
+    );
+  }
+}
+
+/** `text` in the pieces a model streams it in: a few words at a time, whitespace kept. */
+export function chunks(text: string): string[] {
+  const words = text.match(/\S+\s*|\s+/g) ?? [];
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i += 3) out.push(words.slice(i, i + 3).join(""));
+  return out;
+}
