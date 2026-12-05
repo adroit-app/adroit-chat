@@ -305,6 +305,40 @@ export const chatStyles = css`
     color: var(--text);
     font-weight: 500;
   }
+  button.title {
+    flex: 0 1 auto;
+    margin: 0 calc(-6 * var(--px));
+    padding: calc(3 * var(--px)) calc(6 * var(--px));
+    border: 0;
+    border-radius: calc(5 * var(--px));
+    background: transparent;
+    font: inherit;
+    font-weight: 500;
+    text-align: left;
+    cursor: text;
+  }
+  button.title:hover {
+    background: var(--raised);
+  }
+  button.title:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+  }
+  .head .title-field {
+    flex: 1;
+    min-width: 0;
+    margin: 0 calc(-6 * var(--px));
+    padding: calc(3 * var(--px)) calc(6 * var(--px));
+    border: 1px solid var(--run);
+    border-radius: calc(5 * var(--px));
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-weight: 500;
+    outline: none;
+  }
+  .head .spacer-title {
+    flex: 1;
+  }
   .head .meta {
     flex: none;
     font-family: var(--mono);

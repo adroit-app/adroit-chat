@@ -85,6 +85,9 @@ export async function tauriChat(
     abilities: { steer: true, withdraw: true },
     ...(opened.signInRequired ? { signInRequired: true } : {}),
     promptCapabilities: { image: opened.images === true },
+    ...(opened.canSetTitle
+      ? { setTitle: (title: string) => transport.invoke<void>("set_title", { title }) }
+      : {}),
     auth: {
       methods: opened.authMethods ?? [],
       async authenticate(methodId) {

@@ -1,6 +1,7 @@
 import {
   type AskEntry,
   type AttachedImage,
+  displayTitle,
   formatBytes,
   IMAGE_MAX_DIMENSION,
   imageRefusal,
@@ -118,6 +119,9 @@ export class AdroitChat extends LitElement {
     openLink: { attribute: false },
     openLocationEnabled: { type: Boolean, attribute: "open-location-enabled" },
     linkifyPaths: { attribute: false },
+    titleEditable: { type: Boolean, attribute: "title-editable" },
+    _renaming: { state: true },
+    _localTitle: { state: true },
     fontScale: { type: Number, attribute: "font-scale" },
     _state: { state: true },
     _draft: { state: true },
@@ -177,6 +181,12 @@ export class AdroitChat extends LitElement {
    * as designed. Unset, the page's `--adroit-chat-font-scale` says, if it does.
    */
   declare fontScale: number | null;
+  /** The session's title can be renamed from the header. */
+  declare titleEditable: boolean;
+  /** The header's title is a text field, being renamed. */
+  declare _renaming: boolean;
+  /** The name the user gave the session here, until the agent reports a title after it. */
+  declare _localTitle: string | null;
   declare _state: ChatState | null;
   declare _draft: string;
   /** Which of the open asks is shown, when there are several. */
@@ -266,6 +276,9 @@ export class AdroitChat extends LitElement {
     this.openLocationEnabled = false;
     this.linkifyPaths = true;
     this.fontScale = null;
+    this.titleEditable = true;
+    this._renaming = false;
+    this._localTitle = null;
     this._state = null;
     this._draft = "";
     this._askIndex = 0;
@@ -442,6 +455,66 @@ export class AdroitChat extends LitElement {
     return this.#asking;
   }
 
+  /**
+   * The session's title as the header shows it: the name given here, the
+   * agent's, the first prompt's first line, or "New session".
+   */
+  get sessionTitle(): string {
+    return displayTitle(this._state ?? { title: null, entries: [] }, this._localTitle);
+  }
+
+  /**
+   * Renames the session to `title`: through the agent (`session/set_title`)
+   * when it can; otherwise a cancelable `rename-session` event tells the
+   * host, which may keep the name itself. The header shows the name either
+   * way, until the agent reports a title after it.
+   */
+  async rename(title: string): Promise<void> {
+    const name = title.trim();
+    if (!name || name === this.sessionTitle) return;
+    this._localTitle = name;
+    this.#titleAtRename = this._state?.title ?? null;
+    const setTitle = this.connection?.setTitle;
+    if (setTitle) {
+      try {
+        await setTitle.call(this.connection, name);
+      } catch (error) {
+        console.warn("adroit-chat: the agent did not take the title", error);
+      }
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent<{ title: string }>("rename-session", {
+        detail: { title: name },
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+  }
+
+  /** The agent's title when the user last renamed the session. */
+  #titleAtRename: string | null = null;
+  /** The title last told by `title-change`. */
+  #toldTitle: string | null = null;
+
+  /** Tells the host, by `title-change`, when the title shown has changed. */
+  #titleChanged(): void {
+    const agent = this._state?.title ?? null;
+    // A title the agent reports after a rename is the session's own again.
+    if (this._localTitle !== null && agent !== this.#titleAtRename) this._localTitle = null;
+    const title = this.sessionTitle;
+    if (title === this.#toldTitle) return;
+    this.#toldTitle = title;
+    this.dispatchEvent(
+      new CustomEvent<{ title: string }>("title-change", {
+        detail: { title },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   /** Shows the composer though the agent waits on an answer, or the ask again. */
   composeInstead(compose = true): void {
     this._composeInstead = compose;
@@ -505,6 +578,7 @@ export class AdroitChat extends LitElement {
       else this.style.setProperty(FONT_SCALE_PROPERTY, scale);
     }
     if (changed.has("_composeInstead")) this.#inputChanged();
+    if (changed.has("_state") || changed.has("_localTitle")) this.#titleChanged();
     if (changed.has("connection")) {
       this.#unsubscribe?.();
       this.#controller?.dispose();
@@ -805,13 +879,62 @@ export class AdroitChat extends LitElement {
     return this.#markdown(fenced(language, text));
   }
 
+  /** The header's title: renamed in place on a click, Enter or F2. */
+  #title(): TemplateResult {
+    const title = this.sessionTitle;
+    if (this._renaming) {
+      const done = (save: boolean, input: HTMLInputElement) => {
+        if (!this._renaming) return;
+        this._renaming = false;
+        if (save) void this.rename(input.value);
+      };
+      return html`<input
+        class="title-field"
+        aria-label="The session's title"
+        .value=${title}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.isComposing) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            done(true, e.target as HTMLInputElement);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            done(false, e.target as HTMLInputElement);
+          }
+        }}
+        @blur=${(e: Event) => done(false, e.target as HTMLInputElement)}
+      />`;
+    }
+    if (!this.titleEditable || !this._state) {
+      return html`<span class="title">${title}</span>`;
+    }
+    const start = async () => {
+      this._renaming = true;
+      await this.updateComplete;
+      const field = this.renderRoot.querySelector<HTMLInputElement>(".title-field");
+      field?.focus();
+      field?.select();
+    };
+    return html`<button
+      class="title"
+      title="Rename the session (F2)"
+      @click=${start}
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== "F2") return;
+        e.preventDefault();
+        void start();
+      }}
+    >${title}</button><span class="spacer-title"></span>`;
+  }
+
   #head(state: ChatState | null): TemplateResult {
     const turn = state ? lastTurn(state) : undefined;
     const working = state ? isWorking(state) : false;
     const usage = turn?.outcome === "ended" && turn.usage ? turn.usage : null;
     const context = state?.context;
     return html`<header class="head">
-      <span class="title">${state?.title ?? "New session"}</span>
+      ${this.#title()}
       ${
         state?.account
           ? state.account.signedIn

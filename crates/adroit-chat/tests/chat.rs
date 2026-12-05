@@ -670,3 +670,18 @@ async fn commands_told_as_the_session_opens_reach_a_page_that_attaches_later() {
     assert_eq!(listed[0]["input"]["hint"], "<pr>");
     assert_eq!(listed[1]["name"], "compact");
 }
+
+#[tokio::test]
+async fn an_agent_that_cannot_rename_its_session_says_so() {
+    let chat = start();
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!info.can_set_title);
+    let error = tokio::time::timeout(TIMEOUT, chat.set_title("Login".into()))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, -32601);
+}

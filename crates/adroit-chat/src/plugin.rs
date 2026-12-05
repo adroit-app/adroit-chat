@@ -143,7 +143,8 @@ where
             open_link,
             pick_images,
             open_image,
-            image
+            image,
+            set_title
         ])
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
         .setup(move |app, _api| {
@@ -296,6 +297,12 @@ async fn open_image<R: Runtime>(
     .build()
     .map_err(|error| UiError::invalid(error.to_string()))?;
     Ok(())
+}
+
+/// Renames the session (`session/set_title`).
+#[tauri::command]
+async fn set_title(hosted: State<'_, Hosted>, title: String) -> Result<(), UiError> {
+    hosted.chat.set_title(title).await
 }
 
 /// The image the viewer window `id` shows.

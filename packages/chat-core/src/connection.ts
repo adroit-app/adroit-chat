@@ -58,6 +58,11 @@ export interface ChatConnection {
   /** Withdraws a prompt not yet taken in; resolves whether it was. */
   withdraw?(idempotencyKey: string): Promise<boolean>;
   /**
+   * Renames the session (`session/set_title`), when the agent can; the agent
+   * then reports the title it took.
+   */
+  setTitle?(title: string): Promise<void>;
+  /**
    * Routes the agent's calls on this session, and on the subagent sessions
    * it owns, to `client` until the returned function is called. A host that
    * resumes the session replays its history through the same client.

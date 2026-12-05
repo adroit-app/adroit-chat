@@ -127,6 +127,7 @@ where
             };
             let methods = ToUi::json(&init.auth_methods);
             let images = !ToUi::json(&init.capabilities)["session"]["prompt"]["image"].is_null();
+            let can_set_title = !ToUi::json(&init.capabilities)["session"]["title"].is_null();
             let revision = ToUi::json(&init.meta)
                 .get("acpAdapter")
                 .and_then(|ours| ours.get("acp"))
@@ -145,6 +146,7 @@ where
                 protocol: 2,
                 acp: revision.clone(),
                 images,
+                can_set_title,
             };
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open = async || -> Result<Option<v2::SessionId>, acp_adapter::acp::Error> {
@@ -197,6 +199,27 @@ where
                         };
                         let _ = reply.send(closed);
                         return Ok(Ran::Served);
+                    }
+                    Command::SetTitle { title, reply } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Err(UiError::auth_required()));
+                            continue;
+                        };
+                        let sent = request::<v2::SetSessionTitleRequest>(
+                            json!({ "sessionId": id.0, "title": title }),
+                        )
+                        .map(|rename| cx.send_request(rename));
+                        tokio::spawn(async move {
+                            let renamed = match sent {
+                                Ok(sent) => sent
+                                    .block_task()
+                                    .await
+                                    .map(|_| ())
+                                    .map_err(|e| UiError::from_acp(&e)),
+                                Err(error) => Err(error),
+                            };
+                            let _ = reply.send(renamed);
+                        });
                     }
                     Command::Logout { reply } => {
                         let sent = request::<v2::LogoutAuthRequest>(json!({}))

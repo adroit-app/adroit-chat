@@ -20,6 +20,7 @@ the element, gives it a connection, and may set how it renders.
 | `toolWrap` | `tool-wrap` | `wrap` (the default) or `scroll`: how long lines in a tool's box start; each section switches with its own button |
 | `fontScale` | `font-scale` | How large text is drawn, and the spacing that goes with it: 1 as designed; unset, the page's `--adroit-chat-font-scale` CSS property says, 1 when it does not |
 | `imageMaxDimension` | `image-max-dimension` | The longest side, in pixels, an attached image is sent at |
+| `titleEditable` | `title-editable` | The session's title can be renamed from the header; true by default |
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 
@@ -58,6 +59,22 @@ and leaves: a completion list, an ask's text field. `keymap` changes any of thes
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
 elsewhere); `effectiveKeymap` is the keymap in effect, and the composer's tooltips
 spell it out.
+
+## The session's title
+
+The header names the session: by the name the user gave it here, else by
+the agent's title (`session_info_update`), following it as it changes,
+else by the first line of the first prompt; only a session where nothing
+has been said is "New session". `sessionTitle` is that name, and
+`title-change` is dispatched whenever it changes.
+
+Unless `titleEditable` is false, a click on the title, or Enter or F2 on
+it, turns it into a text field: Enter renames the session, Escape leaves
+it as it was. A rename goes to the agent as `session/set_title` when the
+connection offers `setTitle`; otherwise a cancelable `rename-session`
+event carries the name for the host to keep. The header shows the new
+name either way, until the agent reports a title after it. `rename(title)`
+does the same for a host.
 
 ## The composer
 

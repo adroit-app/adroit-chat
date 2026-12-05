@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The Chat's window, the Preferences window and the image viewers: their pages and the Chat's plugin.",
   "windows": ["chat", "usage", "preferences", "image-*"],
-  "permissions": ["core:default", "adroit-chat:default"]
+  "permissions": ["core:default", "core:window:allow-set-title", "adroit-chat:default"]
 }

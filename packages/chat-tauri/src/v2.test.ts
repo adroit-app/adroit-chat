@@ -118,3 +118,18 @@ describe("what a prompt may carry", () => {
     expect(plain.connection.promptCapabilities).toEqual({ image: false });
   });
 });
+
+describe("renaming the session", () => {
+  test("goes to the agent when it said it can", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, canSetTitle: true });
+    const { connection } = await tauriChat(host);
+    await connection.setTitle?.("Login loop");
+    expect(host.calls).toContainEqual({ command: "set_title", args: { title: "Login loop" } });
+  });
+
+  test("is not offered when it did not", async () => {
+    const { connection } = await tauriChat(new Host());
+    expect(connection.setTitle).toBeUndefined();
+  });
+});

@@ -16,7 +16,8 @@ adroit-chat --acp -- <agent that speaks ACP>…
   withdrawn or sent at once, and its permission asks come to the window.
 - `--acp -- <command>…` runs any agent that speaks ACP, as it is.
 - The agent works in the current folder, or in the one `--cwd <dir>` names.
-- The window's title is the folder's name and the agent's.
+- The window's title is the session's, as the Chat shows it, then the
+  folder's name; before the session opens, the folder's and the agent's.
 - `--resume <session>` continues one of Claude Code's sessions in the folder:
   the window shows what was said in it before it takes a prompt.
 - Closing the window ends the session: the agent is told, and stops.

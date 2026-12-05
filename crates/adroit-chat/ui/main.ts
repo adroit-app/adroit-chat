@@ -11,6 +11,7 @@ import {
   terminalSignIn,
 } from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 async function main(): Promise<void> {
   const chat = document.createElement("adroit-chat");
@@ -38,6 +39,14 @@ async function main(): Promise<void> {
     event.preventDefault();
     void openImage((event as CustomEvent<Record<string, unknown>>).detail);
   });
+  // The window is named after the session, then its folder.
+  if (info.label) {
+    const folder = info.cwd.split(/[\\/]/).filter(Boolean).pop() ?? info.cwd;
+    chat.addEventListener("title-change", (event) => {
+      const { title } = (event as CustomEvent<{ title: string }>).detail;
+      void getCurrentWindow().setTitle(`${title} — ${folder}`);
+    });
+  }
   chat.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });

@@ -25,6 +25,8 @@ export interface SessionInfo {
   signInRequired?: boolean;
   /** Prompts may carry images, as the agent said in its prompt capabilities. */
   images?: boolean;
+  /** The session can be renamed, as the agent said. */
+  canSetTitle?: boolean;
   /** The ways to sign in the agent offers (ACP's `authMethods`). */
   authMethods?: SignInMethod[];
   /** The ACP version the agent speaks to the Chat: 2, or 1 for an agent that speaks only v1. */

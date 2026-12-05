@@ -18,6 +18,7 @@ const COMMANDS: &[&str] = &[
     "pick_images",
     "open_image",
     "image",
+    "set_title",
 ];
 
 fn main() {

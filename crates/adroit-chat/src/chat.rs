@@ -39,6 +39,8 @@ pub struct SessionInfo {
     pub acp: Value,
     /// Prompts may carry images: the agent said so in its prompt capabilities.
     pub images: bool,
+    /// The session can be renamed (`session/set_title`): the agent said so.
+    pub can_set_title: bool,
 }
 
 /// Where messages for the webview go once it is attached.
@@ -67,6 +69,11 @@ pub(crate) enum Command {
     },
     /// Signs the agent out (`auth/logout`).
     Logout {
+        reply: oneshot::Sender<Result<(), UiError>>,
+    },
+    /// Renames the session (`session/set_title`).
+    SetTitle {
+        title: String,
         reply: oneshot::Sender<Result<(), UiError>>,
     },
 }
@@ -322,6 +329,16 @@ impl Chat {
         replied.await.map_err(|_| UiError::closed())?
     }
 
+    /// Renames the session to `title` (`session/set_title`); an agent that
+    /// cannot answers that the method is not found.
+    pub async fn set_title(&self, title: String) -> Result<(), UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::SetTitle { title, reply })
+            .map_err(|_| UiError::closed())?;
+        replied.await.map_err(|_| UiError::closed())?
+    }
+
     /// Signs the agent out (`auth/logout`); an agent that cannot answers
     /// that the method is not found.
     pub async fn logout(&self) -> Result<(), UiError> {
@@ -441,6 +458,7 @@ where
                 protocol: 1,
                 acp: Value::Null,
                 images,
+                can_set_title: false,
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.
@@ -531,6 +549,9 @@ where
                     }
                     Command::Logout { reply } => {
                         let _ = reply.send(Err(UiError::not_found("logout")));
+                    }
+                    Command::SetTitle { reply, .. } => {
+                        let _ = reply.send(Err(UiError::not_found("session/set_title")));
                     }
                     Command::QueueRemove { prompt_id, reply } => {
                         let Some(id) = &session else {

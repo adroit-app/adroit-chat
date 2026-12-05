@@ -14,3 +14,4 @@ export * from "./v1.ts";
 export * from "./questions.ts";
 export * from "./locations.ts";
 export * from "./images.ts";
+export * from "./title.ts";
