@@ -67,7 +67,7 @@ export type WhileWorking = "hold" | "steer";
 /** What the fake agent can ask of the page it plays in. */
 export interface Driver {
   send(text: string): void;
-  scrollUp(): void;
+  scrollUp(): void | Promise<void>;
 }
 
 export interface FakeAgentOptions {
@@ -288,7 +288,7 @@ export class FakeAgent implements ChatConnection {
         await this.#wait(0, generation);
         return;
       case "scroll-up":
-        this.driver?.scrollUp();
+        await this.driver?.scrollUp();
         await this.#wait(50, generation);
         return;
     }

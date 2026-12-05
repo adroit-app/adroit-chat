@@ -611,3 +611,72 @@ export const TOOL_SAMPLE: Scenario = {
     { type: "say", text: "Deploys follow the docs above; last week averaged four a day." },
   ]),
 };
+
+/** A session with an agent that speaks ACP v1, through acp-adapter or not. */
+export interface V1Scenario extends Scenario {
+  /** Whether the agent side speaks acp-adapter's extensions. */
+  extensions: boolean;
+}
+
+const upgrade: Step[] = [
+  { type: "send", text: "Upgrade every dependency and fix what breaks." },
+  { type: "start" },
+  { type: "say", text: "Upgrading the dependencies one by one." },
+  run(
+    "npm outdated",
+    "List outdated packages",
+    "Package  Current  Latest\nreact    18.3.1   19.2.0",
+  ),
+  { type: "send", text: "Also update the README badges when you're done." },
+  { type: "send", text: "Then write a short summary of what changed." },
+  {
+    type: "tool",
+    title: "`npm install react@19`",
+    kind: "execute",
+    input: { command: "npm install react@19" },
+    open: true,
+  },
+];
+
+export const V1_SCENARIOS: V1Scenario[] = [
+  {
+    id: "v1-adapter-queue",
+    title: "ACP v1 through acp-adapter: prompts held",
+    description:
+      "Prompts sent during a turn are held by acp-adapter; each can be removed or sent now.",
+    extensions: true,
+    steps: upgrade,
+  },
+  {
+    id: "v1-plain-queue",
+    title: "ACP v1 without extensions: prompts held here",
+    description: "A plain v1 agent takes one prompt at a time; the Chat holds the rest.",
+    extensions: false,
+    steps: upgrade,
+  },
+  {
+    id: "v1-thought-tally",
+    title: "ACP v1 through acp-adapter: thought tallies",
+    description: "An agent that thinks without saying what is told by how many tokens it thought.",
+    extensions: true,
+    steps: [
+      { type: "send", text: "Refactor the parser into smaller functions." },
+      { type: "start" },
+      ...[120, 840, 2310].map(
+        (n): Step =>
+          update({
+            sessionUpdate: "agent_thought_chunk",
+            messageId: "tally",
+            content: { type: "text", text: "" },
+            _meta: { acpAdapter: { thinkingTokens: n } },
+          }),
+      ),
+      read("src/parser.ts"),
+      {
+        type: "say",
+        text: "The parser splits cleanly into `tokenize`, `parseExpression` and `parseStatement`.",
+      },
+      { type: "stop", usage: usage(9_100, 2_400) },
+    ],
+  },
+];
