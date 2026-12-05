@@ -17,8 +17,9 @@ permissions:
 
 jobs:
   ci:
-    # The component runs in a browser, so there is no Windows build to check;
-    # the visual tests compare against screenshots taken on Linux.
+    # The component runs in a browser, so there is no Windows build to check.
+    # Every story is played in Chromium here; screenshots are compared only in
+    # the vitro image they were taken in (`just ci-vm`).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,12 +44,3 @@ jobs:
       - run: just ci
         env:
           CI: "1"
-      # What the visual tests saw when they disagreed with the baselines.
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: visual-diffs
-          path: |
-            stories/**/__screenshots__/
-            .vitest-attachments/
-          if-no-files-found: ignore
