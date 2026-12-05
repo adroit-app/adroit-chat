@@ -107,9 +107,11 @@ export function fromV1(connection: V1Connection): ChatConnection {
     connection.prompt({ prompt: submission.prompt as V1.ContentBlock[], _meta: meta }).then(
       (response) => {
         if (running === submission) {
+          const thought = thinkingTokensOf(response);
           finish({
             stopReason: response.stopReason,
             ...(response.usage ? { usage: response.usage } : {}),
+            ...(thought !== null ? { _meta: { acpAdapter: { thinkingTokens: thought } } } : {}),
           });
         } else {
           // Dropped before its turn began: withdrawn, or cancelled with the turn.
@@ -302,4 +304,18 @@ function errorOf(error: unknown): { code: number; message: string } {
     return { code: typeof e.code === "number" ? e.code : -32603, message: String(e.message) };
   }
   return { code: -32603, message: String(error) };
+}
+
+/**
+ * The tokens acp-adapter says the turn thought without saying what, in
+ * `_meta.acpAdapter.thinkingTokens` of the response or of its usage.
+ */
+function thinkingTokensOf(response: V1.PromptResponse): number | null {
+  const from = (meta: unknown) =>
+    (meta as { acpAdapter?: { thinkingTokens?: unknown } } | null | undefined)?.acpAdapter
+      ?.thinkingTokens;
+  const tokens =
+    from((response as { _meta?: unknown })._meta) ??
+    from((response.usage as { _meta?: unknown } | null | undefined)?._meta);
+  return typeof tokens === "number" ? tokens : null;
 }

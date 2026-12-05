@@ -1,6 +1,7 @@
-import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { V1_SCENARIOS, type V1Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
 import { type ChatArgs, frame, mountV1 } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -24,4 +25,15 @@ function story(id: string): Story {
 
 export const AdapterQueue = story("v1-adapter-queue");
 export const PlainQueue = story("v1-plain-queue");
-export const ThoughtTally = story("v1-thought-tally");
+export const ThoughtTally: Story = {
+  ...story("v1-thought-tally"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".head")?.textContent).toContain("2.3k thinking"),
+    );
+    // A count is no thinking to read: no block for it in the transcript.
+    expect(chat.shadowRoot?.querySelector(".thinking")).toBeNull();
+    expect(chat.shadowRoot?.querySelector(".head")?.textContent).toContain("2.3k thinking");
+  },
+};

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { V1 } from "./acp.ts";
 import { ChatController } from "./controller.ts";
+import { lastTurn } from "./reduce.ts";
 import { textOf } from "./text.ts";
 import { fromV1, type V1Client, type V1Connection } from "./v1.ts";
 
@@ -328,5 +329,36 @@ describe("v1 sign-in", () => {
     const { wire, chat } = setup();
     wire.client?.authStatus?.({ state: "unauthenticated" });
     expect(chat.state.account).toEqual({ signedIn: false, label: null });
+  });
+});
+
+describe("v1 thought tallies", () => {
+  test("the count a prompt's response carries is its turn's", async () => {
+    const { wire, chat } = setup();
+    chat.send("go");
+    await settle();
+    wire.sent[0]?.resolve({
+      stopReason: "end_turn",
+      _meta: { acpAdapter: { thinkingTokens: 33 } },
+    } as V1.PromptResponse);
+    await settle();
+    expect(lastTurn(chat.state)?.thinkingTokens).toBe(33);
+  });
+
+  test("the count the response's usage carries is the turn's too", async () => {
+    const { wire, chat } = setup();
+    chat.send("go");
+    await settle();
+    wire.sent[0]?.resolve({
+      stopReason: "end_turn",
+      usage: {
+        inputTokens: 1,
+        outputTokens: 2,
+        totalTokens: 3,
+        _meta: { acpAdapter: { thinkingTokens: 7 } },
+      },
+    } as V1.PromptResponse);
+    await settle();
+    expect(lastTurn(chat.state)?.thinkingTokens).toBe(7);
   });
 });

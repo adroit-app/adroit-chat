@@ -539,3 +539,51 @@ test("the reducer never changes the state it was given", () => {
 
   expect(before).toEqual(snapshot);
 });
+
+describe("thought tallies", () => {
+  const tally = (messageId: string, n: number, words = "") =>
+    update({
+      sessionUpdate: "agent_thought_chunk",
+      messageId,
+      content: { type: "text", text: words },
+      _meta: { acpAdapter: { thinkingTokens: n } },
+    } as SessionUpdate);
+
+  test("a thought known only by its count is a tally, counted on its turn", () => {
+    const state = play(running, tally("t1", 12, "Thought for 12 tokens."));
+    expect(state.entries.find((e) => e.kind === "thought")).toMatchObject({ tally: true });
+    expect(lastTurn(state)?.thinkingTokens).toBe(12);
+  });
+
+  test("a tally that grows counts once, and tallies of several thoughts add up", () => {
+    const state = play(running, tally("t1", 120), tally("t1", 840), tally("t2", 30));
+    expect(lastTurn(state)?.thinkingTokens).toBe(870);
+  });
+
+  test("the count the turn ends with is the turn's", () => {
+    const state = play(
+      running,
+      tally("t1", 12),
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "end_turn",
+        _meta: { acpAdapter: { thinkingTokens: 40 } },
+      } as SessionUpdate),
+    );
+    expect(lastTurn(state)).toMatchObject({ outcome: "ended", thinkingTokens: 40 });
+  });
+
+  test("a thought with words is no tally", () => {
+    const state = play(
+      running,
+      update({
+        sessionUpdate: "agent_thought_chunk",
+        messageId: "t1",
+        content: text("Let me look."),
+      } as SessionUpdate),
+    );
+    expect(state.entries.find((e) => e.kind === "thought")).not.toHaveProperty("tally");
+    expect(lastTurn(state)?.thinkingTokens).toBeNull();
+  });
+});

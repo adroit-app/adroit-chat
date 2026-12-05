@@ -362,6 +362,7 @@ export class AdroitChat extends LitElement {
     const turn = state ? lastTurn(state) : undefined;
     const working = state ? isWorking(state) : false;
     const usage = turn?.outcome === "ended" && turn.usage ? turn.usage : null;
+    const thought = turn?.thinkingTokens ?? null;
     const context = state?.context;
     return html`<header class="head">
       <span class="title">${state?.title ?? "New session"}</span>
@@ -387,7 +388,15 @@ export class AdroitChat extends LitElement {
                 ? html`<span class="ended cancelled">stopped: ${turn.stopReason.replaceAll("_", " ")}</span>`
                 : nothing
       }
-      ${usage ? html`<span class="meta">${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out</span>` : nothing}
+      ${
+        usage || thought
+          ? html`<span class="meta"
+              >${usage ? `${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out` : ""}${
+                usage && thought ? " · " : ""
+              }${thought ? `${tokens(thought)} thinking` : ""}</span
+            >`
+          : nothing
+      }
       ${
         context
           ? html`<span class="sep"></span
@@ -532,17 +541,10 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #thought(entry: MessageEntry, now: boolean): TemplateResult {
+  #thought(entry: MessageEntry, now: boolean): unknown {
     const text = textOf(entry.content);
-    if (!text.trim()) {
-      // A thought the agent only counted: one quiet line, its tally.
-      return html`<div class="part quiet">
-        ${icon("notes", 11)}
-        <span class=${now ? "shimmer" : ""}
-          >thinking${entry.thinkingTokens ? ` · ~${tokens(entry.thinkingTokens)} tokens` : ""}</span
-        >
-      </div>`;
-    }
+    // A thought known only by its count has nothing to read; the count goes with the turn's usage.
+    if (entry.tally || !text.trim()) return nothing;
     const long = isLong(text);
     const whole = this.#whole.has(entry.id);
     const open = this.foldThinking === this.#thoughts.has(entry.id);

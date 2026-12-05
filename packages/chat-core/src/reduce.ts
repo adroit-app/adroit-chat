@@ -305,6 +305,7 @@ function applyToTranscript(transcript: Transcript, update: SessionUpdate, id: st
           upsertMessage(entries, kind, u.messageId, (c) => [...c, u.content]),
           u.messageId,
           thinkingTokens(u._meta),
+          entries,
         ),
       };
     }
@@ -444,7 +445,15 @@ function applyState(transcript: Transcript, update: UpdateOf<"state_update">, id
       ? entries
       : [
           ...entries,
-          { kind: "turn", id, outcome: "running", stopReason: null, usage: null, error: null },
+          {
+            kind: "turn",
+            id,
+            outcome: "running",
+            stopReason: null,
+            usage: null,
+            error: null,
+            thinkingTokens: null,
+          },
         ];
   }
   if (update.state !== "idle") return entries;
@@ -468,6 +477,9 @@ function applyState(transcript: Transcript, update: UpdateOf<"state_update">, id
     stopReason,
     usage: idle.usage ?? null,
     error,
+    thinkingTokens:
+      thinkingTokens((update as { _meta?: Record<string, unknown> | null })._meta) ??
+      open.thinkingTokens,
   };
   return entries.map((e) => (e === open ? closed : e));
 }
@@ -563,9 +575,27 @@ function thinkingTokens(meta: Record<string, unknown> | null | undefined): numbe
   return typeof tokens === "number" ? tokens : null;
 }
 
-function withTokens(entries: Entry[], id: string, tokens: number | null): Entry[] {
+/**
+ * `entries` with thought `id` a tally of `tokens`, counted on the turn running:
+ * a tally that grows replaces what it counted before.
+ */
+function withTokens(entries: Entry[], id: string, tokens: number | null, before: Entry[]): Entry[] {
   if (tokens === null) return entries;
-  return entries.map((e) =>
-    e.kind === "thought" && e.id === id ? { ...e, thinkingTokens: tokens } : e,
-  );
+  const known = before.find((e): e is MessageEntry => e.kind === "thought" && e.id === id);
+  const delta = tokens - (known?.thinkingTokens ?? 0);
+  let turn: TurnEntry | undefined;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.kind === "turn") {
+      turn = e;
+      break;
+    }
+  }
+  return entries.map((e) => {
+    if (e.kind === "thought" && e.id === id) return { ...e, thinkingTokens: tokens, tally: true };
+    if (e === turn && turn.outcome === "running") {
+      return { ...turn, thinkingTokens: (turn.thinkingTokens ?? 0) + delta };
+    }
+    return e;
+  });
 }

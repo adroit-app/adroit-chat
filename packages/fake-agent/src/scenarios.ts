@@ -883,7 +883,8 @@ export const V1_SCENARIOS: V1Scenario[] = [
           update({
             sessionUpdate: "agent_thought_chunk",
             messageId: "tally",
-            content: { type: "text", text: "" },
+            // acp-adapter once wrote the count as the thought's text too.
+            content: { type: "text", text: `Thought for ${n} tokens.` },
             _meta: { acpAdapter: { thinkingTokens: n } },
           }),
       ),

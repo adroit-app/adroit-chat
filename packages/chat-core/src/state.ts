@@ -24,6 +24,8 @@ export interface MessageEntry {
   content: ContentBlock[];
   /** How many tokens a thought ran to, when the agent counts it without saying it (acp-adapter). */
   thinkingTokens?: number;
+  /** A thought known only by its count: nothing of it to read. */
+  tally?: boolean;
 }
 
 /** A message sent between sessions, as a subagent's task from its parent. */
@@ -62,6 +64,8 @@ export interface TurnEntry {
   stopReason: string | null;
   usage: Usage | null;
   error: string | null;
+  /** Tokens the agent thought in this turn without saying what, when it counted them. */
+  thinkingTokens: number | null;
 }
 
 export type AskRequest =
