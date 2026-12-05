@@ -73,6 +73,6 @@ first thing in `main`, since Claude Code's sign-in and its permission asks
 start the program again.
 
 A page of the host's own builds its connection with
-`@adroit-app/chat-tauri`'s `tauriConnection()` and hands it to the Chat
-through `fromV1`. Its `terminalSignIn` runs terminal sign-in methods through the
+`@adroit-app/chat-tauri`'s `tauriChat()`: ACP v2 with acp-adapter, an agent
+that speaks only v1 through `fromV1`. Its `terminalSignIn` runs terminal sign-in methods through the
 plugin.

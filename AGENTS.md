@@ -37,6 +37,9 @@ A chat window for any coding agent that speaks the Agent Client Protocol.
   taken by path from a checkout beside this one (`../acp-adapter`); the
   `just` recipes that build the crates fail, saying so, without it. When it
   is published, `Cargo.toml` switches to the release.
+  `agent-client-protocol` is pinned exactly, with the same pin as
+  acp-adapter, since it serves ACP v2 behind an unstable feature: bumping it
+  moves acp-adapter, adroit-chat and the Adroit session host together.
 - **No local ports on a workstation.** `just storybook`, `just stories` and
   `just visual` open one; run them through `just ci-vm`, in a vitro VM.
   `just shots` takes screenshots from the static build without one.

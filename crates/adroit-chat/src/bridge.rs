@@ -136,6 +136,15 @@ pub fn prompt_request(
     serde_json::from_value(request).map_err(|error| UiError::invalid(error.to_string()))
 }
 
+/// The Chat's answer, as the protocol's response `T`; `fallback` (a
+/// cancelling answer) when there is none or it is not one the Chat could
+/// have meant, so the agent never waits on it.
+pub fn answer_or<T: serde::de::DeserializeOwned>(answer: Option<Value>, fallback: Value) -> T {
+    answer
+        .and_then(|answer| serde_json::from_value(answer).ok())
+        .unwrap_or_else(|| serde_json::from_value(fallback).expect("a fallback answer"))
+}
+
 /// The Chat's answer to a permission request; one it could not have meant,
 /// or none, cancels the request, so the agent never waits on it.
 pub fn permission_response(answer: Option<Value>) -> RequestPermissionResponse {
@@ -222,6 +231,19 @@ mod tests {
             Some(vec!["--login".to_string()])
         );
         assert_eq!(terminal_args(&methods(), "key"), None);
+    }
+
+    #[test]
+    fn a_v2_permission_left_unanswered_is_cancelled() {
+        use agent_client_protocol::v2::schema as v2;
+        let response: v2::RequestPermissionResponse = answer_or(
+            Some(json!("yes")),
+            json!({ "outcome": { "outcome": "cancelled" } }),
+        );
+        assert_eq!(
+            serde_json::to_value(response).unwrap(),
+            json!({ "outcome": { "outcome": "cancelled" } })
+        );
     }
 
     #[test]

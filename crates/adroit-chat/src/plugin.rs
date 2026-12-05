@@ -189,8 +189,9 @@ async fn prompt(
     hosted: State<'_, Hosted>,
     prompt: Value,
     meta: Option<Value>,
+    idempotency_key: Option<String>,
 ) -> Result<Value, UiError> {
-    hosted.chat.prompt(prompt, meta).await
+    hosted.chat.prompt(prompt, meta, idempotency_key).await
 }
 
 #[tauri::command]

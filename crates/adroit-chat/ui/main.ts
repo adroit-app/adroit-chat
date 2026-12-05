@@ -1,18 +1,19 @@
 // The adroit-chat window's page: the Chat, connected to the session the
 // Rust side runs, through the `adroit-chat` Tauri plugin.
-import { fromV1 } from "@adroit-app/chat-core";
-import { pathProvider, tauriConnection, terminalSignIn } from "@adroit-app/chat-tauri";
+import { pathProvider, tauriChat, terminalSignIn } from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
 import type { Keymap } from "@adroit-app/chat-ui";
 
 async function main(): Promise<void> {
   const chat = document.createElement("adroit-chat");
-  const { connection, info } = await tauriConnection(undefined, {
+  // ACP v2 with acp-adapter; an agent that speaks only v1 through fromV1.
+  const { connection, info } = await tauriChat(undefined, {
     // Signing in opened the session the Chat waited for.
     onReopen: (next) => {
-      chat.connection = fromV1(next);
+      chat.connection = next;
     },
   });
+  console.info("adroit-chat: ACP", info.protocol ?? 1, info.acp ?? "");
   chat.cwd = info.cwd;
   chat.terminalSignIn = terminalSignIn();
   chat.completionProviders = [pathProvider()];
@@ -20,7 +21,7 @@ async function main(): Promise<void> {
   if (keymap && typeof keymap === "object") chat.keymap = keymap as Partial<Keymap>;
   if (info.settings?.foldThinking === true) chat.foldThinking = true;
   if (info.settings?.toolWrap === "scroll") chat.toolWrap = "scroll";
-  chat.connection = fromV1(connection);
+  chat.connection = connection;
   document.body.append(chat);
   await chat.updateComplete;
   chat.focusInput();

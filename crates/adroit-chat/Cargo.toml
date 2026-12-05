@@ -9,6 +9,7 @@ links = "adroit-chat"
 
 [dependencies]
 acp-adapter.workspace = true
+agent-client-protocol.workspace = true
 futures.workspace = true
 include_dir.workspace = true
 ignore.workspace = true

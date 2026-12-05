@@ -55,15 +55,20 @@ impl AgentSpec {
                 config.resume = resume;
                 config.login_methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
                 let program = std::env::current_exe()?;
-                Ok(Chat::start(claude::adapter(config), cwd, true)?.with_terminal_program(program))
+                Ok(
+                    Chat::start_v2(move || claude::adapter(config.clone()), cwd)?
+                        .with_terminal_program(program),
+                )
             }
             Self::Acp { program, args } => {
-                // A wrapped agent is passed through as it is, without the queue.
+                // A wrapped agent is passed through as it is: v2 when it speaks it,
+                // otherwise v1 without acp-adapter's queue.
                 let path = std::path::PathBuf::from(&program);
-                Ok(
-                    Chat::start(acp_adapter::wrap::wrap(program, args), cwd, false)?
-                        .with_terminal_program(path),
-                )
+                Ok(Chat::start_v2(
+                    move || acp_adapter::wrap::wrap(program.clone(), args.clone()),
+                    cwd,
+                )?
+                .with_terminal_program(path))
             }
         }
     }

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use acp_adapter::acp::BoxFuture;
 use acp_adapter::acp::v1::schema::{
-    ContentBlock, ContentChunk, PermissionOption, PermissionOptionKind, SessionUpdate, StopReason,
-    ToolCallUpdate, ToolCallUpdateFields,
+    ContentBlock, ContentChunk, MessageId, PermissionOption, PermissionOptionKind, SessionUpdate,
+    StopReason, ToolCallUpdate, ToolCallUpdateFields,
 };
 use acp_adapter::adapter::{
     Adapter, AgentCommand, AgentEvent, AgentInfo, AgentLink, Answer, AskId, Backend, Open, Opened,
@@ -45,7 +45,11 @@ impl Backend for Scripted {
         tokio::spawn(async move {
             let say = |text: String| AgentEvent::Update {
                 session: session.clone(),
-                update: SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into())),
+                update: SessionUpdate::AgentMessageChunk(
+                    // v2 tells each message by its id.
+                    ContentChunk::new(text.clone().into())
+                        .message_id(MessageId::new(format!("m-{text}"))),
+                ),
             };
             while let Some(command) = commanded.recv().await {
                 match command {
@@ -152,6 +156,11 @@ fn text(text: &str) -> Value {
 }
 
 fn start() -> Chat {
+    Chat::start_v2(|| Adapter::new(Scripted), std::env::temp_dir()).unwrap()
+}
+
+/// The same agent spoken to in ACP v1, as an agent that speaks only v1 is.
+fn start_v1() -> Chat {
     Chat::start(Adapter::new(Scripted), std::env::temp_dir(), true).unwrap()
 }
 
@@ -177,23 +186,85 @@ async fn the_session_opens_in_the_directory_with_the_agent_s_name() {
     assert_eq!(info.agent["name"], "scripted");
 }
 
+/// How the session's last turn ended, as the `state_update` after it ran
+/// said; none while it runs. (A session opens idle, before any turn.)
+fn ended(seen: &Mutex<Vec<Value>>) -> Option<String> {
+    let seen = seen.lock().unwrap();
+    let states: Vec<&Value> = seen
+        .iter()
+        .map(|m| &m["notification"]["update"])
+        .filter(|u| u["sessionUpdate"] == "state_update")
+        .collect();
+    let ran = states.iter().rposition(|u| u["state"] == "running")?;
+    states[ran + 1..]
+        .iter()
+        .find(|u| u["state"] == "idle")
+        .and_then(|u| u["stopReason"].as_str().map(str::to_string))
+}
+
 #[tokio::test]
-async fn a_prompt_s_words_reach_the_webview_and_its_turn_ends() {
+async fn the_session_is_spoken_to_in_v2_and_says_its_revision() {
     let chat = start();
-    let seen = attach(&chat);
-    let response = tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None))
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(response["stopReason"], "end_turn");
-    until(|| !said(&seen).is_empty()).await;
+    assert_eq!(info.protocol, 2);
+    assert_eq!(
+        info.acp["v2Revision"],
+        acp_adapter::revision::SCHEMA_VERSION
+    );
+}
+
+#[tokio::test]
+async fn a_prompt_is_answered_with_its_message_and_its_turn_ends_idle() {
+    let chat = start();
+    let seen = attach(&chat);
+    let response =
+        tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None, Some("k1".into())))
+            .await
+            .unwrap()
+            .unwrap();
+    assert!(response["messageId"].is_string());
+    until(|| ended(&seen).is_some()).await;
+    assert_eq!(ended(&seen).as_deref(), Some("end_turn"));
     assert_eq!(said(&seen), ["echo: hello"]);
 }
 
 #[tokio::test]
-async fn messages_sent_before_the_webview_attaches_are_held_for_it() {
+async fn a_prompt_resent_with_its_key_runs_once() {
     let chat = start();
-    tokio::time::timeout(TIMEOUT, chat.prompt(text("early"), None))
+    let first = tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None, Some("k1".into())))
+        .await
+        .unwrap()
+        .unwrap();
+    let again = tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None, Some("k1".into())))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first["messageId"], again["messageId"]);
+}
+
+#[tokio::test]
+async fn a_v1_agent_s_turn_ends_with_its_prompt_s_response() {
+    let chat = start_v1();
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.protocol, 1);
+    let response = tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None, None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response["stopReason"], "end_turn");
+}
+
+#[tokio::test]
+async fn messages_sent_before_the_webview_attaches_are_held_for_it() {
+    // In v1 the prompt's answer comes after its words, so they are all sent by then.
+    let chat = start_v1();
+    tokio::time::timeout(TIMEOUT, chat.prompt(text("early"), None, None))
         .await
         .unwrap()
         .unwrap();
@@ -206,7 +277,7 @@ async fn a_permission_is_asked_of_the_webview_and_its_answer_reaches_the_agent()
     let chat = start();
     let seen = attach(&chat);
     let prompting = chat.clone();
-    let turn = tokio::spawn(async move { prompting.prompt(text("ask"), None).await });
+    let turn = tokio::spawn(async move { prompting.prompt(text("ask"), None, None).await });
     let asked = || {
         seen.lock()
             .unwrap()
@@ -216,18 +287,18 @@ async fn a_permission_is_asked_of_the_webview_and_its_answer_reaches_the_agent()
     };
     until(|| asked().is_some()).await;
     let asked = asked().unwrap();
-    assert_eq!(asked["request"]["toolCall"]["toolCallId"], "t1");
+    assert!(asked["request"].to_string().contains("\"t1\""), "{asked}");
     let id = asked["id"].as_u64().unwrap();
     assert!(chat.answer(
         id,
         json!({ "outcome": { "outcome": "selected", "optionId": "allow" } })
     ));
-    let response = tokio::time::timeout(TIMEOUT, turn)
+    tokio::time::timeout(TIMEOUT, turn)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    assert_eq!(response["stopReason"], "end_turn");
+    until(|| ended(&seen).is_some()).await;
     assert_eq!(said(&seen), ["echo: ask", "answered: allow"]);
 }
 
@@ -236,10 +307,10 @@ async fn a_prompt_sent_during_a_turn_is_held_and_can_be_withdrawn() {
     let chat = start();
     let seen = attach(&chat);
     let first = chat.clone();
-    let running = tokio::spawn(async move { first.prompt(text("hold"), None).await });
+    let running = tokio::spawn(async move { first.prompt(text("hold"), None, None).await });
     until(|| said(&seen) == ["echo: hold"]).await;
     let second = chat.clone();
-    let held = tokio::spawn(async move { second.prompt(text("later"), None).await });
+    let held = tokio::spawn(async move { second.prompt(text("later"), None, None).await });
     let listed = || {
         seen.lock()
             .unwrap()
@@ -254,25 +325,27 @@ async fn a_prompt_sent_during_a_turn_is_held_and_can_be_withdrawn() {
         .unwrap()
         .unwrap();
     assert!(removed);
+    // A withdrawn prompt was never taken in: its request is answered as cancelled.
     let held = tokio::time::timeout(TIMEOUT, held)
         .await
         .unwrap()
         .unwrap()
-        .unwrap();
-    assert_eq!(held["stopReason"], "cancelled");
-    chat.cancel();
-    let running = tokio::time::timeout(TIMEOUT, running)
+        .unwrap_err();
+    assert_eq!(held.code, -32800);
+    tokio::time::timeout(TIMEOUT, running)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    assert_eq!(running["stopReason"], "cancelled");
+    chat.cancel();
+    until(|| ended(&seen).is_some()).await;
+    assert_eq!(ended(&seen).as_deref(), Some("cancelled"));
 }
 
 #[tokio::test]
 async fn a_prompt_that_is_not_content_is_refused() {
     let chat = start();
-    let error = tokio::time::timeout(TIMEOUT, chat.prompt(json!("hi"), None))
+    let error = tokio::time::timeout(TIMEOUT, chat.prompt(json!("hi"), None, None))
         .await
         .unwrap()
         .unwrap_err();
@@ -313,7 +386,7 @@ async fn a_session_that_needs_sign_in_opens_once_the_user_has_signed_in() {
     assert!(info.sign_in_required);
     assert_eq!(info.session_id, "");
 
-    let error = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None))
+    let error = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None, None))
         .await
         .unwrap()
         .unwrap_err();
@@ -326,7 +399,7 @@ async fn a_session_that_needs_sign_in_opens_once_the_user_has_signed_in() {
         .unwrap();
     assert!(!info.sign_in_required);
     assert!(!info.session_id.is_empty());
-    let response = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None))
+    let response = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None, None))
         .await
         .unwrap()
         .unwrap();

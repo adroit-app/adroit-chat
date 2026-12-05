@@ -25,6 +25,10 @@ export interface SessionInfo {
   signInRequired?: boolean;
   /** The ways to sign in the agent offers (ACP's `authMethods`). */
   authMethods?: SignInMethod[];
+  /** The ACP version the agent speaks to the Chat: 2, or 1 for an agent that speaks only v1. */
+  protocol?: number;
+  /** What acp-adapter says of the ACP it speaks: its protocols, v2 revision and SDK. */
+  acp?: { protocols?: number[]; v2Revision?: string; sdk?: string } | null;
 }
 
 /** A message from the Rust side, as `adroit_chat::bridge::ToUi` writes it. */

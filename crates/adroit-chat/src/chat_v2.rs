@@ -1,0 +1,245 @@
+//! The Chat's ACP client speaking v2, as acp-adapter serves it: a prompt is
+//! answered when the agent takes it in, and the session tells its own state.
+//! An agent that answers `initialize` with a lower version is left to the v1
+//! client.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use acp_adapter::acp::{Client, ConnectTo};
+use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
+use agent_client_protocol::v2::InitializeOutcome;
+use agent_client_protocol::v2::schema as v2;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, watch};
+
+use crate::bridge::{self, ToUi, UiError};
+use crate::chat::{Command, SessionInfo, Shared};
+
+/// How a v2 connection ended.
+pub(crate) enum Ran {
+    /// It served the session until the webview went away.
+    Served,
+    /// The agent speaks only a lower version; nothing was opened.
+    Lower,
+}
+
+/// What the Chat can show, which the agent is told when the session starts.
+fn initialize() -> v2::InitializeRequest {
+    serde_json::from_value(json!({
+        "protocolVersion": 2,
+        "info": {
+            "name": "adroit-chat",
+            "title": "adroit-chat",
+            "version": env!("CARGO_PKG_VERSION"),
+        },
+        "capabilities": {
+            "elicitation": { "form": {} },
+            "auth": { "terminal": true },
+        },
+    }))
+    .expect("a v2 initialize request")
+}
+
+fn request<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, UiError> {
+    serde_json::from_value(value).map_err(|e| UiError::invalid(e.to_string()))
+}
+
+pub(crate) async fn run<A>(
+    agent: A,
+    cwd: PathBuf,
+    shared: Arc<Shared>,
+    commanded: &mut mpsc::UnboundedReceiver<Command>,
+    opened: &watch::Sender<Option<Result<SessionInfo, UiError>>>,
+) -> Result<Ran, acp_adapter::acp::Error>
+where
+    A: ConnectTo<Client> + 'static,
+{
+    let updates = shared.clone();
+    let queue = shared.clone();
+    let permissions = shared.clone();
+    let elicitations = shared.clone();
+    Client
+        .v2()
+        .on_receive_notification(
+            async move |notification: v2::UpdateSessionNotification, _cx| {
+                updates.emit(ToUi::SessionUpdate {
+                    notification: ToUi::json(&notification),
+                });
+                Ok(())
+            },
+            acp_adapter::acp::on_receive_notification!(),
+        )
+        .on_receive_notification(
+            async move |changed: QueueChangedNotification, _cx| {
+                queue.emit(ToUi::QueueChanged {
+                    session_id: changed.session_id.0.to_string(),
+                    prompts: ToUi::json(&changed.prompts),
+                });
+                Ok(())
+            },
+            acp_adapter::acp::on_receive_notification!(),
+        )
+        .on_receive_request(
+            async move |request: v2::RequestPermissionRequest, responder, cx| {
+                let (id, answered) = permissions.ask();
+                permissions.emit(ToUi::RequestPermission {
+                    id,
+                    request: ToUi::json(&request),
+                });
+                // Answered apart from the dispatch loop, so the session's
+                // updates keep flowing while the question waits.
+                cx.spawn(async move {
+                    let answer = answered.await.ok().flatten();
+                    responder.respond(bridge::answer_or(
+                        answer,
+                        json!({ "outcome": { "outcome": "cancelled" } }),
+                    ))
+                })
+            },
+            acp_adapter::acp::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: v2::CreateElicitationRequest, responder, cx| {
+                let (id, answered) = elicitations.ask();
+                elicitations.emit(ToUi::CreateElicitation {
+                    id,
+                    request: ToUi::json(&request),
+                });
+                cx.spawn(async move {
+                    let answer = answered.await.ok().flatten();
+                    responder.respond(bridge::answer_or(answer, json!({ "action": "cancel" })))
+                })
+            },
+            acp_adapter::acp::on_receive_request!(),
+        )
+        .connect_with(agent, async move |cx| {
+            let init = match cx.send_initialize(initialize()).block_task().await? {
+                InitializeOutcome::Initialized(init) => init,
+                _ => return Ok(Ran::Lower),
+            };
+            let methods = ToUi::json(&init.auth_methods);
+            let revision = ToUi::json(&init.meta)
+                .get("acpAdapter")
+                .and_then(|ours| ours.get("acp"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            if !revision.is_null() {
+                tracing::info!(%revision, "the agent speaks ACP v2");
+            }
+            let info = |id: Option<&v2::SessionId>| SessionInfo {
+                session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
+                cwd: cwd.clone(),
+                agent: ToUi::json(&init.info),
+                extensions: true,
+                sign_in_required: id.is_none(),
+                auth_methods: methods.clone(),
+                protocol: 2,
+                acp: revision.clone(),
+            };
+            let new_session = || request::<v2::NewSessionRequest>(json!({ "cwd": cwd }));
+            let open = async || -> Result<Option<v2::SessionId>, acp_adapter::acp::Error> {
+                let new = new_session()
+                    .map_err(|e| acp_adapter::acp::Error::invalid_params().data(e.message))?;
+                match cx.send_request(new).block_task().await {
+                    Ok(opened) => Ok(Some(opened.session_id)),
+                    Err(error) if bridge::is_auth_required(&error) => Ok(None),
+                    Err(error) => Err(error),
+                }
+            };
+            let mut session = open().await?;
+            let _ = opened.send(Some(Ok(info(session.as_ref()))));
+            while let Some(command) = commanded.recv().await {
+                match command {
+                    Command::Authenticate { reply, .. } => {
+                        // v2 has no `authenticate`: the user signed in elsewhere,
+                        // as in a terminal, so the session is opened again.
+                        if session.is_none() {
+                            match open().await {
+                                Ok(Some(id)) => {
+                                    session = Some(id);
+                                    let _ = opened.send(Some(Ok(info(session.as_ref()))));
+                                }
+                                Ok(None) => {
+                                    let _ = reply.send(Err(UiError::auth_required()));
+                                    continue;
+                                }
+                                Err(error) => {
+                                    let _ = reply.send(Err(UiError::from_acp(&error)));
+                                    continue;
+                                }
+                            }
+                        }
+                        let _ = reply.send(Ok(info(session.as_ref())));
+                    }
+                    Command::Prompt {
+                        prompt,
+                        meta,
+                        idempotency_key,
+                        reply,
+                    } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Err(UiError::auth_required()));
+                            continue;
+                        };
+                        let mut body = json!({ "sessionId": id.0, "prompt": prompt });
+                        if let Some(key) = idempotency_key {
+                            body["idempotencyKey"] = json!(key);
+                        }
+                        if let Some(meta) = meta.filter(|m| m.is_object()) {
+                            body["_meta"] = meta;
+                        }
+                        match request::<v2::PromptRequest>(body) {
+                            Ok(prompt) => {
+                                let sent = cx.send_request(prompt);
+                                tokio::spawn(async move {
+                                    let response = sent.block_task().await;
+                                    let _ = reply.send(
+                                        response
+                                            .map(|r| ToUi::json(&r))
+                                            .map_err(|e| UiError::from_acp(&e)),
+                                    );
+                                });
+                            }
+                            Err(error) => {
+                                let _ = reply.send(Err(error));
+                            }
+                        }
+                    }
+                    Command::Cancel => {
+                        if let Some(id) = &session {
+                            let cancel = request::<v2::CancelSessionNotification>(
+                                json!({ "sessionId": id.0 }),
+                            )
+                            .map_err(|e| {
+                                acp_adapter::acp::Error::invalid_params().data(e.message)
+                            })?;
+                            cx.send_notification(cancel)?;
+                        }
+                    }
+                    Command::QueueRemove { prompt_id, reply } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Ok(false));
+                            continue;
+                        };
+                        let sent = cx.send_request(QueueRemoveRequest {
+                            session_id: acp_adapter::acp::v1::schema::SessionId::new(
+                                id.0.to_string(),
+                            ),
+                            prompt_id,
+                        });
+                        tokio::spawn(async move {
+                            let removed = sent.block_task().await;
+                            let _ = reply.send(
+                                removed
+                                    .map(|r| r.removed)
+                                    .map_err(|e| UiError::from_acp(&e)),
+                            );
+                        });
+                    }
+                }
+            }
+            Ok(Ran::Served)
+        })
+        .await
+}

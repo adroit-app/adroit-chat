@@ -12,7 +12,11 @@ repository = "https://github.com/adroit-app/adroit-chat"
 adroit-chat = { path = "crates/adroit-chat" }
 # Not published yet: a checkout of github.com/adroit-app/acp-adapter beside
 # this one. It moves to the crates.io release once there is one.
-acp-adapter = { path = "../acp-adapter/crates/acp-adapter" }
+acp-adapter = { path = "../acp-adapter/crates/acp-adapter", features = ["v2"] }
+# Pinned exactly, with the same pin as acp-adapter: the SDK serves ACP v2
+# behind an unstable feature that may change in any minor release. Bumping it
+# moves acp-adapter, adroit-chat and the Adroit session host together.
+agent-client-protocol = { version = "=5.6.1", features = ["unstable_protocol_v2"] }
 clap = { version = "4.6.10", features = ["derive"] }
 futures = "0.3.34"
 include_dir = "0.7.4"

@@ -31,15 +31,23 @@ pub struct SessionInfo {
     pub sign_in_required: bool,
     /// The ways to sign in the agent offers (ACP's `authMethods`).
     pub auth_methods: Value,
+    /// The ACP version the agent speaks to the Chat: 2, or 1 for an agent
+    /// that speaks only v1.
+    pub protocol: u8,
+    /// What acp-adapter says of the ACP it speaks (`_meta.acpAdapter.acp`:
+    /// its protocols, v2 revision and SDK); null from another agent.
+    pub acp: Value,
 }
 
 /// Where messages for the webview go once it is attached.
 pub type Sink = Arc<dyn Fn(ToUi) + Send + Sync>;
 
-enum Command {
+pub(crate) enum Command {
     Prompt {
         prompt: Value,
         meta: Option<Value>,
+        /// v2's own `idempotencyKey`; v1 carries it in `_meta`.
+        idempotency_key: Option<String>,
         reply: oneshot::Sender<Result<Value, UiError>>,
     },
     Cancel,
@@ -60,13 +68,13 @@ struct Outbox {
     held: Vec<ToUi>,
 }
 
-struct Shared {
+pub(crate) struct Shared {
     outbox: Mutex<Outbox>,
     asks: Mutex<Asks>,
 }
 
 impl Shared {
-    fn emit(&self, message: ToUi) {
+    pub(crate) fn emit(&self, message: ToUi) {
         let Ok(mut outbox) = self.outbox.lock() else {
             return;
         };
@@ -79,7 +87,7 @@ impl Shared {
         }
     }
 
-    fn ask(&self) -> (u64, oneshot::Receiver<Option<Value>>) {
+    pub(crate) fn ask(&self) -> (u64, oneshot::Receiver<Option<Value>>) {
         self.asks.lock().expect("the asks").ask()
     }
 }
@@ -104,6 +112,53 @@ impl Chat {
     where
         A: ConnectTo<Client> + Send + 'static,
     {
+        Self::launch(move |shared, mut commanded, opened| {
+            Box::pin(
+                async move { run(agent, cwd, extensions, shared, &mut commanded, &opened).await },
+            )
+        })
+    }
+
+    /// Starts the agent `make` gives and speaks ACP v2 to it, opening a
+    /// session in `cwd`. An agent that answers with a lower version is
+    /// started again and spoken to in v1, without acp-adapter's extensions.
+    pub fn start_v2<A, F>(make: F, cwd: PathBuf) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+        F: Fn() -> A + Send + 'static,
+    {
+        Self::launch(move |shared, mut commanded, opened| {
+            Box::pin(async move {
+                match crate::chat_v2::run(
+                    make(),
+                    cwd.clone(),
+                    shared.clone(),
+                    &mut commanded,
+                    &opened,
+                )
+                .await?
+                {
+                    crate::chat_v2::Ran::Served => Ok(()),
+                    crate::chat_v2::Ran::Lower => {
+                        tracing::info!("the agent speaks only ACP v1; speaking v1 to it");
+                        run(make(), cwd, false, shared, &mut commanded, &opened).await
+                    }
+                }
+            })
+        })
+    }
+
+    fn launch<F>(body: F) -> std::io::Result<Self>
+    where
+        F: FnOnce(
+                Arc<Shared>,
+                mpsc::UnboundedReceiver<Command>,
+                Arc<watch::Sender<Option<Result<SessionInfo, UiError>>>>,
+            ) -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<(), acp_adapter::acp::Error>>>,
+            > + Send
+            + 'static,
+    {
         let (commands, commanded) = mpsc::unbounded_channel();
         let (opened, info) = watch::channel(None);
         let shared = Arc::new(Shared {
@@ -124,14 +179,8 @@ impl Chat {
                         return;
                     }
                 };
-                let result = runtime.block_on(run(
-                    agent,
-                    cwd,
-                    extensions,
-                    running.clone(),
-                    commanded,
-                    &opened,
-                ));
+                let opened = Arc::new(opened);
+                let result = runtime.block_on(body(running.clone(), commanded, opened.clone()));
                 if let Err(error) = &result
                     && opened.borrow().is_none()
                 {
@@ -190,12 +239,18 @@ impl Chat {
     }
 
     /// `session/prompt`: resolves with the response when its turn ends.
-    pub async fn prompt(&self, prompt: Value, meta: Option<Value>) -> Result<Value, UiError> {
+    pub async fn prompt(
+        &self,
+        prompt: Value,
+        meta: Option<Value>,
+        idempotency_key: Option<String>,
+    ) -> Result<Value, UiError> {
         let (reply, replied) = oneshot::channel();
         self.commands
             .send(Command::Prompt {
                 prompt,
                 meta,
+                idempotency_key,
                 reply,
             })
             .map_err(|_| UiError::closed())?;
@@ -260,7 +315,7 @@ async fn run<A>(
     cwd: PathBuf,
     extensions: bool,
     shared: Arc<Shared>,
-    mut commanded: mpsc::UnboundedReceiver<Command>,
+    commanded: &mut mpsc::UnboundedReceiver<Command>,
     opened: &watch::Sender<Option<Result<SessionInfo, UiError>>>,
 ) -> Result<(), acp_adapter::acp::Error>
 where
@@ -331,6 +386,8 @@ where
                 extensions,
                 sign_in_required: id.is_none(),
                 auth_methods: methods.clone(),
+                protocol: 1,
+                acp: Value::Null,
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.
@@ -387,6 +444,7 @@ where
                         prompt,
                         meta,
                         reply,
+                        ..
                     } => {
                         let Some(id) = &session else {
                             let _ = reply.send(Err(UiError::auth_required()));

@@ -28,6 +28,7 @@ name = "adroit-chat"
 version = "0.0.0"
 dependencies = [
  "acp-adapter",
+ "agent-client-protocol",
  "futures",
  "ignore",
  "include_dir",
@@ -104,6 +105,7 @@ dependencies = [
  "serde_json",
  "serde_with",
  "strum",
+ "uuid",
 ]
 
 [[package]]
