@@ -1,0 +1,152 @@
+import type { HeldPrompt, V1, V1Client } from "@adroit-app/chat-core";
+import { describe, expect, test } from "vitest";
+import { type SessionInfo, type ToUi, type Transport, tauriConnection } from "./connection.ts";
+
+const INFO: SessionInfo = {
+  sessionId: "s1",
+  cwd: "/work/app",
+  agent: { name: "acp-adapter", title: "Claude Code (acp-adapter)" },
+  extensions: true,
+};
+
+/** The Rust side, played by hand: what the webview invoked, and a way to send it messages. */
+class Host implements Transport {
+  calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+  replies = new Map<string, unknown>([["session", INFO]]);
+  #listener: ((message: ToUi) => void) | null = null;
+
+  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    this.calls.push({ command, args });
+    return Promise.resolve(this.replies.get(command) as T);
+  }
+
+  listen(onMessage: (message: ToUi) => void): Promise<void> {
+    this.#listener = onMessage;
+    return Promise.resolve();
+  }
+
+  send(message: ToUi): void {
+    this.#listener?.(message);
+  }
+}
+
+function client(over: Partial<V1Client> = {}): V1Client & { seen: unknown[] } {
+  const seen: unknown[] = [];
+  return {
+    seen,
+    sessionUpdate: (n) => seen.push(n),
+    requestPermission: () =>
+      Promise.resolve({ outcome: { outcome: "selected", optionId: "allow" } }),
+    createElicitation: () => Promise.resolve({ action: "decline" } as V1.CreateElicitationResponse),
+    queueChanged: (p: HeldPrompt[]) => seen.push(p),
+    ...over,
+  };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("tauriConnection", () => {
+  test("is the session the Rust side opened", async () => {
+    const { connection, info } = await tauriConnection(new Host());
+    expect(connection.sessionId).toBe("s1");
+    expect(info).toEqual(INFO);
+  });
+
+  test("offers acp-adapter's queue only when the agent side has its extensions", async () => {
+    const plain = new Host();
+    plain.replies.set("session", { ...INFO, extensions: false });
+    expect((await tauriConnection(new Host())).connection.queue).toBeDefined();
+    expect((await tauriConnection(plain)).connection.queue).toBeUndefined();
+  });
+
+  test("a prompt is invoked with its meta and resolves with the response", async () => {
+    const host = new Host();
+    host.replies.set("prompt", { stopReason: "end_turn" });
+    const { connection } = await tauriConnection(host);
+    const prompt = [{ type: "text" as const, text: "hi" }];
+    const response = await connection.prompt({ prompt, _meta: { idempotencyKey: "k" } });
+    expect(response).toEqual({ stopReason: "end_turn" });
+    expect(host.calls).toContainEqual({
+      command: "prompt",
+      args: { prompt, meta: { idempotencyKey: "k" } },
+    });
+  });
+
+  test("cancel and withdrawing a held prompt are invoked", async () => {
+    const host = new Host();
+    host.replies.set("queue_remove", true);
+    const { connection } = await tauriConnection(host);
+    await connection.cancel();
+    expect(await connection.queue?.remove("p1")).toBe(true);
+    expect(host.calls.map((c) => c.command)).toEqual(["session", "cancel", "queue_remove"]);
+    expect(host.calls[2]?.args).toEqual({ promptId: "p1" });
+  });
+
+  test("session updates and held prompts reach the client once it connects", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    const c = client();
+    connection.connect(c);
+    await tick();
+    host.send({ type: "sessionUpdate", notification: { sessionId: "s1", update: {} } as never });
+    host.send({ type: "queueChanged", sessionId: "s1", prompts: [] });
+    expect(c.seen).toEqual([{ sessionId: "s1", update: {} }, []]);
+  });
+
+  test("a permission request is answered with the client's response under its id", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    connection.connect(client());
+    await tick();
+    host.send({ type: "requestPermission", id: 7, request: {} as never });
+    await tick();
+    expect(host.calls).toContainEqual({
+      command: "answer",
+      args: { id: 7, response: { outcome: { outcome: "selected", optionId: "allow" } } },
+    });
+  });
+
+  test("an elicitation is answered with the client's response under its id", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    connection.connect(client());
+    await tick();
+    host.send({ type: "createElicitation", id: 2, request: {} as never });
+    await tick();
+    expect(host.calls).toContainEqual({
+      command: "answer",
+      args: { id: 2, response: { action: "decline" } },
+    });
+  });
+
+  test("the agent's end is shown as an error notice", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    const c = client();
+    connection.connect(c);
+    await tick();
+    host.send({ type: "closed", error: "claude exited" });
+    expect(c.seen).toEqual([
+      {
+        sessionId: "s1",
+        update: {
+          sessionUpdate: "notice",
+          severity: "error",
+          title: "The agent has stopped",
+          description: "claude exited",
+        },
+      },
+    ]);
+  });
+
+  test("messages after the client disconnects are not passed on", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    const c = client();
+    const stop = connection.connect(c);
+    await tick();
+    stop();
+    host.send({ type: "queueChanged", sessionId: "s1", prompts: [] });
+    expect(c.seen).toEqual([]);
+  });
+});

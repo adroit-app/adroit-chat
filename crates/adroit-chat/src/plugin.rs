@@ -1,0 +1,174 @@
+//! The Tauri plugin a window shows the Chat with: the commands the Chat's
+//! page calls (`@adroit-app/chat-tauri`), and the page itself, served under
+//! its own scheme so that any Tauri app can open it beside its own pages.
+//!
+//! ```no_run
+//! # fn run(chat: adroit_chat::Chat, context: tauri::Context) -> tauri::Result<()> {
+//! tauri::Builder::default()
+//!     .plugin(adroit_chat::plugin::init(chat, |_app| serde_json::json!({})))
+//!     .setup(|app| {
+//!         tauri::WebviewWindowBuilder::new(app, "chat", adroit_chat::plugin::page_url()).build()?;
+//!         Ok(())
+//!     })
+//!     .run(context)
+//! # }
+//! ```
+//!
+//! The app's capability grants the page `adroit-chat:default`.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use include_dir::{Dir, include_dir};
+use serde_json::Value;
+use tauri::ipc::Channel;
+use tauri::plugin::{Builder, TauriPlugin};
+use tauri::{AppHandle, Manager, Runtime, State};
+
+use crate::bridge::{ToUi, UiError};
+use crate::chat::Chat;
+
+/// The plugin's name, and the scheme the Chat's page is served under.
+pub const NAME: &str = "adroit-chat";
+
+static PAGE: Dir<'static> = include_dir!("$ADROIT_CHAT_UI");
+
+/// Where a webview opens the Chat's page.
+pub fn page_url() -> tauri::WebviewUrl {
+    // Custom schemes are served as `http://<scheme>.localhost` on Windows and
+    // Android, and as `<scheme>://localhost` elsewhere.
+    let url = if cfg!(any(windows, target_os = "android")) {
+        format!("http://{NAME}.localhost/index.html")
+    } else {
+        format!("{NAME}://localhost/index.html")
+    };
+    tauri::WebviewUrl::CustomProtocol(url.parse().expect("a valid URL"))
+}
+
+/// The page's file at `path`, with its media type; none when there is no such file.
+pub fn page_file(path: &str) -> Option<(&'static [u8], &'static str)> {
+    let path = path.trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let file = PAGE.get_file(path)?;
+    let kind = match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json" | "map") => "application/json",
+        Some("wasm") => "application/wasm",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("ttf") => "font/ttf",
+        _ => "application/octet-stream",
+    };
+    Some((file.contents(), kind))
+}
+
+fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
+    match page_file(path) {
+        Some((body, kind)) => tauri::http::Response::builder()
+            .header("Content-Type", kind)
+            .body(Cow::Borrowed(body)),
+        None => tauri::http::Response::builder()
+            .status(404)
+            .body(Cow::Borrowed(&b"not found"[..])),
+    }
+    .expect("a response")
+}
+
+/// The Chat and what the page is told besides the session.
+struct Hosted {
+    chat: Chat,
+    page: Value,
+}
+
+/// The plugin for `chat`. `page` gives what the page is told besides the
+/// session, such as the user's settings (`settings`) and the agent's name
+/// for the title (`label`); it is called once, when the app starts.
+pub fn init<R, F>(chat: Chat, page: F) -> TauriPlugin<R>
+where
+    R: Runtime,
+    F: FnOnce(&AppHandle<R>) -> Value + Send + 'static,
+{
+    Builder::new(NAME)
+        .invoke_handler(tauri::generate_handler![
+            session,
+            connect,
+            prompt,
+            cancel,
+            queue_remove,
+            answer
+        ])
+        .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
+        .setup(move |app, _api| {
+            let page = page(app);
+            app.manage(Hosted { chat, page });
+            Ok(())
+        })
+        .build()
+}
+
+/// The session, once open, with what the host tells the page.
+#[tauri::command]
+async fn session(hosted: State<'_, Hosted>) -> Result<Value, UiError> {
+    let info = hosted.chat.info().await?;
+    let mut value = serde_json::to_value(info).map_err(|e| UiError::invalid(e.to_string()))?;
+    if let (Some(value), Some(page)) = (value.as_object_mut(), hosted.page.as_object()) {
+        for (key, field) in page {
+            value.entry(key.clone()).or_insert_with(|| field.clone());
+        }
+    }
+    Ok(value)
+}
+
+/// Starts the messages for the page on `on_message`, the held ones first.
+#[tauri::command]
+fn connect(hosted: State<'_, Hosted>, on_message: Channel<ToUi>) {
+    hosted.chat.attach(Arc::new(move |message| {
+        let _ = on_message.send(message);
+    }));
+}
+
+#[tauri::command]
+async fn prompt(
+    hosted: State<'_, Hosted>,
+    prompt: Value,
+    meta: Option<Value>,
+) -> Result<Value, UiError> {
+    hosted.chat.prompt(prompt, meta).await
+}
+
+#[tauri::command]
+fn cancel(hosted: State<'_, Hosted>) {
+    hosted.chat.cancel();
+}
+
+#[tauri::command]
+async fn queue_remove(hosted: State<'_, Hosted>, prompt_id: String) -> Result<bool, UiError> {
+    hosted.chat.queue_remove(prompt_id).await
+}
+
+#[tauri::command]
+fn answer(hosted: State<'_, Hosted>, id: u64, response: Value) -> bool {
+    hosted.chat.answer(id, response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_is_served_from_the_root() {
+        let (body, kind) = page_file("/").expect("a page");
+        assert!(kind.starts_with("text/html"));
+        assert!(!body.is_empty());
+    }
+
+    #[test]
+    fn a_file_the_page_lacks_is_not_found() {
+        assert!(page_file("/nothing-here.js").is_none());
+        assert_eq!(respond("/nothing-here.js").status(), 404);
+    }
+}

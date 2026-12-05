@@ -1,0 +1,16 @@
+//! The Chat, `<adroit-chat>`, connected to a coding agent run in-process
+//! through acp-adapter, inside a Tauri webview.
+//!
+//! - [`chat::Chat`] runs an agent and is its ACP client, with one session.
+//! - [`bridge`] is what crosses between that client and the webview.
+//! - [`agent::AgentSpec`] names the agent: Claude Code, or any ACP agent.
+//! - [`plugin`] is the Tauri plugin a window shows the Chat with: its
+//!   commands, and the Chat's page served under `adroit-chat://`.
+
+pub mod agent;
+pub mod bridge;
+pub mod chat;
+pub mod plugin;
+
+pub use agent::{AgentSpec, permission_helper, serve_permission_tool};
+pub use chat::{Chat, SessionInfo};

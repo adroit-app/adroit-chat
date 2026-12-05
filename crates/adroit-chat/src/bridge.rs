@@ -1,0 +1,294 @@
+//! What crosses between the webview and the ACP client: the messages the
+//! Chat is sent, and the calls it makes turned into ACP requests. Pure, so
+//! that the shape the webview relies on is pinned by tests here.
+
+use std::collections::HashMap;
+
+use acp_adapter::acp::v1::schema::{
+    CreateElicitationResponse, PromptRequest, RequestPermissionOutcome, RequestPermissionResponse,
+    SessionId,
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+/// A message for the Chat in the webview. Its JSON is what
+/// `@adroit-app/chat-tauri` reads.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ToUi {
+    /// `session/update`, as the agent sent it.
+    SessionUpdate { notification: Value },
+    /// `session/request_permission`, answered by `answer` with `id`.
+    RequestPermission { id: u64, request: Value },
+    /// `elicitation/create`, answered by `answer` with `id`.
+    CreateElicitation { id: u64, request: Value },
+    /// `_acp-adapter/queue/changed`: the prompts the session holds.
+    #[serde(rename_all = "camelCase")]
+    QueueChanged { session_id: String, prompts: Value },
+    /// The connection to the agent ended, with why when it failed.
+    Closed { error: Option<String> },
+}
+
+impl ToUi {
+    /// `message` as the webview takes it: one of ACP's own messages, turned
+    /// into JSON as the protocol writes it.
+    pub fn json<T: Serialize>(message: &T) -> Value {
+        serde_json::to_value(message).unwrap_or(Value::Null)
+    }
+}
+
+/// A call from the webview that cannot be made as it came.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct UiError {
+    pub code: i64,
+    pub message: String,
+}
+
+impl UiError {
+    /// JSON-RPC's invalid params, as the agent would have answered.
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self {
+            code: -32602,
+            message: message.into(),
+        }
+    }
+
+    /// An ACP error as the webview's `fromV1` reads one: its code and message.
+    pub fn from_acp(error: &acp_adapter::acp::Error) -> Self {
+        let value = serde_json::to_value(error).unwrap_or(Value::Null);
+        Self {
+            code: value["code"].as_i64().unwrap_or(-32603),
+            message: value["message"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| error.to_string()),
+        }
+    }
+
+    /// The connection to the agent is gone.
+    pub fn closed() -> Self {
+        Self {
+            code: -32603,
+            message: "the agent's connection has ended".into(),
+        }
+    }
+}
+
+/// `session/prompt` for `session` from the Chat's prompt and `_meta`, which
+/// carries acp-adapter's `idempotencyKey` and `acpAdapter.steer`.
+pub fn prompt_request(
+    session: &SessionId,
+    prompt: Value,
+    meta: Option<Value>,
+) -> Result<PromptRequest, UiError> {
+    let mut request = json!({ "sessionId": session.0, "prompt": prompt });
+    if let Some(meta) = meta.filter(|m| !m.is_null()) {
+        if !meta.is_object() {
+            return Err(UiError::invalid("_meta must be an object"));
+        }
+        request["_meta"] = meta;
+    }
+    serde_json::from_value(request).map_err(|error| UiError::invalid(error.to_string()))
+}
+
+/// The Chat's answer to a permission request; one it could not have meant,
+/// or none, cancels the request, so the agent never waits on it.
+pub fn permission_response(answer: Option<Value>) -> RequestPermissionResponse {
+    answer
+        .and_then(|answer| serde_json::from_value(answer).ok())
+        .unwrap_or_else(|| RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled))
+}
+
+/// The Chat's answer to an elicitation; one it could not have meant, or
+/// none, cancels it.
+pub fn elicitation_response(answer: Option<Value>) -> CreateElicitationResponse {
+    answer
+        .and_then(|answer| serde_json::from_value(answer).ok())
+        .unwrap_or_else(|| {
+            serde_json::from_value(json!({ "action": "cancel" })).expect("a cancel response")
+        })
+}
+
+/// The agent's questions waiting for the Chat's answer, by the id the Chat
+/// answers with.
+#[derive(Default)]
+pub struct Asks {
+    next: u64,
+    waiting: HashMap<u64, oneshot::Sender<Option<Value>>>,
+}
+
+impl Asks {
+    /// A new question: its id, and where its answer arrives. `None` arrives
+    /// when it is dropped unanswered.
+    pub fn ask(&mut self) -> (u64, oneshot::Receiver<Option<Value>>) {
+        let id = self.next;
+        self.next += 1;
+        let (tx, rx) = oneshot::channel();
+        self.waiting.insert(id, tx);
+        (id, rx)
+    }
+
+    /// Answers question `id`; false when no question is waiting under it.
+    pub fn answer(&mut self, id: u64, answer: Value) -> bool {
+        match self.waiting.remove(&id) {
+            Some(tx) => tx.send(Some(answer)).is_ok(),
+            None => false,
+        }
+    }
+
+    /// Drops every question unanswered, as when the Chat goes away.
+    pub fn drop_all(&mut self) {
+        for (_, tx) in self.waiting.drain() {
+            let _ = tx.send(None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use acp_adapter::acp::v1::schema::{ContentBlock, ElicitationAction};
+    use pretty_assertions::assert_eq;
+
+    fn session() -> SessionId {
+        SessionId::new("s1")
+    }
+
+    #[test]
+    fn a_session_update_reaches_the_webview_tagged_with_its_type() {
+        let message = ToUi::SessionUpdate {
+            notification: json!({ "sessionId": "s1" }),
+        };
+        assert_eq!(
+            serde_json::to_value(message).unwrap(),
+            json!({ "type": "sessionUpdate", "notification": { "sessionId": "s1" } })
+        );
+    }
+
+    #[test]
+    fn a_permission_request_carries_the_id_it_is_answered_with() {
+        let message = ToUi::RequestPermission {
+            id: 3,
+            request: json!({}),
+        };
+        assert_eq!(
+            serde_json::to_value(message).unwrap(),
+            json!({ "type": "requestPermission", "id": 3, "request": {} })
+        );
+    }
+
+    #[test]
+    fn held_prompts_reach_the_webview_with_their_session() {
+        let message = ToUi::QueueChanged {
+            session_id: "s1".into(),
+            prompts: json!([]),
+        };
+        assert_eq!(
+            serde_json::to_value(message).unwrap(),
+            json!({ "type": "queueChanged", "sessionId": "s1", "prompts": [] })
+        );
+    }
+
+    #[test]
+    fn a_closed_connection_says_why() {
+        let message = ToUi::Closed {
+            error: Some("gone".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(message).unwrap(),
+            json!({ "type": "closed", "error": "gone" })
+        );
+    }
+
+    #[test]
+    fn a_prompt_becomes_session_prompt_for_the_session() {
+        let request =
+            prompt_request(&session(), json!([{ "type": "text", "text": "hi" }]), None).unwrap();
+        assert_eq!(request.session_id, session());
+        assert!(matches!(&request.prompt[..], [ContentBlock::Text(t)] if t.text == "hi"));
+        assert_eq!(request.meta, None);
+    }
+
+    #[test]
+    fn a_prompt_s_meta_is_passed_on_for_acp_adapter() {
+        let meta = json!({ "idempotencyKey": "k1", "acpAdapter": { "steer": true } });
+        let request = prompt_request(&session(), json!([]), Some(meta.clone())).unwrap();
+        assert_eq!(serde_json::to_value(request.meta).unwrap(), meta);
+    }
+
+    #[test]
+    fn a_prompt_that_is_not_content_is_refused_as_invalid_params() {
+        let error = prompt_request(&session(), json!("hi"), None).unwrap_err();
+        assert_eq!(error.code, -32602);
+    }
+
+    #[test]
+    fn meta_that_is_not_an_object_is_refused() {
+        let error = prompt_request(&session(), json!([]), Some(json!(1))).unwrap_err();
+        assert_eq!(error.code, -32602);
+    }
+
+    #[test]
+    fn a_selected_option_is_passed_on() {
+        let response = permission_response(Some(
+            json!({ "outcome": { "outcome": "selected", "optionId": "allow" } }),
+        ));
+        assert_eq!(
+            serde_json::to_value(response).unwrap(),
+            json!({ "outcome": { "outcome": "selected", "optionId": "allow" } })
+        );
+    }
+
+    #[test]
+    fn a_permission_left_unanswered_or_answered_wrongly_is_cancelled() {
+        for answer in [None, Some(json!("yes"))] {
+            assert_eq!(
+                permission_response(answer).outcome,
+                RequestPermissionOutcome::Cancelled
+            );
+        }
+    }
+
+    #[test]
+    fn an_accepted_elicitation_is_passed_on() {
+        let response = elicitation_response(Some(
+            json!({ "action": "accept", "content": { "answer": "a" } }),
+        ));
+        assert!(matches!(response.action, ElicitationAction::Accept(_)));
+    }
+
+    #[test]
+    fn an_elicitation_left_unanswered_is_cancelled() {
+        assert!(matches!(
+            elicitation_response(None).action,
+            ElicitationAction::Cancel
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_answer_reaches_the_question_with_its_id() {
+        let mut asks = Asks::default();
+        let (first, _) = asks.ask();
+        let (second, answered) = asks.ask();
+        assert_ne!(first, second);
+        assert!(asks.answer(second, json!(1)));
+        assert_eq!(answered.await.unwrap(), Some(json!(1)));
+    }
+
+    #[test]
+    fn a_question_is_answered_once() {
+        let mut asks = Asks::default();
+        let (id, _rx) = asks.ask();
+        assert!(asks.answer(id, json!(1)));
+        assert!(!asks.answer(id, json!(2)));
+    }
+
+    #[tokio::test]
+    async fn questions_dropped_unanswered_get_no_answer() {
+        let mut asks = Asks::default();
+        let (_, answered) = asks.ask();
+        asks.drop_all();
+        assert_eq!(answered.await.unwrap(), None);
+    }
+}

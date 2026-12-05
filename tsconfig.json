@@ -16,5 +16,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["packages/*/src", "stories", ".storybook", "*.ts"]
+  "include": ["packages/*/src", "crates/*/ui", "stories", ".storybook", "*.ts"]
 }

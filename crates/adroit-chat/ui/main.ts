@@ -1,0 +1,29 @@
+// The adroit-chat window's page: the Chat, connected to the session the
+// Rust side runs, through the `adroit-chat` Tauri plugin.
+import { fromV1 } from "@adroit-app/chat-core";
+import { tauriConnection } from "@adroit-app/chat-tauri";
+import "@adroit-app/chat-ui";
+import type { Keymap } from "@adroit-app/chat-ui";
+
+async function main(): Promise<void> {
+  const { connection, info } = await tauriConnection();
+  const chat = document.createElement("adroit-chat");
+  chat.cwd = info.cwd;
+  const keymap = info.settings?.keymap;
+  if (keymap && typeof keymap === "object") chat.keymap = keymap as Partial<Keymap>;
+  chat.connection = fromV1(connection);
+  document.body.append(chat);
+  await chat.updateComplete;
+  chat.focusInput();
+}
+
+main().catch((error: unknown) => {
+  const failed = document.createElement("div");
+  failed.className = "failed";
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? String(error.message)
+      : String(error);
+  failed.textContent = `The agent could not be started: ${message}`;
+  document.body.append(failed);
+});

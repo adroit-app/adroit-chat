@@ -1,0 +1,25 @@
+[package]
+name = "adroit-chat"
+description = "Run a coding agent through acp-adapter and show it in the Chat, in a Tauri webview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+links = "adroit-chat"
+
+[dependencies]
+acp-adapter.workspace = true
+futures.workspace = true
+include_dir.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tokio = { workspace = true, features = ["io-std", "macros", "rt-multi-thread", "sync"] }
+tracing.workspace = true
+
+[build-dependencies]
+tauri-plugin.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

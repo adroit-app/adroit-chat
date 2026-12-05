@@ -1,0 +1,178 @@
+## Default Permission
+
+Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt and answering the agent.
+
+#### This default permission set includes the following:
+
+- `allow-session`
+- `allow-connect`
+- `allow-prompt`
+- `allow-cancel`
+- `allow-queue-remove`
+- `allow-answer`
+
+## Permission Table
+
+<table>
+<tr>
+<th>Identifier</th>
+<th>Description</th>
+</tr>
+
+
+<tr>
+<td>
+
+`adroit-chat:allow-answer`
+
+</td>
+<td>
+
+Enables the answer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-answer`
+
+</td>
+<td>
+
+Denies the answer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-cancel`
+
+</td>
+<td>
+
+Enables the cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-cancel`
+
+</td>
+<td>
+
+Denies the cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-connect`
+
+</td>
+<td>
+
+Enables the connect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-connect`
+
+</td>
+<td>
+
+Denies the connect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-prompt`
+
+</td>
+<td>
+
+Enables the prompt command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-prompt`
+
+</td>
+<td>
+
+Denies the prompt command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-queue-remove`
+
+</td>
+<td>
+
+Enables the queue_remove command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-queue-remove`
+
+</td>
+<td>
+
+Denies the queue_remove command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-session`
+
+</td>
+<td>
+
+Enables the session command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-session`
+
+</td>
+<td>
+
+Denies the session command without any pre-configured scope.
+
+</td>
+</tr>
+</table>
