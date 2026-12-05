@@ -2,6 +2,11 @@
   "name": "@adroit-app/chat-ui",
   "version": "0.0.0",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adroit-app/adroit-chat.git",
+    "directory": "packages/chat-ui"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

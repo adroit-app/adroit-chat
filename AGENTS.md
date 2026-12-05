@@ -31,8 +31,12 @@ A chat window for any coding agent that speaks the Agent Client Protocol.
   what a tool does from its `kind` and `title`; never guess it from a name.
 - **State has no UI.** `chat-core` holds the reducer and the controller and
   is tested without a browser; `chat-ui` draws its state and nothing else.
-- **No local ports on a workstation.** `just storybook` and `just visual`
-  open one; run the visual tests through `just ci-vm`, in a vitro VM.
+- **The Rust side is a Cargo workspace.** When it comes, it lives in
+  `crates/*` beside the TypeScript packages in `packages/*`, and takes
+  acp-adapter, a separate repository, as a crate dependency.
+- **No local ports on a workstation.** `just storybook`, `just stories` and
+  `just visual` open one; run them through `just ci-vm`, in a vitro VM.
+  `just shots` takes screenshots from the static build without one.
 
 ## Quality gate
 
@@ -44,12 +48,13 @@ a workstation, `just check` runs all of it but the visual tests, and
 
 | Path | What lives there |
 | --- | --- |
-| `packages/chat-core/` | ACP client-side state: the reducer, the transcript layout rules, the controller and the connection interface |
+| `packages/chat-core/` | the Chat's view model of an ACP session: the reducer, the transcript layout rules, the controller, the connection interface and the ACP v1 adapter |
 | `packages/chat-ui/` | `<adroit-chat>`, the Lit web component, and its Markdown rendering |
-| `packages/fake-agent/` | a scripted ACP agent that plays scenarios with realistic timing |
+| `packages/fake-agent/` | a scripted ACP agent, v2 and v1 with or without acp-adapter's extensions, that plays scenarios with realistic timing |
 | `stories/`, `.storybook/` | Storybook: one story per scenario, and the visual tests run from them |
 | `scripts/` | scripts the justfile runs |
-| `src-tauri/` | (coming) the desktop app that embeds the component with `acp-adapter` |
+| `crates/adroit-chat/` | (coming) the Rust library: runs an agent through acp-adapter in-process, bridges ACP to the webview, and serves the built UI, so another Tauri app (Adroit) can embed the Chat with it |
+| `crates/adroit-chat-app/` | (coming) the Tauri application: window, bundle, icons and command-line arguments; its binary is `adroit-chat` (`adroit-chat claude`), and started without a directory it will ask for a folder and an agent |
 | `docs/` | concept, ADRs, specs |
 
 ## Language
@@ -88,6 +93,7 @@ Scoped Commits:
 | `ci` | `.github/` |
 | `nix` | `flake.nix`, `flake.lock` |
 | `tooling` | `justfile`, `package.json`, `bun.lock`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `scripts/`, `.envrc.sample`, `.gitattributes`, `.gitignore` |
+| `adroit-chat`, `adroit-chat-app` | (coming) `crates/adroit-chat/`, `crates/adroit-chat-app/` |
 | `deps` | dependency updates |
 
 Add a row when a new area appears.

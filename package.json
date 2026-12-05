@@ -1,6 +1,10 @@
 {
   "name": "adroit-chat",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adroit-app/adroit-chat.git"
+  },
   "type": "module",
   "workspaces": [
     "packages/*"

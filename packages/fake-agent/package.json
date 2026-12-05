@@ -2,6 +2,11 @@
   "name": "@adroit-app/fake-agent",
   "version": "0.0.0",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adroit-app/adroit-chat.git",
+    "directory": "packages/fake-agent"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
