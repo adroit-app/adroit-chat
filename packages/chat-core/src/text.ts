@@ -148,7 +148,7 @@ export function toolNote(tool: ToolEntry): string | null {
 /** What a tool was given, whole: the shell command it ran, or else its input as JSON. */
 export function toolInput(tool: ToolEntry): CodeBlock | null {
   const command = commandOf(tool.rawInput);
-  if (command !== null && (tool.toolKind === "execute" || tool.toolKind === "other")) {
+  if (command !== null) {
     return { as: "code", language: "sh", text: command };
   }
   const input = tool.rawInput;

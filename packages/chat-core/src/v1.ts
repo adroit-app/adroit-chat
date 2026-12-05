@@ -1,0 +1,294 @@
+import type {
+  ContentBlock,
+  PromptResponse,
+  SessionUpdate,
+  ToolCallContent,
+  ToolCallUpdate,
+  V1,
+} from "./acp.ts";
+import type { ChatClient, ChatConnection } from "./connection.ts";
+import { unifiedDiff } from "./diff.ts";
+
+/** A held prompt as acp-adapter lists it. */
+export interface HeldPrompt {
+  promptId: string;
+  prompt: V1.ContentBlock[];
+}
+
+/** One ACP v1 session, as a host reaches it. */
+export interface V1Connection {
+  readonly sessionId: string;
+  /** `session/prompt`; resolves when the prompt's turn ends. */
+  prompt(request: {
+    prompt: V1.ContentBlock[];
+    _meta?: Record<string, unknown>;
+  }): Promise<V1.PromptResponse>;
+  /** `session/cancel`. */
+  cancel(): Promise<void>;
+  /** Routes the agent's calls on this session and its subagents' to `client`. */
+  connect(client: V1Client): () => void;
+  /**
+   * acp-adapter's held-prompt extension, when the agent side offers it:
+   * prompts sent during a turn are held there, and can be removed.
+   */
+  queue?: { remove(promptId: string): Promise<boolean> };
+}
+
+/** The v1 client methods the Chat answers, with acp-adapter's queue notification. */
+export interface V1Client {
+  sessionUpdate(notification: V1.SessionNotification): void;
+  requestPermission(request: V1.RequestPermissionRequest): Promise<V1.RequestPermissionResponse>;
+  createElicitation(request: V1.CreateElicitationRequest): Promise<V1.CreateElicitationResponse>;
+  /** `_acp-adapter/queue/changed`: the prompts the session holds, in order. */
+  queueChanged(prompts: HeldPrompt[]): void;
+}
+
+interface Submission {
+  prompt: ContentBlock[];
+  key: string;
+  steer: boolean;
+  resolve: (r: PromptResponse) => void;
+  reject: (e: unknown) => void;
+  /** Sent to the agent; with acp-adapter's queue, as soon as it is written. */
+  sent: boolean;
+  /** The id acp-adapter holds it under. */
+  promptId?: string;
+}
+
+const CANCELLED = { code: -32800, message: "Request cancelled" };
+
+/**
+ * `connection` seen as an ACP v2 session, so the Chat keeps one model of a
+ * session whichever protocol the agent speaks. v1 tells foreground work by a
+ * prompt's request lasting the turn; this tells it as v2 does, by state
+ * updates, and gives messages the ids v1 leaves out.
+ *
+ * With acp-adapter's queue, prompts sent during a turn go to the agent at
+ * once and are held there. A plain v1 agent takes one prompt at a time, so
+ * they wait here until the turn ends.
+ */
+export function fromV1(connection: V1Connection): ChatConnection {
+  const queued = connection.queue !== undefined;
+  let client: ChatClient | null = null;
+  let running: Submission | null = null;
+  let held: Submission[] = [];
+  let serial = 0;
+  const ids = new MessageIds(() => `v1-${serial++}`);
+  const emit = (update: Record<string, unknown>, sessionId = connection.sessionId) =>
+    client?.sessionUpdate({ sessionId, update: update as SessionUpdate });
+
+  const start = (submission: Submission) => {
+    running = submission;
+    ids.interrupt(connection.sessionId);
+    const messageId = `user-${serial++}`;
+    emit({ sessionUpdate: "state_update", state: "running" });
+    emit({ sessionUpdate: "user_message", messageId, content: submission.prompt });
+    submission.resolve({ messageId });
+    if (!submission.sent) send(submission);
+  };
+
+  const finish = (stop: Record<string, unknown>) => {
+    running = null;
+    emit({ sessionUpdate: "state_update", state: "idle", ...stop });
+    const next = held.shift();
+    if (next) start(next);
+  };
+
+  const send = (submission: Submission) => {
+    submission.sent = true;
+    const meta: Record<string, unknown> = { idempotencyKey: submission.key };
+    if (submission.steer && queued) meta.acpAdapter = { steer: true };
+    connection.prompt({ prompt: submission.prompt as V1.ContentBlock[], _meta: meta }).then(
+      (response) => {
+        if (running === submission) {
+          finish({
+            stopReason: response.stopReason,
+            ...(response.usage ? { usage: response.usage } : {}),
+          });
+        } else {
+          // Dropped before its turn began: withdrawn, or cancelled with the turn.
+          held = held.filter((h) => h !== submission);
+          submission.reject(CANCELLED);
+        }
+      },
+      (error: unknown) => {
+        if (running === submission) {
+          finish({ stopReason: "error", error: errorOf(error) });
+        } else {
+          held = held.filter((h) => h !== submission);
+          submission.reject(error);
+        }
+      },
+    );
+  };
+
+  return {
+    sessionId: connection.sessionId,
+    abilities: { steer: true, withdraw: true },
+    prompt({ prompt, idempotencyKey, steer }) {
+      return new Promise((resolve, reject) => {
+        const submission: Submission = {
+          prompt,
+          key: idempotencyKey,
+          steer: steer === true,
+          resolve,
+          reject,
+          sent: false,
+        };
+        if (!running) {
+          start(submission);
+          return;
+        }
+        if (steer) held.unshift(submission);
+        else held.push(submission);
+        if (queued) send(submission);
+        else if (steer) void connection.cancel();
+      });
+    },
+    async cancel() {
+      if (!queued) {
+        for (const h of held.splice(0)) h.reject(CANCELLED);
+      }
+      await connection.cancel();
+    },
+    async withdraw(key) {
+      const submission = held.find((h) => h.key === key);
+      if (!submission) return false;
+      if (!queued) {
+        held = held.filter((h) => h !== submission);
+        submission.reject(CANCELLED);
+        return true;
+      }
+      if (!submission.promptId || !connection.queue) return false;
+      return connection.queue.remove(submission.promptId);
+    },
+    connect(next) {
+      client = next;
+      const stop = connection.connect({
+        sessionUpdate(notification) {
+          const update = updateFromV1(notification.update, notification.sessionId, ids);
+          if (update) emit(update, notification.sessionId);
+        },
+        requestPermission(request) {
+          const toolCall = toolCallFromV1(request.toolCall);
+          return next.requestPermission({
+            sessionId: request.sessionId,
+            title: request.toolCall.title ?? "Permission",
+            subject: { type: "tool_call", toolCall },
+            options: request.options,
+          }) as Promise<V1.RequestPermissionResponse>;
+        },
+        createElicitation(request) {
+          return next.createElicitation(request as never) as Promise<V1.CreateElicitationResponse>;
+        },
+        queueChanged(prompts) {
+          // acp-adapter holds prompts in the order they were sent, as `held` does.
+          const waiting = held.filter((h) => h.sent);
+          prompts.forEach((p, i) => {
+            const submission = waiting[i];
+            if (submission) submission.promptId = p.promptId;
+          });
+        },
+      });
+      return () => {
+        stop();
+        if (client === next) client = null;
+      };
+    },
+  };
+}
+
+/** The ids of the messages a v1 agent streams without ids, per session. */
+class MessageIds {
+  readonly #next: () => string;
+  readonly #current = new Map<string, { kind: string; id: string }>();
+
+  constructor(next: () => string) {
+    this.#next = next;
+  }
+
+  /** The id of a chunk of `kind`: the message being streamed, or a new one. */
+  of(sessionId: string, kind: string): string {
+    const current = this.#current.get(sessionId);
+    if (current?.kind === kind) return current.id;
+    const id = this.#next();
+    this.#current.set(sessionId, { kind, id });
+    return id;
+  }
+
+  /** Something other than a chunk came: the next chunk starts a new message. */
+  interrupt(sessionId: string): void {
+    this.#current.delete(sessionId);
+  }
+}
+
+/** A v1 update in v2's terms; none for what v2 has no place for. */
+function updateFromV1(
+  update: V1.SessionUpdate,
+  sessionId: string,
+  ids: MessageIds,
+): Record<string, unknown> | null {
+  const u = update as Record<string, unknown> & { sessionUpdate: string };
+  switch (u.sessionUpdate) {
+    case "user_message_chunk":
+    case "agent_message_chunk":
+    case "agent_thought_chunk": {
+      const messageId = (u.messageId as string | undefined) ?? ids.of(sessionId, u.sessionUpdate);
+      return { ...u, messageId };
+    }
+    default:
+      ids.interrupt(sessionId);
+  }
+  switch (u.sessionUpdate) {
+    case "tool_call":
+    case "tool_call_update":
+      return {
+        ...toolCallFromV1(u as unknown as V1.ToolCallUpdate),
+        sessionUpdate: "tool_call_update",
+      };
+    case "plan":
+      return {
+        sessionUpdate: "plan_update",
+        plan: { type: "items", planId: "plan", entries: u.entries },
+      };
+    case "available_commands_update":
+      return {
+        sessionUpdate: "available_commands_update",
+        availableCommands: (u.availableCommands as V1.AvailableCommand[]).map((c) => ({
+          type: "command",
+          ...c,
+        })),
+      };
+    case "current_mode_update":
+    case "config_option_update":
+      return null;
+    default:
+      return u;
+  }
+}
+
+function toolCallFromV1(call: V1.ToolCallUpdate): ToolCallUpdate {
+  const { content, ...rest } = call;
+  return {
+    ...(rest as ToolCallUpdate),
+    ...(content != null ? { content: content.map(contentFromV1) } : {}),
+  };
+}
+
+function contentFromV1(content: V1.ToolCallContent): ToolCallContent {
+  if (content.type !== "diff") return content as ToolCallContent;
+  const diff = content as V1.Diff & { type: "diff" };
+  return {
+    type: "diff",
+    changes: [{ operation: diff.oldText == null ? "add" : "modify", path: diff.path }],
+    patch: { format: "git_patch", text: unifiedDiff(diff.oldText, diff.newText) },
+  } as ToolCallContent;
+}
+
+function errorOf(error: unknown): { code: number; message: string } {
+  if (error && typeof error === "object" && "message" in error) {
+    const e = error as { code?: number; message: unknown };
+    return { code: typeof e.code === "number" ? e.code : -32603, message: String(e.message) };
+  }
+  return { code: -32603, message: String(error) };
+}

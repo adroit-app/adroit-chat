@@ -45,3 +45,6 @@ import type { ToolCallContent } from "@agentclientprotocol/sdk/experimental/v2/u
 
 /** The known variant of `ToolCallContent` tagged `tag`. */
 export type ContentOf<Tag extends string> = Extract<ToolCallContent, { type: Tag }>;
+
+/** ACP v1 with its unstable features, which agents speak today. */
+export type * as V1 from "@agentclientprotocol/sdk/unstable";

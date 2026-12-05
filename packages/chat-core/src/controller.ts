@@ -4,7 +4,7 @@ import type {
   RequestPermissionOutcome,
   RequestPermissionResponse,
 } from "./acp.ts";
-import type { ChatConnection } from "./connection.ts";
+import type { Abilities, ChatConnection } from "./connection.ts";
 import { type ChatEvent, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
 
@@ -56,11 +56,37 @@ export class ChatController {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Sends a prompt now, running or not; the agent decides when to insert it. */
-  send(prompt: string | ContentBlock[]): void {
+  /** What the agent side offers besides ACP v2's core. */
+  get abilities(): Abilities {
+    return this.#connection.abilities ?? {};
+  }
+
+  /**
+   * Sends a prompt now, running or not; the agent decides when to insert it.
+   * Steered, it asks the agent to stop the work running and take it first.
+   */
+  send(prompt: string | ContentBlock[], options: { steer?: boolean } = {}): void {
     const blocks: ContentBlock[] =
       typeof prompt === "string" ? [{ type: "text", text: prompt }] : prompt;
-    this.#submit(this.#id("prompt"), blocks, crypto.randomUUID());
+    this.#submit(this.#id("prompt"), blocks, crypto.randomUUID(), options.steer === true);
+  }
+
+  /** Withdraws a prompt the agent holds; it leaves the list once the agent lets it go. */
+  withdraw(id: string): void {
+    const held = this.#state.pending.find((p) => p.id === id && p.error === null);
+    if (!held || !this.#connection.withdraw) return;
+    void this.#connection.withdraw(held.idempotencyKey).then((withdrawn) => {
+      if (withdrawn) this.#apply({ type: "prompt-dismissed", id });
+    });
+  }
+
+  /** Takes a prompt the agent holds back and sends it again, steered. */
+  steer(id: string): void {
+    const held = this.#state.pending.find((p) => p.id === id && p.error === null);
+    if (!held || !this.#connection.withdraw) return;
+    void this.#connection.withdraw(held.idempotencyKey).then((withdrawn) => {
+      if (withdrawn) this.#submit(held.id, held.prompt, held.idempotencyKey, true);
+    });
   }
 
   /** Sends a prompt the agent did not insert again, as the same submission. */
@@ -103,9 +129,9 @@ export class ChatController {
     resolve(value);
   }
 
-  #submit(id: string, prompt: ContentBlock[], idempotencyKey: string): void {
+  #submit(id: string, prompt: ContentBlock[], idempotencyKey: string, steer = false): void {
     this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey });
-    this.#connection.prompt({ prompt, idempotencyKey }).then(
+    this.#connection.prompt({ prompt, idempotencyKey, ...(steer ? { steer } : {}) }).then(
       (response) => this.#apply({ type: "prompt-inserted", id, messageId: response.messageId }),
       (error: unknown) => this.#apply({ type: "prompt-failed", id, error: messageOf(error) }),
     );

@@ -22,6 +22,8 @@ export interface MessageEntry {
   kind: "user" | "agent" | "thought";
   id: string;
   content: ContentBlock[];
+  /** How many tokens a thought ran to, when the agent counts it without saying it (acp-adapter). */
+  thinkingTokens?: number;
 }
 
 /** A message sent between sessions, as a subagent's task from its parent. */

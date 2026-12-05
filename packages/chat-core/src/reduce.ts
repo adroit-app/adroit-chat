@@ -234,7 +234,11 @@ function applyToTranscript(transcript: Transcript, update: SessionUpdate, id: st
       const kind = messageKind(update.sessionUpdate);
       return {
         ...transcript,
-        entries: upsertMessage(entries, kind, u.messageId, (c) => [...c, u.content]),
+        entries: withTokens(
+          upsertMessage(entries, kind, u.messageId, (c) => [...c, u.content]),
+          u.messageId,
+          thinkingTokens(u._meta),
+        ),
       };
     }
     case "user_message":
@@ -482,4 +486,17 @@ function patchTool(tool: ToolEntry, update: ToolCallUpdate): ToolEntry {
     ...(update.rawInput !== undefined ? { rawInput: update.rawInput } : {}),
     ...(update.rawOutput !== undefined ? { rawOutput: update.rawOutput } : {}),
   };
+}
+
+/** The thought tally acp-adapter puts in a chunk's `_meta`. */
+function thinkingTokens(meta: Record<string, unknown> | null | undefined): number | null {
+  const tokens = (meta?.acpAdapter as { thinkingTokens?: unknown } | undefined)?.thinkingTokens;
+  return typeof tokens === "number" ? tokens : null;
+}
+
+function withTokens(entries: Entry[], id: string, tokens: number | null): Entry[] {
+  if (tokens === null) return entries;
+  return entries.map((e) =>
+    e.kind === "thought" && e.id === id ? { ...e, thinkingTokens: tokens } : e,
+  );
 }

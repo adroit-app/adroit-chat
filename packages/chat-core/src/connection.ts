@@ -8,21 +8,37 @@ import type {
   UpdateSessionNotification,
 } from "./acp.ts";
 
+/** What an agent side offers besides ACP v2's core, which the Chat shows controls for. */
+export interface Abilities {
+  /** A prompt can be sent to stop the work running and run first. */
+  steer?: boolean;
+  /** A prompt sent and not yet taken in can be withdrawn. */
+  withdraw?: boolean;
+}
+
 /**
- * What the Chat calls on the agent's side of one ACP (v2) session. A host
- * builds it from its ACP connection: `prompt` and `cancel` are
- * `session/prompt` and `session/cancel` for `sessionId`.
+ * What the Chat calls on the agent's side of one ACP session, in ACP v2's
+ * terms. A host builds it from its ACP connection: `prompt` and `cancel` are
+ * `session/prompt` and `session/cancel` for `sessionId`. An agent that speaks
+ * v1 is reached through `fromV1`.
  */
 export interface ChatConnection {
   readonly sessionId: string;
+  readonly abilities?: Abilities;
   /**
    * Sends a prompt. Resolves with the user message's id once the agent has
    * inserted it, which may wait until work running ends; rejects with the
    * JSON-RPC error when the agent did not insert it.
    */
-  prompt(request: { prompt: ContentBlock[]; idempotencyKey: string }): Promise<PromptResponse>;
+  prompt(request: {
+    prompt: ContentBlock[];
+    idempotencyKey: string;
+    steer?: boolean;
+  }): Promise<PromptResponse>;
   /** Asks the agent to stop the foreground work and drop the prompts it holds. */
   cancel(): Promise<void>;
+  /** Withdraws a prompt not yet taken in; resolves whether it was. */
+  withdraw?(idempotencyKey: string): Promise<boolean>;
   /**
    * Routes the agent's calls on this session, and on the subagent sessions
    * it owns, to `client` until the returned function is called. A host that
