@@ -35,6 +35,8 @@ impl Backend for Scripted {
             embedded_context: false,
             auth_methods: Vec::new(),
             logout: false,
+            list_sessions: false,
+            set_title: false,
         }
     }
 
@@ -121,6 +123,7 @@ impl Backend for Scripted {
                 },
                 history: Vec::new(),
                 prompts: Vec::new(),
+                session_id: None,
             })
         })
     }
@@ -412,6 +415,8 @@ struct Seen {
     /// The sessions the agent was asked to open, and whether each continued one.
     opened: Vec<(String, bool)>,
     logged_out: bool,
+    /// The titles the user gave the session, as the agent was asked to keep them.
+    titled: Vec<String>,
 }
 
 /// The scripted agent, keeping a session's history to replay when it is
@@ -435,6 +440,7 @@ impl Backend for Kept {
             load_session: true,
             logout: true,
             image: true,
+            set_title: true,
             ..Scripted.info()
         }
     }
@@ -442,6 +448,16 @@ impl Backend for Kept {
     fn logout(&self) -> BoxFuture<'static, Result<(), acp_adapter::acp::Error>> {
         self.seen.lock().unwrap().logged_out = true;
         Box::pin(async { Ok(()) })
+    }
+
+    fn set_title(
+        &self,
+        _session: acp_adapter::acp::v1::schema::SessionId,
+        _cwd: Option<std::path::PathBuf>,
+        title: String,
+    ) -> BoxFuture<'static, Result<String, acp_adapter::acp::Error>> {
+        self.seen.lock().unwrap().titled.push(title.clone());
+        Box::pin(async move { Ok(title) })
     }
 
     fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
@@ -684,4 +700,33 @@ async fn an_agent_that_cannot_rename_its_session_says_so() {
         .unwrap()
         .unwrap_err();
     assert_eq!(error.code, -32601);
+}
+
+#[tokio::test]
+async fn a_session_renamed_keeps_its_title_with_the_agent_and_the_page_hears_it() {
+    let agent = Kept::new();
+    let chat = start_kept(&agent);
+    let seen = attach(&chat);
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(info.can_set_title);
+
+    tokio::time::timeout(TIMEOUT, chat.set_title("Login".into()))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(agent.seen.lock().unwrap().titled, ["Login"]);
+    let titled = || {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .map(|m| &m["notification"]["update"])
+            .find(|u| u["sessionUpdate"] == "session_info_update")
+            .cloned()
+    };
+    until(|| titled().is_some()).await;
+    assert_eq!(titled().unwrap()["title"], "Login");
 }
