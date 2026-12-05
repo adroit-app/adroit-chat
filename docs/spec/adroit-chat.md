@@ -15,11 +15,12 @@ the element, gives it a connection, and may set how it renders.
 | `files` | — | The host's files, for a policy that reads local images |
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
 | `openTools` | `open-tools` | Tool calls start opened, folds included |
+| `keymap` | — | The composer's keys for sending, a new line, sending now and stopping, over the defaults |
 
 `send(text, { delivery, images })` sends a prompt, with any images, as the
 composer does: `after` (the default) lets the agent take it in when it can,
 `steer` stops the work running and runs it first when the agent side can.
-`stop()` stops the work running, as Escape does.
+`stop()` stops the work running, as the stop key does.
 
 ```ts
 interface ChatConnection {
@@ -42,6 +43,15 @@ The types are those of `@agentclientprotocol/sdk/experimental/v2/unstable`.
 For v1, `V1Connection` takes the v1 SDK's types and, when the agent side is
 acp-adapter, its `queue.remove` and the `queueChanged` notification.
 
+## Keys
+
+By default Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends
+now, stopping the work running, and Escape stops it; on macOS ⌘ works as
+Ctrl does. `keymap` changes any of these for the built-in composer, as
+chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is ⌘ on macOS and Ctrl
+elsewhere); `effectiveKeymap` is the keymap in effect. The composer's hints
+show the keys in effect.
+
 ## A host's own input
 
 An element the host puts in the `composer` slot takes the composer's place;
@@ -61,6 +71,7 @@ Keys typed in the slotted element are its own: the Chat does not act on
 them, Escape and the numbers of a permission ask included.
 `focusInput()` and `focusTranscript()` move the focus between the input and
 the transcript.
+A slotted input can read `effectiveKeymap` to take the same keys.
 
 ## Rendering policy
 
@@ -113,7 +124,7 @@ call is drawn by its kind and what its input carries:
 - A prompt is sent when it is written, even while the agent works. Prompts
   the agent holds are listed until it takes them in; when the agent side
   can, each can be withdrawn or sent at once, stopping the work running.
-- Escape stops the work running. A permission ask is answered by its
-  buttons or by the number on them.
+- The stop key, Escape by default, stops the work running. A permission ask
+  is answered by its buttons or by the number on them.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

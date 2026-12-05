@@ -45,6 +45,7 @@ import { html, LitElement, nothing, type PropertyValues, type TemplateResult } f
 import { repeat } from "lit/directives/repeat.js";
 import { Follower } from "./follow.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
+import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
 import {
   fenced,
@@ -55,9 +56,6 @@ import {
 import "./markdown/view.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
-
-/** The keys that send a prompt to be taken in at once, as the platform writes them. */
-const steerKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘Enter" : "Ctrl+Enter";
 
 /** How many of its latest steps a running subagent shows while its card is closed. */
 const LATEST_STEPS = 3;
@@ -76,6 +74,7 @@ export class AdroitChat extends LitElement {
     files: { attribute: false },
     imageBaseUrl: { attribute: "image-base-url" },
     openTools: { type: Boolean, attribute: "open-tools" },
+    keymap: { attribute: false },
     _state: { state: true },
     _draft: { state: true },
   };
@@ -98,6 +97,8 @@ export class AdroitChat extends LitElement {
   declare imageBaseUrl: string | null;
   /** Tool calls start opened, each closing on a click, as for a review of what was run. */
   declare openTools: boolean;
+  /** The composer's keys, over the default (`defaultKeymap`): each action named takes its keys from here. */
+  declare keymap: Partial<Keymap> | null;
   declare _state: ChatState | null;
   declare _draft: string;
 
@@ -121,6 +122,7 @@ export class AdroitChat extends LitElement {
     this.files = null;
     this.imageBaseUrl = null;
     this.openTools = false;
+    this.keymap = null;
     this._state = null;
     this._draft = "";
   }
@@ -140,9 +142,14 @@ export class AdroitChat extends LitElement {
     if (sent) this.#controller?.send(sent.prompt, { steer: sent.steer });
   }
 
-  /** Stops the work running, as Escape does in the Chat. */
+  /** Stops the work running, as the stop key does in the Chat. */
   stop(): void {
     if (this.#inputState.working) this.#controller?.cancel();
+  }
+
+  /** The keys in effect: `keymap` over the default, for a host's own input to read too. */
+  get effectiveKeymap(): Keymap {
+    return keymapOf(this.keymap);
   }
 
   /** The agent is working in the foreground, or waiting on the user. */
@@ -908,19 +915,13 @@ export class AdroitChat extends LitElement {
         @keydown=${(e: KeyboardEvent) => this.#composerKey(e, commands)}
       ></textarea>
       <div class="composer-foot">
-        <span class="hint"
-          >${working ? html`<kbd>Esc</kbd> stops · ` : nothing}<kbd>Enter</kbd> sends${
-            working && this.#controller?.abilities.steer
-              ? html` · <kbd>${steerKey}</kbd> sends now`
-              : nothing
-          } · <kbd>Shift+Enter</kbd> new line</span
-        >
+        <span class="hint">${this.#hint(working)}</span>
         ${
           working && empty
-            ? html`<button type="button" class="composer-button stop" title="Stop (Esc)" @click=${() => this.#controller?.cancel()}>
+            ? html`<button type="button" class="composer-button stop" title="Stop (${this.#chord("stop")})" @click=${() => this.#controller?.cancel()}>
                 ${icon("playerStop", 14)}
               </button>`
-            : html`<button type="submit" class="composer-button" title="Send (Enter)" ?disabled=${empty || !state}>
+            : html`<button type="submit" class="composer-button" title="Send (${this.#chord("send")})" ?disabled=${empty || !state}>
                 ${icon("arrowUp", 14)}
               </button>`
         }
@@ -963,10 +964,42 @@ export class AdroitChat extends LitElement {
       this.#pick((commands[this.#command] ?? commands[0])?.name ?? "");
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      this.#submit(e.metaKey || e.ctrlKey);
+    switch (actionOf(e, this.effectiveKeymap)) {
+      case "send":
+      case "steer":
+        e.preventDefault();
+        this.#submit(actionOf(e, this.effectiveKeymap) === "steer");
+        return;
+      case "newline": {
+        // The textarea writes Enter's new line itself; other keys bound to one need it written.
+        if (e.key === "Enter") return;
+        e.preventDefault();
+        const area = e.target as HTMLTextAreaElement;
+        area.setRangeText("\n", area.selectionStart, area.selectionEnd, "end");
+        this.#input(area);
+        return;
+      }
     }
+  }
+
+  /** How the first key of `action` is written. */
+  #chord(action: "send" | "newline" | "steer" | "stop"): string {
+    const chord = this.effectiveKeymap[action][0];
+    return chord ? chordLabel(chord) : "";
+  }
+
+  #hint(working: boolean): unknown {
+    const part = (action: "send" | "newline" | "steer" | "stop", what: string) =>
+      this.effectiveKeymap[action].length > 0
+        ? html`<kbd>${this.#chord(action)}</kbd> ${what}`
+        : nothing;
+    const parts = [
+      working ? part("stop", "stops") : nothing,
+      part("send", "sends"),
+      working && this.canSteer ? part("steer", "sends now") : nothing,
+      part("newline", "new line"),
+    ].filter((p) => p !== nothing);
+    return parts.map((p, i) => (i === 0 ? p : html` · ${p}`));
   }
 
   #submit(steer = false): void {
@@ -982,7 +1015,7 @@ export class AdroitChat extends LitElement {
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
     if (!state || e.isComposing || this.#fromSlot(e)) return;
-    if (e.key === "Escape" && isWorking(state)) {
+    if (actionOf(e, this.effectiveKeymap) === "stop" && isWorking(state)) {
       this.#controller?.cancel();
       return;
     }

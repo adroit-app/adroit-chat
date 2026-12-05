@@ -1,4 +1,4 @@
-import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { actionOf, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import type { InputState } from "@adroit-app/chat-core";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
@@ -22,7 +22,8 @@ function scenario(id: string): Scenario {
 
 /**
  * The input a host puts in the composer's place: here a contenteditable line,
- * as an embedded editor would be. Enter sends, Ctrl/⌘+Enter sends now.
+ * as an embedded editor would be. It reads the Chat's keymap, so its keys
+ * send and steer as the built-in composer's do.
  */
 function hostInput(chat: AdroitChat): HTMLElement {
   const input = document.createElement("div");
@@ -35,15 +36,14 @@ function hostInput(chat: AdroitChat): HTMLElement {
   const show = (state: InputState) => {
     input.dataset.working = String(state.working);
     input.dataset.canSteer = String(state.canSteer);
-    input.title = state.working ? "Working: Enter sends after, Ctrl+Enter now" : "Enter sends";
+    input.title = state.canSteer ? "Working: the steer key sends now" : "The send key sends";
   };
   chat.addEventListener("input-state-change", (e) => show((e as CustomEvent<InputState>).detail));
   input.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.shiftKey) return;
+    const action = actionOf(e, chat.effectiveKeymap);
+    if (action !== "send" && action !== "steer") return;
     e.preventDefault();
-    chat.send(input.textContent ?? "", {
-      delivery: e.metaKey || e.ctrlKey ? "steer" : "after",
-    });
+    chat.send(input.textContent ?? "", { delivery: action === "steer" ? "steer" : "after" });
     input.textContent = "";
   });
   return input;
@@ -96,5 +96,43 @@ export const HostInputKeys: Story = {
     expect(chat.shadowRoot?.activeElement?.classList.contains("parts")).toBe(true);
     await userEvent.keyboard("1");
     await waitFor(() => expect(open()).toBeNull());
+  },
+};
+
+/** The built-in composer: Enter writes a new line, the send key sends. */
+export const ComposerKeys: Story = {
+  name: "Composer keys",
+  render: (args, { globals }) =>
+    frame(mount(scenario("empty"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    area.focus();
+    await userEvent.keyboard("one{Enter}two");
+    expect(area.value).toBe("one\ntwo");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(area.value).toBe(""));
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".message.user")).not.toBeNull());
+  },
+};
+
+/** A host that chose Enter to send and Shift+Enter for a new line. */
+export const EnterSends: Story = {
+  name: "Composer keys: Enter sends",
+  render: (args, { globals }) => {
+    const chat = mount(scenario("empty"), args, globals.theme === "light" ? "light" : "dark");
+    chat.keymap = { send: ["Enter"], newline: ["Shift+Enter"] };
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    area.focus();
+    await userEvent.keyboard("one{Shift>}{Enter}{/Shift}two");
+    expect(area.value).toBe("one\ntwo");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(area.value).toBe(""));
   },
 };
