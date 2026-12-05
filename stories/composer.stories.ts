@@ -184,3 +184,28 @@ export const MultilinePrompt: Story = {
     if (reply) expect(getComputedStyle(reply).whiteSpace).not.toBe("pre-line");
   },
 };
+
+/** Ctrl+C stops the work, unless text is selected, which it then copies; Escape stops nothing. */
+export const StopKey: Story = {
+  name: "Stop key",
+  render: (args, { globals }) =>
+    frame(mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() => expect(chat.working).toBe(true));
+    const press = (init: KeyboardEventInit) =>
+      chat.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, composed: true, ...init }));
+
+    press({ key: "Escape" });
+    expect(chat.working).toBe(true);
+
+    const message = chat.shadowRoot?.querySelector(".message.user") as HTMLElement;
+    document.getSelection()?.selectAllChildren(message);
+    press({ key: "c", ctrlKey: true });
+    expect(chat.working).toBe(true);
+
+    document.getSelection()?.removeAllRanges();
+    press({ key: "c", ctrlKey: true });
+    await waitFor(() => expect(chat.working).toBe(false));
+  },
+};

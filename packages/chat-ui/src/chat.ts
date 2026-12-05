@@ -909,6 +909,11 @@ export class AdroitChat extends LitElement {
               type="text"
               placeholder="Or tell the agent what to do instead, and Enter to reject"
               @keydown=${(e: KeyboardEvent) => {
+                if (e.key === "Escape") {
+                  // Escape leaves the field for the options, whose keys answer.
+                  this.renderRoot.querySelector<HTMLElement>(".asking")?.focus();
+                  return;
+                }
                 if (e.key !== "Enter" || e.isComposing || !reason().trim()) return;
                 e.preventDefault();
                 const reject = request.options.find((o) => o.kind.startsWith("reject"));
@@ -1386,10 +1391,24 @@ export class AdroitChat extends LitElement {
     this.#follower?.toEnd();
   }
 
+  /** Text is selected in the Chat, or in the field the key was pressed in. */
+  #hasSelection(e: KeyboardEvent): boolean {
+    const target = e.composedPath()[0];
+    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+      if (target.selectionStart !== target.selectionEnd) return true;
+    }
+    const root = this.renderRoot as ShadowRoot & { getSelection?: () => Selection | null };
+    const inShadow = root.getSelection?.()?.toString() ?? "";
+    return inShadow !== "" || (document.getSelection()?.toString() ?? "") !== "";
+  }
+
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
     if (!state || e.isComposing || this.#fromSlot(e)) return;
     if (actionOf(e, this.effectiveKeymap) === "stop" && isWorking(state)) {
+      // With text selected, the key copies it, as Ctrl+C does everywhere else.
+      if (this.#hasSelection(e)) return;
+      e.preventDefault();
       this.#controller?.cancel();
       return;
     }

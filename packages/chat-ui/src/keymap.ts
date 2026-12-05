@@ -22,13 +22,13 @@ export interface KeyLike {
 export const isMac: boolean =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends now, Escape stops; Cmd too on macOS. */
+/** Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends now, Ctrl+C stops; Cmd too on macOS for sending. */
 export function defaultKeymap(mac: boolean = isMac): Keymap {
   return {
     send: mac ? ["Meta+Enter", "Ctrl+Enter"] : ["Ctrl+Enter"],
     newline: ["Enter", "Shift+Enter"],
     steer: mac ? ["Meta+Shift+Enter", "Ctrl+Shift+Enter"] : ["Ctrl+Shift+Enter"],
-    stop: ["Escape"],
+    stop: ["Ctrl+c"],
   };
 }
 
@@ -87,7 +87,8 @@ export function actionOf(e: KeyLike, keymap: Keymap): KeyAction | null {
 export function chordLabel(chord: string, mac: boolean = isMac): string {
   const c = parse(chord);
   const original = chord.endsWith("++") ? "+" : (chord.split("+").pop()?.trim() ?? "");
-  const key = c.key === "escape" ? "Esc" : original;
+  const key =
+    c.key === "escape" ? "Esc" : original.length === 1 ? original.toUpperCase() : original;
   const mods = [
     c.ctrl && "Ctrl",
     c.meta && (mac ? "Cmd" : "Meta"),

@@ -47,8 +47,9 @@ acp-adapter, its `queue.remove` and the `queueChanged` notification.
 ## Keys
 
 By default Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends
-now, stopping the work running, and Escape stops it; on macOS Cmd works as
-Ctrl does. `keymap` changes any of these for the built-in composer, as
+now, stopping the work running, and Ctrl+C stops it unless text is selected,
+which it then copies; on macOS Cmd sends as Ctrl does. Escape only closes
+and leaves: a completion list, an ask's text field. `keymap` changes any of these for the built-in composer, as
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
 elsewhere); `effectiveKeymap` is the keymap in effect. The composer's hints
 show the keys in effect.
@@ -204,7 +205,7 @@ call is drawn by its kind and what its input carries:
 - A prompt is sent when it is written, even while the agent works. Prompts
   the agent holds are listed until it takes them in; when the agent side
   can, each can be withdrawn or sent at once, stopping the work running.
-- The stop key, Escape by default, stops the work running.
+- The stop key, Ctrl+C by default, stops the work running.
 - A prompt is shown as it was written, every line break kept, its Markdown
   drawn.
 - The agent's thinking is drawn fainter than its replies, and each block

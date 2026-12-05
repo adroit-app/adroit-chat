@@ -37,8 +37,17 @@ describe("the default keymap", () => {
     expect(actionOf(key("Enter", { metaKey: true, shiftKey: true }), mac)).toBe("steer");
   });
 
-  test("Escape stops", () => {
-    expect(actionOf(key("Escape"), other)).toBe("stop");
+  test("Ctrl+C stops, on macOS too", () => {
+    expect(actionOf(key("c", { ctrlKey: true }), other)).toBe("stop");
+    expect(actionOf(key("c", { ctrlKey: true }), mac)).toBe("stop");
+  });
+
+  test("Escape stops nothing, being habit for closing and leaving", () => {
+    expect(actionOf(key("Escape"), other)).toBeNull();
+  });
+
+  test("a host can bind Escape to stop again", () => {
+    expect(actionOf(key("Escape"), keymapOf({ stop: ["Escape"] }, false))).toBe("stop");
   });
 
   test("other keys do nothing of the Chat's", () => {
@@ -53,7 +62,7 @@ describe("a host's keymap", () => {
     expect(actionOf(key("Enter"), map)).toBe("send");
     expect(actionOf(key("Enter", { shiftKey: true }), map)).toBe("newline");
     expect(actionOf(key("Enter", { ctrlKey: true }), map)).toBeNull();
-    expect(actionOf(key("Escape"), map)).toBe("stop");
+    expect(actionOf(key("c", { ctrlKey: true }), map)).toBe("stop");
   });
 
   test("reads modifiers in any order and case, with Cmd for Meta", () => {
@@ -78,7 +87,7 @@ describe("chordLabel", () => {
   });
 
   test("writes modifiers in one order whatever order they were bound in", () => {
-    expect(chordLabel("shift+cmd+alt+ctrl+k", true)).toBe("Ctrl+Cmd+Alt+Shift+k");
+    expect(chordLabel("shift+cmd+alt+ctrl+k", true)).toBe("Ctrl+Cmd+Alt+Shift+K");
   });
 
   test("Meta is Cmd on macOS and Meta elsewhere", () => {
