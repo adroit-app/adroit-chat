@@ -156,3 +156,31 @@ export const EnterSends: Story = {
     await waitFor(() => expect(area.value).toBe(""));
   },
 };
+
+/** A prompt written over several lines keeps its lines in the user's message, Markdown and all. */
+export const MultilinePrompt: Story = {
+  name: "Multi-line prompt",
+  render: (args, { globals }) =>
+    frame(mount(scenario("empty"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    chat.send(
+      "Fix the login loop.\nKeep the retry.\nThen run the tests:\n\n- `just test`\n- `just ci`",
+    );
+    const paragraph = () =>
+      chat.shadowRoot?.querySelector<HTMLElement>(".message.user .markdown-body p");
+    await waitFor(() => expect(paragraph()).toBeTruthy());
+    // innerText reads the lines as drawn: soft breaks joined would read as one line.
+    // biome-ignore lint/performance/useDomNodeTextContent: the lines as drawn are what is checked
+    expect(paragraph()?.innerText).toBe(
+      "Fix the login loop.\nKeep the retry.\nThen run the tests:",
+    );
+    expect(chat.shadowRoot?.querySelectorAll(".message.user .markdown-body li code")).toHaveLength(
+      2,
+    );
+    // The agent's replies keep Markdown's soft breaks.
+    const reply = chat.shadowRoot?.querySelector<HTMLElement>(".message.agent .markdown-body p");
+    if (reply) expect(getComputedStyle(reply).whiteSpace).not.toBe("pre-line");
+  },
+};

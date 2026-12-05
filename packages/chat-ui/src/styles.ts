@@ -433,6 +433,13 @@ export const chatStyles = css`
   .parts-inner > .turn:first-child + .message.user {
     margin-top: 0;
   }
+  /*
+   * What the user wrote keeps its line breaks: Markdown joins a single
+   * newline into the line before, which is not what a prompt means.
+   */
+  .message.user .markdown-body :is(p, li, td, th) {
+    white-space: pre-line;
+  }
   .message.from-parent {
     border-left-color: var(--coord);
     background: transparent;

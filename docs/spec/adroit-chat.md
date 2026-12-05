@@ -165,6 +165,8 @@ call is drawn by its kind and what its input carries:
   the agent holds are listed until it takes them in; when the agent side
   can, each can be withdrawn or sent at once, stopping the work running.
 - The stop key, Escape by default, stops the work running.
+- A prompt is shown as it was written, every line break kept, its Markdown
+  drawn.
 - The agent's thinking is drawn fainter than its replies, and each block
   folds to its header and opens again on a click or a key.
 - Text can be selected and copied anywhere in the transcript; code blocks
