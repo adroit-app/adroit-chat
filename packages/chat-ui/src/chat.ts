@@ -17,6 +17,7 @@ import {
   type RequestPermissionRequest,
   type Row,
   type SessionMessageEntry,
+  type SignInMethod,
   type Submission,
   type Subagent,
   type ToolEntry,
@@ -86,6 +87,8 @@ export class AdroitChat extends LitElement {
     _draft: { state: true },
     _askIndex: { state: true },
     _composeInstead: { state: true },
+    _signInStep: { state: true },
+    terminalSignIn: { attribute: false },
   };
 
   static override styles = [themeTokens, chatStyles, documentTokens];
@@ -116,6 +119,15 @@ export class AdroitChat extends LitElement {
   declare _askIndex: number;
   /** The composer is shown though the agent waits on an answer. */
   declare _composeInstead: boolean;
+  /** A terminal sign-in the user started, waiting for them to finish it. */
+  declare _signInStep: { method: SignInMethod; command: string | null } | null;
+  /**
+   * Runs a terminal sign-in method for the user, as in a terminal it opens;
+   * resolves with the command for the user to run themselves when it could
+   * not, or null when it did. Without one, the Chat shows the method's
+   * arguments to run.
+   */
+  declare terminalSignIn: ((method: SignInMethod) => Promise<string | null>) | null;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -147,6 +159,8 @@ export class AdroitChat extends LitElement {
     this._draft = "";
     this._askIndex = 0;
     this._composeInstead = false;
+    this._signInStep = null;
+    this.terminalSignIn = null;
   }
 
   /** The controller of the session shown; none before a connection is set. */
@@ -282,7 +296,7 @@ export class AdroitChat extends LitElement {
   /** Tells the host, by `input-state-change`, when what an input needs has changed. */
   #inputChanged(): void {
     const next = inputStateOf(this._state, this.#controller?.abilities ?? {});
-    const asking = next.openAsks > 0 && !this._composeInstead;
+    const asking = this._state?.signIn != null || (next.openAsks > 0 && !this._composeInstead);
     if (sameInputState(next, this.#inputState) && asking === this.#asking) return;
     this.#inputState = next;
     this.#asking = asking;
@@ -325,7 +339,8 @@ export class AdroitChat extends LitElement {
         </button>
       </div>
       ${state ? this.#foot(state) : nothing}
-      ${state ? this.#asks(state) : nothing}
+      ${state ? this.#retry(state) : nothing}
+      ${state?.signIn ? this.#signIn(state) : state ? this.#asks(state) : nothing}
       <slot name="composer" ?hidden=${this.#asking}>${this.#composer(state)}</slot>
     </div>`;
   }
@@ -350,6 +365,15 @@ export class AdroitChat extends LitElement {
     const context = state?.context;
     return html`<header class="head">
       <span class="title">${state?.title ?? "New session"}</span>
+      ${
+        state?.account
+          ? state.account.signedIn
+            ? state.account.label
+              ? html`<span class="meta account" title="Signed in">${state.account.label}</span>`
+              : nothing
+            : html`<span class="ended blocked">Signed out</span>`
+          : nothing
+      }
       ${
         working
           ? state?.activity === "requires_action"
@@ -379,7 +403,7 @@ export class AdroitChat extends LitElement {
     return html`<div class="empty">
       ${icon("messageUp", 28)}
       <strong>${state ? "Nothing said yet" : "Not connected"}</strong>
-      <span>${state ? "Write below to start." : "The Chat shows a session once it is connected to one."}</span>
+      <span>${state?.signIn ? "Sign in below to start." : state ? "Write below to start." : "The Chat shows a session once it is connected to one."}</span>
     </div>`;
   }
 
@@ -651,6 +675,86 @@ export class AdroitChat extends LitElement {
         : (entry.ask.request as { message: string }).message;
     return html`<div class="part ask-record waiting">
       ${icon("alertTriangle", 11)}<span>Waiting for you · ${inline(firstLine(title))}</span>
+    </div>`;
+  }
+
+  /** Sign-in, in the composer's place, while the agent waits for it. */
+  #signIn(state: ChatState): unknown {
+    const signIn = state.signIn;
+    if (!signIn) return nothing;
+    const methods = this.#controller?.auth?.methods ?? [];
+    const step = this._signInStep;
+    const run = async (method: SignInMethod) => {
+      if (method.type !== "terminal") {
+        await this.#controller?.signIn(method.id);
+        return;
+      }
+      const command = this.terminalSignIn ? await this.terminalSignIn(method) : null;
+      this._signInStep = { method, command };
+    };
+    return html`<section class="part ask open asking signin" tabindex="-1" aria-label="Sign in">
+      <div class="ask-head">
+        ${icon("lock", 13)}<span class="what">Sign in</span
+        ><span class="title"
+          >${signIn.reason === "signed_out" ? "You were signed out" : "The agent needs you to sign in"}</span
+        >
+      </div>
+      <div class="description">
+        ${
+          signIn.reason === "signed_out"
+            ? "Sign in again to go on; the prompt that failed can be sent again after."
+            : "Sign in to start the session."
+        }
+      </div>
+      ${
+        step
+          ? html`<div class="description">
+                ${
+                  step.command
+                    ? html`Run this in a terminal to sign in, then continue:`
+                    : html`Finish signing in in the terminal that opened, then continue.`
+                }
+              </div>
+              ${step.command ? html`<pre class="ask-line">${step.command}</pre>` : nothing}
+              <div class="ask-answers">
+                <button class="ask-answer primary default" @click=${async () => {
+                  await this.#controller?.signIn(step.method.id);
+                  this._signInStep = null;
+                }}>Continue</button>
+                <button class="ask-answer reject" @click=${() => {
+                  this._signInStep = null;
+                }}>Back</button>
+              </div>`
+          : html`<div class="ask-answers">
+              ${methods.map(
+                (method, n) => html`<button
+                  class="ask-answer ${n === 0 ? "default" : ""}"
+                  title=${method.description ?? ""}
+                  @click=${() => run(method)}
+                >
+                  ${method.type === "terminal" ? icon("terminal", 12) : nothing}${method.name}
+                </button>`,
+              )}
+              ${methods.length === 0 ? html`<span class="description">The agent names no way to sign in.</span>` : nothing}
+            </div>`
+      }
+      ${signIn.error ? html`<div class="signin-error">${signIn.error}</div>` : nothing}
+    </section>`;
+  }
+
+  /** The prompt that failed for want of sign-in, offered again once signed in. */
+  #retry(state: ChatState): unknown {
+    const retry = state.retry;
+    if (!retry || state.signIn) return nothing;
+    return html`<div class="retry">
+      ${icon("refresh", 12)}
+      <span class="first">Signed in. Send again: ${firstLine(textOf(retry.prompt))}</span>
+      <button class="ask-answer primary" @click=${() => this.#controller?.retrySignedOut()}>
+        Retry
+      </button>
+      <button class="ask-answer reject" @click=${() => this.#controller?.dismissRetry()}>
+        Dismiss
+      </button>
     </div>`;
   }
 

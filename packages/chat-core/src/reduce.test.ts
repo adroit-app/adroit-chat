@@ -84,11 +84,11 @@ describe("foreground work", () => {
         sessionUpdate: "state_update",
         state: "idle",
         stopReason: "error",
-        error: { code: -32000, message: "Authentication required" },
+        error: { code: -32603, message: "Claude Code exited" },
       }),
     );
 
-    expect(lastTurn(state)).toMatchObject({ outcome: "failed", error: "Authentication required" });
+    expect(lastTurn(state)).toMatchObject({ outcome: "failed", error: "Claude Code exited" });
   });
 
   test("idle without a turn running ends nothing", () => {

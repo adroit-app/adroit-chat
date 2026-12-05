@@ -66,6 +66,14 @@ impl UiError {
         }
     }
 
+    /// ACP's `auth_required`: the agent needs the user to sign in.
+    pub fn auth_required() -> Self {
+        Self {
+            code: AUTH_REQUIRED,
+            message: "Authentication required".into(),
+        }
+    }
+
     /// The connection to the agent is gone.
     pub fn closed() -> Self {
         Self {
@@ -73,6 +81,42 @@ impl UiError {
             message: "the agent's connection has ended".into(),
         }
     }
+}
+
+/// JSON-RPC's `auth_required`, as ACP answers a client that has to sign in first.
+pub const AUTH_REQUIRED: i64 = -32000;
+
+/// Whether `error` is the agent asking the user to sign in.
+pub fn is_auth_required(error: &acp_adapter::acp::Error) -> bool {
+    UiError::from_acp(error).code == AUTH_REQUIRED
+}
+
+/// Whether `method_id` in the agent's `authMethods` is one the agent
+/// handles itself (`authenticate`), rather than one the user runs in a terminal.
+pub fn is_agent_method(methods: &Value, method_id: &str) -> bool {
+    methods
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["id"] == method_id)
+        .is_some_and(|m| m["type"].is_null() || m["type"] == "agent")
+}
+
+/// The arguments a terminal method `method_id` is run with, after the
+/// program the agent was started as; none for any other method.
+pub fn terminal_args(methods: &Value, method_id: &str) -> Option<Vec<String>> {
+    let method = methods
+        .as_array()?
+        .iter()
+        .find(|m| m["id"] == method_id && m["type"] == "terminal")?;
+    Some(
+        method["args"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a.as_str().map(str::to_string))
+            .collect(),
+    )
 }
 
 /// `session/prompt` for `session` from the Chat's prompt and `_meta`, which
@@ -153,6 +197,36 @@ mod tests {
 
     fn session() -> SessionId {
         SessionId::new("s1")
+    }
+
+    fn methods() -> Value {
+        json!([
+            { "id": "claude-login", "name": "Claude", "type": "terminal", "args": ["--login"] },
+            { "id": "key", "name": "API key" },
+            { "id": "agent", "name": "Agent", "type": "agent" }
+        ])
+    }
+
+    #[test]
+    fn methods_without_a_type_or_of_type_agent_are_the_agent_s_to_handle() {
+        assert!(is_agent_method(&methods(), "key"));
+        assert!(is_agent_method(&methods(), "agent"));
+        assert!(!is_agent_method(&methods(), "claude-login"));
+        assert!(!is_agent_method(&methods(), "nothing"));
+    }
+
+    #[test]
+    fn a_terminal_method_is_run_with_its_arguments() {
+        assert_eq!(
+            terminal_args(&methods(), "claude-login"),
+            Some(vec!["--login".to_string()])
+        );
+        assert_eq!(terminal_args(&methods(), "key"), None);
+    }
+
+    #[test]
+    fn auth_required_is_minus_32000() {
+        assert_eq!(UiError::auth_required().code, -32000);
     }
 
     #[test]

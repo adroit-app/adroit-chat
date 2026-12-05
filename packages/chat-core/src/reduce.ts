@@ -9,16 +9,19 @@ import type {
   UpdateOf,
   UpdateSessionNotification,
 } from "./acp.ts";
-import type {
-  AskEntry,
-  ChatState,
-  Entry,
-  MessageEntry,
-  SessionMessageEntry,
-  Subagent,
-  ToolEntry,
-  Transcript,
-  TurnEntry,
+import type { AuthStatus } from "./connection.ts";
+import {
+  AUTH_REQUIRED,
+  type AskEntry,
+  type ChatState,
+  type Entry,
+  type MessageEntry,
+  type SessionMessageEntry,
+  type SignIn,
+  type Subagent,
+  type ToolEntry,
+  type Transcript,
+  type TurnEntry,
 } from "./state.ts";
 
 /** Everything the Chat is told: what the agent sent, and what became of the requests it made. */
@@ -26,7 +29,12 @@ export type ChatEvent =
   | { type: "update"; notification: UpdateSessionNotification }
   | { type: "prompt-sent"; id: string; prompt: ContentBlock[]; idempotencyKey: string }
   | { type: "prompt-inserted"; id: string; messageId: string }
-  | { type: "prompt-failed"; id: string; error: string }
+  | { type: "prompt-failed"; id: string; error: string; code?: number }
+  | { type: "sign-in-required"; reason: SignIn["reason"] }
+  | { type: "sign-in-failed"; error: string }
+  | { type: "signed-in" }
+  | { type: "retry-done" }
+  | ({ type: "auth-status" } & AuthStatus)
   | { type: "prompt-dismissed"; id: string }
   | { type: "cancel-requested" }
   | { type: "permission-asked"; id: string; request: RequestPermissionRequest }
@@ -60,17 +68,54 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
     case "prompt-inserted": {
       const sent = state.pending.find((p) => p.id === event.id);
       const pending = state.pending.filter((p) => p.id !== event.id);
+      const lastSubmission = sent
+        ? { prompt: sent.prompt, idempotencyKey: sent.idempotencyKey }
+        : state.lastSubmission;
+      state = { ...state, lastSubmission };
       const reported = state.entries.some((e) => e.kind === "user" && e.id === event.messageId);
       if (reported || !sent) return { ...state, pending };
       // The agent reports the message too; until it does, it reads as sent.
       const user: MessageEntry = { kind: "user", id: event.messageId, content: sent.prompt };
       return { ...state, pending, entries: [...state.entries, user] };
     }
-    case "prompt-failed":
+    case "prompt-failed": {
+      const failed = state.pending.find((p) => p.id === event.id);
+      if (event.code === AUTH_REQUIRED && failed) {
+        // Sent again from the sign-in, not from the list of prompts not taken in.
+        return {
+          ...state,
+          pending: state.pending.filter((p) => p !== failed),
+          signIn: {
+            reason: state.signIn?.reason ?? "signed_out",
+            retry: { prompt: failed.prompt, idempotencyKey: failed.idempotencyKey },
+            error: null,
+          },
+        };
+      }
       return {
         ...state,
         pending: state.pending.map((p) => (p.id === event.id ? { ...p, error: event.error } : p)),
       };
+    }
+    case "sign-in-required":
+      return { ...state, signIn: { reason: event.reason, retry: null, error: null } };
+    case "sign-in-failed":
+      return state.signIn ? { ...state, signIn: { ...state.signIn, error: event.error } } : state;
+    case "signed-in":
+      return {
+        ...state,
+        signIn: null,
+        retry: state.signIn?.retry ?? null,
+        account: state.account ? { ...state.account, signedIn: true } : null,
+      };
+    case "retry-done":
+      return { ...state, retry: null };
+    case "auth-status": {
+      const accounts = event.accounts ?? [];
+      const active = accounts.find((a) => a.active) ?? accounts[0];
+      const signedIn = event.state === "authenticated" || event.state === "not_required";
+      return { ...state, account: { signedIn, label: signedIn ? (active?.label ?? null) : null } };
+    }
     case "prompt-dismissed":
       return { ...state, pending: state.pending.filter((p) => p.id !== event.id) };
     case "cancel-requested":
@@ -135,6 +180,28 @@ function answer(state: ChatState, id: string, answer: AskEntry["answer"]): ChatS
 }
 
 function applyNotification(state: ChatState, notification: UpdateSessionNotification): ChatState {
+  const next = applyUpdate(state, notification);
+  if (notification.sessionId !== state.sessionId || !authRequired(notification.update)) return next;
+  return { ...next, signIn: { reason: "signed_out", retry: state.lastSubmission, error: null } };
+}
+
+/** A turn that ended because the agent needs the user to sign in. */
+function authRequired(update: UpdateSessionNotification["update"]): boolean {
+  const u = update as {
+    sessionUpdate: string;
+    state?: string;
+    stopReason?: string | null;
+    error?: { code?: number } | null;
+  };
+  return (
+    u.sessionUpdate === "state_update" &&
+    u.state === "idle" &&
+    u.stopReason === "error" &&
+    u.error?.code === AUTH_REQUIRED
+  );
+}
+
+function applyUpdate(state: ChatState, notification: UpdateSessionNotification): ChatState {
   const { sessionId, update } = notification;
   const serial = state.serial + 1;
   if (sessionId !== state.sessionId) {
@@ -391,7 +458,9 @@ function applyState(transcript: Transcript, update: UpdateOf<"state_update">, id
   const stopReason = idle.stopReason ?? null;
   const error =
     stopReason === "error"
-      ? ((idle.error as { message?: string } | null | undefined)?.message ?? "error")
+      ? (idle.error as { code?: number } | null)?.code === AUTH_REQUIRED
+        ? "Sign-in required"
+        : ((idle.error as { message?: string } | null | undefined)?.message ?? "error")
       : null;
   const closed: TurnEntry = {
     ...open,

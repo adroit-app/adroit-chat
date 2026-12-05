@@ -1,4 +1,7 @@
 import type {
+  AuthHandle,
+  AuthStatus,
+  SignInMethod,
   ChatClient,
   ChatConnection,
   ContentBlock,
@@ -61,7 +64,11 @@ export type Step =
   /** The user sends a prompt through the Chat. */
   | { type: "send"; text: string }
   /** The user scrolls the transcript up to read. */
-  | { type: "scroll-up" };
+  | { type: "scroll-up" }
+  /** The user is signed out: prompts fail for want of sign-in until they sign in again. */
+  | { type: "sign-out" }
+  /** The agent reports whether, and as whom, it is signed in (`auth/status_update`). */
+  | ({ type: "auth-status" } & AuthStatus);
 
 /** How a fake agent treats a prompt that arrives while it works. */
 export type WhileWorking = "hold" | "steer";
@@ -79,6 +86,8 @@ export interface FakeAgentOptions {
   whileWorking?: WhileWorking;
   /** What it does with a prompt the user sends; by default, it says it got it. */
   reply?: (text: string) => Step[];
+  /** Sign-in: the ways it offers, and whether the session waits for one when it opens. */
+  signIn?: { required?: boolean; methods: SignInMethod[] };
 }
 
 class Stopped extends Error {}
@@ -99,11 +108,24 @@ export class FakeAgent implements ChatConnection {
   #serial = 0;
   readonly #whileWorking: WhileWorking;
   readonly #reply: (text: string) => Step[];
+  readonly signInRequired: boolean;
+  readonly auth?: AuthHandle;
+  #signedOut: boolean;
 
   constructor(options: FakeAgentOptions = {}) {
     this.sessionId = options.sessionId ?? "fake-session";
     this.pace = options.pace ?? "live";
     this.#whileWorking = options.whileWorking ?? "hold";
+    this.signInRequired = options.signIn?.required === true;
+    this.#signedOut = this.signInRequired;
+    if (options.signIn) {
+      this.auth = {
+        methods: options.signIn.methods,
+        authenticate: async () => {
+          this.#signedOut = false;
+        },
+      };
+    }
     this.#reply =
       options.reply ??
       ((text) => [
@@ -122,6 +144,9 @@ export class FakeAgent implements ChatConnection {
   }
 
   prompt(request: { prompt: ContentBlock[]; idempotencyKey: string }): Promise<PromptResponse> {
+    if (this.#signedOut) {
+      return Promise.reject({ code: -32000, message: "Authentication required" });
+    }
     if (this.#working && this.#whileWorking === "hold") {
       return new Promise((resolve, reject) =>
         this.#held.push({ prompt: request.prompt, resolve, reject }),
@@ -294,6 +319,14 @@ export class FakeAgent implements ChatConnection {
         await this.driver?.scrollUp();
         await this.#wait(50, generation);
         return;
+      case "sign-out":
+        this.#signedOut = true;
+        return;
+      case "auth-status": {
+        const { type: _, ...status } = step;
+        this.#client?.authStatus?.(status);
+        return;
+      }
     }
   }
 

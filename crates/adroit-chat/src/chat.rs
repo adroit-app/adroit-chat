@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use acp_adapter::acp::v1::schema::{
-    CancelNotification, CreateElicitationRequest, InitializeRequest, NewSessionRequest,
-    RequestPermissionRequest, SessionId, SessionNotification,
+    AuthenticateRequest, CancelNotification, CreateElicitationRequest, InitializeRequest,
+    NewSessionRequest, RequestPermissionRequest, SessionId, SessionNotification,
 };
 use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
@@ -26,6 +26,11 @@ pub struct SessionInfo {
     pub agent: Value,
     /// The agent side is acp-adapter's own, with its held-prompt extensions.
     pub extensions: bool,
+    /// The session could not open until the user signs in; it opens on
+    /// [`Chat::authenticate`].
+    pub sign_in_required: bool,
+    /// The ways to sign in the agent offers (ACP's `authMethods`).
+    pub auth_methods: Value,
 }
 
 /// Where messages for the webview go once it is attached.
@@ -38,6 +43,10 @@ enum Command {
         reply: oneshot::Sender<Result<Value, UiError>>,
     },
     Cancel,
+    Authenticate {
+        method_id: String,
+        reply: oneshot::Sender<Result<SessionInfo, UiError>>,
+    },
     QueueRemove {
         prompt_id: String,
         reply: oneshot::Sender<Result<bool, UiError>>,
@@ -174,6 +183,17 @@ impl Chat {
         replied.await.map_err(|_| UiError::closed())?
     }
 
+    /// Signs in with `method_id`: ACP's `authenticate` for a method the agent
+    /// handles, nothing more for one the user ran in a terminal. Then opens
+    /// the session if it is not open yet, and resolves with it.
+    pub async fn authenticate(&self, method_id: String) -> Result<SessionInfo, UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::Authenticate { method_id, reply })
+            .map_err(|_| UiError::closed())?;
+        replied.await.map_err(|_| UiError::closed())?
+    }
+
     /// `session/cancel`.
     pub fn cancel(&self) {
         let _ = self.commands.send(Command::Cancel);
@@ -202,7 +222,11 @@ impl Chat {
 fn initialize() -> InitializeRequest {
     serde_json::from_value(json!({
         "protocolVersion": 1,
-        "clientCapabilities": { "subagents": {}, "elicitation": { "form": {} } },
+        "clientCapabilities": {
+            "subagents": {},
+            "elicitation": { "form": {} },
+            "auth": { "terminal": true },
+        },
         "clientInfo": {
             "name": "adroit-chat",
             "title": "adroit-chat",
@@ -280,43 +304,102 @@ where
         )
         .connect_with(agent, async move |cx| {
             let init = cx.send_request(initialize()).block_task().await?;
-            let session = cx
-                .send_request(NewSessionRequest::new(cwd.clone()))
-                .block_task()
-                .await?;
-            let id: SessionId = session.session_id;
-            let _ = opened.send(Some(Ok(SessionInfo {
-                session_id: id.0.to_string(),
-                cwd,
+            let methods = ToUi::json(&init.auth_methods);
+            let info = |id: Option<&SessionId>| SessionInfo {
+                session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
+                cwd: cwd.clone(),
                 agent: ToUi::json(&init.agent_info),
                 extensions,
-            })));
+                sign_in_required: id.is_none(),
+                auth_methods: methods.clone(),
+            };
+            // The session opens once the agent has a signed-in user; until
+            // then the Chat asks for a sign-in.
+            let mut session: Option<SessionId> = None;
+            match cx
+                .send_request(NewSessionRequest::new(cwd.clone()))
+                .block_task()
+                .await
+            {
+                Ok(opened) => session = Some(opened.session_id),
+                Err(error) if bridge::is_auth_required(&error) => {}
+                Err(error) => return Err(error),
+            }
+            let _ = opened.send(Some(Ok(info(session.as_ref()))));
             while let Some(command) = commanded.recv().await {
                 match command {
+                    Command::Authenticate { method_id, reply } => {
+                        if bridge::is_agent_method(&methods, &method_id) {
+                            let request = serde_json::from_value::<AuthenticateRequest>(
+                                json!({ "methodId": method_id }),
+                            )
+                            .map_err(|e| UiError::invalid(e.to_string()));
+                            let signed = match request {
+                                Ok(request) => cx
+                                    .send_request(request)
+                                    .block_task()
+                                    .await
+                                    .map(|_| ())
+                                    .map_err(|e| UiError::from_acp(&e)),
+                                Err(error) => Err(error),
+                            };
+                            if let Err(error) = signed {
+                                let _ = reply.send(Err(error));
+                                continue;
+                            }
+                        }
+                        if session.is_none() {
+                            match cx
+                                .send_request(NewSessionRequest::new(cwd.clone()))
+                                .block_task()
+                                .await
+                            {
+                                Ok(opened) => session = Some(opened.session_id),
+                                Err(error) => {
+                                    let _ = reply.send(Err(UiError::from_acp(&error)));
+                                    continue;
+                                }
+                            }
+                            let _ = opened.send(Some(Ok(info(session.as_ref()))));
+                        }
+                        let _ = reply.send(Ok(info(session.as_ref())));
+                    }
                     Command::Prompt {
                         prompt,
                         meta,
                         reply,
-                    } => match bridge::prompt_request(&id, prompt, meta) {
-                        Ok(request) => {
-                            let sent = cx.send_request(request);
-                            tokio::spawn(async move {
-                                let response = sent.block_task().await;
-                                let _ = reply.send(
-                                    response
-                                        .map(|r| ToUi::json(&r))
-                                        .map_err(|e| UiError::from_acp(&e)),
-                                );
-                            });
+                    } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Err(UiError::auth_required()));
+                            continue;
+                        };
+                        match bridge::prompt_request(id, prompt, meta) {
+                            Ok(request) => {
+                                let sent = cx.send_request(request);
+                                tokio::spawn(async move {
+                                    let response = sent.block_task().await;
+                                    let _ = reply.send(
+                                        response
+                                            .map(|r| ToUi::json(&r))
+                                            .map_err(|e| UiError::from_acp(&e)),
+                                    );
+                                });
+                            }
+                            Err(error) => {
+                                let _ = reply.send(Err(error));
+                            }
                         }
-                        Err(error) => {
-                            let _ = reply.send(Err(error));
-                        }
-                    },
+                    }
                     Command::Cancel => {
-                        cx.send_notification(CancelNotification::new(id.clone()))?;
+                        if let Some(id) = &session {
+                            cx.send_notification(CancelNotification::new(id.clone()))?;
+                        }
                     }
                     Command::QueueRemove { prompt_id, reply } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Ok(false));
+                            continue;
+                        };
                         let sent = cx.send_request(QueueRemoveRequest {
                             session_id: id.clone(),
                             prompt_id,

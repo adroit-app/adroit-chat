@@ -144,6 +144,42 @@ export interface Submission {
   error: string | null;
 }
 
+/** JSON-RPC's `auth_required`: the agent needs the user to sign in. */
+export const AUTH_REQUIRED = -32000;
+
+/** A way to sign in the agent offers, as ACP's `authMethods` lists it. */
+export interface SignInMethod {
+  id: string;
+  name: string;
+  description?: string | null;
+  /** `terminal` runs the agent with `args` for the user; `agent` (or none) is the agent's own. */
+  type?: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+/** A prompt to send again as it was, under its own key. */
+export interface Resend {
+  prompt: ContentBlock[];
+  idempotencyKey: string;
+}
+
+/** The agent waits for the user to sign in. */
+export interface SignIn {
+  /** Not signed in when the session opened, or signed out since. */
+  reason: "not_signed_in" | "signed_out";
+  /** The prompt that failed for want of sign-in, to send again once signed in. */
+  retry: Resend | null;
+  /** Why the last attempt to sign in failed. */
+  error: string | null;
+}
+
+/** Who the agent is signed in as, as it last reported. */
+export interface Account {
+  signedIn: boolean;
+  label: string | null;
+}
+
 export interface ContextUsage {
   used: number;
   size: number;
@@ -167,6 +203,13 @@ export interface ChatState extends Transcript {
   pending: Submission[];
   /** A cancel was asked for the running work and the agent has not reported it idle. */
   cancelling: boolean;
+  /** The agent waits for the user to sign in; none while it does not. */
+  signIn: SignIn | null;
+  /** A prompt offered to send again now that the user signed in. */
+  retry: Resend | null;
+  account: Account | null;
+  /** The last prompt the agent took in, which a sign-in may need to send again. */
+  lastSubmission: Resend | null;
   /** The next number this state hands out for an id of its own. */
   serial: number;
 }
@@ -185,6 +228,10 @@ export function initialState(sessionId: string): ChatState {
     title: null,
     pending: [],
     cancelling: false,
+    signIn: null,
+    retry: null,
+    account: null,
+    lastSubmission: null,
     serial: 0,
   };
 }

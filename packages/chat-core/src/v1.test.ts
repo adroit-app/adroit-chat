@@ -302,3 +302,31 @@ describe("prompts during a turn, with a plain v1 agent", () => {
     expect(chat.state.pending).toEqual([]);
   });
 });
+
+describe("v1 sign-in", () => {
+  test("a session that needs sign-in, and the way to sign in, pass through", async () => {
+    const wire = new V1Wire(true);
+    const signedIn: string[] = [];
+    const connection = fromV1(
+      Object.assign(wire, {
+        signInRequired: true,
+        auth: {
+          methods: [{ id: "agent", name: "Sign in" }],
+          authenticate: async (id: string) => {
+            signedIn.push(id);
+          },
+        },
+      }),
+    );
+    const chat = new ChatController(connection);
+    expect(chat.state.signIn?.reason).toBe("not_signed_in");
+    await chat.signIn("agent");
+    expect(signedIn).toEqual(["agent"]);
+  });
+
+  test("the agent's sign-in status reaches the Chat", () => {
+    const { wire, chat } = setup();
+    wire.client?.authStatus?.({ state: "unauthenticated" });
+    expect(chat.state.account).toEqual({ signedIn: false, label: null });
+  });
+});

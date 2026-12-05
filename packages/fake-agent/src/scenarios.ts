@@ -1,5 +1,5 @@
 import type { SessionUpdate, Usage } from "@adroit-app/chat-core";
-import type { Step, WhileWorking } from "./agent.ts";
+import type { FakeAgentOptions, Step, WhileWorking } from "./agent.ts";
 
 /** A session the fake agent plays from the start. */
 export interface Scenario {
@@ -8,9 +8,30 @@ export interface Scenario {
   description: string;
   steps: Step[];
   whileWorking?: WhileWorking;
+  /** Sign-in the agent offers, and whether the session waits for one. */
+  signIn?: FakeAgentOptions["signIn"];
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
+
+/** Claude Code's ways to sign in as acp-adapter offers them, and one the agent handles. */
+const SIGN_IN_METHODS = [
+  {
+    id: "claude-login",
+    name: "Claude subscription",
+    description: "Sign in to Claude Code with a Claude subscription",
+    type: "terminal",
+    args: ["--login"],
+  },
+  {
+    id: "console-login",
+    name: "Anthropic Console",
+    description: "Sign in to Claude Code with an Anthropic Console account",
+    type: "terminal",
+    args: ["--login", "--console"],
+  },
+  { id: "api-key", name: "Use the API key in the environment" },
+];
 
 const usage = (input: number, output: number): Usage => ({
   inputTokens: input,
@@ -405,6 +426,29 @@ export const SCENARIOS: Scenario[] = [
           ],
         },
       },
+    ],
+  },
+  {
+    id: "not-signed-in",
+    title: "Not signed in",
+    description:
+      "The agent needs a sign-in before the session opens: the composer's place offers its ways to sign in.",
+    signIn: { required: true, methods: SIGN_IN_METHODS },
+    steps: [],
+  },
+  {
+    id: "signed-out",
+    title: "Signed out mid-session",
+    description:
+      "The user is signed out between turns: the next prompt fails for want of sign-in, and the composer's place asks for one.",
+    signIn: { methods: SIGN_IN_METHODS },
+    steps: [
+      ...turn("Where is the session cookie set?", [
+        { type: "say", text: "In `src/server/login.ts`, line 17." },
+      ]),
+      { type: "auth-status", state: "unauthenticated" },
+      { type: "sign-out" },
+      { type: "send", text: "Now add a test for it." },
     ],
   },
   {

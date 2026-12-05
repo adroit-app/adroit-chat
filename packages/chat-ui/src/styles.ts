@@ -1056,6 +1056,33 @@ export const chatStyles = css`
     text-decoration: underline;
   }
 
+  /* Sign-in: why it failed, and the prompt to send again once signed in. */
+  .signin-error {
+    font-size: 12px;
+    color: var(--fail);
+  }
+  .retry {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 14px 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .retry .first {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .head .account {
+    max-width: 30%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   /* An ask's trace in the transcript: where it waits, then how it was answered. */
   .ask-record {
     display: flex;

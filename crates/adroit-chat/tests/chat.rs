@@ -33,6 +33,8 @@ impl Backend for Scripted {
             load_session: false,
             image: false,
             embedded_context: false,
+            auth_methods: Vec::new(),
+            logout: false,
         }
     }
 
@@ -275,4 +277,58 @@ async fn a_prompt_that_is_not_content_is_refused() {
         .unwrap()
         .unwrap_err();
     assert_eq!(error.code, -32602);
+}
+
+/// An agent that refuses to open a session until it has been asked once
+/// more, as Claude Code does until the user signs in in a terminal.
+struct SignedOut {
+    refused: Arc<Mutex<bool>>,
+}
+
+impl Backend for SignedOut {
+    fn info(&self) -> AgentInfo {
+        Scripted.info()
+    }
+
+    fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
+        let mut refused = self.refused.lock().unwrap();
+        if !*refused {
+            *refused = true;
+            return Box::pin(async { Err(acp_adapter::acp::Error::auth_required()) });
+        }
+        Scripted.open(open)
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_needs_sign_in_opens_once_the_user_has_signed_in() {
+    let backend = SignedOut {
+        refused: Arc::new(Mutex::new(false)),
+    };
+    let chat = Chat::start(Adapter::new(backend), std::env::temp_dir(), true).unwrap();
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(info.sign_in_required);
+    assert_eq!(info.session_id, "");
+
+    let error = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, -32000);
+
+    // Signed in in a terminal: nothing to tell the agent but to open the session.
+    let info = tokio::time::timeout(TIMEOUT, chat.authenticate("claude-login".into()))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!info.sign_in_required);
+    assert!(!info.session_id.is_empty());
+    let response = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response["stopReason"], "end_turn");
 }

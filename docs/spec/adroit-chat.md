@@ -94,6 +94,25 @@ composer's place, and both come with `input-state-change`.
 `composeInstead()` shows the composer without answering, and
 `composeInstead(false)` the ask again.
 
+## Signing in
+
+When the agent needs the user to sign in, its ways to sign in take the
+composer's place, as asks do: when the session could not open for want of
+it, and when a prompt fails for want of it. A way the agent handles is
+signed in through the connection's `auth.authenticate`; a way that runs in
+a terminal goes to the host's `terminalSignIn`, which runs it or gives back
+a command for the user to run, and the user continues once it is done. A
+turn that failed for want of sign-in is recorded as such, and once signed
+in the prompt it failed on is offered again, sent under its own
+idempotency key.
+
+The header says "Signed out" as soon as the agent reports it
+(`auth/status_update`), and shows the account while signed in.
+
+A connection that offers sign-in carries `auth` (ACP's `authMethods` and
+`authenticate`) and, when the session could not open, `signInRequired`;
+its client hears `authStatus`.
+
 ## Rendering policy
 
 | Option | Values | Default |

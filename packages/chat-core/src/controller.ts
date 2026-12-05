@@ -4,7 +4,7 @@ import type {
   RequestPermissionOutcome,
   RequestPermissionResponse,
 } from "./acp.ts";
-import type { Abilities, ChatConnection } from "./connection.ts";
+import type { Abilities, AuthHandle, ChatConnection } from "./connection.ts";
 import { type ChatEvent, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
 
@@ -43,7 +43,10 @@ export class ChatController {
           this.#asks.set(id, (response) => resolve(response as CreateElicitationResponse));
           this.#apply({ type: "elicitation-asked", id, request });
         }),
+      authStatus: (status) => this.#apply({ type: "auth-status", ...status }),
     });
+    if (connection.signInRequired)
+      this.#apply({ type: "sign-in-required", reason: "not_signed_in" });
   }
 
   get state(): ChatState {
@@ -54,6 +57,11 @@ export class ChatController {
   subscribe(listener: Listener): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** Signing in to the agent, when it offers it. */
+  get auth(): AuthHandle | undefined {
+    return this.#connection.auth;
   }
 
   /** What the agent side offers besides ACP v2's core. */
@@ -128,6 +136,36 @@ export class ChatController {
     this.#answer(id, response, { type: "elicitation-answered", id, response });
   }
 
+  /** Signs in with a method the agent handles; a failure stays asked for, with why. */
+  async signIn(methodId: string): Promise<void> {
+    const auth = this.#connection.auth;
+    if (!auth) return;
+    try {
+      await auth.authenticate(methodId);
+      this.#apply({ type: "signed-in" });
+    } catch (error) {
+      this.#apply({ type: "sign-in-failed", error: messageOf(error) });
+    }
+  }
+
+  /** The user signed in elsewhere, as in a terminal the host opened. */
+  signedIn(): void {
+    this.#apply({ type: "signed-in" });
+  }
+
+  /** Sends the prompt that failed for want of sign-in again, under its own key. */
+  retrySignedOut(): void {
+    const retry = this.#state.retry;
+    if (!retry) return;
+    this.#apply({ type: "retry-done" });
+    this.#submit(this.#id("prompt"), retry.prompt, retry.idempotencyKey);
+  }
+
+  /** Lets the prompt that failed for want of sign-in go. */
+  dismissRetry(): void {
+    this.#apply({ type: "retry-done" });
+  }
+
   dispose(): void {
     this.#disconnect();
     this.#listeners.clear();
@@ -145,7 +183,8 @@ export class ChatController {
     this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey });
     this.#connection.prompt({ prompt, idempotencyKey, ...(steer ? { steer } : {}) }).then(
       (response) => this.#apply({ type: "prompt-inserted", id, messageId: response.messageId }),
-      (error: unknown) => this.#apply({ type: "prompt-failed", id, error: messageOf(error) }),
+      (error: unknown) =>
+        this.#apply({ type: "prompt-failed", id, error: messageOf(error), code: codeOf(error) }),
     );
   }
 
@@ -162,4 +201,11 @@ export class ChatController {
 function messageOf(error: unknown): string {
   if (error && typeof error === "object" && "message" in error) return String(error.message);
   return String(error);
+}
+
+function codeOf(error: unknown): number | undefined {
+  if (error && typeof error === "object" && "code" in error && typeof error.code === "number") {
+    return error.code;
+  }
+  return undefined;
 }

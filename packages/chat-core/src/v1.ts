@@ -6,7 +6,7 @@ import type {
   ToolCallUpdate,
   V1,
 } from "./acp.ts";
-import type { ChatClient, ChatConnection } from "./connection.ts";
+import type { AuthHandle, AuthStatus, ChatClient, ChatConnection } from "./connection.ts";
 import { unifiedDiff } from "./diff.ts";
 
 /** A held prompt as acp-adapter lists it. */
@@ -32,6 +32,10 @@ export interface V1Connection {
    * prompts sent during a turn are held there, and can be removed.
    */
   queue?: { remove(promptId: string): Promise<boolean> };
+  /** The session could not open until the user signs in. */
+  readonly signInRequired?: boolean;
+  /** ACP's `authMethods` and `authenticate`, when the agent asks for sign-in. */
+  readonly auth?: AuthHandle;
 }
 
 /** The v1 client methods the Chat answers, with acp-adapter's queue notification. */
@@ -41,6 +45,8 @@ export interface V1Client {
   createElicitation(request: V1.CreateElicitationRequest): Promise<V1.CreateElicitationResponse>;
   /** `_acp-adapter/queue/changed`: the prompts the session holds, in order. */
   queueChanged(prompts: HeldPrompt[]): void;
+  /** ACP's `auth/status_update`. */
+  authStatus?(status: AuthStatus): void;
 }
 
 interface Submission {
@@ -125,6 +131,8 @@ export function fromV1(connection: V1Connection): ChatConnection {
   return {
     sessionId: connection.sessionId,
     abilities: { steer: true, withdraw: true },
+    ...(connection.signInRequired ? { signInRequired: true } : {}),
+    ...(connection.auth ? { auth: connection.auth } : {}),
     prompt({ prompt, idempotencyKey, steer }) {
       return new Promise((resolve, reject) => {
         const submission: Submission = {
@@ -180,6 +188,9 @@ export function fromV1(connection: V1Connection): ChatConnection {
         },
         createElicitation(request) {
           return next.createElicitation(request as never) as Promise<V1.CreateElicitationResponse>;
+        },
+        authStatus(status) {
+          next.authStatus?.(status);
         },
         queueChanged(prompts) {
           // acp-adapter holds prompts in the order they were sent, as `held` does.

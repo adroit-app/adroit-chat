@@ -1,3 +1,4 @@
+import type { SignInMethod } from "./state.ts";
 import type {
   ContentBlock,
   CreateElicitationRequest,
@@ -16,6 +17,14 @@ export interface Abilities {
   withdraw?: boolean;
 }
 
+/** Signing in to the agent, when it can ask for it. */
+export interface AuthHandle {
+  /** The ways to sign in the agent offers (ACP's `authMethods`). */
+  readonly methods: SignInMethod[];
+  /** ACP's `authenticate` with a method the agent handles itself. */
+  authenticate(methodId: string): Promise<void>;
+}
+
 /**
  * What the Chat calls on the agent's side of one ACP session, in ACP v2's
  * terms. A host builds it from its ACP connection: `prompt` and `cancel` are
@@ -25,6 +34,10 @@ export interface Abilities {
 export interface ChatConnection {
   readonly sessionId: string;
   readonly abilities?: Abilities;
+  /** The session could not open until the user signs in. */
+  readonly signInRequired?: boolean;
+  /** Signing in, when the agent side offers it. */
+  readonly auth?: AuthHandle;
   /**
    * Sends a prompt. Resolves with the user message's id once the agent has
    * inserted it, which may wait until work running ends; rejects with the
@@ -52,4 +65,12 @@ export interface ChatClient {
   sessionUpdate(notification: UpdateSessionNotification): void;
   requestPermission(request: RequestPermissionRequest): Promise<RequestPermissionResponse>;
   createElicitation(request: CreateElicitationRequest): Promise<CreateElicitationResponse>;
+  /** ACP's `auth/status_update`: whether, and as whom, the agent is signed in. */
+  authStatus?(status: AuthStatus): void;
+}
+
+/** ACP's `auth/status` and `auth/status_update`. */
+export interface AuthStatus {
+  state: string;
+  accounts?: Array<{ label: string; description?: string | null; active?: boolean | null }> | null;
 }

@@ -13,6 +13,7 @@ import file from "@tabler/icons/outline/file.svg?raw";
 import filePencil from "@tabler/icons/outline/file-pencil.svg?raw";
 import fold from "@tabler/icons/outline/fold.svg?raw";
 import infoCircle from "@tabler/icons/outline/info-circle.svg?raw";
+import lock from "@tabler/icons/outline/lock.svg?raw";
 import listCheck from "@tabler/icons/outline/list-check.svg?raw";
 import loader from "@tabler/icons/outline/loader-2.svg?raw";
 import messageUp from "@tabler/icons/outline/message-up.svg?raw";
@@ -22,11 +23,11 @@ import playerStop from "@tabler/icons/outline/player-stop.svg?raw";
 import progress from "@tabler/icons/outline/progress.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
-import terminal from "@tabler/icons/outline/terminal-2.svg?raw";
 import toggleLeft from "@tabler/icons/outline/toggle-left.svg?raw";
 import trash from "@tabler/icons/outline/trash.svg?raw";
 import usersGroup from "@tabler/icons/outline/users-group.svg?raw";
 import worldDownload from "@tabler/icons/outline/world-download.svg?raw";
+import terminal from "@tabler/icons/outline/terminal-2.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
 import { html, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
@@ -48,6 +49,7 @@ const ICONS = {
   filePencil,
   fold,
   infoCircle,
+  lock,
   listCheck,
   loader,
   messageUp,

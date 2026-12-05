@@ -74,6 +74,8 @@ export const Subagent = story("subagent");
 export const Permission = story("permission");
 export const Elicitation = story("elicitation");
 export const ParallelAsks = story("parallel-asks");
+export const NotSignedIn = story("not-signed-in");
+export const SignedOut = story("signed-out");
 export const Queued = story("queued");
 export const Steer = story("steer");
 export const Interrupted = story("interrupted");
@@ -110,5 +112,30 @@ export const ThinkingFolded: Story = {
     );
     head()?.click();
     await waitFor(() => expect(chat.shadowRoot?.querySelector(".thinking .clamped")).toBeNull());
+  },
+};
+
+/** Signed out mid-session, signed in again with a method the agent handles, and the prompt sent again. */
+export const RetryAfterSignIn: Story = {
+  name: "Retry after sign-in",
+  render: (args, { globals }) =>
+    frame(mount(scenario("signed-out"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot;
+    await waitFor(() => expect(root()?.querySelector(".signin")).not.toBeNull());
+    expect(root()?.querySelector(".head")?.textContent).toContain("Signed out");
+    const agent = [
+      ...(root()?.querySelectorAll<HTMLButtonElement>(".signin .ask-answer") ?? []),
+    ].find((b) => b.textContent?.includes("API key"));
+    agent?.click();
+    await waitFor(() => expect(root()?.querySelector(".retry")).not.toBeNull());
+    root()?.querySelector<HTMLButtonElement>(".retry .ask-answer.primary")?.click();
+    await waitFor(() => expect(root()?.querySelector(".retry")).toBeNull());
+    await waitFor(() =>
+      expect(
+        [...(root()?.querySelectorAll(".message.user") ?? [])].map((m) => m.textContent).join(),
+      ).toContain("Now add a test for it."),
+    );
   },
 };
