@@ -70,7 +70,7 @@ export type Drawn =
 
 export function viewOf(call: ToolEntry): ToolCallView {
   const texts = call.content.flatMap((c) =>
-    c.type === "content" ? [textOf([(c as ContentOf<"content">).content])] : [],
+    c.type === "content" ? [blockText((c as ContentOf<"content">).content)] : [],
   );
   const raw = call.rawOutput;
   const outputText =
@@ -378,8 +378,19 @@ const otherInputRenderer: ToolRenderer = ({ call }) => {
 };
 
 /** Output as JSON when it is a JSON object or list, and plain otherwise: never Markdown. */
-const outputRenderer: ToolRenderer = ({ outputText }) => {
+const outputRenderer: ToolRenderer = ({ call, outputText }) => {
   if (outputText === null) return { output: { as: "none" } };
+  // ACP: text in a text content block is CommonMark wherever it appears,
+  // tool calls included; an embedded text resource is Markdown only by type.
+  const blocks = call.content.flatMap((c) =>
+    c.type === "content" ? [(c as ContentOf<"content">).content] : [],
+  );
+  if (blocks.length > 0) {
+    const markdown = blocks.every(
+      (b) => b.type === "text" || (b.type === "resource" && isMarkdown(resourceOf(b)?.mimeType)),
+    );
+    return { output: markdown ? { as: "markdown" } : { as: "plain" } };
+  }
   try {
     const value: unknown = JSON.parse(outputText.trim());
     if (value !== null && typeof value === "object") return { output: { as: "json" } };
@@ -414,3 +425,20 @@ export const toolRenderers = {
 export const defaultToolRenderer: ToolRenderer = composeToolRenderers(
   ...Object.values(toolRenderers),
 );
+
+type Block = ContentOf<"content">["content"];
+
+function resourceOf(block: Block): { text?: string; mimeType?: string | null } | null {
+  return block.type === "resource"
+    ? ((block as { resource?: { text?: string; mimeType?: string | null } }).resource ?? null)
+    : null;
+}
+
+function isMarkdown(mimeType: string | null | undefined): boolean {
+  return mimeType === "text/markdown" || mimeType === "text/x-markdown";
+}
+
+/** A content block's text: its own, or an embedded text resource's. */
+function blockText(block: Block): string {
+  return block.type === "resource" ? (resourceOf(block)?.text ?? "") : textOf([block]);
+}

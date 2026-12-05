@@ -192,8 +192,10 @@ call is drawn by its kind and what its input carries:
   patterns, options and URLs in labelled rows;
 - thinking and plans as their text;
 - any other input as labelled rows when it is flat and JSON when it is not;
-- output as JSON when it parses as an object or a list and plain otherwise,
-  never as Markdown.
+- a tool's text content as Markdown under the policy, as ACP says text
+  is wherever it appears; an embedded resource as Markdown only when its
+  type says so; raw output with no content as JSON when it parses and plain
+  otherwise. Titles, labels and other plain-text fields are never Markdown.
 
 ## What the user can rely on
 

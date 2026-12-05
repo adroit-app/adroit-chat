@@ -47,17 +47,44 @@ describe("without a host renderer", () => {
     }
   });
 
-  test("output is plain, never Markdown, and JSON when it parses as an object", () => {
+  test("a tool's text content is Markdown, as ACP says text is wherever it appears", () => {
     expect(drawnParts(call(), undefined).output).toEqual({
-      as: "code",
-      language: "plaintext",
+      as: "markdown",
       text: "# Title\n\n- item",
+      options: {},
     });
+  });
+
+  test("raw output is no text content: JSON when it parses, plain otherwise", () => {
     const json = call({ content: [], rawOutput: { ok: true } });
     expect(drawnParts(json, undefined).output).toEqual({
       as: "code",
       language: "json",
       text: '{\n  "ok": true\n}',
+    });
+    const plain = call({ content: [], rawOutput: "# not a heading" });
+    expect(drawnParts(plain, undefined).output).toEqual({
+      as: "code",
+      language: "plaintext",
+      text: "# not a heading",
+    });
+  });
+
+  test("an embedded resource that is not Markdown stays plain", () => {
+    const resource = call({
+      content: [
+        {
+          type: "content",
+          content: {
+            type: "resource",
+            resource: { uri: "file:///out.txt", mimeType: "text/plain", text: "# literal" },
+          },
+        },
+      ] as ToolEntry["content"],
+    });
+    expect(drawnParts(resource, undefined).output).toMatchObject({
+      as: "code",
+      language: "plaintext",
     });
   });
 });

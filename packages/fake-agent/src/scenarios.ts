@@ -653,6 +653,29 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "tool-output",
+    title: "Tool output: Markdown and code",
+    description:
+      "A subagent's review comes back as Markdown and is drawn as Markdown; a command's output comes back fenced and stays code.",
+    steps: turn("Review the parser and run its tests.", [
+      {
+        type: "tool",
+        title: "Review src/parser.ts",
+        kind: "other",
+        input: { description: "Review src/parser.ts", subagent_type: "code-reviewer" },
+        output:
+          "Three things to fix:\n\n1. `tokenize` drops a trailing `\\n` before EOF.\n2. `parseExpression` recurses without a depth limit.\n3. Errors lose their **position**; keep `span` on each node.",
+        ms: 600,
+      },
+      run(
+        "npm test -- parser",
+        "Run the parser tests",
+        "```\n> app@1.0.0 test\n> vitest run parser\n\n ✓ parser.test.ts (12 tests) 31ms\n\n Test Files  1 passed (1)\n```",
+      ),
+      { type: "say", text: "The tests pass; the review found three things to fix." },
+    ]),
+  },
+  {
     id: "tool-kinds",
     title: "Tools by kind",
     description:
