@@ -39,7 +39,6 @@ import {
   firstLine,
   inputStateOf,
   isLong,
-  isQuiet,
   isWorking,
   lastTurn,
   layOut,
@@ -156,7 +155,6 @@ export class AdroitChat extends LitElement {
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
   #follower: Follower | null = null;
-  #folds = new Set<string>();
   #tools = new Set<string>();
   #whole = new Set<string>();
   /** Thinking the user folded or opened, against `foldThinking`. */
@@ -460,7 +458,7 @@ export class AdroitChat extends LitElement {
 
   #transcript(state: ChatState): unknown {
     this.#replyTokens = replyTokens(state.entries);
-    const rows = layOut(state.entries, this.#openedFolds(state.entries));
+    const rows = layOut(state.entries);
     const last = lastMessage(state.entries);
     // A turn is drawn by how it went wrong, if it did, after its last line.
     const items: Array<{ key: string; draw: () => unknown }> = [];
@@ -500,32 +498,9 @@ export class AdroitChat extends LitElement {
     }`;
   }
 
-  #openedFolds(entries: Entry[]): Set<number> {
-    const opened = new Set<number>();
-    entries.forEach((e, i) => {
-      if (this.openTools !== this.#folds.has(e.id)) opened.add(i);
-    });
-    return opened;
-  }
-
   #row(row: Row, state: ChatState, last: Entry | undefined): unknown {
     const entries = state.entries;
     switch (row.type) {
-      case "fold": {
-        const head = entries[row.head] as Entry;
-        const count = row.indices.filter((i) => !isQuiet(entries[i] as ToolEntry)).length;
-        return html`<button
-          class="part fold ${row.open ? "open" : ""}"
-          tabindex="-1"
-          title=${row.open ? "Fold these calls" : "Show each of these calls"}
-          @click=${() => this.#toggle(this.#folds, head.id)}
-        >
-          <span class="chevron">${icon("chevronRight", 12)}</span>
-          <span class="what">${row.kinds.join(", ")}</span>
-          <span class="count">×${count}</span>
-          <span class="last">${inline(row.last)}</span>
-        </button>`;
-      }
       case "quiet": {
         const tool = entries[row.index] as ToolEntry;
         return html`<div class="part quiet">${icon(kindIcon(tool.toolKind), 11)} ${tool.title || tool.toolKind}</div>`;
@@ -1472,7 +1447,7 @@ function replyTokens(entries: Entry[]): Map<string, number> {
 }
 
 function keyOf(row: Row, entries: Entry[]): string {
-  const entry = entries[row.type === "fold" ? row.head : row.index] as Entry;
+  const entry = entries[row.index] as Entry;
   return `${row.type}:${entry.kind}:${entry.id}`;
 }
 

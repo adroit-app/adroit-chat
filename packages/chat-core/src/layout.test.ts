@@ -24,61 +24,38 @@ const say = (id: string): Entry => ({
   content: [{ type: "text", text: id }],
 });
 
-describe("folds", () => {
-  test("finished tool calls in a row fold into one line telling the last", () => {
-    const entries = [say("m"), tool("a", "read"), tool("b", "search"), tool("c", "read")];
+describe("tool calls", () => {
+  test("every call is a row of its own, however many come in a row", () => {
+    const entries = [tool("a", "read"), tool("b", "read"), tool("c", "search"), tool("d", "read")];
 
-    expect(layOut(entries, new Set())).toEqual([
-      { type: "entry", index: 0 },
-      {
-        type: "fold",
-        head: 1,
-        indices: [1, 2, 3],
-        kinds: ["read", "search"],
-        last: "read c",
-        open: false,
-      },
-    ]);
-  });
-
-  test("an opened fold shows its line and every call", () => {
-    const entries = [tool("a", "read"), tool("b", "read"), tool("c", "read")];
-
-    expect(layOut(entries, new Set([0]))).toEqual([
-      { type: "fold", head: 0, indices: [0, 1, 2], kinds: ["read"], last: "read c", open: true },
+    expect(layOut(entries)).toEqual([
       { type: "entry", index: 0 },
       { type: "entry", index: 1 },
       { type: "entry", index: 2 },
+      { type: "entry", index: 3 },
     ]);
   });
 
-  test("a couple of calls stay as they are", () => {
-    const entries = [tool("a", "read"), tool("b", "read")];
-
-    expect(layOut(entries, new Set())).toEqual([
-      { type: "entry", index: 0 },
-      { type: "entry", index: 1 },
-    ]);
+  test("appending calls never lays out the rows before them again", () => {
+    const calls: Entry[] = [];
+    const drawn: string[] = [];
+    for (const [n, kind] of (
+      ["read", "read", "think", "read", "execute", "read"] as const
+    ).entries()) {
+      const before = layOut(calls).map((r) => JSON.stringify(r));
+      calls.push(tool(String(n), kind, n % 2 ? "completed" : "in_progress"));
+      const after = layOut(calls).map((r) => JSON.stringify(r));
+      expect(after.slice(0, before.length)).toEqual(before);
+      drawn.splice(0, drawn.length, ...after);
+    }
+    expect(drawn).toHaveLength(6);
   });
 
-  test("a running or failed call is never folded away", () => {
-    const entries = [
-      tool("a", "read"),
-      tool("b", "read"),
-      tool("c", "execute", "failed"),
-      tool("d", "read"),
-      tool("e", "read"),
-      tool("f", "read", "in_progress"),
-    ];
+  test("a call finishing does not change its row", () => {
+    const running = [tool("a", "read", "in_progress"), tool("b", "read"), tool("c", "read")];
+    const done = running.map((t) => ({ ...t, status: "completed" as const }));
 
-    expect(layOut(entries, new Set()).map((r) => r.type)).toEqual([
-      "entry",
-      "entry",
-      "entry",
-      "entry",
-      "entry",
-      "entry",
-    ]);
+    expect(layOut(done)).toEqual(layOut(running));
   });
 });
 
@@ -86,24 +63,9 @@ describe("quiet calls", () => {
   test("the agent's own machinery reads as one quiet line", () => {
     const entries = [tool("a", "think"), tool("b", "switch_mode")];
 
-    expect(layOut(entries, new Set())).toEqual([
+    expect(layOut(entries)).toEqual([
       { type: "quiet", index: 0 },
       { type: "quiet", index: 1 },
-    ]);
-  });
-
-  test("a quiet call does not break a fold", () => {
-    const entries = [tool("a", "read"), tool("b", "think"), tool("c", "read"), tool("d", "read")];
-
-    expect(layOut(entries, new Set())).toEqual([
-      {
-        type: "fold",
-        head: 0,
-        indices: [0, 1, 2, 3],
-        kinds: ["read"],
-        last: "read d",
-        open: false,
-      },
     ]);
   });
 });
@@ -116,7 +78,7 @@ describe("subagents", () => {
     };
     const entries: Entry[] = [starter, say("m"), { kind: "subagent", id: "child" }];
 
-    expect(layOut(entries, new Set())).toEqual([
+    expect(layOut(entries)).toEqual([
       { type: "subagent", index: 0, sessionId: "child" },
       { type: "entry", index: 1 },
     ]);
@@ -125,8 +87,6 @@ describe("subagents", () => {
   test("a subagent no call started is drawn where it was announced", () => {
     const entries: Entry[] = [{ kind: "subagent", id: "child" }];
 
-    expect(layOut(entries, new Set())).toEqual([
-      { type: "subagent", index: 0, sessionId: "child" },
-    ]);
+    expect(layOut(entries)).toEqual([{ type: "subagent", index: 0, sessionId: "child" }]);
   });
 });

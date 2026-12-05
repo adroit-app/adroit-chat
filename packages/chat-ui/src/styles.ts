@@ -602,8 +602,7 @@ export const chatStyles = css`
     color: var(--text-2);
   }
   .tool .title code,
-  .ask .title code,
-  .fold code {
+  .ask .title code {
     font-family: var(--mono);
     font-size: 11.5px;
     color: var(--coord);
@@ -719,49 +718,6 @@ export const chatStyles = css`
     font-size: 11px;
     color: var(--text-4);
     user-select: none;
-  }
-  .fold {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    padding: 1px 6px;
-    margin: 0 -4px;
-    border: 0;
-    background: transparent;
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--text-4);
-    text-align: left;
-    cursor: pointer;
-    user-select: none;
-  }
-  .fold:hover {
-    color: var(--text-3);
-    background: var(--raised);
-  }
-  .fold .chevron {
-    transition: transform 0.12s;
-  }
-  .fold.open .chevron {
-    transform: rotate(90deg);
-  }
-  .fold .what {
-    color: var(--text-3);
-  }
-  .fold .count {
-    flex: none;
-    color: var(--text-3);
-  }
-  .fold .last {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .fold .last::before {
-    content: "— ";
   }
 
   /* Where a turn begins, and how it went. */

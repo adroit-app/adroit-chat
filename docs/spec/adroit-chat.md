@@ -14,7 +14,7 @@ the element, gives it a connection, and may set how it renders.
 | `cwd` | `cwd` | The directory relative paths in the agent's Markdown start from |
 | `files` | — | The host's files, for a policy that reads local images |
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
-| `openTools` | `open-tools` | Tool calls start opened, folds included |
+| `openTools` | `open-tools` | Tool calls start opened |
 | `keymap` | — | The composer's keys for sending, a new line, sending now and stopping, over the defaults |
 | `foldThinking` | `fold-thinking` | Thinking starts folded to its header |
 
@@ -212,5 +212,6 @@ call is drawn by its kind and what its input carries:
   folds to its header and opens again on a click or a key.
   Thinking the agent only counted is no block of its own: the turn's count
   shows, small, under its last reply.
+- Every tool call is a row of its own; a row, once drawn, keeps its place.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

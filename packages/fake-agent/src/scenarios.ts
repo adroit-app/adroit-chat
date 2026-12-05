@@ -172,7 +172,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "many-tools",
     title: "Many tools in a row",
-    description: "Finished reads and searches fold into one line telling the last.",
+    description: "Many reads and searches, each a row of its own that keeps its place.",
     steps: turn("Find where the session cookie is set.", [
       { type: "say", text: "I'll look through the auth code." },
       search("setCookie", "src/auth/session.ts:42\nsrc/server/login.ts:17"),
