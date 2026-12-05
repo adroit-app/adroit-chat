@@ -73,7 +73,7 @@ import { html, LitElement, nothing, type PropertyValues, type TemplateResult } f
 import { repeat } from "lit/directives/repeat.js";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { Follower } from "./follow.ts";
-import { type Delivery, deliveryOf, placeholderOf } from "./composer.ts";
+import { type Delivery, deliveryOf, emptyCompletionText, placeholderOf } from "./composer.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
@@ -185,6 +185,8 @@ export class AdroitChat extends LitElement {
     items: CompletionItem[];
     selected: number;
     loading: boolean;
+    /** The list is the agent's `/` commands, the Chat's own provider. */
+    commands: boolean;
   } | null;
   /**
    * The host's completions, after the Chat's own for the agent's `/`
@@ -1808,7 +1810,11 @@ export class AdroitChat extends LitElement {
     return html`<div class="commands" role="listbox">
       ${
         completion.items.length === 0
-          ? html`<div class="completion-empty">${completion.loading ? "Looking…" : "No matches"}</div>`
+          ? html`<div class="completion-empty">${emptyCompletionText({
+              loading: completion.loading,
+              commands: completion.commands,
+              reported: this._state?.commandsReported === true,
+            })}</div>`
           : completion.items.map(
               (item, n) => html`<button
                 type="button"
@@ -1851,6 +1857,7 @@ export class AdroitChat extends LitElement {
       ),
       selected: 0,
       loading: true,
+      commands: found.provider === this.#commandProvider,
     };
     this.#completer.update(found.provider, found.query);
   }

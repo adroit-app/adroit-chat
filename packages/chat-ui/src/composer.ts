@@ -15,3 +15,17 @@ export function deliveryOf(
 ): Delivery {
   return chosen === "steer" && input.working && input.canSteer ? "steer" : "after";
 }
+
+/**
+ * What an empty completion list says: still looking; for the agent's `/`
+ * commands, whether it sent none at all or none match; otherwise no matches.
+ */
+export function emptyCompletionText(state: {
+  loading: boolean;
+  commands: boolean;
+  reported: boolean;
+}): string {
+  if (state.loading) return "Looking…";
+  if (!state.commands) return "No matches";
+  return state.reported ? "No matching commands" : "No commands from the agent yet";
+}

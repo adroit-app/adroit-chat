@@ -205,6 +205,8 @@ export interface ChatState extends Transcript {
   background: BackgroundWork[] | null;
   context: ContextUsage | null;
   commands: AvailableCommand[];
+  /** The agent has sent a list of its commands, if an empty one. */
+  commandsReported: boolean;
   title: string | null;
   /**
    * Prompts sent and not yet inserted: the agent holds them while it works,
@@ -235,6 +237,7 @@ export function initialState(sessionId: string): ChatState {
     background: null,
     context: null,
     commands: [],
+    commandsReported: false,
     title: null,
     pending: [],
     cancelling: false,

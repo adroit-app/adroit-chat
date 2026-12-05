@@ -351,6 +351,15 @@ describe("session facts", () => {
     expect(state.plans.p1).toMatchObject({ entries: [{ content: "b" }] });
   });
 
+  test("commands are not reported until the agent sends a list, an empty one included", () => {
+    expect(play().commandsReported).toBe(false);
+    const state = play(
+      update({ sessionUpdate: "available_commands_update", availableCommands: [] }),
+    );
+    expect(state.commandsReported).toBe(true);
+    expect(state.commands).toEqual([]);
+  });
+
   test("commands, title and context usage follow their updates", () => {
     const state = play(
       update({
@@ -368,6 +377,7 @@ describe("session facts", () => {
     );
 
     expect(state.commands).toEqual([{ type: "command", name: "init", description: "Set up" }]);
+    expect(state.commandsReported).toBe(true);
     expect(state.title).toBe("Fix login");
     // An update without a cost leaves the last one reported.
     expect(state.context).toEqual({

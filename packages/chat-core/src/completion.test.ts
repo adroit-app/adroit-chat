@@ -93,6 +93,24 @@ describe("commandProvider", () => {
     ]);
   });
 
+  test("reads ACP v2's command shape: its type and its text input's hint", async () => {
+    const v2 = [
+      {
+        type: "command",
+        name: "review",
+        description: "Review a PR",
+        input: { type: "text", hint: "<pr>" },
+      },
+      { type: "_skill", name: "pdf", description: "Read PDFs" },
+    ];
+    const provider = commandProvider(() => v2 as never);
+    const items = await collect(provider.complete("", { signal: new AbortController().signal }));
+    expect(items.map((i) => [i.label, i.insertText])).toEqual([
+      ["/review", "/review <pr>"],
+      ["/pdf", "/pdf"],
+    ]);
+  });
+
   test("a skill is listed as acp-adapter sends it: a command with its description and hint", async () => {
     const provider = commandProvider(() => commands as never);
     const items = await collect(provider.complete("p", { signal: new AbortController().signal }));

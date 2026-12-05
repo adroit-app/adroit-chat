@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { deliveryOf, placeholderOf } from "./composer.ts";
+import { deliveryOf, emptyCompletionText, placeholderOf } from "./composer.ts";
 
 describe("the composer's placeholder", () => {
   test("names the completions there are", () => {
@@ -21,5 +21,31 @@ describe("the delivery the send key sends with", () => {
   test("is after this turn when there is no turn to steer", () => {
     expect(deliveryOf("steer", { working: false, canSteer: false })).toBe("after");
     expect(deliveryOf("steer", { working: true, canSteer: false })).toBe("after");
+  });
+});
+
+describe("what an empty completion list says", () => {
+  test("that it is still looking, while it is", () => {
+    expect(emptyCompletionText({ loading: true, commands: true, reported: false })).toBe(
+      "Looking…",
+    );
+  });
+
+  test("that the agent has sent no commands, when it has sent no list at all", () => {
+    expect(emptyCompletionText({ loading: false, commands: true, reported: false })).toBe(
+      "No commands from the agent yet",
+    );
+  });
+
+  test("that none match, when the agent's list has none that start so", () => {
+    expect(emptyCompletionText({ loading: false, commands: true, reported: true })).toBe(
+      "No matching commands",
+    );
+  });
+
+  test("that nothing matches, for a host's own completion", () => {
+    expect(emptyCompletionText({ loading: false, commands: false, reported: true })).toBe(
+      "No matches",
+    );
   });
 });

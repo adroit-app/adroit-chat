@@ -603,3 +603,70 @@ async fn the_session_says_whether_its_prompts_may_carry_images() {
         .unwrap();
     assert!(!v1.images);
 }
+
+/// The scripted agent, telling its commands as soon as the session opens,
+/// before any prompt, as Claude Code through acp-adapter does.
+struct Commanding;
+
+impl Backend for Commanding {
+    fn info(&self) -> AgentInfo {
+        Scripted.info()
+    }
+
+    fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
+        let session = open.session_id.clone();
+        let opening = Scripted.open(open);
+        Box::pin(async move {
+            let mut opened = opening.await?;
+            let (events, received) = mpsc::unbounded_channel();
+            let mut inner = std::mem::replace(&mut opened.link.events, received);
+            let commands: acp_adapter::acp::v1::schema::AvailableCommandsUpdate =
+                serde_json::from_value(json!({
+                    "availableCommands": [
+                        { "name": "review", "description": "Review a pull request", "input": { "hint": "<pr>" } },
+                        { "name": "compact", "description": "Compact the conversation" }
+                    ]
+                }))
+                .unwrap();
+            let _ = events.send(AgentEvent::Update {
+                session,
+                update: SessionUpdate::AvailableCommandsUpdate(commands),
+            });
+            tokio::spawn(async move {
+                while let Some(event) = inner.recv().await {
+                    if events.send(event).is_err() {
+                        break;
+                    }
+                }
+            });
+            Ok(opened)
+        })
+    }
+}
+
+#[tokio::test]
+async fn commands_told_as_the_session_opens_reach_a_page_that_attaches_later() {
+    let chat = Chat::start_v2(|| Adapter::new(Commanding), std::env::temp_dir()).unwrap();
+    tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    // No prompt yet; the page attaches after the session opened.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let seen = attach(&chat);
+    let commands = || {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .map(|m| &m["notification"]["update"])
+            .find(|u| u["sessionUpdate"] == "available_commands_update")
+            .cloned()
+    };
+    until(|| commands().is_some()).await;
+    let update = commands().unwrap();
+    let listed = &update["availableCommands"];
+    assert_eq!(listed[0]["name"], "review");
+    assert_eq!(listed[0]["type"], "command");
+    assert_eq!(listed[0]["input"]["hint"], "<pr>");
+    assert_eq!(listed[1]["name"], "compact");
+}

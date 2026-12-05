@@ -237,6 +237,7 @@ function applyUpdate(
       return {
         ...state,
         commands: (update as UpdateOf<"available_commands_update">).availableCommands,
+        commandsReported: true,
       };
     case "session_info_update": {
       const { title } = update as UpdateOf<"session_info_update">;
