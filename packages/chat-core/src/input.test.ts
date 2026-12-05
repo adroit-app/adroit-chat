@@ -14,6 +14,7 @@ describe("inputStateOf", () => {
       working: false,
       canSteer: false,
       commands: [],
+      openAsks: 0,
     });
   });
 
@@ -23,6 +24,11 @@ describe("inputStateOf", () => {
       working: false,
       canSteer: false,
     });
+  });
+
+  test("the open asks are counted", () => {
+    const asking = { ...idle, entries: [{ kind: "ask", id: "a", ask: {}, answer: null }] } as never;
+    expect(inputStateOf(asking, {}).openAsks).toBe(1);
   });
 
   test("a running session can be steered when the agent side offers it", () => {

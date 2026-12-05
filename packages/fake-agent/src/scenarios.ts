@@ -351,6 +351,63 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "parallel-asks",
+    title: "Parallel asks",
+    description:
+      "Two subagents each wait on a permission at once: one ask is shown at a time, with a way to move between them.",
+    steps: [
+      { type: "user", text: "Publish both packages." },
+      { type: "start" },
+      { type: "say", text: "Publishing the two packages side by side." },
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "pub-core",
+        title: "`npm publish` in packages/core",
+        kind: "execute",
+        status: "pending",
+        rawInput: { command: "npm publish", description: "Publish core" },
+      }),
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "pub-ui",
+        title: "`npm publish` in packages/ui",
+        kind: "execute",
+        status: "pending",
+        rawInput: { command: "npm publish --tag next", description: "Publish ui" },
+      }),
+      state("requires_action"),
+      {
+        type: "permission",
+        concurrent: true,
+        request: {
+          title: "Publish core?",
+          subject: {
+            type: "tool_call",
+            toolCall: { toolCallId: "pub-core", title: "`npm publish` in packages/core" },
+          },
+          options: [
+            { optionId: "once", name: "Allow once", kind: "allow_once" },
+            { optionId: "reject", name: "Reject", kind: "reject_once" },
+          ],
+        },
+      },
+      {
+        type: "permission",
+        request: {
+          title: "Publish ui?",
+          subject: {
+            type: "tool_call",
+            toolCall: { toolCallId: "pub-ui", title: "`npm publish` in packages/ui" },
+          },
+          options: [
+            { optionId: "once", name: "Allow once", kind: "allow_once" },
+            { optionId: "reject", name: "Reject", kind: "reject_once" },
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: "elicitation",
     title: "Form ask",
     description: "The agent asks for details it needs, as a form.",

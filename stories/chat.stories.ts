@@ -49,6 +49,7 @@ export const Plan = story("plan");
 export const Subagent = story("subagent");
 export const Permission = story("permission");
 export const Elicitation = story("elicitation");
+export const ParallelAsks = story("parallel-asks");
 export const Queued = story("queued");
 export const Steer = story("steer");
 export const Interrupted = story("interrupted");

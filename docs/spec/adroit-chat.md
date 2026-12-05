@@ -73,6 +73,26 @@ them, Escape and the numbers of a permission ask included.
 the transcript.
 A slotted input can read `effectiveKeymap` to take the same keys.
 
+## Asks
+
+A permission request or a form the agent waits on takes the composer's
+place, the host's own input included, until it is answered: the question,
+what it is about, and its options numbered, answered by their buttons or
+their numbers, Enter taking the first. A permission that can be rejected
+takes a reason too, which goes with the answer in `_meta.reason` and to the
+agent as the next prompt. A form scrolls when it is taller than the space
+it has. Several open asks are shown one at a time, with a way between them.
+
+The composer's draft is kept while an ask is shown, and "Write a message
+instead" shows the composer without answering. The transcript keeps a
+trace: the tool call an open ask is about is marked as waiting, and an
+answered ask leaves one line saying how it was answered.
+
+`openAsks` counts the asks waiting, `asking` says one is shown in the
+composer's place, and both come with `input-state-change`.
+`composeInstead()` shows the composer without answering, and
+`composeInstead(false)` the ask again.
+
 ## Rendering policy
 
 | Option | Values | Default |
@@ -124,7 +144,6 @@ call is drawn by its kind and what its input carries:
 - A prompt is sent when it is written, even while the agent works. Prompts
   the agent holds are listed until it takes them in; when the agent side
   can, each can be withdrawn or sent at once, stopping the work running.
-- The stop key, Escape by default, stops the work running. A permission ask
-  is answered by its buttons or by the number on them.
+- The stop key, Escape by default, stops the work running.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

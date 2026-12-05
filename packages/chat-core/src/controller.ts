@@ -105,11 +105,23 @@ export class ChatController {
     void this.#connection.cancel();
   }
 
-  /** Answers a permission ask with an option, or cancels it with `null`. */
-  answerPermission(id: string, optionId: string | null): void {
+  /**
+   * Answers a permission ask with an option, or cancels it with `null`. A
+   * reason, such as what to do instead of what was rejected, goes with the
+   * answer in `_meta.reason`, and to the agent as a prompt, since ACP has no
+   * field of its own for it.
+   */
+  answerPermission(id: string, optionId: string | null, reason?: string): void {
+    const said = reason?.trim() ? reason.trim() : null;
     const outcome: RequestPermissionOutcome =
-      optionId === null ? { outcome: "cancelled" } : { outcome: "selected", optionId };
+      optionId === null
+        ? { outcome: "cancelled" }
+        : said
+          ? { outcome: "selected", optionId, _meta: { reason: said } }
+          : { outcome: "selected", optionId };
+    if (!this.#asks.has(id)) return;
     this.#answer(id, outcome, { type: "permission-answered", id, outcome });
+    if (optionId !== null && said) this.send(said);
   }
 
   answerElicitation(id: string, response: CreateElicitationResponse): void {

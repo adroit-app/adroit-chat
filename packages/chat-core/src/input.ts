@@ -1,4 +1,5 @@
 import type { AvailableCommand, ContentBlock } from "./acp.ts";
+import { openAsks } from "./asks.ts";
 import type { Abilities } from "./connection.ts";
 import { isWorking } from "./reduce.ts";
 import type { ChatState } from "./state.ts";
@@ -13,6 +14,8 @@ export interface InputState {
   canSteer: boolean;
   /** The slash commands the agent last reported. */
   commands: AvailableCommand[];
+  /** How many asks the agent waits on the user's answer to. */
+  openAsks: number;
 }
 
 /** An image sent with a prompt, as ACP's image content carries it. */
@@ -41,6 +44,7 @@ export function inputStateOf(state: ChatState | null, abilities: Abilities): Inp
     working,
     canSteer: working && abilities.steer === true,
     commands: state?.commands ?? [],
+    openAsks: state ? openAsks(state).length : 0,
   };
 }
 
@@ -49,7 +53,8 @@ export function sameInputState(a: InputState, b: InputState): boolean {
     a.connected === b.connected &&
     a.working === b.working &&
     a.canSteer === b.canSteer &&
-    a.commands === b.commands
+    a.commands === b.commands &&
+    a.openAsks === b.openAsks
   );
 }
 

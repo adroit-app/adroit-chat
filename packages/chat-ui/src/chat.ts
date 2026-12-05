@@ -14,6 +14,7 @@ import {
   type NoticeEntry,
   type PermissionOption,
   type PlanUpdateContent,
+  type RequestPermissionRequest,
   type Row,
   type SessionMessageEntry,
   type Submission,
@@ -21,6 +22,9 @@ import {
   type ToolEntry,
   type Transcript,
   type TurnEntry,
+  askRecord,
+  askSubject,
+  askTool,
   attachmentsOf,
   contextShare,
   firstLine,
@@ -31,6 +35,7 @@ import {
   lastTurn,
   layOut,
   money,
+  openAsks,
   promptOf,
   sameInputState,
   textOf,
@@ -38,6 +43,7 @@ import {
   toolLine,
   toolNote,
   toolTerminals,
+  waitingTools,
   tokens,
 } from "@adroit-app/chat-core";
 import type { Files } from "@arto-app/markdown/wasm";
@@ -77,6 +83,8 @@ export class AdroitChat extends LitElement {
     keymap: { attribute: false },
     _state: { state: true },
     _draft: { state: true },
+    _askIndex: { state: true },
+    _composeInstead: { state: true },
   };
 
   static override styles = [themeTokens, chatStyles, documentTokens];
@@ -101,6 +109,10 @@ export class AdroitChat extends LitElement {
   declare keymap: Partial<Keymap> | null;
   declare _state: ChatState | null;
   declare _draft: string;
+  /** Which of the open asks is shown, when there are several. */
+  declare _askIndex: number;
+  /** The composer is shown though the agent waits on an answer. */
+  declare _composeInstead: boolean;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -111,6 +123,8 @@ export class AdroitChat extends LitElement {
   #cards = new Set<string>();
   #command = 0;
   #inputState: InputState = inputStateOf(null, {});
+  #asking = false;
+  #askFocused = false;
   #dark = matchMedia("(prefers-color-scheme: dark)");
 
   constructor() {
@@ -125,6 +139,8 @@ export class AdroitChat extends LitElement {
     this.keymap = null;
     this._state = null;
     this._draft = "";
+    this._askIndex = 0;
+    this._composeInstead = false;
   }
 
   /** The controller of the session shown; none before a connection is set. */
@@ -162,13 +178,36 @@ export class AdroitChat extends LitElement {
     return this.#inputState.canSteer;
   }
 
+  /** How many asks the agent waits on the user's answer to. */
+  get openAsks(): number {
+    return this.#inputState.openAsks;
+  }
+
+  /** An ask is shown in the composer's place, waiting for the user's answer. */
+  get asking(): boolean {
+    return this.#asking;
+  }
+
+  /** Shows the composer though the agent waits on an answer, or the ask again. */
+  composeInstead(compose = true): void {
+    this._composeInstead = compose;
+  }
+
   /** The slash commands the agent offers. */
   get commands(): AvailableCommand[] {
     return this.#inputState.commands;
   }
 
-  /** Moves focus to the input: the element in the `composer` slot, or the Chat's own. */
+  /**
+   * Moves focus to the input: the ask shown in the composer's place, or else
+   * the element in the `composer` slot, or the Chat's own composer.
+   */
   focusInput(): void {
+    const asking = this.renderRoot.querySelector<HTMLElement>(".asking");
+    if (asking) {
+      asking.focus();
+      return;
+    }
     const slotted = this.querySelector<HTMLElement>(':scope > [slot="composer"]');
     (slotted ?? this.renderRoot.querySelector<HTMLElement>("textarea"))?.focus();
   }
@@ -204,6 +243,7 @@ export class AdroitChat extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("_composeInstead")) this.#inputChanged();
     if (changed.has("connection")) {
       this.#unsubscribe?.();
       this.#controller?.dispose();
@@ -218,7 +258,12 @@ export class AdroitChat extends LitElement {
     }
   }
 
-  protected override updated(): void {
+  protected override updated(changed: PropertyValues<this>): void {
+    const area = this.renderRoot.querySelector<HTMLElement>(".asking");
+    // An ask that takes the composer's place takes its focus too.
+    if (area && !this.#askFocused && this.#hasFocus()) area.focus();
+    this.#askFocused = area !== null;
+    void changed;
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
     const inner = this.renderRoot.querySelector<HTMLElement>(".parts-inner");
     if (scroller && inner && !this.#follower) {
@@ -231,11 +276,13 @@ export class AdroitChat extends LitElement {
   /** Tells the host, by `input-state-change`, when what an input needs has changed. */
   #inputChanged(): void {
     const next = inputStateOf(this._state, this.#controller?.abilities ?? {});
-    if (sameInputState(next, this.#inputState)) return;
+    const asking = next.openAsks > 0 && !this._composeInstead;
+    if (sameInputState(next, this.#inputState) && asking === this.#asking) return;
     this.#inputState = next;
+    this.#asking = asking;
     this.dispatchEvent(
-      new CustomEvent<InputState>("input-state-change", {
-        detail: next,
+      new CustomEvent<InputState & { asking: boolean }>("input-state-change", {
+        detail: { ...next, asking },
         bubbles: true,
         composed: true,
       }),
@@ -272,7 +319,8 @@ export class AdroitChat extends LitElement {
         </button>
       </div>
       ${state ? this.#foot(state) : nothing}
-      <slot name="composer">${this.#composer(state)}</slot>
+      ${state ? this.#asks(state) : nothing}
+      <slot name="composer" ?hidden=${this.#asking}>${this.#composer(state)}</slot>
     </div>`;
   }
 
@@ -497,6 +545,7 @@ export class AdroitChat extends LitElement {
     const open = this.openTools !== this.#tools.has(tool.id);
     const note = toolNote(tool);
     const told = note ? null : toolLine(tool);
+    const waiting = this._state ? waitingTools(this._state).has(tool.id) : false;
     return html`<details class="part tool ${state}" ?open=${open}>
       <summary
         title=${tool.name ?? tool.title}
@@ -509,6 +558,7 @@ export class AdroitChat extends LitElement {
         <span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span>
         <span class="title">${inline(tool.title || tool.name || tool.toolKind)}</span>
         ${note ? html`<span class="note">${note}</span>` : html`<span class="told">${told}</span>`}
+        ${waiting ? html`<span class="waiting">${icon("alertTriangle", 11)} waiting for you</span>` : nothing}
         <span class="chevron">${icon("chevronRight", 12)}</span>
       </summary>
       ${open ? this.#toolBox(tool, transcript) : nothing}
@@ -568,54 +618,137 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #ask(entry: AskEntry, state: ChatState): TemplateResult {
-    const open = entry.answer === null;
-    if (entry.ask.type === "permission") {
-      const request = entry.ask.request;
-      const subject = request.subject as
-        | { type: "command"; command: string; cwd?: string }
-        | { type: "tool_call"; toolCall: { toolCallId: string } }
-        | null
-        | undefined;
-      const tool =
-        subject?.type === "tool_call"
-          ? state.entries.find(
-              (e): e is ToolEntry => e.kind === "tool" && e.id === subject.toolCall.toolCallId,
-            )
-          : undefined;
-      const line =
-        subject?.type === "command" ? subject.command : tool ? toolLine(tool) || tool.title : "";
-      return html`<div class="part ask ${open ? "open" : ""}">
-        <div class="ask-head">
-          ${icon("alertTriangle", 13)}<span class="what">Allow?</span
-          ><span class="title">${inline(request.title)}</span>
-        </div>
-        ${request.description ? html`<div class="description">${request.description}</div>` : nothing}
-        ${
-          line
-            ? html`<pre class="ask-line">${line}${
-                subject?.type === "command" && subject.cwd
-                  ? html`<span class="cwd">  in ${subject.cwd}</span>`
-                  : nothing
-              }</pre>`
-            : nothing
-        }
-        ${
-          open
-            ? html`<div class="ask-answers">
-                ${request.options.map(
-                  (option, n) => html`<button
-                    class="ask-answer ${option.kind.startsWith("reject") ? "reject" : ""}"
-                    @click=${() => this.#controller?.answerPermission(entry.id, option.optionId)}
-                  >
-                    <kbd>${n + 1}</kbd>${option.name}
-                  </button>`,
-                )}
-              </div>`
-            : html`<div class="ask-answered">${answeredPermission(entry, request.options)}</div>`
-        }
+  /** An ask's trace in the transcript: where it waits, then how it was answered. */
+  #ask(entry: AskEntry, state: ChatState): unknown {
+    if (entry.answer !== null) {
+      return html`<div class="part ask-record">
+        ${icon(entry.ask.type === "permission" ? "check" : "listCheck", 11)}
+        <span>${askRecord(entry, state)}</span>
       </div>`;
     }
+    // A permission about a tool call marks that call's row instead.
+    if (askTool(entry) !== null) return nothing;
+    const title =
+      entry.ask.type === "permission"
+        ? entry.ask.request.title
+        : (entry.ask.request as { message: string }).message;
+    return html`<div class="part ask-record waiting">
+      ${icon("alertTriangle", 11)}<span>Waiting for you · ${inline(firstLine(title))}</span>
+    </div>`;
+  }
+
+  /** The open asks, one at a time, in the composer's place; or a note that one waits. */
+  #asks(state: ChatState): unknown {
+    const asks = openAsks(state);
+    if (asks.length === 0) return nothing;
+    const index = Math.min(this._askIndex, asks.length - 1);
+    const entry = asks[index] as AskEntry;
+    if (this._composeInstead) {
+      return html`<div class="ask-waiting">
+        ${icon("alertTriangle", 12)}
+        <span>The agent waits for your answer${asks.length > 1 ? ` to ${asks.length} questions` : ""}</span>
+        <button class="link" @click=${() => this.composeInstead(false)}>Answer</button>
+      </div>`;
+    }
+    const pager =
+      asks.length > 1
+        ? html`<span class="pager">
+            <button
+              title="The previous question"
+              ?disabled=${index === 0}
+              @click=${() => {
+                this._askIndex = index - 1;
+              }}
+            >${icon("chevronLeft", 12)}</button>
+            <span>${index + 1} of ${asks.length}</span>
+            <button
+              title="The next question"
+              ?disabled=${index === asks.length - 1}
+              @click=${() => {
+                this._askIndex = index + 1;
+              }}
+            >${icon("chevronRight", 12)}</button>
+          </span>`
+        : nothing;
+    const body =
+      entry.ask.type === "permission"
+        ? this.#permissionAsk(entry, state, pager)
+        : this.#elicitationAsk(entry, pager);
+    return html`<section class="part ask open asking" tabindex="-1" aria-label="The agent asks">
+      ${body}
+      <div class="ask-foot">
+        <span class="hint">${this.#askHint(entry)}</span>
+        <button class="link" @click=${() => this.composeInstead(true)}>
+          Write a message instead
+        </button>
+      </div>
+    </section>`;
+  }
+
+  #askHint(entry: AskEntry): unknown {
+    const stop = html`<kbd>${this.#chord("stop")}</kbd> stops`;
+    if (entry.ask.type !== "permission") return stop;
+    const options = entry.ask.request.options;
+    const first = options[0];
+    return html`<kbd>1</kbd>${options.length > 1 ? html`–<kbd>${options.length}</kbd>` : nothing}
+      answer${first ? html` · <kbd>Enter</kbd> ${first.name}` : nothing} · ${stop}`;
+  }
+
+  #permissionAsk(entry: AskEntry, state: ChatState, pager: unknown): TemplateResult {
+    const request = (entry.ask as { request: RequestPermissionRequest }).request;
+    const subject = request.subject as { type: string; cwd?: string } | null | undefined;
+    const line = askSubject(entry, state);
+    const rejects = request.options.some((o) => o.kind.startsWith("reject"));
+    const reason = () =>
+      this.renderRoot.querySelector<HTMLInputElement>(".ask-reason")?.value ?? "";
+    const choose = (option: PermissionOption) =>
+      this.#controller?.answerPermission(
+        entry.id,
+        option.optionId,
+        option.kind.startsWith("reject") ? reason() : undefined,
+      );
+    return html`<div class="ask-head">
+        ${icon("alertTriangle", 13)}<span class="what">Allow?</span
+        ><span class="title">${inline(request.title)}</span>${pager}
+      </div>
+      ${request.description ? html`<div class="description">${request.description}</div>` : nothing}
+      ${
+        line
+          ? html`<pre class="ask-line">${line}${
+              subject?.type === "command" && subject.cwd
+                ? html`<span class="cwd">  in ${subject.cwd}</span>`
+                : nothing
+            }</pre>`
+          : nothing
+      }
+      <div class="ask-answers">
+        ${request.options.map(
+          (option, n) => html`<button
+            class="ask-answer ${option.kind.startsWith("reject") ? "reject" : ""} ${n === 0 ? "default" : ""}"
+            @click=${() => choose(option)}
+          >
+            <kbd>${n + 1}</kbd>${option.name}
+          </button>`,
+        )}
+      </div>
+      ${
+        rejects
+          ? html`<input
+              class="ask-reason"
+              type="text"
+              placeholder="Or tell the agent what to do instead, and Enter to reject"
+              @keydown=${(e: KeyboardEvent) => {
+                if (e.key !== "Enter" || e.isComposing || !reason().trim()) return;
+                e.preventDefault();
+                const reject = request.options.find((o) => o.kind.startsWith("reject"));
+                if (reject) choose(reject);
+              }}
+            />`
+          : nothing
+      }`;
+  }
+
+  #elicitationAsk(entry: AskEntry, pager: unknown): TemplateResult {
     const request = entry.ask.request as {
       mode: string;
       message: string;
@@ -625,21 +758,27 @@ export class AdroitChat extends LitElement {
         required?: string[] | null;
       };
     };
-    return html`<div class="part ask ${open ? "open" : ""}">
-      <div class="ask-head">${icon("alertTriangle", 13)}<span class="what">Asks</span></div>
+    return html`<div class="ask-head">
+        ${icon("alertTriangle", 13)}<span class="what">Asks</span>${pager}
+      </div>
       <div class="description">${request.message}</div>
-      ${
-        open
-          ? request.mode === "form"
+      <div class="ask-body">
+        ${
+          request.mode === "form"
             ? this.#form(entry.id, request.requestedSchema ?? {})
             : html`${request.url ? html`<pre class="ask-line">${request.url}</pre>` : nothing}
                 <div class="ask-answers">
-                  <button class="ask-answer primary" @click=${() => this.#controller?.answerElicitation(entry.id, { action: "accept" })}>Done</button>
+                  <button class="ask-answer primary default" @click=${() => this.#controller?.answerElicitation(entry.id, { action: "accept" })}>Done</button>
                   <button class="ask-answer reject" @click=${() => this.#controller?.answerElicitation(entry.id, { action: "decline" })}>Decline</button>
                 </div>`
-          : html`<div class="ask-answered">${answeredElicitation(entry)}</div>`
-      }
-    </div>`;
+        }
+      </div>`;
+  }
+
+  /** Focus is in the Chat: in its shadow root, or on an element the host slotted. */
+  #hasFocus(): boolean {
+    const active = document.activeElement;
+    return active === this || (active !== null && this.contains(active));
   }
 
   #form(
@@ -1020,16 +1159,25 @@ export class AdroitChat extends LitElement {
       return;
     }
     const target = e.composedPath()[0];
-    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
-    const n = Number(e.key);
-    if (!Number.isInteger(n) || n < 1) return;
-    const ask = state.entries.find(
-      (entry): entry is AskEntry =>
-        entry.kind === "ask" && entry.answer === null && entry.ask.type === "permission",
-    );
+    if (
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement
+    ) {
+      return;
+    }
+    if (!this.#asking) return;
+    const asks = openAsks(state);
+    const ask = asks[Math.min(this._askIndex, asks.length - 1)];
     if (ask?.ask.type !== "permission") return;
-    const option = ask.ask.request.options[n - 1];
-    if (option) this.#controller?.answerPermission(ask.id, option.optionId);
+    const options = ask.ask.request.options;
+    // Enter on a button presses that button; elsewhere it takes the first option.
+    const n = e.key === "Enter" && !(target instanceof HTMLButtonElement) ? 1 : Number(e.key);
+    if (!Number.isInteger(n) || n < 1) return;
+    const option = options[n - 1];
+    if (!option) return;
+    e.preventDefault();
+    this.#controller?.answerPermission(ask.id, option.optionId);
   };
 
   /** The key comes from the host's input in the `composer` slot, which owns its keys. */
@@ -1101,27 +1249,6 @@ function inline(text: string): unknown {
       ? html`<code>${part.slice(1, -1)}</code>`
       : part,
   );
-}
-
-function answeredPermission(entry: AskEntry, options: PermissionOption[]): string {
-  const answer = entry.answer;
-  if (answer?.type !== "permission") return "";
-  const outcome = answer.outcome as { outcome: string; optionId?: string };
-  if (outcome.outcome !== "selected") return "Cancelled";
-  return `Answered: ${options.find((o) => o.optionId === outcome.optionId)?.name ?? outcome.optionId}`;
-}
-
-function answeredElicitation(entry: AskEntry): string {
-  const answer = entry.answer;
-  if (answer?.type !== "elicitation") return "";
-  const response = answer.response as { action: string; content?: Record<string, unknown> | null };
-  if (response.action === "accept") {
-    const fields = Object.entries(response.content ?? {})
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
-      .join(" · ");
-    return fields ? `Sent — ${fields}` : "Done";
-  }
-  return response.action === "decline" ? "Declined" : "Cancelled";
 }
 
 function formField(

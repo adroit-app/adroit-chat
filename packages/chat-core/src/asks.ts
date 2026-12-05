@@ -1,0 +1,97 @@
+import type { RequestPermissionOutcome } from "./acp.ts";
+import type { AskEntry, ChatState, Entry, ToolEntry } from "./state.ts";
+import { toolInput, toolLine } from "./text.ts";
+
+/** The asks the agent waits on, in the order it asked them. */
+export function openAsks(state: ChatState): AskEntry[] {
+  return state.entries.filter((e): e is AskEntry => e.kind === "ask" && e.answer === null);
+}
+
+type Subject =
+  | { type: "command"; command: string; cwd?: string; toolCallId?: string }
+  | { type: "tool_call"; toolCall: { toolCallId: string; title?: string } }
+  | null
+  | undefined;
+
+function subjectOf(entry: AskEntry): Subject {
+  return entry.ask.type === "permission" ? (entry.ask.request.subject as Subject) : null;
+}
+
+function toolOf(id: string, state: ChatState): ToolEntry | undefined {
+  const transcripts: Entry[][] = [
+    state.entries,
+    ...Object.values(state.subagents).map((s) => s.entries),
+  ];
+  for (const entries of transcripts) {
+    const tool = entries.find((e): e is ToolEntry => e.kind === "tool" && e.id === id);
+    if (tool) return tool;
+  }
+  return undefined;
+}
+
+/** What an ask is about, in a line: the command, or the tool call's line or title. */
+export function askSubject(entry: AskEntry, state: ChatState): string {
+  const subject = subjectOf(entry);
+  if (subject?.type === "command") return subject.command;
+  if (subject?.type === "tool_call") {
+    const tool = toolOf(subject.toolCall.toolCallId, state);
+    if (!tool) return subject.toolCall.title ?? "";
+    const input = toolInput(tool);
+    return input?.language === "sh" ? input.text : toolLine(tool) || tool.title;
+  }
+  return "";
+}
+
+/** The tool call an ask is about, when it is about one. */
+export function askTool(entry: AskEntry): string | null {
+  const subject = subjectOf(entry);
+  if (subject?.type === "tool_call") return subject.toolCall.toolCallId;
+  if (subject?.type === "command") return subject.toolCallId ?? null;
+  return null;
+}
+
+/** The tool calls an open permission ask is about. */
+export function waitingTools(state: ChatState): Set<string> {
+  const ids = new Set<string>();
+  for (const ask of openAsks(state)) {
+    const id = askTool(ask);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/** The reason a permission answer carries in `_meta.reason`, as the Chat sends one. */
+export function reasonOf(outcome: RequestPermissionOutcome): string | null {
+  const reason = (outcome as { _meta?: { reason?: unknown } | null })._meta?.reason;
+  return typeof reason === "string" && reason.trim() !== "" ? reason.trim() : null;
+}
+
+/** How an answered ask is remembered in the transcript, in a line. */
+export function askRecord(entry: AskEntry, state: ChatState): string {
+  const answer = entry.answer;
+  if (answer?.type === "permission" && entry.ask.type === "permission") {
+    const outcome = answer.outcome as { outcome: string; optionId?: string };
+    const subject = askSubject(entry, state);
+    const option = entry.ask.request.options.find((o) => o.optionId === outcome.optionId);
+    const reason = reasonOf(answer.outcome);
+    const said =
+      outcome.outcome === "selected"
+        ? `${option?.name ?? outcome.optionId}${reason ? `: ${reason}` : ""}`
+        : "Cancelled";
+    return subject ? `${said} · ${subject}` : said;
+  }
+  if (answer?.type === "elicitation") {
+    const response = answer.response as {
+      action: string;
+      content?: Record<string, unknown> | null;
+    };
+    if (response.action === "accept") {
+      const fields = Object.entries(response.content ?? {})
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
+        .join(" · ");
+      return fields ? `Sent — ${fields}` : "Done";
+    }
+    return response.action === "decline" ? "Declined" : "Cancelled";
+  }
+  return "";
+}

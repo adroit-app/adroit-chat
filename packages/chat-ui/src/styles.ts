@@ -941,6 +941,114 @@ export const chatStyles = css`
     font-size: 12px;
     color: var(--text-3);
   }
+
+  /* An open ask, in the composer's place; the composer waits hidden, its draft kept. */
+  slot[hidden] {
+    display: none;
+  }
+  .asking {
+    flex: none;
+    margin: 0 14px 14px;
+    outline: none;
+  }
+  .asking:focus-visible {
+    box-shadow: 0 0 0 2px var(--wait-tint);
+  }
+  .asking .ask-head .pager {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .asking .pager button {
+    display: inline-flex;
+    padding: 2px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .asking .pager button:disabled {
+    color: var(--text-4);
+    cursor: default;
+  }
+  .ask-body {
+    max-height: 40vh;
+    overflow: auto;
+  }
+  .ask-answer.default {
+    border-color: var(--wait);
+  }
+  .ask-reason {
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: var(--ground);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+  }
+  .ask-reason:focus {
+    outline: none;
+    border-color: var(--run);
+  }
+  .ask-foot,
+  .ask-waiting {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+  .ask-foot .hint {
+    flex: 1;
+  }
+  .ask-foot kbd {
+    font-family: var(--mono);
+    font-size: 10.5px;
+  }
+  .ask-waiting {
+    flex: none;
+    margin: 0 16px 6px;
+    color: var(--wait);
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--run);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+
+  /* An ask's trace in the transcript: where it waits, then how it was answered. */
+  .ask-record {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .ask-record.waiting,
+  .tool .waiting {
+    color: var(--wait);
+  }
+  .tool .waiting {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11.5px;
+  }
   .form {
     display: grid;
     grid-template-columns: minmax(110px, max-content) 1fr;

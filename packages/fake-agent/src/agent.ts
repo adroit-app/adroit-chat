@@ -53,6 +53,8 @@ export type Step =
       type: "permission";
       request: Without<RequestPermissionRequest, "sessionId">;
       after?: Record<string, Step[]>;
+      /** Asked alongside the steps after it, as parallel subagents ask: they do not wait for it. */
+      concurrent?: boolean;
     }
   /** Asks the user to fill a form and, live, goes on once it is answered. */
   | { type: "elicitation"; request: Without<CreateElicitationRequest, "sessionId">; after?: Step[] }
@@ -264,6 +266,7 @@ export class FakeAgent implements ChatConnection {
         const client = this.#client;
         if (!client) return;
         const answered = client.requestPermission({ ...step.request, sessionId: this.sessionId });
+        if (step.concurrent) return;
         if (this.pace === "instant") throw new Stopped();
         const response = await answered;
         const outcome = response.outcome as { outcome: string; optionId?: string };

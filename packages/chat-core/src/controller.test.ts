@@ -129,6 +129,26 @@ describe("the controller", () => {
     });
   });
 
+  test("a rejection's reason goes with the answer and to the agent as a prompt", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const answered = wire.client?.requestPermission({
+      sessionId: "s1",
+      title: "Run it?",
+      options: [{ optionId: "no", name: "Reject", kind: "reject_once" }],
+    }) as Promise<RequestPermissionResponse>;
+    const ask = chat.state.entries[0];
+
+    chat.answerPermission(ask?.id ?? "", "no", "use git clean instead");
+
+    expect(await answered).toEqual({
+      outcome: { outcome: "selected", optionId: "no", _meta: { reason: "use git clean instead" } },
+    });
+    expect(wire.prompts.map((p) => p.prompt)).toEqual([
+      [{ type: "text", text: "use git clean instead" }],
+    ]);
+  });
+
   test("an elicitation is answered with what the form sent", async () => {
     const wire = new Wire();
     const chat = new ChatController(wire);

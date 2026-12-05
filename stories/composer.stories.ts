@@ -81,21 +81,41 @@ export const HostInputKeys: Story = {
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const input = chat.querySelector<HTMLElement>('[slot="composer"]') as HTMLElement;
-    const open = () => chat.shadowRoot?.querySelector(".ask.open");
+    const open = () => chat.shadowRoot?.querySelector(".asking");
     await waitFor(() => expect(open()).not.toBeNull());
-    expect(chat.working).toBe(true);
+    // The ask takes the host's input's place, and its keys.
+    expect(chat.asking).toBe(true);
+    expect(input.getClientRects().length).toBe(0);
 
+    chat.composeInstead();
+    await chat.updateComplete;
+    expect(chat.asking).toBe(false);
     chat.focusInput();
     expect(document.activeElement).toBe(input);
     await userEvent.keyboard("1");
     await userEvent.keyboard("{Escape}");
-    expect(open()).not.toBeNull();
+    expect(chat.openAsks).toBe(1);
     expect(chat.working).toBe(true);
 
-    chat.focusTranscript();
-    expect(chat.shadowRoot?.activeElement?.classList.contains("parts")).toBe(true);
+    chat.composeInstead(false);
+    await chat.updateComplete;
+    chat.focusInput();
+    expect(chat.shadowRoot?.activeElement?.classList.contains("asking")).toBe(true);
     await userEvent.keyboard("1");
-    await waitFor(() => expect(open()).toBeNull());
+    await waitFor(() => expect(chat.openAsks).toBe(0));
+    expect(chat.shadowRoot?.querySelector(".ask-record")?.textContent).toContain("Allow once");
+  },
+};
+
+/** An ask in the host's input's place, and the host's draft kept for when it closes. */
+export const HostInputAsked: Story = {
+  name: "Host input: asked",
+  render: (args, { globals }) =>
+    frame(withHostInput("parallel-asks", args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() => expect(chat.openAsks).toBe(2));
+    expect(chat.shadowRoot?.querySelector(".pager")?.textContent).toContain("1 of 2");
   },
 };
 
