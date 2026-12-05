@@ -47,9 +47,9 @@ acp-adapter, its `queue.remove` and the `queueChanged` notification.
 ## Keys
 
 By default Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends
-now, stopping the work running, and Escape stops it; on macOS ⌘ works as
+now, stopping the work running, and Escape stops it; on macOS Cmd works as
 Ctrl does. `keymap` changes any of these for the built-in composer, as
-chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is ⌘ on macOS and Ctrl
+chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
 elsewhere); `effectiveKeymap` is the keymap in effect. The composer's hints
 show the keys in effect.
 

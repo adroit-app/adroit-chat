@@ -11,7 +11,7 @@ a chat-like host may want Enter to send.
 
 ## Decision
 
-In the Chat's composer Enter writes a new line and Ctrl+Enter sends (⌘+Enter
+In the Chat's composer Enter writes a new line and Ctrl+Enter sends (Cmd+Enter
 as well on macOS); sending now, stopping the work, moves to Ctrl+Shift+Enter.
 The keys for sending, a new line, sending now and stopping are a keymap the
 host can set, with these as its defaults.

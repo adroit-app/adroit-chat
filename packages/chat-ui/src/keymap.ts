@@ -4,7 +4,7 @@ export type KeyAction = "send" | "newline" | "steer" | "stop";
 /**
  * The keys of each action, as chords such as `Ctrl+Enter`: modifiers
  * (`Ctrl`, `Shift`, `Alt`, `Meta` or `Cmd`) joined by `+` to a key as
- * `KeyboardEvent.key` names it. `keymapOf` also reads `Mod`: ⌘ on macOS,
+ * `KeyboardEvent.key` names it. `keymapOf` also reads `Mod`: Cmd on macOS,
  * Ctrl elsewhere.
  */
 export type Keymap = Record<KeyAction, string[]>;
@@ -18,11 +18,11 @@ export interface KeyLike {
   altKey: boolean;
 }
 
-/** Whether the platform is Apple's, where ⌘ takes Ctrl's place. */
+/** Whether the platform is Apple's, where Cmd takes Ctrl's place. */
 export const isMac: boolean =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends now, Escape stops; ⌘ too on macOS. */
+/** Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends now, Escape stops; Cmd too on macOS. */
 export function defaultKeymap(mac: boolean = isMac): Keymap {
   return {
     send: mac ? ["Meta+Enter", "Ctrl+Enter"] : ["Ctrl+Enter"],
@@ -83,14 +83,16 @@ export function actionOf(e: KeyLike, keymap: Keymap): KeyAction | null {
   return ORDER.find((action) => keymap[action].some((c) => matches(e, parse(c)))) ?? null;
 }
 
-/** How `chord` is written in a hint: with symbols on macOS, spelled out elsewhere. */
+/** How `chord` is written in a hint: every key a word, joined by `+`; Meta is Cmd on macOS. */
 export function chordLabel(chord: string, mac: boolean = isMac): string {
   const c = parse(chord);
   const original = chord.endsWith("++") ? "+" : (chord.split("+").pop()?.trim() ?? "");
   const key = c.key === "escape" ? "Esc" : original;
-  if (mac) {
-    return `${c.ctrl ? "⌃" : ""}${c.alt ? "⌥" : ""}${c.shift ? "⇧" : ""}${c.meta ? "⌘" : ""}${key}`;
-  }
-  const mods = [c.ctrl && "Ctrl", c.alt && "Alt", c.shift && "Shift", c.meta && "Meta"];
+  const mods = [
+    c.ctrl && "Ctrl",
+    c.meta && (mac ? "Cmd" : "Meta"),
+    c.alt && "Alt",
+    c.shift && "Shift",
+  ];
   return [...mods.filter((m): m is string => typeof m === "string"), key].join("+");
 }

@@ -23,16 +23,16 @@ describe("the default keymap", () => {
     expect(actionOf(key("Enter", { ctrlKey: true }), other)).toBe("send");
   });
 
-  test("on macOS ⌘+Enter sends as well as Ctrl+Enter", () => {
+  test("on macOS Cmd+Enter sends as well as Ctrl+Enter", () => {
     expect(actionOf(key("Enter", { metaKey: true }), mac)).toBe("send");
     expect(actionOf(key("Enter", { ctrlKey: true }), mac)).toBe("send");
   });
 
-  test("⌘+Enter does not send elsewhere", () => {
+  test("Cmd+Enter does not send elsewhere", () => {
     expect(actionOf(key("Enter", { metaKey: true }), other)).toBeNull();
   });
 
-  test("Ctrl+Shift+Enter sends now, and ⌘+Shift+Enter on macOS", () => {
+  test("Ctrl+Shift+Enter sends now, and Cmd+Shift+Enter on macOS", () => {
     expect(actionOf(key("Enter", { ctrlKey: true, shiftKey: true }), other)).toBe("steer");
     expect(actionOf(key("Enter", { metaKey: true, shiftKey: true }), mac)).toBe("steer");
   });
@@ -61,7 +61,7 @@ describe("a host's keymap", () => {
     expect(actionOf(key("Enter", { metaKey: true, shiftKey: true }), map)).toBe("steer");
   });
 
-  test("Mod is ⌘ on macOS and Ctrl elsewhere", () => {
+  test("Mod is Cmd on macOS and Ctrl elsewhere", () => {
     expect(actionOf(key("s", { metaKey: true }), keymapOf({ send: ["Mod+S"] }, true))).toBe("send");
     expect(actionOf(key("s", { ctrlKey: true }), keymapOf({ send: ["Mod+S"] }, false))).toBe(
       "send",
@@ -70,13 +70,22 @@ describe("a host's keymap", () => {
 });
 
 describe("chordLabel", () => {
-  test("is written with symbols on macOS", () => {
-    expect(chordLabel("Meta+Shift+Enter", true)).toBe("⇧⌘Enter");
-    expect(chordLabel("Ctrl+Enter", true)).toBe("⌃Enter");
+  test("spells every key out as a word, never a symbol", () => {
+    expect(chordLabel("Meta+Shift+Enter", true)).toBe("Cmd+Shift+Enter");
+    expect(chordLabel("Ctrl+Enter", true)).toBe("Ctrl+Enter");
+    expect(chordLabel("Alt+Enter", true)).toBe("Alt+Enter");
+    expect(chordLabel("Ctrl+Shift+Enter", false)).toBe("Ctrl+Shift+Enter");
   });
 
-  test("is written out elsewhere", () => {
-    expect(chordLabel("Ctrl+Shift+Enter", false)).toBe("Ctrl+Shift+Enter");
+  test("writes modifiers in one order whatever order they were bound in", () => {
+    expect(chordLabel("shift+cmd+alt+ctrl+k", true)).toBe("Ctrl+Cmd+Alt+Shift+k");
+  });
+
+  test("Meta is Cmd on macOS and Meta elsewhere", () => {
+    expect(chordLabel("Meta+Enter", false)).toBe("Meta+Enter");
+  });
+
+  test("Escape is Esc", () => {
     expect(chordLabel("Escape", false)).toBe("Esc");
   });
 });
