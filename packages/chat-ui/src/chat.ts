@@ -1,0 +1,1063 @@
+import {
+  type AskEntry,
+  type ChatConnection,
+  ChatController,
+  type ChatState,
+  type CompactionEntry,
+  type ContentBlock,
+  type ElicitationPropertySchema,
+  type Entry,
+  type MessageEntry,
+  type NoticeEntry,
+  type PermissionOption,
+  type PlanUpdateContent,
+  type Row,
+  type SessionMessageEntry,
+  type Submission,
+  type Subagent,
+  type ToolEntry,
+  type Transcript,
+  type TurnEntry,
+  attachmentsOf,
+  contextShare,
+  firstLine,
+  isLong,
+  isQuiet,
+  isWorking,
+  lastTurn,
+  layOut,
+  money,
+  textOf,
+  toolDiffs,
+  toolLine,
+  toolNote,
+  toolTerminals,
+  tokens,
+} from "@adroit-app/chat-core";
+import type { Files } from "@arto-app/markdown/wasm";
+import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { repeat } from "lit/directives/repeat.js";
+import { Follower } from "./follow.ts";
+import { type IconName, icon, kindIcon } from "./icons.ts";
+import { markdownSheet } from "./markdown/frontend.ts";
+import {
+  type MarkdownHost,
+  type MarkdownPolicy,
+  SAFE_MARKDOWN,
+  fenced,
+} from "./markdown/render.ts";
+import "./markdown/view.ts";
+import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
+import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
+
+/** The keys that send a prompt to be taken in at once, as the platform writes them. */
+const steerKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘Enter" : "Ctrl+Enter";
+
+/** How many of its latest steps a running subagent shows while its card is closed. */
+const LATEST_STEPS = 3;
+
+/**
+ * The Chat: one ACP session's transcript, the asks it waits on, and a
+ * composer to prompt it. Its only input is `connection`.
+ */
+export class AdroitChat extends LitElement {
+  static override properties = {
+    connection: { attribute: false },
+    theme: { reflect: true },
+    markdown: { attribute: false },
+    toolRenderer: { attribute: false },
+    cwd: {},
+    files: { attribute: false },
+    imageBaseUrl: { attribute: "image-base-url" },
+    openTools: { type: Boolean, attribute: "open-tools" },
+    _state: { state: true },
+    _draft: { state: true },
+  };
+
+  static override styles = [themeTokens, chatStyles, documentTokens];
+
+  /** The session the Chat shows and prompts. */
+  declare connection: ChatConnection | null;
+  /** `light` or `dark`; the system's when unset. */
+  declare theme: "light" | "dark" | undefined;
+  /** How Markdown is rendered, over the safe defaults (`SAFE_MARKDOWN`). */
+  declare markdown: Partial<MarkdownPolicy>;
+  /** How each tool call's input and output are drawn, over the defaults. */
+  declare toolRenderer: ToolRenderer | null;
+  /** The directory the agent works in, which relative paths in its Markdown start from. */
+  declare cwd: string | null;
+  /** The host's files, for a policy that lets local images be read. */
+  declare files: Files | null;
+  /** Where the host serves local images, for a policy that defers them. */
+  declare imageBaseUrl: string | null;
+  /** Tool calls start opened, each closing on a click, as for a review of what was run. */
+  declare openTools: boolean;
+  declare _state: ChatState | null;
+  declare _draft: string;
+
+  #controller: ChatController | null = null;
+  #unsubscribe: (() => void) | null = null;
+  #follower: Follower | null = null;
+  #folds = new Set<string>();
+  #tools = new Set<string>();
+  #whole = new Set<string>();
+  #cards = new Set<string>();
+  #command = 0;
+  #dark = matchMedia("(prefers-color-scheme: dark)");
+
+  constructor() {
+    super();
+    this.connection = null;
+    this.markdown = {};
+    this.toolRenderer = null;
+    this.cwd = null;
+    this.files = null;
+    this.imageBaseUrl = null;
+    this.openTools = false;
+    this._state = null;
+    this._draft = "";
+  }
+
+  /** The controller of the session shown; none before a connection is set. */
+  get controller(): ChatController | null {
+    return this.#controller;
+  }
+
+  /** Sends `text` as a prompt, as the composer does. */
+  send(text: string): void {
+    if (text.trim()) this.#controller?.send(text);
+  }
+
+  /** Scrolls the transcript to its start, as a reader going back up does. */
+  scrollToStart(): void {
+    const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
+    if (scroller) scroller.scrollTop = 0;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#dark.addEventListener("change", this.#retheme);
+    this.addEventListener("keydown", this.#onKey);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#dark.removeEventListener("change", this.#retheme);
+    this.removeEventListener("keydown", this.#onKey);
+    this.#follower?.dispose();
+    this.#follower = null;
+  }
+
+  protected override firstUpdated(): void {
+    const root = this.renderRoot as ShadowRoot;
+    root.adoptedStyleSheets = [markdownSheet(), ...root.adoptedStyleSheets];
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("connection")) {
+      this.#unsubscribe?.();
+      this.#controller?.dispose();
+      this.#controller = this.connection ? new ChatController(this.connection) : null;
+      this._state = this.#controller?.state ?? null;
+      this.#unsubscribe =
+        this.#controller?.subscribe((state) => {
+          this._state = state;
+        }) ?? null;
+    }
+  }
+
+  protected override updated(): void {
+    const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
+    const inner = this.renderRoot.querySelector<HTMLElement>(".parts-inner");
+    if (scroller && inner && !this.#follower) {
+      this.#follower = new Follower(scroller, inner, this.renderRoot.querySelector(".jump-latest"));
+    }
+  }
+
+  #retheme = (): void => this.requestUpdate();
+
+  get #themeName(): "light" | "dark" {
+    return this.theme ?? (this.#dark.matches ? "dark" : "light");
+  }
+
+  get #policy(): MarkdownPolicy {
+    return { ...SAFE_MARKDOWN, ...this.markdown };
+  }
+
+  get #host(): MarkdownHost {
+    return {
+      basePath: `${(this.cwd ?? "/").replace(/\/$/, "")}/.chat.md`,
+      files: this.files,
+      deferredImageBaseUrl: this.imageBaseUrl,
+    };
+  }
+
+  protected override render(): TemplateResult {
+    const state = this._state;
+    return html`<div class="chat">
+      ${this.#head(state)}
+      <div class="parts-wrap">
+        <div class="parts">
+          <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
+          ${!state || state.entries.length === 0 ? this.#empty(state) : nothing}
+        </div>
+        <button class="jump-latest" tabindex="-1" title="Go to the newest output">
+          ${icon("arrowBarToDown", 14)} New output
+        </button>
+      </div>
+      ${state ? this.#foot(state) : nothing} ${this.#composer(state)}
+    </div>`;
+  }
+
+  #markdown(source: string, options: Partial<MarkdownPolicy> = {}): TemplateResult {
+    return html`<adroit-markdown
+      .source=${source}
+      .policy=${{ ...this.#policy, ...options }}
+      .host=${this.#host}
+      theme=${this.#themeName}
+    ></adroit-markdown>`;
+  }
+
+  #code(language: string, text: string): TemplateResult {
+    return this.#markdown(fenced(language, text));
+  }
+
+  #head(state: ChatState | null): TemplateResult {
+    const turn = state ? lastTurn(state) : undefined;
+    const working = state ? isWorking(state) : false;
+    const usage = turn?.outcome === "ended" && turn.usage ? turn.usage : null;
+    const context = state?.context;
+    return html`<header class="head">
+      <span class="title">${state?.title ?? "New session"}</span>
+      ${
+        working
+          ? state?.activity === "requires_action"
+            ? html`<span class="ended blocked">Waiting for you</span>`
+            : html`<span class="ended running">Working</span>`
+          : turn?.outcome === "failed"
+            ? html`<span class="ended failed" title=${turn.error ?? ""}>failed: ${turn.error}</span>`
+            : turn?.outcome === "cancelled"
+              ? html`<span class="ended cancelled">interrupted</span>`
+              : turn?.stopReason && turn.stopReason !== "end_turn"
+                ? html`<span class="ended cancelled">stopped: ${turn.stopReason.replaceAll("_", " ")}</span>`
+                : nothing
+      }
+      ${usage ? html`<span class="meta">${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out</span>` : nothing}
+      ${
+        context
+          ? html`<span class="sep"></span
+              ><span class="meta" title="${context.used} of ${context.size} tokens"
+                >${contextShare(context)} of context${context.cost ? html` · ${money(context.cost)}` : nothing}</span
+              >`
+          : nothing
+      }
+    </header>`;
+  }
+
+  #empty(state: ChatState | null): TemplateResult {
+    return html`<div class="empty">
+      ${icon("messageUp", 28)}
+      <strong>${state ? "Nothing said yet" : "Not connected"}</strong>
+      <span>${state ? "Write below to start." : "The Chat shows a session once it is connected to one."}</span>
+    </div>`;
+  }
+
+  #transcript(state: ChatState): unknown {
+    const rows = layOut(state.entries, this.#openedFolds(state.entries));
+    const last = lastMessage(state.entries);
+    // A turn is drawn by how it went wrong, if it did, after its last line.
+    const items: Array<{ key: string; draw: () => unknown }> = [];
+    let turn: TurnEntry | null = null;
+    const ended = () => {
+      const t = turn;
+      if (t && (t.outcome === "failed" || t.outcome === "cancelled")) {
+        items.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
+      }
+    };
+    for (const row of rows) {
+      const entry = row.type === "entry" ? state.entries[row.index] : undefined;
+      if (entry?.kind === "turn") {
+        ended();
+        turn = entry;
+        continue;
+      }
+      items.push({ key: keyOf(row, state.entries), draw: () => this.#row(row, state, last) });
+    }
+    ended();
+    return html`${repeat(
+      items,
+      (item) => item.key,
+      (item) => item.draw(),
+    )}
+    ${
+      isWorking(state)
+        ? html`<div class="working ${state.activity === "requires_action" ? "blocked" : ""}">
+            ${
+              state.activity === "requires_action"
+                ? html`${icon("alertTriangle", 12)} Waiting for you`
+                : html`<span class="dots"><span></span><span></span><span></span></span
+                    ><span class="shimmer">Working</span>`
+            }
+          </div>`
+        : nothing
+    }`;
+  }
+
+  #openedFolds(entries: Entry[]): Set<number> {
+    const opened = new Set<number>();
+    entries.forEach((e, i) => {
+      if (this.openTools !== this.#folds.has(e.id)) opened.add(i);
+    });
+    return opened;
+  }
+
+  #row(row: Row, state: ChatState, last: Entry | undefined): unknown {
+    const entries = state.entries;
+    switch (row.type) {
+      case "fold": {
+        const head = entries[row.head] as Entry;
+        const count = row.indices.filter((i) => !isQuiet(entries[i] as ToolEntry)).length;
+        return html`<button
+          class="part fold ${row.open ? "open" : ""}"
+          tabindex="-1"
+          title=${row.open ? "Fold these calls" : "Show each of these calls"}
+          @click=${() => this.#toggle(this.#folds, head.id)}
+        >
+          <span class="chevron">${icon("chevronRight", 12)}</span>
+          <span class="what">${row.kinds.join(", ")}</span>
+          <span class="count">×${count}</span>
+          <span class="last">${inline(row.last)}</span>
+        </button>`;
+      }
+      case "quiet": {
+        const tool = entries[row.index] as ToolEntry;
+        return html`<div class="part quiet">${icon(kindIcon(tool.toolKind), 11)} ${tool.title || tool.toolKind}</div>`;
+      }
+      case "subagent":
+        return this.#subagent(state, row.sessionId, entries[row.index] as Entry);
+      case "entry":
+        return this.#entry(entries[row.index] as Entry, state, last, state);
+    }
+  }
+
+  #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Transcript): unknown {
+    switch (entry.kind) {
+      case "user":
+        return this.#user(entry);
+      case "agent":
+        return this.#agent(entry, isWorking(transcript) && entry === last);
+      case "thought":
+        return this.#thought(entry, isWorking(transcript) && entry === last);
+      case "session-message":
+        return this.#fromParent(entry);
+      case "tool":
+        return this.#tool(entry, transcript);
+      case "turn":
+        return nothing;
+      case "ask":
+        return this.#ask(entry, state);
+      case "notice":
+        return this.#notice(entry);
+      case "compaction":
+        return this.#compaction(entry);
+      case "subagent":
+        return this.#subagent(state, entry.id, entry);
+    }
+  }
+
+  #user(entry: MessageEntry): TemplateResult {
+    return html`<div class="part message user">
+      <div class="who">${icon("messageUp", 13)} You</div>
+      ${this.#markdown(textOf(entry.content))} ${this.#attachments(entry.content)}
+    </div>`;
+  }
+
+  #fromParent(entry: SessionMessageEntry): TemplateResult {
+    return html`<div class="part message user from-parent">
+      <div class="who">${icon("usersGroup", 13)} Task</div>
+      ${this.#markdown(textOf(entry.content))}
+    </div>`;
+  }
+
+  #agent(entry: MessageEntry, streaming: boolean): TemplateResult {
+    const text = textOf(entry.content);
+    return html`<div class="part message agent">
+      ${text.trim() ? this.#markdown(text) : nothing} ${this.#attachments(entry.content)}
+      ${streaming ? html`<span class="streaming"></span>` : nothing}
+    </div>`;
+  }
+
+  #thought(entry: MessageEntry, now: boolean): TemplateResult {
+    const text = textOf(entry.content);
+    if (!text.trim()) {
+      // A thought the agent only counted: one quiet line, its tally.
+      return html`<div class="part quiet">
+        ${icon("notes", 11)}
+        <span class=${now ? "shimmer" : ""}
+          >thinking${entry.thinkingTokens ? ` · ~${tokens(entry.thinkingTokens)} tokens` : ""}</span
+        >
+      </div>`;
+    }
+    const long = isLong(text);
+    const whole = this.#whole.has(entry.id);
+    return html`<div class="part thinking">
+      <span class="label">${icon("notes", 11)}<span class=${now ? "shimmer" : ""}>thinking</span></span>
+      <div class="clamped ${long && !whole ? "cut" : ""}">${this.#markdown(text)}</div>
+      ${
+        long
+          ? html`<button class="read-more" tabindex="-1" @click=${() => this.#toggle(this.#whole, entry.id)}>
+              ${whole ? "Show less" : "Read more"}
+            </button>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  #attachments(content: ContentBlock[]): unknown {
+    const all = attachmentsOf(content);
+    if (all.length === 0) return nothing;
+    return html`<div class="attachments">
+      ${all.map((a) =>
+        a.type === "image"
+          ? html`<img alt="" src="data:${a.mimeType};base64,${a.data}" />`
+          : html`<span class="link" title=${a.uri}>@${a.name}</span>`,
+      )}
+    </div>`;
+  }
+
+  #tool(tool: ToolEntry, transcript: Transcript): TemplateResult {
+    const state = toolState(tool.status);
+    const open = this.openTools !== this.#tools.has(tool.id);
+    const note = toolNote(tool);
+    const told = note ? null : toolLine(tool);
+    return html`<details class="part tool ${state}" ?open=${open}>
+      <summary
+        title=${tool.name ?? tool.title}
+        @click=${(e: Event) => {
+          e.preventDefault();
+          this.#toggle(this.#tools, tool.id);
+        }}
+      >
+        <span class="status">${icon(statusIcon(tool.status), 13)}</span>
+        <span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span>
+        <span class="title">${inline(tool.title || tool.name || tool.toolKind)}</span>
+        ${note ? html`<span class="note">${note}</span>` : html`<span class="told">${told}</span>`}
+        <span class="chevron">${icon("chevronRight", 12)}</span>
+      </summary>
+      ${open ? this.#toolBox(tool, transcript) : nothing}
+    </details>`;
+  }
+
+  #toolBox(tool: ToolEntry, transcript: Transcript): TemplateResult {
+    const parts = drawnParts(tool, this.toolRenderer);
+    const diffs = toolDiffs(tool);
+    const terminals = toolTerminals(tool).flatMap((id) => {
+      const t = transcript.terminals[id];
+      return t ? [t] : [];
+    });
+    return html`<div class="tool-box">
+      ${parts.input ? html`<div class="label">Input</div><div class="input">${this.#drawn(parts.input)}</div>` : nothing}
+      ${parts.output ? html`<div class="label">Output</div><div class="output">${this.#drawn(parts.output)}</div>` : nothing}
+      ${diffs.map(
+        (diff) => html`<div class="label">Changes</div>
+          ${diff.changes.map(
+            (c) =>
+              html`<div class="path">${c.operation} ${c.oldPath ? html`${c.oldPath} → ` : nothing}${c.path}</div>`,
+          )}
+          ${diff.patch ? this.#code("diff", diff.patch) : nothing}`,
+      )}
+      ${terminals.map(
+        (t) => html`<div class="label">Terminal${t.command ? html` · ${t.command}` : nothing}</div>
+          <pre class="terminal">${t.output}</pre>
+          ${t.exitStatus ? html`<div class="path">exit ${t.exitStatus.exitCode ?? t.exitStatus.signal}</div>` : nothing}`,
+      )}
+    </div>`;
+  }
+
+  #drawn(drawn: Drawn): unknown {
+    switch (drawn.as) {
+      case "code":
+        return this.#code(drawn.language, drawn.text);
+      case "markdown":
+        return this.#markdown(drawn.text, drawn.options);
+      case "element":
+        return drawn.element;
+    }
+  }
+
+  #turnEnd(turn: TurnEntry): TemplateResult {
+    const label = turn.outcome === "failed" ? `failed: ${turn.error ?? ""}` : "interrupted";
+    return html`<div class="part turn ${turn.outcome}">
+      ${icon(turn.outcome === "failed" ? "alertCircle" : "playerStop", 12)}<span>${label}</span
+      ><span class="rule"></span>
+    </div>`;
+  }
+
+  #ask(entry: AskEntry, state: ChatState): TemplateResult {
+    const open = entry.answer === null;
+    if (entry.ask.type === "permission") {
+      const request = entry.ask.request;
+      const subject = request.subject as
+        | { type: "command"; command: string; cwd?: string }
+        | { type: "tool_call"; toolCall: { toolCallId: string } }
+        | null
+        | undefined;
+      const tool =
+        subject?.type === "tool_call"
+          ? state.entries.find(
+              (e): e is ToolEntry => e.kind === "tool" && e.id === subject.toolCall.toolCallId,
+            )
+          : undefined;
+      const line =
+        subject?.type === "command" ? subject.command : tool ? toolLine(tool) || tool.title : "";
+      return html`<div class="part ask ${open ? "open" : ""}">
+        <div class="ask-head">
+          ${icon("alertTriangle", 13)}<span class="what">Allow?</span
+          ><span class="title">${inline(request.title)}</span>
+        </div>
+        ${request.description ? html`<div class="description">${request.description}</div>` : nothing}
+        ${
+          line
+            ? html`<pre class="ask-line">${line}${
+                subject?.type === "command" && subject.cwd
+                  ? html`<span class="cwd">  in ${subject.cwd}</span>`
+                  : nothing
+              }</pre>`
+            : nothing
+        }
+        ${
+          open
+            ? html`<div class="ask-answers">
+                ${request.options.map(
+                  (option, n) => html`<button
+                    class="ask-answer ${option.kind.startsWith("reject") ? "reject" : ""}"
+                    @click=${() => this.#controller?.answerPermission(entry.id, option.optionId)}
+                  >
+                    <kbd>${n + 1}</kbd>${option.name}
+                  </button>`,
+                )}
+              </div>`
+            : html`<div class="ask-answered">${answeredPermission(entry, request.options)}</div>`
+        }
+      </div>`;
+    }
+    const request = entry.ask.request as {
+      mode: string;
+      message: string;
+      url?: string;
+      requestedSchema?: {
+        properties?: Record<string, ElicitationPropertySchema>;
+        required?: string[] | null;
+      };
+    };
+    return html`<div class="part ask ${open ? "open" : ""}">
+      <div class="ask-head">${icon("alertTriangle", 13)}<span class="what">Asks</span></div>
+      <div class="description">${request.message}</div>
+      ${
+        open
+          ? request.mode === "form"
+            ? this.#form(entry.id, request.requestedSchema ?? {})
+            : html`${request.url ? html`<pre class="ask-line">${request.url}</pre>` : nothing}
+                <div class="ask-answers">
+                  <button class="ask-answer primary" @click=${() => this.#controller?.answerElicitation(entry.id, { action: "accept" })}>Done</button>
+                  <button class="ask-answer reject" @click=${() => this.#controller?.answerElicitation(entry.id, { action: "decline" })}>Decline</button>
+                </div>`
+          : html`<div class="ask-answered">${answeredElicitation(entry)}</div>`
+      }
+    </div>`;
+  }
+
+  #form(
+    id: string,
+    schema: { properties?: Record<string, ElicitationPropertySchema>; required?: string[] | null },
+  ): TemplateResult {
+    const fields = Object.entries(schema.properties ?? {});
+    const required = new Set(schema.required ?? []);
+    const submit = (e: Event) => {
+      e.preventDefault();
+      const form = e.target as HTMLFormElement;
+      const content: Record<string, string | number | boolean | string[]> = {};
+      for (const [name, field] of fields) {
+        const type = (field as { type: string }).type;
+        if (type === "boolean") {
+          content[name] = (form.elements.namedItem(name) as HTMLInputElement).checked;
+        } else if (type === "array") {
+          content[name] = [
+            ...form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:checked`),
+          ].map((i) => i.value);
+        } else {
+          const value = (form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement)
+            .value;
+          if (value === "") continue;
+          content[name] = type === "number" || type === "integer" ? Number(value) : value;
+        }
+      }
+      this.#controller?.answerElicitation(id, { action: "accept", content });
+    };
+    return html`<form @submit=${submit}>
+      <div class="form">
+        ${fields.map(([name, field]) => {
+          const f = field as Record<string, unknown> & {
+            type: string;
+            title?: string;
+            description?: string;
+          };
+          return html`<label for=${name}
+              >${f.title ?? name}${required.has(name) ? html`<span class="required"> *</span>` : nothing}</label
+            >
+            <div class="field">
+              ${formField(name, f, required.has(name))}
+              ${f.description ? html`<span class="hint">${f.description}</span>` : nothing}
+            </div>`;
+        })}
+      </div>
+      <div class="ask-answers" style="margin-top:8px">
+        <button class="ask-answer primary" type="submit">Submit</button>
+        <button
+          class="ask-answer reject"
+          type="button"
+          @click=${() => this.#controller?.answerElicitation(id, { action: "decline" })}
+        >
+          Decline
+        </button>
+      </div>
+    </form>`;
+  }
+
+  #notice(entry: NoticeEntry): TemplateResult {
+    const name: IconName = entry.severity === "info" ? "infoCircle" : "alertCircle";
+    return html`<div class="part notice ${entry.severity}">
+      ${icon(name, 13)}<span class="what">${entry.title}</span>
+      ${entry.description ? html`<span class="description">${entry.description}</span>` : nothing}
+    </div>`;
+  }
+
+  #compaction(entry: CompactionEntry): TemplateResult {
+    const label =
+      entry.status === "in_progress"
+        ? "Compacting the context…"
+        : entry.status === "failed"
+          ? `Compaction failed${entry.error ? `: ${entry.error}` : ""}`
+          : "Context compacted";
+    return html`<details class="part compaction">
+      <summary>${icon("fold", 12)} ${label}</summary>
+      ${entry.summary.length > 0 ? html`<div class="summary">${this.#markdown(textOf(entry.summary))}</div>` : nothing}
+    </details>`;
+  }
+
+  #subagent(state: ChatState, sessionId: string, at: Entry): TemplateResult {
+    const subagent: Subagent | undefined = state.subagents[sessionId];
+    const starter = at.kind === "tool" ? at : undefined;
+    const running = subagent
+      ? isWorking(subagent)
+      : starter
+        ? toolState(starter.status) === "running"
+        : false;
+    const failed =
+      starter?.status === "failed" || (subagent && lastTurn(subagent)?.outcome === "failed");
+    const status = running ? "running" : failed ? "failed" : "done";
+    const steps = (subagent?.entries ?? []).filter((e): e is ToolEntry => e.kind === "tool");
+    const opened = this.#cards.has(sessionId);
+    const shown = opened ? steps : running ? steps.slice(-LATEST_STEPS) : [];
+    const task = subagent?.entries.find((e) => e.kind === "session-message");
+    const description =
+      subagent?.description ?? (task ? firstLine(textOf(task.content)) : (starter?.title ?? ""));
+    const result =
+      !running && subagent
+        ? lastMessage(subagent.entries.filter((e) => e.kind === "agent"))
+        : undefined;
+    return html`<div class="part subagent ${status} ${opened ? "opened" : ""}">
+      <button
+        class="subagent-head"
+        tabindex="-1"
+        title=${opened ? "Show only its latest steps" : "Show every step"}
+        @click=${() => this.#toggle(this.#cards, sessionId)}
+      >
+        <span class="status"
+          >${
+            running
+              ? html`<span class="dots"><span></span><span></span><span></span></span>`
+              : icon(failed ? "x" : "check", 12)
+          }</span
+        >
+        <span class="name">${subagent?.title ?? starter?.title ?? "Subagent"}</span>
+        <span class="description">${description}</span>
+        <span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span>
+        <span class="chevron">${icon("chevronRight", 12)}</span>
+      </button>
+      <div class="subagent-steps">${
+        shown.length > 0
+          ? html`${
+              steps.length > shown.length
+                ? html`<div class="subagent-more">${steps.length - shown.length} earlier</div>`
+                : nothing
+            }${shown.map((s) => this.#tool(s, subagent ?? state))}`
+          : nothing
+      }</div>
+      ${
+        result && result.kind === "agent"
+          ? html`<div class="subagent-result">${this.#markdown(textOf(result.content))}</div>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  #foot(state: ChatState): unknown {
+    const plans = Object.values(state.plans);
+    const plan = plans[plans.length - 1];
+    if (!plan && state.pending.length === 0) return nothing;
+    return html`<div class="foot">
+      ${plan ? this.#plan(plan) : nothing} ${state.pending.length > 0 ? this.#pending(state) : nothing}
+    </div>`;
+  }
+
+  #plan(plan: PlanUpdateContent): TemplateResult {
+    if (plan.type === "markdown") {
+      return html`<div class="plan">
+        <div class="plan-head">${icon("listCheck", 12)} Plan</div>
+        ${this.#markdown((plan as { content: string }).content)}
+      </div>`;
+    }
+    const entries =
+      (plan as { entries?: Array<{ content: string; status: string }> }).entries ?? [];
+    return html`<div class="plan">
+      <div class="plan-head">${icon("listCheck", 12)} Plan</div>
+      ${entries.map(
+        (
+          item,
+        ) => html`<div class="item ${item.status === "completed" ? "done" : item.status === "in_progress" ? "doing" : ""}">
+          <span class="mark">${item.status === "completed" ? "●" : item.status === "in_progress" ? "◐" : "○"}</span
+          ><span class="text">${item.content}</span>
+        </div>`,
+      )}
+    </div>`;
+  }
+
+  #pending(state: ChatState): TemplateResult {
+    const waiting = state.pending.filter((p) => p.error === null);
+    const failed = state.pending.filter((p) => p.error !== null);
+    return html`<div class="queued-list">
+      ${
+        waiting.length > 0
+          ? html`<div class="queued-head">${icon("progress", 12)} Waiting for this turn to end · ${waiting.length}</div>`
+          : nothing
+      }
+      ${waiting.map((p) => this.#submission(p))}
+      ${
+        failed.length > 0
+          ? html`<div class="queued-head">${icon("alertCircle", 12)} Not taken in · ${failed.length}</div>`
+          : nothing
+      }
+      ${failed.map((p) => this.#submission(p))}
+    </div>`;
+  }
+
+  #submission(p: Submission): TemplateResult {
+    const text = textOf(p.prompt);
+    return html`<details class="queued ${p.error ? "failed" : ""}">
+      <summary>
+        <span class="chevron">${icon("chevronRight", 11)}</span>
+        <span class="first" title=${p.error ?? ""}>${firstLine(text)}</span>
+        ${
+          p.error
+            ? html`<span class="actions">
+                <button @click=${(e: Event) => {
+                  e.preventDefault();
+                  this.#controller?.retry(p.id);
+                }}>
+                  ${icon("refresh", 11)} Send again
+                </button>
+                <button @click=${(e: Event) => {
+                  e.preventDefault();
+                  this.#controller?.dismiss(p.id);
+                }}>
+                  ${icon("x", 11)} Dismiss
+                </button>
+              </span>`
+            : html`<span class="actions">
+                ${
+                  this.#controller?.abilities.steer && this.#controller.abilities.withdraw
+                    ? html`<button
+                        title="Stop the work running and take this first"
+                        @click=${(e: Event) => {
+                          e.preventDefault();
+                          this.#controller?.steer(p.id);
+                        }}
+                      >
+                        ${icon("arrowUp", 11)} Send now
+                      </button>`
+                    : nothing
+                }
+                ${
+                  this.#controller?.abilities.withdraw
+                    ? html`<button
+                        title="Take it back before the agent does"
+                        @click=${(e: Event) => {
+                          e.preventDefault();
+                          this.#controller?.withdraw(p.id);
+                        }}
+                      >
+                        ${icon("x", 11)} Remove
+                      </button>`
+                    : nothing
+                }
+              </span>`
+        }
+      </summary>
+      <div class="queued-whole">${p.error ? html`<strong>${p.error}</strong>\n\n` : nothing}${text}</div>
+    </details>`;
+  }
+
+  #composer(state: ChatState | null): TemplateResult {
+    const working = state ? isWorking(state) : false;
+    const commands = this.#commands(state);
+    const empty = this._draft.trim() === "";
+    return html`<form class="composer" @submit=${(e: Event) => {
+      e.preventDefault();
+      this.#submit();
+    }}>
+      ${
+        commands.length > 0
+          ? html`<div class="commands">
+              ${commands.map(
+                (c, n) => html`<button
+                  type="button"
+                  class="command ${n === this.#command ? "selected" : ""}"
+                  @click=${() => this.#pick(c.name)}
+                >
+                  <span class="name">/${c.name}</span><span class="description">${c.description}</span>
+                </button>`,
+              )}
+            </div>`
+          : nothing
+      }
+      <textarea
+        rows="1"
+        .value=${this._draft}
+        ?disabled=${!state}
+        placeholder=${working ? "Write on; the agent takes it in when it can" : "Ask anything, / for commands"}
+        @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
+        @keydown=${(e: KeyboardEvent) => this.#composerKey(e, commands)}
+      ></textarea>
+      <div class="composer-foot">
+        <span class="hint"
+          >${working ? html`<kbd>Esc</kbd> stops · ` : nothing}<kbd>Enter</kbd> sends${
+            working && this.#controller?.abilities.steer
+              ? html` · <kbd>${steerKey}</kbd> sends now`
+              : nothing
+          } · <kbd>Shift+Enter</kbd> new line</span
+        >
+        ${
+          working && empty
+            ? html`<button type="button" class="composer-button stop" title="Stop (Esc)" @click=${() => this.#controller?.cancel()}>
+                ${icon("playerStop", 14)}
+              </button>`
+            : html`<button type="submit" class="composer-button" title="Send (Enter)" ?disabled=${empty || !state}>
+                ${icon("arrowUp", 14)}
+              </button>`
+        }
+      </div>
+    </form>`;
+  }
+
+  #commands(state: ChatState | null): Array<{ name: string; description: string }> {
+    const draft = this._draft;
+    if (!state || !draft.startsWith("/") || /\s/.test(draft)) return [];
+    const typed = draft.slice(1).toLowerCase();
+    return state.commands
+      .map((c) => ({ name: c.name, description: c.description }))
+      .filter((c) => c.name.toLowerCase().startsWith(typed));
+  }
+
+  #pick(name: string): void {
+    this._draft = `/${name} `;
+    this.renderRoot.querySelector("textarea")?.focus();
+  }
+
+  #input(area: HTMLTextAreaElement): void {
+    this._draft = area.value;
+    this.#command = 0;
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight}px`;
+  }
+
+  #composerKey(e: KeyboardEvent, commands: Array<{ name: string }>): void {
+    if (e.isComposing) return;
+    if (commands.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      this.#command =
+        (this.#command + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length;
+      this.requestUpdate();
+      return;
+    }
+    if (commands.length > 0 && e.key === "Tab") {
+      e.preventDefault();
+      this.#pick((commands[this.#command] ?? commands[0])?.name ?? "");
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      this.#submit(e.metaKey || e.ctrlKey);
+    }
+  }
+
+  #submit(steer = false): void {
+    const text = this._draft;
+    if (!text.trim()) return;
+    if (steer && this._state && isWorking(this._state) && this.#controller?.abilities.steer) {
+      this.#controller.send(text, { steer: true });
+    } else {
+      this.send(text);
+    }
+    this._draft = "";
+    const area = this.renderRoot.querySelector("textarea");
+    if (area) area.style.height = "auto";
+    this.#follower?.toEnd();
+  }
+
+  #onKey = (e: KeyboardEvent): void => {
+    const state = this._state;
+    if (!state || e.isComposing) return;
+    if (e.key === "Escape" && isWorking(state)) {
+      this.#controller?.cancel();
+      return;
+    }
+    const target = e.composedPath()[0];
+    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
+    const n = Number(e.key);
+    if (!Number.isInteger(n) || n < 1) return;
+    const ask = state.entries.find(
+      (entry): entry is AskEntry =>
+        entry.kind === "ask" && entry.answer === null && entry.ask.type === "permission",
+    );
+    if (ask?.ask.type !== "permission") return;
+    const option = ask.ask.request.options[n - 1];
+    if (option) this.#controller?.answerPermission(ask.id, option.optionId);
+  };
+
+  #toggle(set: Set<string>, id: string): void {
+    if (!set.delete(id)) set.add(id);
+    this.requestUpdate();
+  }
+}
+
+function keyOf(row: Row, entries: Entry[]): string {
+  const entry = entries[row.type === "fold" ? row.head : row.index] as Entry;
+  return `${row.type}:${entry.kind}:${entry.id}`;
+}
+
+function lastMessage(entries: Entry[]): Entry | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.kind === "agent" || e?.kind === "thought") return e;
+    if (e?.kind === "tool" || e?.kind === "user") return undefined;
+  }
+  return undefined;
+}
+
+function toolState(status: string): "running" | "failed" | "cancelled" | "paused" | "done" {
+  switch (status) {
+    case "pending":
+    case "in_progress":
+      return "running";
+    case "failed":
+      return "failed";
+    case "cancelled":
+      return "cancelled";
+    case "paused":
+      return "paused";
+    default:
+      return "done";
+  }
+}
+
+function statusIcon(status: string): IconName {
+  switch (toolState(status)) {
+    case "running":
+      return "loader";
+    case "failed":
+      return "x";
+    case "cancelled":
+      return "ban";
+    case "paused":
+      return "playerPause";
+    default:
+      return "check";
+  }
+}
+
+/** `text` with its `code spans` drawn as code, as agents write titles. */
+function inline(text: string): unknown {
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts.map((part) =>
+    part.startsWith("`") && part.endsWith("`") && part.length > 1
+      ? html`<code>${part.slice(1, -1)}</code>`
+      : part,
+  );
+}
+
+function answeredPermission(entry: AskEntry, options: PermissionOption[]): string {
+  const answer = entry.answer;
+  if (answer?.type !== "permission") return "";
+  const outcome = answer.outcome as { outcome: string; optionId?: string };
+  if (outcome.outcome !== "selected") return "Cancelled";
+  return `Answered: ${options.find((o) => o.optionId === outcome.optionId)?.name ?? outcome.optionId}`;
+}
+
+function answeredElicitation(entry: AskEntry): string {
+  const answer = entry.answer;
+  if (answer?.type !== "elicitation") return "";
+  const response = answer.response as { action: string; content?: Record<string, unknown> | null };
+  if (response.action === "accept") {
+    const fields = Object.entries(response.content ?? {})
+      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
+      .join(" · ");
+    return fields ? `Sent — ${fields}` : "Done";
+  }
+  return response.action === "decline" ? "Declined" : "Cancelled";
+}
+
+function formField(
+  name: string,
+  field: Record<string, unknown> & { type: string },
+  required: boolean,
+): TemplateResult {
+  const oneOf = field.oneOf as Array<{ const: string; title: string }> | undefined;
+  const choices = field.enum as string[] | undefined;
+  if (field.type === "boolean") {
+    return html`<label class="check"><input type="checkbox" name=${name} id=${name} ?checked=${field.default === true} /> Yes</label>`;
+  }
+  if (field.type === "array") {
+    const items = field.items as
+      | { enum?: string[]; anyOf?: Array<{ const: string; title: string }> }
+      | undefined;
+    const values =
+      items?.anyOf?.map((o) => [o.const, o.title]) ?? items?.enum?.map((v) => [v, v]) ?? [];
+    return html`<div class="choices">
+      ${values.map(([value, title]) => html`<label><input type="checkbox" name=${name} value=${value ?? ""} /> ${title}</label>`)}
+    </div>`;
+  }
+  if (oneOf || choices) {
+    const values = oneOf?.map((o) => [o.const, o.title]) ?? choices?.map((v) => [v, v]) ?? [];
+    return html`<select name=${name} id=${name} ?required=${required}>
+      ${required ? nothing : html`<option value=""></option>`}
+      ${values.map(([value, title]) => html`<option value=${value ?? ""} ?selected=${field.default === value}>${title}</option>`)}
+    </select>`;
+  }
+  const numeric = field.type === "number" || field.type === "integer";
+  return html`<input
+    type=${numeric ? "number" : "text"}
+    name=${name}
+    id=${name}
+    ?required=${required}
+    .value=${field.default === undefined || field.default === null ? "" : String(field.default)}
+  />`;
+}
+
+if (!customElements.get("adroit-chat")) customElements.define("adroit-chat", AdroitChat);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "adroit-chat": AdroitChat;
+  }
+}

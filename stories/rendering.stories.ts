@@ -1,0 +1,81 @@
+import { SAFE_MARKDOWN, type ToolRenderer } from "@adroit-app/chat-ui";
+import { MARKDOWN_SAMPLE, TOOL_SAMPLE } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { type ChatArgs, frame, mount } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Rendering",
+  args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+const theme = (globals: Record<string, unknown>) => (globals.theme === "light" ? "light" : "dark");
+
+/** The same reply under the safe policy and with raw HTML drawn, side by side. */
+export const RawHtmlEscapedAndAllowed: Story = {
+  name: "Markdown: raw HTML escaped / allowed",
+  render: (args, { globals }) =>
+    frame(
+      mount(MARKDOWN_SAMPLE, args, theme(globals)),
+      mount(MARKDOWN_SAMPLE, { ...args, rawHtml: "allow" }, theme(globals)),
+    ),
+};
+
+/** The reply with raw HTML filtered and formulas read. */
+export const FilteredWithMath: Story = {
+  name: "Markdown: raw HTML filtered, math on",
+  args: { rawHtml: "filter", math: true },
+  render: (args, { globals }) => frame(mount(MARKDOWN_SAMPLE, args, theme(globals))),
+};
+
+/** Every policy loosened: remote images load, so this one is left out of the visual tests. */
+export const Loosened: Story = {
+  name: "Markdown: everything loosened",
+  tags: ["!test"],
+  args: { rawHtml: "allow", remoteImages: "load", math: true, htmlEmbed: true },
+  render: (args, { globals }) => frame(mount(MARKDOWN_SAMPLE, args, theme(globals))),
+};
+
+/** Tool calls drawn the default way: input as JSON, output plain or JSON. */
+export const ToolsByDefault: Story = {
+  name: "Tools: default",
+  args: { openTools: true },
+  render: (args, { globals }) => frame(mount(TOOL_SAMPLE, args, theme(globals))),
+};
+
+/** A bar chart a host might draw a tool's numbers with. */
+class DemoChart extends HTMLElement {
+  set values(values: number[]) {
+    const max = Math.max(...values, 1);
+    this.style.cssText = "display:flex;align-items:flex-end;gap:4px;height:64px;padding:4px 0";
+    this.replaceChildren(
+      ...values.map((v) => {
+        const bar = document.createElement("div");
+        bar.title = String(v);
+        bar.style.cssText = `width:18px;height:${(v / max) * 100}%;background:currentColor;opacity:.7;border-radius:2px`;
+        return bar;
+      }),
+    );
+  }
+}
+if (!customElements.get("demo-chart")) customElements.define("demo-chart", DemoChart);
+
+/** A host's choices: a fetch's output as Markdown, a query as SQL, numbers as a chart. */
+const hostRenderer: ToolRenderer = ({ call, outputText }) => {
+  if (call.toolKind === "fetch") return { output: { as: "markdown" } };
+  if (call.title.includes("query")) return { output: { as: "code", language: "sql" } };
+  if (call.title.startsWith("Chart") && outputText) {
+    const chart = document.createElement("demo-chart") as DemoChart;
+    chart.values = JSON.parse(outputText) as number[];
+    return { output: { as: "element", element: chart } };
+  }
+  return undefined;
+};
+
+export const ToolsByHost: Story = {
+  name: "Tools: drawn by the host",
+  args: { openTools: true },
+  render: (args, { globals }) => frame(mount(TOOL_SAMPLE, args, theme(globals), hostRenderer)),
+};

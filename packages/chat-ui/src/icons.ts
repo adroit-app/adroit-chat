@@ -1,0 +1,99 @@
+import alertCircle from "@tabler/icons/outline/alert-circle.svg?raw";
+import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
+import arrowBarToDown from "@tabler/icons/outline/arrow-bar-to-down.svg?raw";
+import arrowUp from "@tabler/icons/outline/arrow-up.svg?raw";
+import arrowsRightLeft from "@tabler/icons/outline/arrows-right-left.svg?raw";
+import ban from "@tabler/icons/outline/ban.svg?raw";
+import brain from "@tabler/icons/outline/brain.svg?raw";
+import check from "@tabler/icons/outline/check.svg?raw";
+import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
+import code from "@tabler/icons/outline/code.svg?raw";
+import file from "@tabler/icons/outline/file.svg?raw";
+import filePencil from "@tabler/icons/outline/file-pencil.svg?raw";
+import fold from "@tabler/icons/outline/fold.svg?raw";
+import infoCircle from "@tabler/icons/outline/info-circle.svg?raw";
+import listCheck from "@tabler/icons/outline/list-check.svg?raw";
+import loader from "@tabler/icons/outline/loader-2.svg?raw";
+import messageUp from "@tabler/icons/outline/message-up.svg?raw";
+import notes from "@tabler/icons/outline/notes.svg?raw";
+import playerPause from "@tabler/icons/outline/player-pause.svg?raw";
+import playerStop from "@tabler/icons/outline/player-stop.svg?raw";
+import progress from "@tabler/icons/outline/progress.svg?raw";
+import refresh from "@tabler/icons/outline/refresh.svg?raw";
+import search from "@tabler/icons/outline/search.svg?raw";
+import terminal from "@tabler/icons/outline/terminal-2.svg?raw";
+import toggleLeft from "@tabler/icons/outline/toggle-left.svg?raw";
+import trash from "@tabler/icons/outline/trash.svg?raw";
+import usersGroup from "@tabler/icons/outline/users-group.svg?raw";
+import worldDownload from "@tabler/icons/outline/world-download.svg?raw";
+import x from "@tabler/icons/outline/x.svg?raw";
+import { html, type TemplateResult } from "lit";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
+
+/** Tabler Icons, outline style, as Adroit Desktop draws them. */
+const ICONS = {
+  alertCircle,
+  alertTriangle,
+  arrowBarToDown,
+  arrowUp,
+  arrowsRightLeft,
+  ban,
+  brain,
+  check,
+  chevronRight,
+  code,
+  file,
+  filePencil,
+  fold,
+  infoCircle,
+  listCheck,
+  loader,
+  messageUp,
+  notes,
+  playerPause,
+  playerStop,
+  progress,
+  refresh,
+  search,
+  terminal,
+  toggleLeft,
+  trash,
+  usersGroup,
+  worldDownload,
+  x,
+} as const;
+
+export type IconName = keyof typeof ICONS;
+
+/** `name` drawn in the text's colour, `size` pixels square. */
+export function icon(name: IconName, size = 14): TemplateResult {
+  return html`<span class="icon" style="--icon:${size}px" aria-hidden="true"
+    >${unsafeHTML(ICONS[name])}</span
+  >`;
+}
+
+/** The icon a tool goes by, from the kind the agent gave it. */
+export function kindIcon(kind: string): IconName {
+  switch (kind) {
+    case "read":
+      return "file";
+    case "edit":
+      return "filePencil";
+    case "delete":
+      return "trash";
+    case "move":
+      return "arrowsRightLeft";
+    case "search":
+      return "search";
+    case "execute":
+      return "terminal";
+    case "think":
+      return "brain";
+    case "fetch":
+      return "worldDownload";
+    case "switch_mode":
+      return "toggleLeft";
+    default:
+      return "code";
+  }
+}

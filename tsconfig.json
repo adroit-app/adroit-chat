@@ -6,7 +6,8 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client", "node"],
     "strict": true,
-    "noUncheckedIndexedAccess": true,
+    // arto-markdown ships its frontend as TypeScript sources, which this
+    // compiles too; they are written without noUncheckedIndexedAccess.
     "noImplicitOverride": true,
     "exactOptionalPropertyTypes": false,
     "verbatimModuleSyntax": true,

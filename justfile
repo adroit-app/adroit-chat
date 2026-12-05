@@ -45,18 +45,29 @@ storybook:
 storybook-build:
     bunx storybook build --quiet --output-dir dist/storybook
 
-# Play every story in Chromium and compare it with its screenshots. Opens a
-# local port, so on a workstation run it through `just ci-vm`.
+# Play every story in Chromium, in both themes. Opens a local port: on a
+# workstation, run it through `just ci-vm`.
+stories *args: playwright-pin
+    bunx vitest run --project 'storybook-*' {{ args }}
+
+# `just stories`, each story compared with its screenshot. The baselines come
+# from the vitro image README.md names, so this runs there (`just ci-vm`).
 visual *args: playwright-pin
-    bunx vitest run --project storybook {{ args }}
+    SCREENSHOTS=1 bunx vitest run --project 'storybook-*' {{ args }}
 
 # Everything CI runs that opens no port.
 check: fmt-check lint typecheck test storybook-build
 
-# Everything CI runs.
-ci: check visual
+# Everything CI runs: every story is played, but compared with its screenshot
+# only in the VM (`just ci-vm`), where the baselines were taken.
+ci: check stories
 
-# `just ci` in a throwaway vitro VM, the image the screenshots were taken in
-# (docs/spec/visual-tests.md), with the screenshots it wrote copied back.
+# `just ci` in a throwaway vitro VM of `image`, the one the screenshots are
+# taken in (README.md), with the screenshots it wrote copied back.
 ci-vm image="linux":
-    vitro run --rm --sync . {{ image }} -- sh scripts/ci-vm.sh
+    scripts/ci-vm.sh {{ image }}
+
+# Screenshots of every story in both themes from the static build, opened from
+# disk (no port), into dist/shots, for a person to look at.
+shots *stories: storybook-build
+    node scripts/shots.mjs {{ stories }}

@@ -1,0 +1,155 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import * as arto from "@arto-app/markdown/wasm";
+import { beforeAll, describe, expect, test } from "vitest";
+import {
+  type ArtoRenderer,
+  callFor,
+  fenced,
+  type MarkdownPolicy,
+  renderMarkdown,
+  SAFE_MARKDOWN,
+  withoutImages,
+} from "./render.ts";
+
+beforeAll(() => {
+  const require = createRequire(import.meta.url);
+  const wasm = require.resolve("@arto-app/markdown/wasm/arto_markdown_wasm_bg.wasm");
+  arto.initSync({ module: readFileSync(wasm) });
+});
+
+const host = { basePath: "/work/app/NOTES.md" };
+
+function rendered(markdown: string, policy: Partial<MarkdownPolicy> = {}) {
+  return renderMarkdown(arto, markdown, { ...SAFE_MARKDOWN, ...policy }, host);
+}
+
+/** A renderer that tells which entry point and which options it was called with. */
+function spy(): ArtoRenderer & { calls: Array<{ fn: string; options: unknown; files: unknown }> } {
+  const calls: Array<{ fn: string; options: unknown; files: unknown }> = [];
+  const answer = { html: "", headings: [], images: [], reading: [], libraries: [] };
+  return {
+    calls,
+    render: (_m, _b, options, files) => {
+      calls.push({ fn: "render", options, files });
+      return answer;
+    },
+    renderDetached: (_m, _b, options, files) => {
+      calls.push({ fn: "renderDetached", options, files });
+      return answer;
+    },
+  };
+}
+
+describe("the safe defaults", () => {
+  test("show raw HTML as written", () => {
+    expect(rendered("<kbd>x</kbd> <script>alert(1)</script>").html).toContain(
+      "&lt;script&gt;alert(1)&lt;/script&gt;",
+    );
+  });
+
+  test("leave remote images out, keeping their alt text", () => {
+    const { html } = rendered("![pixel](https://evil.example/p.png?k=secret)");
+    expect(html).not.toContain("evil.example");
+    expect(html).toContain("pixel");
+  });
+
+  test("leave local images out, as a relative source would be fetched from the page's origin", () => {
+    const { html } = rendered("![diagram](img/a.png)");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("diagram");
+  });
+
+  test("leave dollars written for a shell alone", () => {
+    expect(rendered("echo $HOME/$USER").html).toContain("$HOME/$USER");
+  });
+
+  test("show an HTML embed as code", () => {
+    expect(rendered("```html-embed\n<b>x</b>\n```").html).toContain("&lt;b&gt;");
+  });
+
+  test("highlight code with the common languages and draw diagrams", () => {
+    expect(rendered("```mermaid\ngraph LR\nA-->B\n```\n\n```sh\nls\n```").libraries).toEqual([
+      "mermaid",
+      "hljs-common",
+    ]);
+  });
+});
+
+describe("each option reaches the renderer", () => {
+  test("raw HTML, math and embeds are passed as arto-markdown names them", () => {
+    const arto = spy();
+    renderMarkdown(
+      arto,
+      "x",
+      { ...SAFE_MARKDOWN, rawHtml: "allow", math: true, htmlEmbed: true },
+      host,
+    );
+    expect(arto.calls[0]?.options).toEqual({ rawHtml: "allow", math: true, htmlEmbed: true });
+  });
+
+  test("blocking remote images renders detached, loading them renders as is", () => {
+    const arto = spy();
+    renderMarkdown(arto, "x", SAFE_MARKDOWN, host);
+    renderMarkdown(arto, "x", { ...SAFE_MARKDOWN, remoteImages: "load" }, host);
+    expect(arto.calls.map((c) => c.fn)).toEqual(["renderDetached", "render"]);
+  });
+
+  test("local images reach the host's files only when not blocked", () => {
+    const files = { stat: () => null, read: () => null };
+    const withFiles = { ...host, files, deferredImageBaseUrl: "adroit-image://" };
+    expect(callFor(SAFE_MARKDOWN, withFiles).files).toBeNull();
+    expect(callFor({ ...SAFE_MARKDOWN, localImages: "inline" }, withFiles)).toMatchObject({
+      files,
+      options: { rawHtml: "escape" },
+    });
+    expect(callFor({ ...SAFE_MARKDOWN, localImages: "defer" }, withFiles).options).toMatchObject({
+      deferredImageBaseUrl: "adroit-image://",
+    });
+  });
+
+  test("highlighting off loads no highlighter, all loads every language", () => {
+    expect(rendered("```sh\nls\n```", { highlight: "off" }).libraries).toEqual([]);
+    expect(rendered("```sh\nls\n```", { highlight: "all" }).libraries).toEqual(["hljs-all"]);
+  });
+
+  test("diagrams and math load their bundles only when on", () => {
+    expect(rendered("```mermaid\ngraph LR\nA-->B\n```", { mermaid: false }).libraries).toEqual([
+      "hljs-common",
+    ]);
+    expect(rendered("$x^2$", { math: true }).libraries).toContain("math");
+  });
+});
+
+describe("loosened policies", () => {
+  test("allowed raw HTML is drawn", () => {
+    expect(rendered("<kbd>Ctrl</kbd>", { rawHtml: "allow" }).html).toContain("<kbd>Ctrl</kbd>");
+  });
+
+  test("filtered raw HTML keeps markup but not script", () => {
+    const { html } = rendered("<kbd>Ctrl</kbd> <script>x</script>", { rawHtml: "filter" });
+    expect(html).toContain("<kbd>Ctrl</kbd>");
+    expect(html).not.toContain("<script>");
+  });
+
+  test("loaded remote images keep their source", () => {
+    expect(rendered("![a](https://example.com/a.png)", { remoteImages: "load" }).html).toContain(
+      'src="https://example.com/a.png"',
+    );
+  });
+
+  test("math on reads dollars as formulas", () => {
+    expect(rendered("$x^2$", { math: true }).html).toContain("math");
+  });
+});
+
+test("an image left out keeps its alt text, escaped", () => {
+  expect(withoutImages('<img src="x" alt="<b>">', () => true)).toBe(
+    '<span class="image-left-out" title="Image not loaded">&lt;b&gt;</span>',
+  );
+});
+
+test("code is fenced longer than any backticks it holds", () => {
+  expect(fenced("sh", "echo ```\n")).toBe("````sh\necho ```\n````\n");
+  expect(fenced("plaintext", "x")).toBe("```plaintext\nx\n```\n");
+});
