@@ -9,9 +9,11 @@
         "@adroit-app/chat-tauri": "workspace:*",
         "@adroit-app/chat-ui": "workspace:*",
         "@adroit-app/fake-agent": "workspace:*",
+        "@adroit-app/preferences": "workspace:*",
         "@biomejs/biome": "^2.6.10",
         "@storybook/addon-vitest": "^11.0.2",
         "@storybook/web-components-vite": "^11.0.2",
+        "@tauri-apps/api": "^2.13.0",
         "@tauri-apps/cli": "^2.13.0",
         "@types/node": "^26.6.11",
         "@typescript/native": "npm:typescript@^7.0.2",
@@ -58,6 +60,14 @@
         "@agentclientprotocol/sdk": "^2.12.1",
       },
     },
+    "packages/preferences": {
+      "name": "@adroit-app/preferences",
+      "version": "0.0.0",
+      "dependencies": {
+        "@adroit-app/chat-ui": "workspace:*",
+        "lit": "^3.3.3",
+      },
+    },
   },
   "packages": {
     "@adroit-app/chat-core": ["@adroit-app/chat-core@workspace:packages/chat-core"],
@@ -67,6 +77,8 @@
     "@adroit-app/chat-ui": ["@adroit-app/chat-ui@workspace:packages/chat-ui"],
 
     "@adroit-app/fake-agent": ["@adroit-app/fake-agent@workspace:packages/fake-agent"],
+
+    "@adroit-app/preferences": ["@adroit-app/preferences@workspace:packages/preferences"],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
 

@@ -35,12 +35,18 @@ static PAGE: Dir<'static> = include_dir!("$ADROIT_CHAT_UI");
 
 /// Where a webview opens the Chat's page.
 pub fn page_url() -> tauri::WebviewUrl {
+    page_url_of("index.html")
+}
+
+/// Where a webview opens the page `path` the plugin serves beside the Chat's,
+/// such as the window's Preferences (`preferences.html`).
+pub fn page_url_of(path: &str) -> tauri::WebviewUrl {
     // Custom schemes are served as `http://<scheme>.localhost` on Windows and
     // Android, and as `<scheme>://localhost` elsewhere.
     let url = if cfg!(any(windows, target_os = "android")) {
-        format!("http://{NAME}.localhost/index.html")
+        format!("http://{NAME}.localhost/{path}")
     } else {
-        format!("{NAME}://localhost/index.html")
+        format!("{NAME}://localhost/{path}")
     };
     tauri::WebviewUrl::CustomProtocol(url.parse().expect("a valid URL"))
 }

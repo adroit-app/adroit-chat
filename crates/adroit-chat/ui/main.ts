@@ -22,7 +22,6 @@ async function main(): Promise<void> {
   console.info("adroit-chat: ACP", info.protocol ?? 1, info.acp ?? "");
   chat.cwd = info.cwd;
   chat.terminalSignIn = terminalSignIn();
-  chat.completionProviders = [pathProvider()];
   // What the user clicks opens with the system: files in their app, links in the browser.
   const opener = systemOpener();
   chat.openLocationEnabled = true;
@@ -33,9 +32,10 @@ async function main(): Promise<void> {
   chat.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });
-  applySettings(chat, info.settings ?? {});
+  const paths = pathProvider();
+  applySettings(chat, info.settings ?? {}, { paths });
   // The host sends the settings again whenever they change: from its menu, or its settings window.
-  await listenSettings((settings) => applySettings(chat, settings));
+  await listenSettings((settings) => applySettings(chat, settings, { paths }));
   chat.connection = connection;
   document.body.append(chat);
   await chat.updateComplete;

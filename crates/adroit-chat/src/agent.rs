@@ -21,6 +21,8 @@ pub enum AgentSpec {
     /// The user's own Claude Code, through acp-adapter in-process.
     Claude {
         model: Option<String>,
+        /// Claude Code's `--permission-mode`; its own settings decide without one.
+        permission_mode: Option<String>,
         resume: Option<String>,
         /// The program and arguments Claude Code starts as its permission
         /// prompt tool; [`permission_helper`] for this program.
@@ -47,11 +49,13 @@ impl AgentSpec {
         match self {
             Self::Claude {
                 model,
+                permission_mode,
                 resume,
                 permission_helper,
             } => {
                 let mut config = ClaudeConfig::new(permission_helper);
                 config.model = model;
+                config.permission_mode = permission_mode;
                 config.login_methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
                 let program = std::env::current_exe()?;
                 let make = move || claude::adapter(config.clone());

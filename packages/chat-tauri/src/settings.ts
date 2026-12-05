@@ -1,3 +1,4 @@
+import type { CompletionProvider } from "@adroit-app/chat-core";
 import { listen } from "@tauri-apps/api/event";
 
 /** The event a host sends the page the user's settings by, whenever they change. */
@@ -9,18 +10,36 @@ export interface SettingsTarget {
   foldThinking: boolean;
   toolWrap: "wrap" | "scroll";
   fontScale: number | null;
+  theme: "light" | "dark" | undefined;
+  markdown: object;
+  linkifyPaths: boolean;
+  completionProviders: CompletionProvider[];
 }
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
  * Sets the Chat as `settings` (the host's `settings.json`) say: every
- * setting, so one taken out of the file goes back to its default.
+ * setting, so one taken out of the file goes back to its default. `paths`
+ * completes `@` unless the settings turn it off.
  */
-export function applySettings(chat: SettingsTarget, settings: Record<string, unknown>): void {
-  const { keymap, foldThinking, toolWrap, fontScale } = settings;
-  chat.keymap = keymap && typeof keymap === "object" && !Array.isArray(keymap) ? keymap : null;
+export function applySettings(
+  chat: SettingsTarget,
+  settings: Record<string, unknown>,
+  { paths }: { paths?: CompletionProvider } = {},
+): void {
+  const { keymap, foldThinking, toolWrap, fontScale, theme, markdown, linkifyPaths, completion } =
+    settings;
+  chat.keymap = isObject(keymap) ? keymap : null;
   chat.foldThinking = foldThinking === true;
   chat.toolWrap = toolWrap === "scroll" ? "scroll" : "wrap";
   chat.fontScale = typeof fontScale === "number" && fontScale > 0 ? fontScale : null;
+  chat.theme = theme === "light" || theme === "dark" ? theme : undefined;
+  chat.markdown = isObject(markdown) ? markdown : {};
+  chat.linkifyPaths = linkifyPaths !== false;
+  const completePaths = !(isObject(completion) && completion.paths === false);
+  chat.completionProviders = paths && completePaths ? [paths] : [];
 }
 
 /** Calls `onChange` with the settings each time the host sends them; resolves with a way to stop. */

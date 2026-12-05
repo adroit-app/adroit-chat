@@ -52,23 +52,41 @@ configuration folder:
 | Linux | `$XDG_CONFIG_HOME/app.adroit.chat/` (`~/.config/app.adroit.chat/`) |
 | Windows | `%APPDATA%\app.adroit.chat\` |
 
-The file is read when the window opens. A missing file means the defaults;
-a file that is not a JSON object is ignored, with a warning on the
-terminal. Keys it does not know are ignored.
+Settings…, in the app's menu (Cmd+, or Ctrl+,), opens the Preferences
+window, one at most: every setting in sections, each change saved to the
+file and applied at once to the open Chat. The file can be edited by hand
+as well; the window and a new Chat window read it as it is then.
+
+The file names its JSON Schema in `$schema`
+(`crates/adroit-chat-app/settings.schema.json`), which editors can check
+it with. Every key may be left out and takes its default; a value set back
+to its default is taken out of the file. A value that does not hold to the
+schema takes its default, and the Preferences window shows what is wrong
+with it beside it; a file that is not a JSON object at all applies
+nothing and is never written over. Keys the schema does not know are kept
+and ignored.
 
 | Key | Value |
 | --- | --- |
+| `theme` | `"system"` (the default), `"light"` or `"dark"` |
+| `fontScale` | How large the Chat's text is drawn: 0.5 to 2, 1 as designed |
 | `keymap` | The composer's keys: an object with any of `send`, `newline`, `steer` and `stop`, each a list of chords as `<adroit-chat>`'s `keymap` takes them |
 | `foldThinking` | `true` starts the agent's thinking folded to its header; it is open by default |
 | `toolWrap` | `"scroll"` starts long lines in tool boxes scrolling; they wrap by default |
-| `fontScale` | How large the Chat's text is drawn: a number, 1 as designed |
+| `linkifyPaths` | `false` leaves inline code in replies that names a file as plain code |
+| `completion` | `{ "paths": false }` leaves `@` uncompleted |
+| `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid` and `htmlEmbed` |
+| `defaultAgent` | `"claude"`: started from a terminal with no agent named, `adroit-chat` runs Claude Code in the current folder |
+| `claude` | How Claude Code runs when the command line does not say: `model`, and `permissionMode` (`default`, `acceptEdits`, `plan` or `bypassPermissions`); they apply from the next window |
 
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/adroit-app/adroit-chat/main/crates/adroit-chat-app/settings.schema.json",
   "keymap": {
     "send": ["Enter"],
     "newline": ["Shift+Enter"]
-  }
+  },
+  "claude": { "model": "opus" }
 }
 ```
 

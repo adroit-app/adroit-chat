@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { actionOf, chordLabel, defaultKeymap, type KeyLike, keymapOf } from "./keymap.ts";
+import { actionOf, chordLabel, chordOf, defaultKeymap, type KeyLike, keymapOf } from "./keymap.ts";
 
 const key = (k: string, mods: Partial<KeyLike> = {}): KeyLike => ({
   key: k,
@@ -96,5 +96,29 @@ describe("chordLabel", () => {
 
   test("Escape is Esc", () => {
     expect(chordLabel("Escape", false)).toBe("Esc");
+  });
+});
+
+describe("chordOf", () => {
+  test("writes a pressed key as the chord the keymap reads back", () => {
+    const pressed = key("Enter", { metaKey: true, shiftKey: true });
+    const chord = chordOf(pressed);
+    expect(chord).toBe("Meta+Shift+Enter");
+    expect(actionOf(pressed, keymapOf({ steer: [chord ?? ""] }, true))).toBe("steer");
+  });
+
+  test("writes a letter in lower case, whatever Shift made of it", () => {
+    expect(chordOf(key("C", { ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+c");
+  });
+
+  test("a modifier pressed alone is no chord yet", () => {
+    expect(chordOf(key("Shift", { shiftKey: true }))).toBeNull();
+    expect(chordOf(key("Meta", { metaKey: true }))).toBeNull();
+  });
+
+  test("the plus key is written so that it reads back", () => {
+    const pressed = key("+", { ctrlKey: true });
+    expect(chordOf(pressed)).toBe("Ctrl++");
+    expect(actionOf(pressed, keymapOf({ send: ["Ctrl++"] }, false))).toBe("send");
   });
 });

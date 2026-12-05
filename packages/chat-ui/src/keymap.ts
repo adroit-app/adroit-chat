@@ -97,3 +97,13 @@ export function chordLabel(chord: string, mac: boolean = isMac): string {
   ];
   return [...mods.filter((m): m is string => typeof m === "string"), key].join("+");
 }
+
+const MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta", "OS", "AltGraph", "CapsLock"]);
+
+/** The chord `e` is, as a keymap is written: what a key field records. None for a modifier alone. */
+export function chordOf(e: KeyLike): string | null {
+  if (MODIFIERS.has(e.key) || e.key === "Dead" || e.key === "Unidentified") return null;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const mods = [e.ctrlKey && "Ctrl", e.metaKey && "Meta", e.altKey && "Alt", e.shiftKey && "Shift"];
+  return [...mods.filter((m): m is string => typeof m === "string"), key].join("+");
+}

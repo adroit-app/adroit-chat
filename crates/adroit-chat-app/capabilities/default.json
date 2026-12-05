@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The Chat's window: the Chat's page and its plugin.",
-  "windows": ["chat", "usage"],
+  "description": "The Chat's window and the Preferences window: their pages and the Chat's plugin.",
+  "windows": ["chat", "usage", "preferences"],
   "permissions": ["core:default", "adroit-chat:default"]
 }

@@ -12,9 +12,17 @@ pub enum Action {
     Zoom(Zoom),
     /// Signs the agent out (`auth/logout`).
     SignOut,
+    /// Opens the Preferences window.
+    Preferences,
 }
 
 const ITEMS: &[(Action, &str, &str, &str)] = &[
+    (
+        Action::Preferences,
+        "app.settings",
+        "Settings…",
+        "CmdOrCtrl+,",
+    ),
     (Action::SignOut, "app.sign-out", "Sign Out", ""),
     (
         Action::Zoom(Zoom::Reset),
@@ -84,6 +92,8 @@ pub fn build_with_about<R: Runtime>(
         true,
         &[
             &PredefinedMenuItem::about(app, None, Some(metadata))?,
+            &separator()?,
+            &item(app, Action::Preferences)?,
             &separator()?,
             &item(app, Action::SignOut)?,
             &separator()?,
@@ -176,6 +186,13 @@ mod tests {
         assert_eq!(Action::Zoom(Zoom::In).item().2, "CmdOrCtrl+=");
         assert_eq!(Action::Zoom(Zoom::Out).item().2, "CmdOrCtrl+-");
         assert_eq!(Action::Zoom(Zoom::Reset).item().2, "CmdOrCtrl+0");
+    }
+
+    #[test]
+    fn settings_open_on_cmd_comma() {
+        let (id, title, keys) = Action::Preferences.item();
+        assert_eq!(Action::from_id(id), Some(Action::Preferences));
+        assert_eq!((title, keys), ("Settings…", "CmdOrCtrl+,"));
     }
 
     #[test]

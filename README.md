@@ -33,8 +33,9 @@ installed and signed in, through
 [acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;
 `--acp` runs any agent that speaks ACP. The composer's keys can be set in a
 settings file; where it lives and what it holds is in
-[docs/spec/app.md](docs/spec/app.md). A settings window, and a folder and
-agent picker when started without arguments, are still to come.
+[docs/spec/app.md](docs/spec/app.md). Settings… opens a Preferences window over that
+file; a folder and agent picker when started without arguments is still
+to come.
 
 Not released yet: build it from this repository (see Development), with
 `just build` for the bundled app or `just run -- claude` to run it from
