@@ -1,0 +1,127 @@
+import type {
+  ContentBlock,
+  CreateElicitationResponse,
+  RequestPermissionOutcome,
+  RequestPermissionResponse,
+} from "./acp.ts";
+import type { ChatConnection } from "./connection.ts";
+import { type ChatEvent, reduce } from "./reduce.ts";
+import { type ChatState, initialState } from "./state.ts";
+
+export type Listener = (state: ChatState) => void;
+
+/**
+ * Connects the Chat's state to one session: folds what the connection
+ * delivers into the state, and carries the user's prompts and answers back.
+ * It decides nothing the agent owns: prompts are sent as written and the
+ * agent holds or inserts them; asks stay open until the user answers.
+ */
+export class ChatController {
+  #state: ChatState;
+  readonly #connection: ChatConnection;
+  readonly #listeners = new Set<Listener>();
+  readonly #asks = new Map<string, (answer: unknown) => void>();
+  readonly #disconnect: () => void;
+  #next = 0;
+
+  constructor(connection: ChatConnection) {
+    this.#connection = connection;
+    this.#state = initialState(connection.sessionId);
+    this.#disconnect = connection.connect({
+      sessionUpdate: (notification) => this.#apply({ type: "update", notification }),
+      requestPermission: (request) =>
+        new Promise<RequestPermissionResponse>((resolve) => {
+          const id = this.#id("ask");
+          this.#asks.set(id, (outcome) =>
+            resolve({ outcome: outcome as RequestPermissionOutcome }),
+          );
+          this.#apply({ type: "permission-asked", id, request });
+        }),
+      createElicitation: (request) =>
+        new Promise<CreateElicitationResponse>((resolve) => {
+          const id = this.#id("ask");
+          this.#asks.set(id, (response) => resolve(response as CreateElicitationResponse));
+          this.#apply({ type: "elicitation-asked", id, request });
+        }),
+    });
+  }
+
+  get state(): ChatState {
+    return this.#state;
+  }
+
+  /** Calls `listener` after every change; returns a function that stops it. */
+  subscribe(listener: Listener): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** Sends a prompt now, running or not; the agent decides when to insert it. */
+  send(prompt: string | ContentBlock[]): void {
+    const blocks: ContentBlock[] =
+      typeof prompt === "string" ? [{ type: "text", text: prompt }] : prompt;
+    this.#submit(this.#id("prompt"), blocks, crypto.randomUUID());
+  }
+
+  /** Sends a prompt the agent did not insert again, as the same submission. */
+  retry(id: string): void {
+    const failed = this.#state.pending.find((p) => p.id === id && p.error !== null);
+    if (failed) this.#submit(failed.id, failed.prompt, failed.idempotencyKey);
+  }
+
+  /** Forgets a prompt the agent did not insert. */
+  dismiss(id: string): void {
+    this.#apply({ type: "prompt-dismissed", id });
+  }
+
+  cancel(): void {
+    this.#apply({ type: "cancel-requested" });
+    void this.#connection.cancel();
+  }
+
+  /** Answers a permission ask with an option, or cancels it with `null`. */
+  answerPermission(id: string, optionId: string | null): void {
+    const outcome: RequestPermissionOutcome =
+      optionId === null ? { outcome: "cancelled" } : { outcome: "selected", optionId };
+    this.#answer(id, outcome, { type: "permission-answered", id, outcome });
+  }
+
+  answerElicitation(id: string, response: CreateElicitationResponse): void {
+    this.#answer(id, response, { type: "elicitation-answered", id, response });
+  }
+
+  dispose(): void {
+    this.#disconnect();
+    this.#listeners.clear();
+  }
+
+  #answer(id: string, value: unknown, event: ChatEvent): void {
+    const resolve = this.#asks.get(id);
+    if (!resolve) return;
+    this.#asks.delete(id);
+    this.#apply(event);
+    resolve(value);
+  }
+
+  #submit(id: string, prompt: ContentBlock[], idempotencyKey: string): void {
+    this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey });
+    this.#connection.prompt({ prompt, idempotencyKey }).then(
+      (response) => this.#apply({ type: "prompt-inserted", id, messageId: response.messageId }),
+      (error: unknown) => this.#apply({ type: "prompt-failed", id, error: messageOf(error) }),
+    );
+  }
+
+  #apply(event: ChatEvent): void {
+    this.#state = reduce(this.#state, event);
+    for (const listener of this.#listeners) listener(this.#state);
+  }
+
+  #id(prefix: string): string {
+    return `${prefix}-${this.#next++}`;
+  }
+}
+
+function messageOf(error: unknown): string {
+  if (error && typeof error === "object" && "message" in error) return String(error.message);
+  return String(error);
+}

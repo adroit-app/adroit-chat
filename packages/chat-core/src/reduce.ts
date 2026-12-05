@@ -1,0 +1,485 @@
+import type {
+  ContentBlock,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
+  RequestPermissionOutcome,
+  RequestPermissionRequest,
+  SessionUpdate,
+  ToolCallUpdate,
+  UpdateOf,
+  UpdateSessionNotification,
+} from "./acp.ts";
+import type {
+  AskEntry,
+  ChatState,
+  Entry,
+  MessageEntry,
+  SessionMessageEntry,
+  Subagent,
+  ToolEntry,
+  Transcript,
+  TurnEntry,
+} from "./state.ts";
+
+/** Everything the Chat is told: what the agent sent, and what became of the requests it made. */
+export type ChatEvent =
+  | { type: "update"; notification: UpdateSessionNotification }
+  | { type: "prompt-sent"; id: string; prompt: ContentBlock[]; idempotencyKey: string }
+  | { type: "prompt-inserted"; id: string; messageId: string }
+  | { type: "prompt-failed"; id: string; error: string }
+  | { type: "prompt-dismissed"; id: string }
+  | { type: "cancel-requested" }
+  | { type: "permission-asked"; id: string; request: RequestPermissionRequest }
+  | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
+  | { type: "elicitation-asked"; id: string; request: CreateElicitationRequest }
+  | { type: "elicitation-answered"; id: string; response: CreateElicitationResponse };
+
+/**
+ * The Chat's state after `event`. A pure fold: the state holds nothing the
+ * agent did not report, so replaying a session rebuilds it.
+ */
+export function reduce(state: ChatState, event: ChatEvent): ChatState {
+  switch (event.type) {
+    case "update":
+      return applyNotification(state, event.notification);
+    case "prompt-sent": {
+      const submission = {
+        id: event.id,
+        prompt: event.prompt,
+        idempotencyKey: event.idempotencyKey,
+        error: null,
+      };
+      const known = state.pending.some((p) => p.id === event.id);
+      return {
+        ...state,
+        pending: known
+          ? state.pending.map((p) => (p.id === event.id ? submission : p))
+          : [...state.pending, submission],
+      };
+    }
+    case "prompt-inserted": {
+      const sent = state.pending.find((p) => p.id === event.id);
+      const pending = state.pending.filter((p) => p.id !== event.id);
+      const reported = state.entries.some((e) => e.kind === "user" && e.id === event.messageId);
+      if (reported || !sent) return { ...state, pending };
+      // The agent reports the message too; until it does, it reads as sent.
+      const user: MessageEntry = { kind: "user", id: event.messageId, content: sent.prompt };
+      return { ...state, pending, entries: [...state.entries, user] };
+    }
+    case "prompt-failed":
+      return {
+        ...state,
+        pending: state.pending.map((p) => (p.id === event.id ? { ...p, error: event.error } : p)),
+      };
+    case "prompt-dismissed":
+      return { ...state, pending: state.pending.filter((p) => p.id !== event.id) };
+    case "cancel-requested":
+      return isWorking(state) ? { ...state, cancelling: true } : state;
+    case "permission-asked": {
+      const subject = event.request.subject;
+      const withSubject =
+        subject?.type === "tool_call" && "toolCall" in subject
+          ? {
+              ...state,
+              entries: upsertTool(
+                state.entries,
+                (subject.toolCall as ToolCallUpdate).toolCallId,
+                (known) => patchTool(known, subject.toolCall as ToolCallUpdate),
+              ),
+            }
+          : state;
+      return appendAsk(withSubject, {
+        kind: "ask",
+        id: event.id,
+        ask: { type: "permission", request: event.request },
+        answer: null,
+      });
+    }
+    case "elicitation-asked":
+      return appendAsk(state, {
+        kind: "ask",
+        id: event.id,
+        ask: { type: "elicitation", request: event.request },
+        answer: null,
+      });
+    case "permission-answered":
+      return answer(state, event.id, { type: "permission", outcome: event.outcome });
+    case "elicitation-answered":
+      return answer(state, event.id, { type: "elicitation", response: event.response });
+  }
+}
+
+/** Whether the agent reports foreground work, running or waiting on the user. */
+export function isWorking(transcript: Transcript): boolean {
+  return transcript.activity === "running" || transcript.activity === "requires_action";
+}
+
+/** The latest stretch of foreground work, running or not. */
+export function lastTurn(transcript: Transcript): TurnEntry | undefined {
+  for (let i = transcript.entries.length - 1; i >= 0; i--) {
+    const entry = transcript.entries[i];
+    if (entry?.kind === "turn") return entry;
+  }
+  return undefined;
+}
+
+function appendAsk(state: ChatState, ask: AskEntry): ChatState {
+  return { ...state, entries: [...state.entries, ask] };
+}
+
+function answer(state: ChatState, id: string, answer: AskEntry["answer"]): ChatState {
+  return {
+    ...state,
+    entries: state.entries.map((e) => (e.kind === "ask" && e.id === id ? { ...e, answer } : e)),
+  };
+}
+
+function applyNotification(state: ChatState, notification: UpdateSessionNotification): ChatState {
+  const { sessionId, update } = notification;
+  const serial = state.serial + 1;
+  if (sessionId !== state.sessionId) {
+    const known = state.subagents[sessionId];
+    const subagent = known ?? newSubagent(sessionId);
+    const next: Subagent = {
+      ...subagent,
+      ...applyToTranscript(subagent, update, `e${state.serial}`),
+    };
+    return withSubagent(known ? state : announce(state, sessionId), next, serial);
+  }
+  switch (update.sessionUpdate) {
+    case "plan_update": {
+      const { plan } = update as UpdateOf<"plan_update">;
+      return { ...state, plans: { ...state.plans, [plan.planId]: plan } };
+    }
+    case "plan_removed": {
+      const { planId } = update as UpdateOf<"plan_removed">;
+      if (!(planId in state.plans)) return state;
+      const { [planId]: _, ...plans } = state.plans;
+      return { ...state, plans };
+    }
+    case "available_commands_update":
+      return {
+        ...state,
+        commands: (update as UpdateOf<"available_commands_update">).availableCommands,
+      };
+    case "session_info_update": {
+      const { title } = update as UpdateOf<"session_info_update">;
+      return title === undefined ? state : { ...state, title };
+    }
+    case "usage_update": {
+      const u = update as UpdateOf<"usage_update">;
+      const cost = u.cost === undefined ? (state.context?.cost ?? null) : u.cost;
+      return { ...state, context: { used: u.used, size: u.size, cost } };
+    }
+    case "subagent_update": {
+      const u = update as UpdateOf<"subagent_update">;
+      const known = state.subagents[u.sessionId];
+      const subagent: Subagent = {
+        ...(known ?? newSubagent(u.sessionId)),
+        ...(u.title !== undefined ? { title: u.title } : {}),
+        ...(u.description !== undefined ? { description: u.description } : {}),
+        ...(u.state ? { activity: u.state.state } : {}),
+      };
+      return withSubagent(known ? state : announce(state, u.sessionId), subagent, serial);
+    }
+    default: {
+      const transcript = applyToTranscript(state, update, `e${state.serial}`);
+      const settled = transcript.activity === "idle" && state.activity !== "idle";
+      const background =
+        update.sessionUpdate === "state_update"
+          ? (((update as UpdateOf<"state_update">).background as ChatState["background"]) ?? null)
+          : state.background;
+      return {
+        ...state,
+        ...transcript,
+        background,
+        cancelling: settled ? false : state.cancelling,
+        serial,
+      };
+    }
+  }
+}
+
+function newSubagent(sessionId: string): Subagent {
+  return {
+    sessionId,
+    title: null,
+    description: null,
+    activity: "idle",
+    entries: [],
+    terminals: {},
+  };
+}
+
+function announce(state: ChatState, sessionId: string): ChatState {
+  return { ...state, entries: [...state.entries, { kind: "subagent", id: sessionId }] };
+}
+
+function withSubagent(state: ChatState, subagent: Subagent, serial: number): ChatState {
+  return { ...state, serial, subagents: { ...state.subagents, [subagent.sessionId]: subagent } };
+}
+
+/** What `update` changes of a transcript; `id` names an entry that has no id of its own. */
+function applyToTranscript(transcript: Transcript, update: SessionUpdate, id: string): Transcript {
+  const { entries, terminals } = transcript;
+  switch (update.sessionUpdate) {
+    case "state_update": {
+      const u = update as UpdateOf<"state_update">;
+      return { ...transcript, activity: u.state, entries: applyState(transcript, u, id) };
+    }
+    case "user_message_chunk":
+    case "agent_message_chunk":
+    case "agent_thought_chunk": {
+      const u = update as UpdateOf<"agent_message_chunk">;
+      const kind = messageKind(update.sessionUpdate);
+      return {
+        ...transcript,
+        entries: upsertMessage(entries, kind, u.messageId, (c) => [...c, u.content]),
+      };
+    }
+    case "user_message":
+    case "agent_message":
+    case "agent_thought": {
+      const u = update as UpdateOf<"agent_message">;
+      const kind = messageKind(update.sessionUpdate);
+      return {
+        ...transcript,
+        entries: upsertMessage(entries, kind, u.messageId, (c) =>
+          u.content === undefined ? c : (u.content ?? []),
+        ),
+      };
+    }
+    case "session_message": {
+      const u = update as UpdateOf<"session_message">;
+      return {
+        ...transcript,
+        entries: upsertSessionMessage(entries, u.messageId, (m) => ({
+          ...m,
+          ...(u.senderSessionId !== undefined ? { senderSessionId: u.senderSessionId } : {}),
+          ...(u.recipientSessionId !== undefined
+            ? { recipientSessionId: u.recipientSessionId }
+            : {}),
+          ...(u.content !== undefined ? { content: u.content ?? [] } : {}),
+        })),
+      };
+    }
+    case "session_message_chunk": {
+      const u = update as UpdateOf<"session_message_chunk">;
+      return {
+        ...transcript,
+        entries: upsertSessionMessage(entries, u.messageId, (m) => ({
+          ...m,
+          content: [...m.content, u.content],
+        })),
+      };
+    }
+    case "tool_call_update": {
+      const u = update as UpdateOf<"tool_call_update">;
+      return { ...transcript, entries: upsertTool(entries, u.toolCallId, (t) => patchTool(t, u)) };
+    }
+    case "tool_call_content_chunk": {
+      const u = update as UpdateOf<"tool_call_content_chunk">;
+      return {
+        ...transcript,
+        entries: upsertTool(entries, u.toolCallId, (t) => ({
+          ...t,
+          content: [...t.content, u.content],
+        })),
+      };
+    }
+    case "terminal_update": {
+      const u = update as UpdateOf<"terminal_update">;
+      const known = terminals[u.terminalId] ?? {
+        id: u.terminalId,
+        command: null,
+        output: "",
+        exitStatus: null,
+      };
+      return {
+        ...transcript,
+        terminals: {
+          ...terminals,
+          [u.terminalId]: {
+            ...known,
+            ...(u.command !== undefined ? { command: u.command } : {}),
+            ...(u.output != null ? { output: u.output.data } : {}),
+            ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
+          },
+        },
+      };
+    }
+    case "terminal_output_chunk": {
+      const u = update as UpdateOf<"terminal_output_chunk">;
+      const known = terminals[u.terminalId] ?? {
+        id: u.terminalId,
+        command: null,
+        output: "",
+        exitStatus: null,
+      };
+      return {
+        ...transcript,
+        terminals: { ...terminals, [u.terminalId]: { ...known, output: known.output + u.data } },
+      };
+    }
+    case "notice": {
+      const u = update as UpdateOf<"notice">;
+      return {
+        ...transcript,
+        entries: [
+          ...entries,
+          {
+            kind: "notice",
+            id,
+            severity: u.severity,
+            title: u.title,
+            description: u.description ?? null,
+          },
+        ],
+      };
+    }
+    case "compaction_update": {
+      const u = update as UpdateOf<"compaction_update">;
+      return {
+        ...transcript,
+        entries: upsertCompaction(entries, u.compactionId, (c) => ({
+          ...c,
+          ...(u.status !== undefined ? { status: u.status } : {}),
+          ...(u.summary !== undefined ? { summary: u.summary ?? [] } : {}),
+          ...(u.error !== undefined ? { error: u.error } : {}),
+        })),
+      };
+    }
+    case "compaction_summary_chunk": {
+      const u = update as UpdateOf<"compaction_summary_chunk">;
+      return {
+        ...transcript,
+        entries: upsertCompaction(entries, u.compactionId, (c) => ({
+          ...c,
+          summary: [...c.summary, u.content],
+        })),
+      };
+    }
+    default:
+      return transcript;
+  }
+}
+
+/** The turns after `update`: one opens when work starts, and closes when the agent is idle. */
+function applyState(transcript: Transcript, update: UpdateOf<"state_update">, id: string): Entry[] {
+  const { entries } = transcript;
+  const active = update.state === "running" || update.state === "requires_action";
+  if (active) {
+    return lastTurn(transcript)?.outcome === "running"
+      ? entries
+      : [
+          ...entries,
+          { kind: "turn", id, outcome: "running", stopReason: null, usage: null, error: null },
+        ];
+  }
+  if (update.state !== "idle") return entries;
+  const open = lastTurn(transcript);
+  if (open?.outcome !== "running") return entries;
+  const idle = update as {
+    stopReason?: string | null;
+    usage?: TurnEntry["usage"];
+    error?: unknown;
+  };
+  const stopReason = idle.stopReason ?? null;
+  const error =
+    stopReason === "error"
+      ? ((idle.error as { message?: string } | null | undefined)?.message ?? "error")
+      : null;
+  const closed: TurnEntry = {
+    ...open,
+    outcome: stopReason === "cancelled" ? "cancelled" : stopReason === "error" ? "failed" : "ended",
+    stopReason,
+    usage: idle.usage ?? null,
+    error,
+  };
+  return entries.map((e) => (e === open ? closed : e));
+}
+
+function messageKind(tag: string): MessageEntry["kind"] {
+  return tag.startsWith("user") ? "user" : tag.startsWith("agent_thought") ? "thought" : "agent";
+}
+
+function upsertMessage(
+  entries: Entry[],
+  kind: MessageEntry["kind"],
+  id: string,
+  content: (current: ContentBlock[]) => ContentBlock[],
+): Entry[] {
+  const index = entries.findIndex((e) => e.kind === kind && e.id === id);
+  if (index < 0) return [...entries, { kind, id, content: content([]) }];
+  return entries.map((e, i) =>
+    i === index && e.kind === kind ? { ...e, content: content(e.content) } : e,
+  );
+}
+
+function upsertSessionMessage(
+  entries: Entry[],
+  id: string,
+  change: (m: SessionMessageEntry) => SessionMessageEntry,
+): Entry[] {
+  const index = entries.findIndex((e) => e.kind === "session-message" && e.id === id);
+  if (index < 0) {
+    return [
+      ...entries,
+      change({
+        kind: "session-message",
+        id,
+        senderSessionId: null,
+        recipientSessionId: null,
+        content: [],
+      }),
+    ];
+  }
+  return entries.map((e, i) => (i === index && e.kind === "session-message" ? change(e) : e));
+}
+
+function upsertCompaction(
+  entries: Entry[],
+  id: string,
+  change: (c: Extract<Entry, { kind: "compaction" }>) => Extract<Entry, { kind: "compaction" }>,
+): Entry[] {
+  const index = entries.findIndex((e) => e.kind === "compaction" && e.id === id);
+  if (index < 0) {
+    return [...entries, change({ kind: "compaction", id, status: null, summary: [], error: null })];
+  }
+  return entries.map((e, i) => (i === index && e.kind === "compaction" ? change(e) : e));
+}
+
+function upsertTool(entries: Entry[], id: string, make: (known: ToolEntry) => ToolEntry): Entry[] {
+  const index = entries.findIndex((e) => e.kind === "tool" && e.id === id);
+  if (index < 0) return [...entries, make(blankTool(id))];
+  return entries.map((e, i) => (i === index && e.kind === "tool" ? make(e) : e));
+}
+
+function blankTool(id: string): ToolEntry {
+  return {
+    kind: "tool",
+    id,
+    title: "",
+    name: null,
+    toolKind: "other",
+    status: "pending",
+    content: [],
+    locations: [],
+    rawInput: undefined,
+    rawOutput: undefined,
+  };
+}
+
+function patchTool(tool: ToolEntry, update: ToolCallUpdate): ToolEntry {
+  return {
+    ...tool,
+    ...(update.title != null ? { title: update.title } : {}),
+    ...(update.name != null ? { name: update.name } : {}),
+    ...(update.kind != null ? { toolKind: update.kind } : {}),
+    ...(update.status != null ? { status: update.status } : {}),
+    ...(update.content !== undefined ? { content: update.content ?? [] } : {}),
+    ...(update.locations !== undefined ? { locations: update.locations ?? [] } : {}),
+    ...(update.rawInput !== undefined ? { rawInput: update.rawInput } : {}),
+    ...(update.rawOutput !== undefined ? { rawOutput: update.rawOutput } : {}),
+  };
+}

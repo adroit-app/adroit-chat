@@ -1,0 +1,188 @@
+import type {
+  AvailableCommand,
+  BackgroundWork,
+  ContentBlock,
+  Cost,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
+  NoticeSeverity,
+  PlanUpdateContent,
+  RequestPermissionOutcome,
+  RequestPermissionRequest,
+  TerminalExitStatus,
+  ToolCallContent,
+  ToolCallLocation,
+  ToolCallStatus,
+  ToolKind,
+  Usage,
+} from "./acp.ts";
+
+/** A message, by the `messageId` the agent gave it, and what it holds so far. */
+export interface MessageEntry {
+  kind: "user" | "agent" | "thought";
+  id: string;
+  content: ContentBlock[];
+}
+
+/** A message sent between sessions, as a subagent's task from its parent. */
+export interface SessionMessageEntry {
+  kind: "session-message";
+  id: string;
+  senderSessionId: string | null;
+  recipientSessionId: string | null;
+  content: ContentBlock[];
+}
+
+export interface ToolEntry {
+  kind: "tool";
+  /** The ACP tool call id. */
+  id: string;
+  title: string;
+  /** The agent's own name for the tool, when it says. */
+  name: string | null;
+  toolKind: ToolKind;
+  status: ToolCallStatus;
+  content: ToolCallContent[];
+  locations: ToolCallLocation[];
+  rawInput: unknown;
+  rawOutput: unknown;
+}
+
+/** How a stretch of foreground work went. */
+export type TurnOutcome = "running" | "ended" | "cancelled" | "failed";
+
+/** A stretch of foreground work, from the agent reporting it active to reporting it idle. */
+export interface TurnEntry {
+  kind: "turn";
+  id: string;
+  outcome: TurnOutcome;
+  /** The stop reason the agent gave, as it gave it. */
+  stopReason: string | null;
+  usage: Usage | null;
+  error: string | null;
+}
+
+export type AskRequest =
+  | { type: "permission"; request: RequestPermissionRequest }
+  | { type: "elicitation"; request: CreateElicitationRequest };
+
+export type AskAnswer =
+  | { type: "permission"; outcome: RequestPermissionOutcome }
+  | { type: "elicitation"; response: CreateElicitationResponse };
+
+export interface AskEntry {
+  kind: "ask";
+  id: string;
+  ask: AskRequest;
+  /** How it was answered; none while it waits. */
+  answer: AskAnswer | null;
+}
+
+export interface NoticeEntry {
+  kind: "notice";
+  id: string;
+  severity: NoticeSeverity;
+  title: string;
+  description: string | null;
+}
+
+export interface CompactionEntry {
+  kind: "compaction";
+  id: string;
+  status: string | null;
+  summary: ContentBlock[];
+  error: string | null;
+}
+
+/** Where a subagent was announced; what it did is in `ChatState.subagents`. */
+export interface SubagentEntry {
+  kind: "subagent";
+  id: string;
+}
+
+export type Entry =
+  | MessageEntry
+  | SessionMessageEntry
+  | ToolEntry
+  | TurnEntry
+  | AskEntry
+  | NoticeEntry
+  | CompactionEntry
+  | SubagentEntry;
+
+/** A display-only terminal the agent owns, which tool calls refer to. */
+export interface TerminalView {
+  id: string;
+  command: string | null;
+  output: string;
+  exitStatus: TerminalExitStatus | null;
+}
+
+/** What a session does: the foreground state, and its transcript. */
+export interface Transcript {
+  entries: Entry[];
+  terminals: Record<string, TerminalView>;
+  /** `idle`, `running`, `requires_action`, `unknown`, or what the agent said. */
+  activity: string;
+}
+
+/** A session this one created and owns, and what it did. */
+export interface Subagent extends Transcript {
+  sessionId: string;
+  title: string | null;
+  description: string | null;
+}
+
+/** A prompt the user sent, and the key every attempt to send it carries. */
+export interface Submission {
+  id: string;
+  prompt: ContentBlock[];
+  idempotencyKey: string;
+  /** Why the last attempt to send it did not reach the transcript. */
+  error: string | null;
+}
+
+export interface ContextUsage {
+  used: number;
+  size: number;
+  cost: Cost | null;
+}
+
+export interface ChatState extends Transcript {
+  sessionId: string;
+  subagents: Record<string, Subagent>;
+  /** Plans by id, in the order they were first reported. */
+  plans: Record<string, PlanUpdateContent>;
+  /** Work running apart from the foreground, as last reported; none when not reported. */
+  background: BackgroundWork[] | null;
+  context: ContextUsage | null;
+  commands: AvailableCommand[];
+  title: string | null;
+  /**
+   * Prompts sent and not yet inserted: the agent holds them while it works,
+   * or the request failed. Mirrors the agent's queue; it is not one.
+   */
+  pending: Submission[];
+  /** A cancel was asked for the running work and the agent has not reported it idle. */
+  cancelling: boolean;
+  /** The next number this state hands out for an id of its own. */
+  serial: number;
+}
+
+export function initialState(sessionId: string): ChatState {
+  return {
+    sessionId,
+    entries: [],
+    terminals: {},
+    activity: "idle",
+    subagents: {},
+    plans: {},
+    background: null,
+    context: null,
+    commands: [],
+    title: null,
+    pending: [],
+    cancelling: false,
+    serial: 0,
+  };
+}

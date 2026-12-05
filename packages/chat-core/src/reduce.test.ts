@@ -1,0 +1,541 @@
+import { describe, expect, test } from "vitest";
+import type { ContentBlock, SessionUpdate } from "./acp.ts";
+import { type ChatEvent, isWorking, lastTurn, reduce } from "./reduce.ts";
+import { type ChatState, type Entry, initialState } from "./state.ts";
+
+const SESSION = "s1";
+
+function update(update: SessionUpdate, sessionId = SESSION): ChatEvent {
+  return { type: "update", notification: { sessionId, update } };
+}
+
+function text(t: string): ContentBlock {
+  return { type: "text", text: t };
+}
+
+function play(...events: ChatEvent[]): ChatState {
+  return events.reduce(reduce, initialState(SESSION));
+}
+
+function kinds(entries: Entry[]): string[] {
+  return entries.map((e) => e.kind);
+}
+
+const running = update({ sessionUpdate: "state_update", state: "running" });
+
+describe("foreground work", () => {
+  test("a session starts idle", () => {
+    expect(play().activity).toBe("idle");
+    expect(isWorking(play())).toBe(false);
+  });
+
+  test("work reported running opens a turn", () => {
+    const state = play(running);
+
+    expect(state.activity).toBe("running");
+    expect(kinds(state.entries)).toEqual(["turn"]);
+    expect(lastTurn(state)).toMatchObject({ outcome: "running" });
+    expect(isWorking(state)).toBe(true);
+  });
+
+  test("a repeated running snapshot opens no second turn", () => {
+    const state = play(running, running);
+
+    expect(kinds(state.entries)).toEqual(["turn"]);
+  });
+
+  test("work blocked on the user is still the same turn", () => {
+    const state = play(
+      running,
+      update({ sessionUpdate: "state_update", state: "requires_action" }),
+      running,
+    );
+
+    expect(kinds(state.entries)).toEqual(["turn"]);
+    expect(state.activity).toBe("running");
+  });
+
+  test("idle ends the turn with its stop reason and usage", () => {
+    const usage = { inputTokens: 10, outputTokens: 20, totalTokens: 30 };
+    const state = play(
+      running,
+      update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn", usage }),
+    );
+
+    expect(lastTurn(state)).toMatchObject({ outcome: "ended", stopReason: "end_turn", usage });
+    expect(state.activity).toBe("idle");
+  });
+
+  test("a turn the user stopped reads as cancelled", () => {
+    const state = play(
+      running,
+      { type: "cancel-requested" },
+      update({ sessionUpdate: "state_update", state: "idle", stopReason: "cancelled" }),
+    );
+
+    expect(lastTurn(state)).toMatchObject({ outcome: "cancelled" });
+    expect(state.cancelling).toBe(false);
+  });
+
+  test("a turn that failed keeps the agent's error message", () => {
+    const state = play(
+      running,
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "error",
+        error: { code: -32000, message: "Authentication required" },
+      }),
+    );
+
+    expect(lastTurn(state)).toMatchObject({ outcome: "failed", error: "Authentication required" });
+  });
+
+  test("idle without a turn running ends nothing", () => {
+    const state = play(update({ sessionUpdate: "state_update", state: "idle" }));
+
+    expect(state.entries).toEqual([]);
+  });
+
+  test("a state the client does not know is not idle", () => {
+    const state = play(update({ sessionUpdate: "state_update", state: "unknown" }));
+
+    expect(state.activity).toBe("unknown");
+    expect(isWorking(state)).toBe(false);
+  });
+
+  test("the background work list is kept as last reported", () => {
+    const state = play(
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        background: [{ type: "terminal", terminalId: "t1" }],
+      }),
+    );
+
+    expect(state.background).toEqual([{ type: "terminal", terminalId: "t1" }]);
+  });
+});
+
+describe("messages", () => {
+  test("chunks with one message id are joined in one message", () => {
+    const state = play(
+      update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("Hello, ") }),
+      update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("world") }),
+    );
+
+    expect(state.entries).toEqual([
+      { kind: "agent", id: "m1", content: [text("Hello, "), text("world")] },
+    ]);
+  });
+
+  test("a full update replaces what the chunks gathered, and later chunks append to it", () => {
+    const state = play(
+      update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("A") }),
+      update({ sessionUpdate: "agent_message", messageId: "m1", content: [text("C")] }),
+      update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("D") }),
+    );
+
+    expect(state.entries[0]).toMatchObject({ content: [text("C"), text("D")] });
+  });
+
+  test("an update without content leaves the content as it is", () => {
+    const state = play(
+      update({ sessionUpdate: "agent_message", messageId: "m1", content: [text("keep")] }),
+      update({ sessionUpdate: "agent_message", messageId: "m1" }),
+    );
+
+    expect(state.entries[0]).toMatchObject({ content: [text("keep")] });
+  });
+
+  test("an entity keeps the place its first update gave it", () => {
+    const state = play(
+      update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("a") }),
+      update({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "Read" }),
+      update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("b") }),
+    );
+
+    expect(kinds(state.entries)).toEqual(["agent", "tool"]);
+  });
+
+  test("a thought and a message may share an id and stay two entries", () => {
+    const state = play(
+      update({ sessionUpdate: "agent_thought_chunk", messageId: "m1", content: text("hmm") }),
+      update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("ok") }),
+    );
+
+    expect(kinds(state.entries)).toEqual(["thought", "agent"]);
+  });
+
+  test("the user's messages come from the agent, as it inserted them", () => {
+    const state = play(
+      update({ sessionUpdate: "user_message", messageId: "u1", content: [text("hello")] }),
+    );
+
+    expect(state.entries).toEqual([{ kind: "user", id: "u1", content: [text("hello")] }]);
+  });
+
+  test("a message between sessions keeps who sent it", () => {
+    const state = play(
+      update({ sessionUpdate: "session_message", messageId: "x1", senderSessionId: "parent" }),
+      update({ sessionUpdate: "session_message_chunk", messageId: "x1", content: text("Do it") }),
+    );
+
+    expect(state.entries).toEqual([
+      {
+        kind: "session-message",
+        id: "x1",
+        senderSessionId: "parent",
+        recipientSessionId: null,
+        content: [text("Do it")],
+      },
+    ]);
+  });
+});
+
+describe("prompts", () => {
+  const prompt = [text("fix it")];
+  const sent: ChatEvent = { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1" };
+
+  test("a prompt sent waits until the agent inserts it", () => {
+    const state = play(sent);
+
+    expect(state.pending).toEqual([{ id: "p1", prompt, idempotencyKey: "k1", error: null }]);
+    expect(state.entries).toEqual([]);
+  });
+
+  test("an inserted prompt leaves the waiting list and is shown as sent", () => {
+    const state = play(sent, { type: "prompt-inserted", id: "p1", messageId: "u1" });
+
+    expect(state.pending).toEqual([]);
+    expect(state.entries).toEqual([{ kind: "user", id: "u1", content: prompt }]);
+  });
+
+  test("the agent's report of the message wins over the prompt as sent", () => {
+    const state = play(
+      sent,
+      update({ sessionUpdate: "user_message", messageId: "u1", content: [text("as recorded")] }),
+      { type: "prompt-inserted", id: "p1", messageId: "u1" },
+    );
+
+    expect(state.entries).toEqual([{ kind: "user", id: "u1", content: [text("as recorded")] }]);
+  });
+
+  test("a prompt the agent did not insert stays, with why", () => {
+    const state = play(sent, { type: "prompt-failed", id: "p1", error: "Request cancelled" });
+
+    expect(state.pending).toEqual([
+      { id: "p1", prompt, idempotencyKey: "k1", error: "Request cancelled" },
+    ]);
+  });
+
+  test("sending it again keeps its key and clears the error", () => {
+    const state = play(
+      sent,
+      { type: "prompt-failed", id: "p1", error: "boom" },
+      { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1" },
+    );
+
+    expect(state.pending).toEqual([{ id: "p1", prompt, idempotencyKey: "k1", error: null }]);
+  });
+
+  test("a failed prompt can be dismissed", () => {
+    const state = play(
+      sent,
+      { type: "prompt-failed", id: "p1", error: "boom" },
+      {
+        type: "prompt-dismissed",
+        id: "p1",
+      },
+    );
+
+    expect(state.pending).toEqual([]);
+  });
+});
+
+describe("tool calls", () => {
+  test("the first update creates the call with the kind and title the agent gave", () => {
+    const state = play(
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        title: "`ls -la`",
+        kind: "execute",
+        status: "pending",
+        rawInput: { command: "ls -la" },
+      }),
+    );
+
+    expect(state.entries[0]).toMatchObject({
+      kind: "tool",
+      id: "c1",
+      title: "`ls -la`",
+      toolKind: "execute",
+      status: "pending",
+      rawInput: { command: "ls -la" },
+    });
+  });
+
+  test("a call without a kind is of kind other", () => {
+    const state = play(update({ sessionUpdate: "tool_call_update", toolCallId: "c1" }));
+
+    expect(state.entries[0]).toMatchObject({ toolKind: "other", status: "pending", title: "" });
+  });
+
+  test("an update changes only the fields it carries", () => {
+    const state = play(
+      update({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "Read", kind: "read" }),
+      update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" }),
+    );
+
+    expect(state.entries[0]).toMatchObject({
+      title: "Read",
+      toolKind: "read",
+      status: "completed",
+    });
+  });
+
+  test("content chunks append, and a full content list replaces them", () => {
+    const chunk = (t: string): SessionUpdate => ({
+      sessionUpdate: "tool_call_content_chunk",
+      toolCallId: "c1",
+      content: { type: "content", content: text(t) },
+    });
+    const appended = play(update(chunk("a")), update(chunk("b")));
+    const replaced = reduce(
+      appended,
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        content: [{ type: "content", content: text("whole") }],
+      }),
+    );
+
+    expect((appended.entries[0] as { content: unknown[] }).content).toHaveLength(2);
+    expect(replaced.entries[0]).toMatchObject({
+      content: [{ type: "content", content: text("whole") }],
+    });
+  });
+
+  test("a terminal gathers its output and exit status", () => {
+    const state = play(
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", command: "npm test" }),
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "ok\n" }),
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", exitStatus: { exitCode: 0 } }),
+    );
+
+    expect(state.terminals.t1).toEqual({
+      id: "t1",
+      command: "npm test",
+      output: "ok\n",
+      exitStatus: { exitCode: 0 },
+    });
+  });
+});
+
+describe("session facts", () => {
+  test("plans are replaced whole by id and removed by id", () => {
+    const items = (planId: string, content: string): SessionUpdate => ({
+      sessionUpdate: "plan_update",
+      plan: { type: "items", planId, entries: [{ content, priority: "high", status: "pending" }] },
+    });
+    const state = play(
+      update(items("p1", "a")),
+      update(items("p1", "b")),
+      update(items("p2", "c")),
+      update({ sessionUpdate: "plan_removed", planId: "p2" }),
+      update({ sessionUpdate: "plan_removed", planId: "unknown" }),
+    );
+
+    expect(Object.keys(state.plans)).toEqual(["p1"]);
+    expect(state.plans.p1).toMatchObject({ entries: [{ content: "b" }] });
+  });
+
+  test("commands, title and context usage follow their updates", () => {
+    const state = play(
+      update({
+        sessionUpdate: "available_commands_update",
+        availableCommands: [{ type: "command", name: "init", description: "Set up" }],
+      }),
+      update({ sessionUpdate: "session_info_update", title: "Fix login" }),
+      update({
+        sessionUpdate: "usage_update",
+        used: 5000,
+        size: 200000,
+        cost: { amount: 0.12, currency: "USD" },
+      }),
+      update({ sessionUpdate: "usage_update", used: 6000, size: 200000 }),
+    );
+
+    expect(state.commands).toEqual([{ type: "command", name: "init", description: "Set up" }]);
+    expect(state.title).toBe("Fix login");
+    // An update without a cost leaves the last one reported.
+    expect(state.context).toEqual({
+      used: 6000,
+      size: 200000,
+      cost: { amount: 0.12, currency: "USD" },
+    });
+  });
+
+  test("a notice is recorded where it came", () => {
+    const state = play(
+      update({ sessionUpdate: "notice", severity: "warning", title: "Rate limited" }),
+    );
+
+    expect(state.entries[0]).toMatchObject({
+      kind: "notice",
+      severity: "warning",
+      title: "Rate limited",
+      description: null,
+    });
+  });
+
+  test("a compaction gathers its summary and follows its status", () => {
+    const state = play(
+      update({ sessionUpdate: "compaction_update", compactionId: "k1", status: "in_progress" }),
+      update({
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "k1",
+        content: text("Summary"),
+      }),
+      update({ sessionUpdate: "compaction_update", compactionId: "k1", status: "completed" }),
+    );
+
+    expect(state.entries).toEqual([
+      {
+        kind: "compaction",
+        id: "k1",
+        status: "completed",
+        summary: [text("Summary")],
+        error: null,
+      },
+    ]);
+  });
+});
+
+describe("subagents", () => {
+  test("an announced subagent is placed where it was announced", () => {
+    const state = play(
+      update({
+        sessionUpdate: "subagent_update",
+        sessionId: "child",
+        title: "Explore",
+        description: "Find the parser",
+      }),
+    );
+
+    expect(state.entries).toEqual([{ kind: "subagent", id: "child" }]);
+    expect(state.subagents.child).toMatchObject({
+      title: "Explore",
+      description: "Find the parser",
+    });
+  });
+
+  test("what the subagent's own session does is recorded under it", () => {
+    const state = play(
+      update({ sessionUpdate: "subagent_update", sessionId: "child", title: "Explore" }),
+      update(
+        { sessionUpdate: "tool_call_update", toolCallId: "k1", title: "Grep", kind: "search" },
+        "child",
+      ),
+      update(
+        { sessionUpdate: "agent_message_chunk", messageId: "m", content: text("Found") },
+        "child",
+      ),
+    );
+
+    expect(kinds(state.entries)).toEqual(["subagent"]);
+    expect(kinds(state.subagents.child?.entries ?? [])).toEqual(["tool", "agent"]);
+  });
+
+  test("its state follows its own state updates and its parent's mirror of them", () => {
+    const mirrored = play(
+      update({ sessionUpdate: "subagent_update", sessionId: "child", state: { state: "running" } }),
+    );
+    const own = reduce(
+      mirrored,
+      update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" }, "child"),
+    );
+
+    expect(mirrored.subagents.child?.activity).toBe("running");
+    expect(own.subagents.child?.activity).toBe("idle");
+    expect(kinds(own.entries)).toEqual(["subagent"]);
+  });
+});
+
+describe("asks", () => {
+  const request = {
+    sessionId: SESSION,
+    title: "Run rm -rf build?",
+    options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+  };
+
+  test("a permission request waits as an open ask until answered", () => {
+    const asked = play({ type: "permission-asked", id: "a1", request });
+    const answered = reduce(asked, {
+      type: "permission-answered",
+      id: "a1",
+      outcome: { outcome: "selected", optionId: "allow" },
+    });
+
+    expect(asked.entries[0]).toMatchObject({ kind: "ask", answer: null });
+    expect(answered.entries[0]).toMatchObject({
+      answer: { type: "permission", outcome: { outcome: "selected", optionId: "allow" } },
+    });
+  });
+
+  test("a request about a tool call updates that call", () => {
+    const state = play(
+      update({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "Bash" }),
+      {
+        type: "permission-asked",
+        id: "a1",
+        request: {
+          ...request,
+          subject: {
+            type: "tool_call",
+            toolCall: { toolCallId: "c1", rawInput: { command: "rm -rf build" } },
+          },
+        },
+      },
+    );
+
+    expect(state.entries[0]).toMatchObject({ rawInput: { command: "rm -rf build" } });
+  });
+
+  test("an elicitation is answered by what the form sent", () => {
+    const state = play(
+      {
+        type: "elicitation-asked",
+        id: "e1",
+        request: {
+          mode: "form",
+          sessionId: SESSION,
+          message: "Which branch?",
+          requestedSchema: { type: "object", properties: { branch: { type: "string" } } },
+        },
+      },
+      {
+        type: "elicitation-answered",
+        id: "e1",
+        response: { action: "accept", content: { branch: "main" } },
+      },
+    );
+
+    expect(state.entries[0]).toMatchObject({
+      answer: { type: "elicitation", response: { action: "accept", content: { branch: "main" } } },
+    });
+  });
+});
+
+test("the reducer never changes the state it was given", () => {
+  const before = play(running);
+  const snapshot = structuredClone(before);
+
+  reduce(
+    before,
+    update({ sessionUpdate: "agent_message_chunk", messageId: "m", content: text("x") }),
+  );
+
+  expect(before).toEqual(snapshot);
+});

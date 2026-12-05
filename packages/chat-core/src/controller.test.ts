@@ -1,0 +1,155 @@
+import { describe, expect, test } from "vitest";
+import type {
+  CreateElicitationResponse,
+  PromptResponse,
+  RequestPermissionResponse,
+  UpdateSessionNotification,
+} from "./acp.ts";
+import type { ChatClient, ChatConnection } from "./connection.ts";
+import { ChatController } from "./controller.ts";
+
+/** A connection whose agent side the test plays by hand. */
+class Wire implements ChatConnection {
+  readonly sessionId = "s1";
+  client: ChatClient | null = null;
+  prompts: Array<{
+    prompt: unknown;
+    idempotencyKey: string;
+    resolve: (r: PromptResponse) => void;
+    reject: (e: unknown) => void;
+  }> = [];
+  cancels = 0;
+
+  prompt(request: { prompt: never[]; idempotencyKey: string }): Promise<PromptResponse> {
+    return new Promise((resolve, reject) => {
+      this.prompts.push({ ...request, resolve, reject });
+    });
+  }
+
+  cancel(): Promise<void> {
+    this.cancels++;
+    return Promise.resolve();
+  }
+
+  connect(client: ChatClient): () => void {
+    this.client = client;
+    return () => {
+      this.client = null;
+    };
+  }
+
+  update(update: UpdateSessionNotification["update"]): void {
+    this.client?.sessionUpdate({ sessionId: this.sessionId, update });
+  }
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("the controller", () => {
+  test("what the agent sends reaches the state, and listeners hear of it", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const heard: number[] = [];
+    chat.subscribe((s) => heard.push(s.entries.length));
+
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+
+    expect(chat.state.activity).toBe("running");
+    expect(heard).toEqual([1]);
+  });
+
+  test("a prompt is sent at once, whatever the agent is doing, with a key of its own", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+
+    chat.send("first");
+    chat.send("second");
+
+    expect(wire.prompts).toHaveLength(2);
+    expect(wire.prompts[0]?.idempotencyKey).not.toBe(wire.prompts[1]?.idempotencyKey);
+    expect(chat.state.pending.map((p) => p.error)).toEqual([null, null]);
+  });
+
+  test("a prompt the agent inserted leaves the waiting list", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+
+    chat.send("hello");
+    wire.prompts[0]?.resolve({ messageId: "u1" });
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries).toEqual([
+      { kind: "user", id: "u1", content: [{ type: "text", text: "hello" }] },
+    ]);
+  });
+
+  test("a prompt the agent refused stays with the error, and is retried with the same key", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+
+    chat.send("hello");
+    wire.prompts[0]?.reject({ code: -32800, message: "Request cancelled" });
+    await settle();
+    const failed = chat.state.pending[0];
+    chat.retry(failed?.id ?? "");
+
+    expect(failed?.error).toBe("Request cancelled");
+    expect(wire.prompts[1]?.idempotencyKey).toBe(wire.prompts[0]?.idempotencyKey);
+    expect(chat.state.pending[0]?.error).toBeNull();
+  });
+
+  test("cancel asks the agent to stop", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+
+    chat.cancel();
+
+    expect(wire.cancels).toBe(1);
+    expect(chat.state.cancelling).toBe(true);
+  });
+
+  test("a permission request is answered with the option the user chose", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const answered = wire.client?.requestPermission({
+      sessionId: "s1",
+      title: "Run it?",
+      options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+    }) as Promise<RequestPermissionResponse>;
+    const ask = chat.state.entries[0];
+
+    chat.answerPermission(ask?.id ?? "", "yes");
+
+    expect(await answered).toEqual({ outcome: { outcome: "selected", optionId: "yes" } });
+    expect(chat.state.entries[0]).toMatchObject({
+      answer: { type: "permission", outcome: { outcome: "selected", optionId: "yes" } },
+    });
+  });
+
+  test("an elicitation is answered with what the form sent", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const answered = wire.client?.createElicitation({
+      mode: "form",
+      sessionId: "s1",
+      message: "Branch?",
+      requestedSchema: { type: "object", properties: {} },
+    }) as Promise<CreateElicitationResponse>;
+
+    chat.answerElicitation(chat.state.entries[0]?.id ?? "", { action: "decline" });
+
+    expect(await answered).toEqual({ action: "decline" });
+  });
+
+  test("disposing it stops listening to the connection", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+
+    chat.dispose();
+
+    expect(wire.client).toBeNull();
+  });
+});
