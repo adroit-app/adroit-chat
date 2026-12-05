@@ -9,6 +9,7 @@ import check from "@tabler/icons/outline/check.svg?raw";
 import chevronLeft from "@tabler/icons/outline/chevron-left.svg?raw";
 import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
 import code from "@tabler/icons/outline/code.svg?raw";
+import copy from "@tabler/icons/outline/copy.svg?raw";
 import file from "@tabler/icons/outline/file.svg?raw";
 import folder from "@tabler/icons/outline/folder.svg?raw";
 import textWrap from "@tabler/icons/outline/text-wrap.svg?raw";
@@ -23,6 +24,7 @@ import listCheck from "@tabler/icons/outline/list-check.svg?raw";
 import loader from "@tabler/icons/outline/loader-2.svg?raw";
 import messageUp from "@tabler/icons/outline/message-up.svg?raw";
 import notes from "@tabler/icons/outline/notes.svg?raw";
+import photo from "@tabler/icons/outline/photo.svg?raw";
 import playerPause from "@tabler/icons/outline/player-pause.svg?raw";
 import playerStop from "@tabler/icons/outline/player-stop.svg?raw";
 import progress from "@tabler/icons/outline/progress.svg?raw";
@@ -50,6 +52,7 @@ const ICONS = {
   chevronLeft,
   chevronRight,
   code,
+  copy,
   file,
   slash,
   sparkles,
@@ -64,6 +67,7 @@ const ICONS = {
   loader,
   messageUp,
   notes,
+  photo,
   playerPause,
   playerStop,
   progress,

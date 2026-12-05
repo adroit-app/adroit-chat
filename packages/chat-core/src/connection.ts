@@ -39,6 +39,11 @@ export interface ChatConnection {
   /** Signing in, when the agent side offers it. */
   readonly auth?: AuthHandle;
   /**
+   * What a prompt may carry besides text, as the agent said in `initialize`
+   * (ACP's prompt capabilities): images only when `image` is true.
+   */
+  readonly promptCapabilities?: PromptCapabilities;
+  /**
    * Sends a prompt. Resolves with the user message's id once the agent has
    * inserted it, which may wait until work running ends; rejects with the
    * JSON-RPC error when the agent did not insert it.
@@ -73,4 +78,9 @@ export interface ChatClient {
 export interface AuthStatus {
   state: string;
   accounts?: Array<{ label: string; description?: string | null; active?: boolean | null }> | null;
+}
+
+/** ACP's prompt capabilities, as far as the Chat reads them. */
+export interface PromptCapabilities {
+  image?: boolean;
 }

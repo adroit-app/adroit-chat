@@ -15,6 +15,9 @@ const COMMANDS: &[&str] = &[
     "complete_path",
     "open_location",
     "open_link",
+    "pick_images",
+    "open_image",
+    "image",
 ];
 
 fn main() {

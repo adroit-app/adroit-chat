@@ -163,6 +163,24 @@ export class AdroitPreferences extends LitElement {
           <output for=${id}>${Math.round(scale * 100)}%</output>
         </span>`;
       }
+      case "number": {
+        const number = typeof value === "number" ? value : field.default;
+        return html`<span class="number">
+          <input
+            id=${id}
+            type="number"
+            min=${field.min}
+            max=${field.max}
+            step=${field.step}
+            .value=${String(number)}
+            @change=${(e: Event) => {
+              const next = Number((e.target as HTMLInputElement).value);
+              this.#change(field.path, Number.isFinite(next) ? next : undefined, field.default);
+            }}
+          />
+          <span>${field.unit}</span>
+        </span>`;
+      }
       case "text":
         return html`<input
           id=${id}
@@ -343,6 +361,21 @@ export class AdroitPreferences extends LitElement {
       .banner ul {
         margin: calc(6 * var(--px)) 0 0;
         padding-left: calc(18 * var(--px));
+      }
+      .number {
+        display: inline-flex;
+        align-items: center;
+        gap: calc(6 * var(--px));
+        color: var(--text-2);
+      }
+      .number input {
+        width: calc(90 * var(--px));
+        padding: calc(5 * var(--px)) calc(8 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(6 * var(--px));
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
       }
       select,
       input[type="text"] {

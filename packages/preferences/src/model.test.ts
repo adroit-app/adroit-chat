@@ -85,6 +85,7 @@ describe("the sections", () => {
       "markdown.htmlEmbed",
       "claude.model",
       "claude.permissionMode",
+      "images.maxDimension",
     ]) {
       expect(paths, path).toContain(path);
     }

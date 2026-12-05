@@ -19,6 +19,9 @@ the element, gives it a connection, and may set how it renders.
 | `foldThinking` | `fold-thinking` | Thinking starts folded to its header |
 | `toolWrap` | `tool-wrap` | `wrap` (the default) or `scroll`: how long lines in a tool's box start; each section switches with its own button |
 | `fontScale` | `font-scale` | How large text is drawn, and the spacing that goes with it: 1 as designed; unset, the page's `--adroit-chat-font-scale` CSS property says, 1 when it does not |
+| `imageMaxDimension` | `image-max-dimension` | The longest side, in pixels, an attached image is sent at |
+| `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
+| `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 
 `send(text, { delivery, images })` sends a prompt, with any images, as the
 composer does: `after` (the default) lets the agent take it in when it can,
@@ -144,6 +147,36 @@ Both events bubble out of the element and can be cancelled; a handler
 that returns true, or cancels the event, has handled it. Unhandled, nothing
 happens. Paths are drawn as links only when the host opens files: it sets
 `openLocation`, or says it listens with `openLocationEnabled`.
+
+## Images
+
+When the agent takes images (ACP's prompt capabilities, the connection's
+`promptCapabilities.image`), images can be attached to the next prompt:
+with the composer's attach button (the host's `pickImages`, or the page's
+file chooser without one), by dropping files on the Chat, which shows
+where they go while they are dragged over it, and by pasting. PNG, JPEG,
+GIF and WebP are taken; any other file is listed as refused, saying why,
+until dismissed. An image larger than `imageMaxDimension` on its longer
+side (1568 by default) is scaled down before it is sent. When the agent
+takes no images, the attach button is turned off and says so.
+
+The attached images are shown above the text, each with its name and
+size and a way to take it off; Backspace in an empty text takes the last
+one off. They are sent as ACP image content after the text, and taken off
+once sent. `attachments`, `attach(files)`, `removeAttachment(id)` and
+`clearAttachments()` reach them for a host's own input, and
+`attachments-change` says when they change; `send(text)` sends them as
+the composer does, unless `images` are given.
+
+Images in the user's messages, in the agent's and in a tool's content are
+drawn as thumbnails. An image clicked there, an attached one, or one the
+Markdown policy let into a message goes to the host as an `open-image`
+event, or `openImage(image)`: its `data` and `mimeType`, or its `src`,
+with `name` when known and `source` (`attachment`, `message`, `tool` or
+`markdown`). The event bubbles out of the element and can be cancelled,
+as `open-location` can; unhandled, the Chat shows the image over itself
+until Escape or a click. `<adroit-image-viewer>` shows one image on its
+own, fitted, zoomed and panned, at its own size, and copied.
 
 ## Asks
 

@@ -1,0 +1,243 @@
+import {
+  type AdroitChat,
+  type AdroitImageViewer,
+  bytesOf,
+  SAFE_MARKDOWN,
+} from "@adroit-app/chat-ui";
+import type { SessionUpdate } from "@adroit-app/chat-core";
+import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, waitFor } from "storybook/test";
+import { type ChatArgs, frame, mount } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Images",
+  args: { pace: "end", openTools: true, ...SAFE_MARKDOWN },
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+/** A picture drawn for the stories: a gradient with a label, `width` by `height`. */
+function picture(width: number, height: number, hue: number, label: string): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const g = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const fill = g.createLinearGradient(0, 0, width, height);
+  fill.addColorStop(0, `hsl(${hue} 70% 55%)`);
+  fill.addColorStop(1, `hsl(${(hue + 60) % 360} 70% 35%)`);
+  g.fillStyle = fill;
+  g.fillRect(0, 0, width, height);
+  g.fillStyle = "rgba(255,255,255,0.9)";
+  g.font = `${Math.round(height / 6)}px sans-serif`;
+  g.fillText(label, width / 12, height / 2);
+  return canvas.toDataURL("image/png").split(",")[1] as string;
+}
+
+function file(name: string, data: string, type = "image/png"): File {
+  return new File([bytesOf(data)], name, { type });
+}
+
+const theme = (globals: Record<string, unknown>) => (globals.theme === "light" ? "light" : "dark");
+
+function scenario(id: string): Scenario {
+  const found = SCENARIOS.find((s) => s.id === id);
+  if (!found) throw new Error(`no scenario ${id}`);
+  return found;
+}
+
+/** A Chat on an agent that takes images, as Claude Code through acp-adapter does. */
+function seeing(s: Scenario, args: ChatArgs, t: "light" | "dark"): AdroitChat {
+  const chat = mount(s, args, t);
+  Object.assign(chat.connection as object, { promptCapabilities: { image: true } });
+  return chat;
+}
+
+function attaching(files: () => File[]): Story {
+  return {
+    render: (args, { globals }) => {
+      const chat = seeing(scenario("reply"), args, theme(globals));
+      void chat.updateComplete.then(() => chat.attach(files()));
+      return frame(chat);
+    },
+  };
+}
+
+/** Images attached in the composer, above what is written, each with its name and size. */
+export const Attached: Story = {
+  ...attaching(() => [
+    file("login-screen.png", picture(1200, 800, 210, "Login")),
+    file("error-dialog.png", picture(640, 480, 0, "Error")),
+  ]),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() => expect(chat.attachments).toHaveLength(2));
+    const root = chat.shadowRoot as ShadowRoot;
+    // Something to send: the images alone are.
+    expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(false);
+    // Backspace in the empty text takes the last one off.
+    root.querySelector("textarea")?.focus();
+    await userEvent.keyboard("{Backspace}");
+    await waitFor(() => expect(chat.attachments.map((a) => a.name)).toEqual(["login-screen.png"]));
+  },
+};
+
+/** More images than fit on one line wrap onto the next. */
+export const ManyAttached: Story = {
+  name: "Many attached",
+  ...attaching(() =>
+    Array.from({ length: 9 }, (_, n) =>
+      file(`screenshot-${n + 1}.png`, picture(320, 200, n * 40, `#${n + 1}`)),
+    ),
+  ),
+};
+
+/** A file that is no image the agent takes is refused, saying why, beside what was attached. */
+export const Refused: Story = {
+  ...attaching(() => [
+    file("notes.pdf", btoa("%PDF-1.7"), "application/pdf"),
+    file("diagram.png", picture(800, 600, 140, "Diagram")),
+  ]),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root.querySelector(".refused")?.textContent).toContain("notes.pdf"));
+    await waitFor(() => expect(chat.attachments.map((a) => a.name)).toEqual(["diagram.png"]));
+  },
+};
+
+/** A large image is scaled down to the size the host allows before it is sent. */
+export const ScaledDown: Story = {
+  name: "Scaled down",
+  render: (args, { globals }) => {
+    const chat = seeing(scenario("reply"), args, theme(globals));
+    chat.imageMaxDimension = 400;
+    void chat.updateComplete.then(() =>
+      chat.attach([file("wide.png", picture(1600, 900, 280, "Wide"))]),
+    );
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() => expect(chat.attachments).toHaveLength(1));
+    const [image] = chat.attachments;
+    const bitmap = await createImageBitmap(new Blob([bytesOf(image?.data ?? "")]));
+    expect([bitmap.width, bitmap.height]).toEqual([400, 225]);
+  },
+};
+
+/** Files dragged over the Chat: where they go is drawn over it. */
+export const Dropping: Story = {
+  render: (args, { globals }) => frame(seeing(scenario("reply"), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const root = chat.shadowRoot as ShadowRoot;
+    const transfer = new DataTransfer();
+    transfer.items.add(file("photo.png", picture(200, 200, 30, "Photo")));
+    root
+      .querySelector(".chat")
+      ?.dispatchEvent(new DragEvent("dragenter", { dataTransfer: transfer, bubbles: true }));
+    await waitFor(() => expect(root.querySelector(".drop-target")).not.toBeNull());
+  },
+};
+
+/** An agent that takes no images: attaching is turned off, and says why. */
+export const NotTaken: Story = {
+  name: "Not taken",
+  render: (args, { globals }) => frame(mount(scenario("reply"), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const attach = chat.shadowRoot?.querySelector<HTMLButtonElement>(".attach");
+    expect(attach?.disabled).toBe(true);
+    expect(attach?.title).toBe("The agent takes no images");
+  },
+};
+
+const SHOT = picture(960, 600, 200, "Screenshot");
+const CHART = picture(720, 420, 120, "Chart");
+const PLOT = picture(640, 400, 330, "Plot");
+
+/** Images in the conversation: the user's, the agent's, and a tool's, each a thumbnail that opens. */
+const conversation: Scenario = {
+  id: "images",
+  title: "Images in the conversation",
+  description: "A prompt with a screenshot, a reply with a chart and a tool that drew a plot.",
+  steps: [
+    {
+      type: "update",
+      update: {
+        sessionUpdate: "user_message_chunk",
+        messageId: "u1",
+        content: { type: "text", text: "Why does the login page look like this?" },
+      } as SessionUpdate,
+    },
+    {
+      type: "update",
+      update: {
+        sessionUpdate: "user_message_chunk",
+        messageId: "u1",
+        content: { type: "image", mimeType: "image/png", data: SHOT },
+      } as SessionUpdate,
+    },
+    { type: "start" },
+    {
+      type: "tool",
+      title: "Plot the response times",
+      kind: "execute",
+      input: { command: "python plot.py" },
+      content: [{ type: "content", content: { type: "image", mimeType: "image/png", data: PLOT } }],
+    },
+    {
+      type: "say",
+      text: "The form overflows its card on narrow screens. Here is how wide it gets:",
+    },
+    {
+      type: "update",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        messageId: "a-chart",
+        content: { type: "image", mimeType: "image/png", data: CHART },
+      } as SessionUpdate,
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
+};
+
+export const InTheConversation: Story = {
+  name: "In the conversation",
+  render: (args, { globals }) => frame(seeing(conversation, args, theme(globals))),
+};
+
+/** Unhandled by the host, an image clicked opens over the Chat. */
+export const Lightbox: Story = {
+  render: (args, { globals }) => frame(seeing(conversation, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const seen: unknown[] = [];
+    chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
+    await waitFor(() => expect(root.querySelector(".message.user .image-thumb")).not.toBeNull());
+    await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
+    expect(seen).toEqual([{ data: SHOT, mimeType: "image/png", source: "message" }]);
+    await waitFor(() => expect(root.querySelector(".lightbox img")).not.toBeNull());
+  },
+};
+
+/** An image on its own, as the window shows one: fitted, with zoom, fit, actual size and copy. */
+export const Viewer: Story = {
+  render: (_, { globals }) => {
+    const viewer = document.createElement("adroit-image-viewer") as AdroitImageViewer;
+    viewer.theme = theme(globals);
+    viewer.image = {
+      data: SHOT,
+      mimeType: "image/png",
+      name: "login-screen.png",
+      source: "message",
+    };
+    viewer.style.height = "100vh";
+    return viewer;
+  },
+};

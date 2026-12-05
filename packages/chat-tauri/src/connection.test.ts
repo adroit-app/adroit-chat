@@ -4,6 +4,8 @@ import {
   type SessionInfo,
   type ToUi,
   type Transport,
+  imagePicker,
+  imageWindow,
   pathProvider,
   systemOpener,
   tauriConnection,
@@ -248,5 +250,33 @@ describe("systemOpener", () => {
       { command: "open_location", args: { path: "/work/app/a.ts" } },
       { command: "open_link", args: { url: "https://example.com" } },
     ]);
+  });
+});
+
+describe("images", () => {
+  test("the files picked in the dialog come back as files, and those refused with why", async () => {
+    const host = new Host();
+    host.replies.set("pick_images", {
+      images: [{ name: "shot.png", mimeType: "image/png", data: "AQID" }],
+      refused: ["notes.pdf is not an image the agent can take: PNG, JPEG, GIF or WebP"],
+    });
+    const [file, refused] = await imagePicker(host)();
+    expect(file instanceof File ? [file.name, file.type, file.size] : file).toEqual([
+      "shot.png",
+      "image/png",
+      3,
+    ]);
+    expect(refused).toEqual({
+      refused: "notes.pdf is not an image the agent can take: PNG, JPEG, GIF or WebP",
+    });
+  });
+
+  test("an image is opened in a window by the Rust side", async () => {
+    const host = new Host();
+    await imageWindow(host)({ data: "AQID", mimeType: "image/png", source: "message" });
+    expect(host.calls).toContainEqual({
+      command: "open_image",
+      args: { image: { data: "AQID", mimeType: "image/png", source: "message" } },
+    });
   });
 });

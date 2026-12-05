@@ -24,6 +24,14 @@ export type Field =
   | (Base & { kind: "toggle"; default: boolean })
   | (Base & { kind: "scale"; default: number; min: number; max: number; step: number })
   | (Base & { kind: "text"; placeholder: string })
+  | (Base & {
+      kind: "number";
+      default: number;
+      min: number;
+      max: number;
+      step: number;
+      unit: string;
+    })
   | (Base & { kind: "keys"; action: "send" | "newline" | "steer" | "stop" });
 
 export interface Section {
@@ -191,6 +199,23 @@ export const SECTIONS: Section[] = [
       toggle(["markdown", "math"], "Math", false),
       toggle(["markdown", "mermaid"], "Diagrams", true),
       toggle(["markdown", "htmlEmbed"], "HTML embeds", false),
+    ],
+  },
+  {
+    id: "images",
+    title: "Images",
+    fields: [
+      {
+        kind: "number",
+        path: ["images", "maxDimension"],
+        label: "Largest side sent",
+        description: "An attached image larger than this is scaled down before it is sent.",
+        default: 1568,
+        min: 256,
+        max: 8192,
+        step: 1,
+        unit: "px",
+      },
     ],
   },
   {

@@ -84,6 +84,7 @@ export async function tauriChat(
     sessionId: opened.sessionId,
     abilities: { steer: true, withdraw: true },
     ...(opened.signInRequired ? { signInRequired: true } : {}),
+    promptCapabilities: { image: opened.images === true },
     auth: {
       methods: opened.authMethods ?? [],
       async authenticate(methodId) {

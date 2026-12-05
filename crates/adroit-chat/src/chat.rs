@@ -37,6 +37,8 @@ pub struct SessionInfo {
     /// What acp-adapter says of the ACP it speaks (`_meta.acpAdapter.acp`:
     /// its protocols, v2 revision and SDK); null from another agent.
     pub acp: Value,
+    /// Prompts may carry images: the agent said so in its prompt capabilities.
+    pub images: bool,
 }
 
 /// Where messages for the webview go once it is attached.
@@ -426,6 +428,8 @@ where
         )
         .connect_with(agent, async move |cx| {
             let init = cx.send_request(initialize()).block_task().await?;
+            let images =
+                ToUi::json(&init.agent_capabilities)["promptCapabilities"]["image"] == true;
             let methods = ToUi::json(&init.auth_methods);
             let info = |id: Option<&SessionId>| SessionInfo {
                 session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
@@ -436,6 +440,7 @@ where
                 auth_methods: methods.clone(),
                 protocol: 1,
                 acp: Value::Null,
+                images,
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.

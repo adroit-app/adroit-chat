@@ -1,4 +1,4 @@
-import type { CompletionProvider } from "@adroit-app/chat-core";
+import { type CompletionProvider, IMAGE_MAX_DIMENSION } from "@adroit-app/chat-core";
 import { listen } from "@tauri-apps/api/event";
 
 /** The event a host sends the page the user's settings by, whenever they change. */
@@ -14,6 +14,7 @@ export interface SettingsTarget {
   markdown: object;
   linkifyPaths: boolean;
   completionProviders: CompletionProvider[];
+  imageMaxDimension: number;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -29,8 +30,17 @@ export function applySettings(
   settings: Record<string, unknown>,
   { paths }: { paths?: CompletionProvider } = {},
 ): void {
-  const { keymap, foldThinking, toolWrap, fontScale, theme, markdown, linkifyPaths, completion } =
-    settings;
+  const {
+    keymap,
+    foldThinking,
+    toolWrap,
+    fontScale,
+    theme,
+    markdown,
+    linkifyPaths,
+    completion,
+    images,
+  } = settings;
   chat.keymap = isObject(keymap) ? keymap : null;
   chat.foldThinking = foldThinking === true;
   chat.toolWrap = toolWrap === "scroll" ? "scroll" : "wrap";
@@ -40,6 +50,8 @@ export function applySettings(
   chat.linkifyPaths = linkifyPaths !== false;
   const completePaths = !(isObject(completion) && completion.paths === false);
   chat.completionProviders = paths && completePaths ? [paths] : [];
+  const max = isObject(images) ? images.maxDimension : undefined;
+  chat.imageMaxDimension = typeof max === "number" && max > 0 ? max : IMAGE_MAX_DIMENSION;
 }
 
 /** Calls `onChange` with the settings each time the host sends them; resolves with a way to stop. */

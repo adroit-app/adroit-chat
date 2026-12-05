@@ -107,3 +107,14 @@ describe("tauriChat over ACP v2", () => {
     });
   });
 });
+
+describe("what a prompt may carry", () => {
+  test("images only when the agent said it takes them", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, images: true });
+    const { connection } = await tauriChat(host);
+    expect(connection.promptCapabilities).toEqual({ image: true });
+    const plain = await tauriChat(new Host());
+    expect(plain.connection.promptCapabilities).toEqual({ image: false });
+  });
+});

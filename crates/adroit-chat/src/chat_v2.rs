@@ -126,6 +126,7 @@ where
                 _ => return Ok(Ran::Lower),
             };
             let methods = ToUi::json(&init.auth_methods);
+            let images = !ToUi::json(&init.capabilities)["session"]["prompt"]["image"].is_null();
             let revision = ToUi::json(&init.meta)
                 .get("acpAdapter")
                 .and_then(|ours| ours.get("acp"))
@@ -143,6 +144,7 @@ where
                 auth_methods: methods.clone(),
                 protocol: 2,
                 acp: revision.clone(),
+                images,
             };
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open = async || -> Result<Option<v2::SessionId>, acp_adapter::acp::Error> {

@@ -434,6 +434,7 @@ impl Backend for Kept {
         AgentInfo {
             load_session: true,
             logout: true,
+            image: true,
             ..Scripted.info()
         }
     }
@@ -581,4 +582,24 @@ async fn an_agent_that_cannot_sign_out_says_so() {
         .unwrap()
         .unwrap_err();
     assert_eq!(error.code, -32601);
+}
+
+#[tokio::test]
+async fn the_session_says_whether_its_prompts_may_carry_images() {
+    let plain = tokio::time::timeout(TIMEOUT, start().info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!plain.images);
+    let agent = Kept::new();
+    let seeing = tokio::time::timeout(TIMEOUT, start_kept(&agent).info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(seeing.images);
+    let v1 = tokio::time::timeout(TIMEOUT, start_v1().info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!v1.images);
 }

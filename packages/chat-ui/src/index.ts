@@ -5,3 +5,6 @@ export { SAFE_MARKDOWN } from "./markdown/render.ts";
 export * from "./tools.ts";
 export * from "./scale.ts";
 export { tokens as chatTokens } from "./styles.ts";
+export * from "./attach.ts";
+export * from "./view.ts";
+export * from "./viewer.ts";

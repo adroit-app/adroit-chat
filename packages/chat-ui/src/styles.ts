@@ -265,6 +265,7 @@ export const chatStyles = css`
   }
   .chat {
     height: 100%;
+    position: relative;
     display: flex;
     flex-direction: column;
     background: var(--ground);
@@ -491,11 +492,27 @@ export const chatStyles = css`
     gap: calc(6 * var(--px));
     margin-top: calc(6 * var(--px));
   }
-  .attachments img {
-    max-width: 100%;
-    max-height: calc(320 * var(--px));
-    border-radius: calc(4 * var(--px));
+  /* An image in the transcript: a thumbnail that opens on its own. */
+  .image-thumb {
+    display: inline-flex;
+    padding: 0;
     border: 1px solid var(--line);
+    border-radius: calc(6 * var(--px));
+    background: var(--panel);
+    overflow: hidden;
+    cursor: zoom-in;
+  }
+  .image-thumb:hover {
+    border-color: var(--focus-border);
+  }
+  .image-thumb img {
+    display: block;
+    max-width: calc(240 * var(--px));
+    max-height: calc(160 * var(--px));
+    object-fit: contain;
+  }
+  .tool-images {
+    margin: calc(6 * var(--px)) 0;
   }
   .attachments .link {
     padding: 0 calc(6 * var(--px));
@@ -1506,6 +1523,142 @@ export const chatStyles = css`
   }
   .composer-top:empty {
     display: none;
+  }
+  /* What is attached to the next prompt, above its text. */
+  .strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(8 * var(--px));
+    padding: calc(12 * var(--px)) calc(12 * var(--px)) 0;
+  }
+  .thumb {
+    position: relative;
+    display: grid;
+    grid-template-columns: calc(64 * var(--px));
+    gap: calc(2 * var(--px));
+    font-size: calc(10.5 * var(--px));
+    color: var(--text-3);
+  }
+  .thumb-image {
+    width: calc(64 * var(--px));
+    height: calc(64 * var(--px));
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: calc(8 * var(--px));
+    background: var(--panel);
+    overflow: hidden;
+    cursor: zoom-in;
+  }
+  .thumb-image img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .thumb-name,
+  .thumb-size {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .thumb-name {
+    color: var(--text-2);
+  }
+  .thumb-remove {
+    position: absolute;
+    top: calc(-6 * var(--px));
+    right: calc(-6 * var(--px));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(20 * var(--px));
+    height: calc(20 * var(--px));
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--text);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .thumb:hover .thumb-remove,
+  .thumb:focus-within .thumb-remove {
+    opacity: 1;
+  }
+  .thumb-image:focus-visible,
+  .thumb-remove:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: 1px;
+  }
+  .refused {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    align-self: flex-start;
+    max-width: 100%;
+    padding: calc(3 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px)) calc(8 * var(--px));
+    border: 1px solid var(--fail);
+    border-radius: calc(8 * var(--px));
+    background: var(--fail-tint);
+    color: var(--fail);
+    font-size: calc(11.5 * var(--px));
+  }
+  .refused button {
+    display: inline-flex;
+    padding: calc(2 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  /* Files dragged over the Chat: where they go when dropped. */
+  .drop-target {
+    position: absolute;
+    inset: calc(8 * var(--px));
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(8 * var(--px));
+    border: calc(2 * var(--px)) dashed var(--run);
+    border-radius: calc(12 * var(--px));
+    background: var(--run-tint);
+    color: var(--run);
+    font-size: calc(14 * var(--px));
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .lightbox {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(32 * var(--px));
+    background: rgba(0, 0, 0, 0.72);
+    cursor: zoom-out;
+    outline: none;
+  }
+  .lightbox img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: calc(4 * var(--px));
+    cursor: default;
+  }
+  .lightbox-close {
+    position: absolute;
+    top: calc(12 * var(--px));
+    right: calc(12 * var(--px));
+    display: inline-flex;
+    padding: calc(6 * var(--px));
+    border: 0;
+    border-radius: calc(8 * var(--px));
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    cursor: pointer;
   }
   .composer:focus-within {
     border-color: var(--focus-border);

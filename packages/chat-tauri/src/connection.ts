@@ -23,6 +23,8 @@ export interface SessionInfo {
   label?: string;
   /** The session could not open until the user signs in; `sessionId` is empty until then. */
   signInRequired?: boolean;
+  /** Prompts may carry images, as the agent said in its prompt capabilities. */
+  images?: boolean;
   /** The ways to sign in the agent offers (ACP's `authMethods`). */
   authMethods?: SignInMethod[];
   /** The ACP version the agent speaks to the Chat: 2, or 1 for an agent that speaks only v1. */
@@ -115,6 +117,7 @@ export async function tauriConnection(
   const build = (opened: SessionInfo): V1Connection => ({
     sessionId: opened.sessionId,
     ...(opened.signInRequired ? { signInRequired: true } : {}),
+    promptCapabilities: { image: opened.images === true },
     auth: {
       methods: opened.authMethods ?? [],
       async authenticate(methodId) {
@@ -178,4 +181,40 @@ export function terminalSignIn(
   transport: Transport = pluginTransport(),
 ): (method: SignInMethod) => Promise<string | null> {
   return (method) => transport.invoke<string | null>("sign_in_terminal", { methodId: method.id });
+}
+
+/** An image file as the Rust side reads it from the file dialog. */
+interface PickedFile {
+  name: string;
+  mimeType: string;
+  data: string;
+}
+
+/**
+ * A `pickImages` for the Chat: the system's file dialog, through the Rust
+
+ * side, and why each file it could not read was refused, for the Chat to list.
+ */
+export function imagePicker(
+  transport: Transport = pluginTransport(),
+): () => Promise<Array<File | { refused: string }>> {
+  return async () => {
+    const picked = await transport.invoke<{ images: PickedFile[]; refused: string[] }>(
+      "pick_images",
+    );
+    return [
+      ...picked.images.map((image) => {
+        const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
+        return new File([bytes], image.name, { type: image.mimeType });
+      }),
+      ...picked.refused.map((why) => ({ refused: why })),
+    ];
+  };
+}
+
+/** Opens an image the user clicked in a window of its own, through the Rust side. */
+export function imageWindow(
+  transport: Transport = pluginTransport(),
+): (image: Record<string, unknown>) => Promise<void> {
+  return (image) => transport.invoke<void>("open_image", { image });
 }

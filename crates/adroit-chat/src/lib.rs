@@ -11,6 +11,7 @@ pub mod agent;
 pub mod bridge;
 pub mod chat;
 mod chat_v2;
+pub mod images;
 pub mod opener;
 pub mod paths;
 pub mod plugin;

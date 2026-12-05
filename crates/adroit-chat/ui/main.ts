@@ -2,6 +2,8 @@
 // Rust side runs, through the `adroit-chat` Tauri plugin.
 import {
   applySettings,
+  imagePicker,
+  imageWindow,
   listenSettings,
   pathProvider,
   systemOpener,
@@ -28,6 +30,13 @@ async function main(): Promise<void> {
   chat.addEventListener("open-location", (event) => {
     const { absolutePath } = (event as CustomEvent<{ absolutePath?: string }>).detail;
     if (absolutePath) void opener.openFile(absolutePath);
+  });
+  // Images attach from the system's dialog, and open in a window of their own.
+  chat.pickImages = imagePicker();
+  const openImage = imageWindow();
+  chat.addEventListener("open-image", (event) => {
+    event.preventDefault();
+    void openImage((event as CustomEvent<Record<string, unknown>>).detail);
   });
   chat.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);

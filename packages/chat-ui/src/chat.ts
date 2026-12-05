@@ -1,5 +1,11 @@
 import {
   type AskEntry,
+  type AttachedImage,
+  formatBytes,
+  IMAGE_MAX_DIMENSION,
+  imageRefusal,
+  imagesOf,
+  type OpenImage,
   type ChatConnection,
   ChatController,
   type ChatState,
@@ -65,6 +71,7 @@ import {
 import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { Follower } from "./follow.ts";
 import { type Delivery, deliveryOf, placeholderOf } from "./composer.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
@@ -115,6 +122,13 @@ export class AdroitChat extends LitElement {
     _delivery: { state: true },
     completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
+    imageMaxDimension: { type: Number, attribute: "image-max-dimension" },
+    openImage: { attribute: false },
+    pickImages: { attribute: false },
+    _attachments: { state: true },
+    _rejected: { state: true },
+    _dropping: { state: true },
+    _lightbox: { state: true },
   };
 
   static override styles = [themeTokens, chatStyles, documentTokens];
@@ -187,6 +201,23 @@ export class AdroitChat extends LitElement {
    * arguments to run.
    */
   declare terminalSignIn: ((method: SignInMethod) => Promise<string | null>) | null;
+  /** The longest side, in pixels, an attached image is scaled down to before it is sent. */
+  declare imageMaxDimension: number;
+  /**
+   * Shows an image the user clicked on its own: true, or `preventDefault` on
+   * the `open-image` event, says it was. Unhandled, the Chat shows it over
+   * itself.
+   */
+  declare openImage: ((image: OpenImage) => boolean | undefined) | null;
+  /** Lets the user choose images, as the host's own file dialog; a file input without one. */
+  declare pickImages: (() => Promise<Array<Blob | { refused: string }>>) | null;
+  declare _attachments: AttachedImage[];
+  /** Files that could not be attached, and why, until the user dismisses them. */
+  declare _rejected: Array<{ id: string; text: string }>;
+  /** Files are dragged over the Chat. */
+  declare _dropping: boolean;
+  /** The image shown over the Chat, when the host does not open it. */
+  declare _lightbox: OpenImage | null;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -236,6 +267,13 @@ export class AdroitChat extends LitElement {
     this.completionProviders = [];
     this._signInStep = null;
     this.terminalSignIn = null;
+    this.imageMaxDimension = IMAGE_MAX_DIMENSION;
+    this.openImage = null;
+    this.pickImages = null;
+    this._attachments = [];
+    this._rejected = [];
+    this._dropping = false;
+    this._lightbox = null;
   }
 
   /** The Chat's own provider, the agent's `/` commands, then the host's. */
@@ -268,11 +306,105 @@ export class AdroitChat extends LitElement {
    * `canSteer`; otherwise the agent takes it in when it can.
    */
   send(text: string, options: SendOptions = {}): void {
+    // Without images of its own, a prompt takes the ones attached in the composer.
+    if (options.images === undefined && this._attachments.length > 0) {
+      const images = this._attachments.map(({ data, mimeType }) => ({ data, mimeType }));
+      this.clearAttachments();
+      this.send(text, { ...options, images });
+      return;
+    }
     const sent = promptOf(text, options, this.#inputState);
     if (sent) this.#controller?.send(sent.prompt, { steer: sent.steer });
   }
 
   /** Stops the work running, as the stop key does in the Chat. */
+  /** The agent takes images with a prompt (ACP's prompt capabilities): images can be attached. */
+  get imagesAllowed(): boolean {
+    return this.connection?.promptCapabilities?.image === true;
+  }
+
+  /** The images attached to the next prompt, in the order attached. */
+  get attachments(): readonly AttachedImage[] {
+    return this._attachments;
+  }
+
+  /**
+   * Attaches `files` to the next prompt: each image scaled down to
+   * `imageMaxDimension`; a file that is no image the agent takes, or any
+   * file while the agent takes none, is listed as refused instead. A host that read
+   * a file and could not take it passes `{ refused }` with why.
+   */
+  async attach(files: Iterable<Blob | { refused: string }>): Promise<void> {
+    for (const file of files) {
+      if (!(file instanceof Blob)) {
+        this._rejected = [...this._rejected, { id: crypto.randomUUID(), text: file.refused }];
+        continue;
+      }
+      const name = file instanceof File ? file.name : "image";
+      const refusal = this.imagesAllowed
+        ? imageRefusal({ name, type: file.type, size: file.size })
+        : `${name}: the agent takes no images`;
+      if (refusal) {
+        this._rejected = [...this._rejected, { id: crypto.randomUUID(), text: refusal }];
+        continue;
+      }
+      try {
+        const read = await readImage(file, this.imageMaxDimension);
+        this._attachments = [...this._attachments, { id: crypto.randomUUID(), name, ...read }];
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        this._rejected = [...this._rejected, { id: crypto.randomUUID(), text: `${name}: ${why}` }];
+      }
+    }
+    this.#attachmentsChanged();
+  }
+
+  /** Takes the attached image `id` off the next prompt. */
+  removeAttachment(id: string): void {
+    this._attachments = this._attachments.filter((a) => a.id !== id);
+    this.#attachmentsChanged();
+  }
+
+  /** Takes every attached image off the next prompt, and the refusals with them. */
+  clearAttachments(): void {
+    this._attachments = [];
+    this._rejected = [];
+    this.#attachmentsChanged();
+  }
+
+  #attachmentsChanged(): void {
+    this.dispatchEvent(
+      new CustomEvent<{ attachments: readonly AttachedImage[] }>("attachments-change", {
+        detail: { attachments: this._attachments },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  /** Shows `image` on its own: the host's way, or over the Chat when the host has none. */
+  #showImage(image: OpenImage): void {
+    if (this.openImage?.(image) === true) return;
+    const open = this.dispatchEvent(
+      new CustomEvent<OpenImage>("open-image", {
+        detail: image,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    if (open) this._lightbox = image;
+  }
+
+  /** Lets the user choose images to attach: the host's dialog, or the page's file input. */
+  async #pick(): Promise<void> {
+    if (this.pickImages) {
+      await this.attach(await this.pickImages());
+      return;
+    }
+    this.renderRoot.querySelector<HTMLInputElement>("input.pick")?.click();
+  }
+
   stop(): void {
     if (this.#inputState.working) this.#controller?.cancel();
   }
@@ -449,6 +581,17 @@ export class AdroitChat extends LitElement {
    */
   #onTranscriptClick = (e: MouseEvent): void => {
     const path = e.composedPath().filter((n): n is Element => n instanceof Element);
+    // An image the policy let into Markdown opens on its own.
+    const picture = path.find((n): n is HTMLImageElement => n instanceof HTMLImageElement);
+    if (picture && path.some((n) => n.classList?.contains("markdown-body"))) {
+      e.preventDefault();
+      this.#showImage({
+        src: picture.currentSrc || picture.src,
+        ...(picture.alt ? { name: picture.alt } : {}),
+        source: "markdown",
+      });
+      return;
+    }
     // arto-markdown draws a link to a file as a span carrying its target.
     const anchor = path.find(
       (n) => (n.tagName === "A" && n.hasAttribute("href")) || n.hasAttribute("data-md-link"),
@@ -534,7 +677,18 @@ export class AdroitChat extends LitElement {
 
   protected override render(): TemplateResult {
     const state = this._state;
-    return html`<div class="chat">
+    return html`<div
+      class="chat ${this._dropping ? "dropping" : ""}"
+      @dragenter=${this.#onDrag}
+      @dragover=${this.#onDrag}
+      @dragleave=${(e: DragEvent) => {
+        // Leaving for a part of the Chat is not leaving the Chat.
+        if (!(e.relatedTarget instanceof Node && this.renderRoot.contains(e.relatedTarget))) {
+          this._dropping = false;
+        }
+      }}
+      @drop=${this.#onDrop}
+    >
       ${this.#head(state)}
       <div class="parts-wrap">
         <div
@@ -554,6 +708,73 @@ export class AdroitChat extends LitElement {
       ${state ? this.#retry(state) : nothing}
       ${state?.signIn ? this.#signIn(state) : state ? this.#asks(state) : nothing}
       <slot name="composer" ?hidden=${this.#asking}>${this.#composer(state)}</slot>
+      ${
+        this._dropping
+          ? html`<div class="drop-target" aria-hidden="true">
+              ${icon("photo", 22)}<span>${
+                this.imagesAllowed ? "Drop images to attach them" : "The agent takes no images"
+              }</span>
+            </div>`
+          : nothing
+      }
+      ${this._lightbox ? this.#lightboxView(this._lightbox) : nothing}
+    </div>`;
+  }
+
+  /** An image in the transcript, small, opening on its own on a click. */
+  #imageThumb(
+    image: { data: string; mimeType: string },
+    source: "message" | "tool",
+  ): TemplateResult {
+    return html`<button
+      type="button"
+      class="image-thumb"
+      title="Show the image"
+      aria-label="Show the image"
+      @click=${() => this.#showImage({ data: image.data, mimeType: image.mimeType, source })}
+    >
+      <img alt="" src="data:${image.mimeType};base64,${image.data}" />
+    </button>`;
+  }
+
+  #onDrag = (e: DragEvent): void => {
+    if (!dragsFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = this.imagesAllowed ? "copy" : "none";
+    this._dropping = true;
+  };
+
+  #onDrop = (e: DragEvent): void => {
+    if (!dragsFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    this._dropping = false;
+    void this.attach(filesOf(e.dataTransfer));
+  };
+
+  /** An image shown over the Chat, for a host that does not open images itself. */
+  #lightboxView(image: OpenImage): TemplateResult {
+    const src = image.data
+      ? `data:${image.mimeType ?? "image/png"};base64,${image.data}`
+      : (image.src ?? "");
+    const close = () => {
+      this._lightbox = null;
+    };
+    return html`<div
+      class="lightbox"
+      role="dialog"
+      aria-label=${image.name ?? "Image"}
+      tabindex="-1"
+      @click=${close}
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <img alt=${image.name ?? ""} src=${src} @click=${(e: Event) => e.stopPropagation()} />
+      <button type="button" class="lightbox-close" title="Close (Esc)" aria-label="Close">
+        ${icon("x", 16)}
+      </button>
     </div>`;
   }
 
@@ -774,7 +995,7 @@ export class AdroitChat extends LitElement {
     return html`<div class="attachments">
       ${all.map((a) =>
         a.type === "image"
-          ? html`<img alt="" src="data:${a.mimeType};base64,${a.data}" />`
+          ? this.#imageThumb(a, "message")
           : html`<span class="link" title=${a.uri}>@${a.name}</span>`,
       )}
     </div>`;
@@ -821,9 +1042,17 @@ export class AdroitChat extends LitElement {
       const t = transcript.terminals[id];
       return t ? [t] : [];
     });
+    const images = imagesOf(tool.content);
     return html`<div class="tool-box">
       ${parts.input ? this.#section(tool.id, "input", "Input", this.#drawn(parts.input, tool.id)) : nothing}
       ${parts.output ? this.#section(tool.id, "output", "Output", this.#drawn(parts.output, tool.id)) : nothing}
+      ${
+        images.length > 0
+          ? html`<div class="attachments tool-images">
+              ${images.map((image) => this.#imageThumb(image, "tool"))}
+            </div>`
+          : nothing
+      }
       ${diffs.map((diff, n) =>
         this.#section(
           tool.id,
@@ -1411,6 +1640,12 @@ export class AdroitChat extends LitElement {
         title=${this.#keysTitle()}
         @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
         @keydown=${(e: KeyboardEvent) => this.#composerKey(e)}
+        @paste=${(e: ClipboardEvent) => {
+          const files = filesOf(e.clipboardData).filter((f) => f.type.startsWith("image/"));
+          if (files.length === 0) return;
+          e.preventDefault();
+          void this.attach(files);
+        }}
         @click=${(e: Event) => this.#complete(e.target as HTMLTextAreaElement)}
       ></textarea>
       <div class="composer-foot">
@@ -1468,17 +1703,82 @@ export class AdroitChat extends LitElement {
 
   /** What sits above the text area: nothing yet; attachments when there are. */
   #composerTop(): unknown {
-    return nothing;
+    if (this._attachments.length === 0 && this._rejected.length === 0) return nothing;
+    return html`<div class="strip" role="list" aria-label="Attached images">
+      ${this._rejected.map(
+        (r) => html`<span class="refused" role="listitem">
+          ${icon("alertCircle", 12)}<span>${r.text}</span>
+          <button
+            type="button"
+            title="Dismiss"
+            aria-label="Dismiss"
+            @click=${() => {
+              this._rejected = this._rejected.filter((x) => x.id !== r.id);
+            }}
+          >${icon("x", 11)}</button>
+        </span>`,
+      )}
+      ${this._attachments.map(
+        (a) => html`<span class="thumb" role="listitem">
+          <button
+            type="button"
+            class="thumb-image"
+            title="${a.name}, ${formatBytes(a.size)}"
+            aria-label="Show ${a.name}"
+            @click=${() =>
+              this.#showImage({
+                data: a.data,
+                mimeType: a.mimeType,
+                name: a.name,
+                source: "attachment",
+              })}
+          >
+            <img alt="" src="data:${a.mimeType};base64,${a.data}" />
+          </button>
+          <span class="thumb-name">${a.name}</span>
+          <span class="thumb-size">${formatBytes(a.size)}</span>
+          <button
+            type="button"
+            class="thumb-remove"
+            title="Remove ${a.name}"
+            aria-label="Remove ${a.name}"
+            @click=${() => this.removeAttachment(a.id)}
+          >${icon("x", 11)}</button>
+        </span>`,
+      )}
+    </div>`;
   }
 
   /** The toolbar's own tools, left of the delivery. */
-  #composerTools(_state: ChatState | null): unknown {
-    return nothing;
+  #composerTools(state: ChatState | null): unknown {
+    const allowed = this.imagesAllowed;
+    return html`<button
+        type="button"
+        class="composer-tool attach"
+        ?disabled=${!state || !allowed}
+        title=${allowed ? "Attach images: PNG, JPEG, GIF or WebP" : "The agent takes no images"}
+        aria-label="Attach images"
+        @click=${() => void this.#pick()}
+      >
+        ${icon("photo", 15)}
+      </button>
+      <input
+        class="pick"
+        type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        multiple
+        hidden
+        @change=${(e: Event) => {
+          const input = e.target as HTMLInputElement;
+          void this.attach([...(input.files ?? [])]);
+          input.value = "";
+        }}
+      />`;
   }
 
   /** Whether there is something to send. */
   #canSend(empty: boolean): boolean {
-    return !empty;
+    return !empty || this._attachments.length > 0;
   }
 
   /** ` (Cmd+Enter)`: the first key of `action`, spelled out, for a tooltip. */
@@ -1607,6 +1907,14 @@ export class AdroitChat extends LitElement {
   }
 
   #composerKey(e: KeyboardEvent): void {
+    const area = e.target as HTMLTextAreaElement;
+    // Backspace in an empty text area takes the last image off, as it would a character.
+    if (e.key === "Backspace" && area.value === "" && this._attachments.length > 0) {
+      e.preventDefault();
+      const last = this._attachments[this._attachments.length - 1];
+      if (last) this.removeAttachment(last.id);
+      return;
+    }
     if (e.isComposing) return;
     if (this.#completionKey(e)) return;
     switch (actionOf(e, this.effectiveKeymap)) {
@@ -1636,7 +1944,7 @@ export class AdroitChat extends LitElement {
 
   #submit(delivery?: Delivery): void {
     const text = this._draft;
-    if (!text.trim()) return;
+    if (!text.trim() && this._attachments.length === 0) return;
     const chosen =
       delivery ?? deliveryOf(this._delivery, { working: this.working, canSteer: this.canSteer });
     const resources = resourceLinks(text, this.#accepted);

@@ -73,6 +73,20 @@
       },
       "additionalProperties": false
     },
+    "images": {
+      "description": "How images attached to a prompt are sent.",
+      "type": "object",
+      "properties": {
+        "maxDimension": {
+          "description": "The longest side, in pixels, an attached image is scaled down to before it is sent.",
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 8192,
+          "default": 1568
+        }
+      },
+      "additionalProperties": false
+    },
     "defaultAgent": {
       "description": "The agent `adroit-chat` runs when started from a terminal with none named.",
       "enum": ["claude"]

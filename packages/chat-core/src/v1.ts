@@ -6,7 +6,13 @@ import type {
   ToolCallUpdate,
   V1,
 } from "./acp.ts";
-import type { AuthHandle, AuthStatus, ChatClient, ChatConnection } from "./connection.ts";
+import type {
+  AuthHandle,
+  AuthStatus,
+  ChatClient,
+  ChatConnection,
+  PromptCapabilities,
+} from "./connection.ts";
 import { unifiedDiff } from "./diff.ts";
 
 /** A held prompt as acp-adapter lists it. */
@@ -34,6 +40,8 @@ export interface V1Connection {
   queue?: { remove(promptId: string): Promise<boolean> };
   /** The session could not open until the user signs in. */
   readonly signInRequired?: boolean;
+  /** ACP v1's `promptCapabilities`: what a prompt may carry besides text. */
+  readonly promptCapabilities?: PromptCapabilities;
   /** ACP's `authMethods` and `authenticate`, when the agent asks for sign-in. */
   readonly auth?: AuthHandle;
 }
@@ -134,6 +142,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
     sessionId: connection.sessionId,
     abilities: { steer: true, withdraw: true },
     ...(connection.signInRequired ? { signInRequired: true } : {}),
+    ...(connection.promptCapabilities ? { promptCapabilities: connection.promptCapabilities } : {}),
     ...(connection.auth ? { auth: connection.auth } : {}),
     prompt({ prompt, idempotencyKey, steer }) {
       return new Promise((resolve, reject) => {

@@ -14,6 +14,7 @@ function chat(): SettingsTarget {
     markdown: {},
     linkifyPaths: true,
     completionProviders: [paths],
+    imageMaxDimension: 1568,
   };
 }
 
@@ -31,6 +32,7 @@ describe("applySettings", () => {
         markdown: { math: true },
         linkifyPaths: false,
         completion: { paths: false },
+        images: { maxDimension: 1024 },
       },
       { paths },
     );
@@ -43,6 +45,7 @@ describe("applySettings", () => {
       markdown: { math: true },
       linkifyPaths: false,
       completionProviders: [],
+      imageMaxDimension: 1024,
     });
   });
 

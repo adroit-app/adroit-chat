@@ -76,6 +76,7 @@ and ignored.
 | `linkifyPaths` | `false` leaves inline code in replies that names a file as plain code |
 | `completion` | `{ "paths": false }` leaves `@` uncompleted |
 | `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid` and `htmlEmbed` |
+| `images` | `{ "maxDimension": 1568 }`: the longest side, in pixels, an attached image is sent at |
 | `defaultAgent` | `"claude"`: started from a terminal with no agent named, `adroit-chat` runs Claude Code in the current folder |
 | `claude` | How Claude Code runs when the command line does not say: `model`, and `permissionMode` (`default`, `acceptEdits`, `plan` or `bypassPermissions`); they apply from the next window |
 
@@ -104,13 +105,24 @@ the focus is, and the Chat's own keys never see them. The size is kept as
 A file clicked in the Chat opens in the app the system opens it with, and
 a web or mail link in the browser; the window itself never navigates.
 
+## Images
+
+The attach button opens the system's file dialog; images can be dropped on
+the window and pasted too. An image clicked in the Chat opens in a window
+of its own, which fits it to the window and zooms it with the wheel, the
+buttons or + and -, pans it by dragging, shows it at its own size with 1
+and fitted again with 0, and copies it to the clipboard.
+
 ## Embedding the Chat in another Tauri app
 
 The `adroit-chat` crate is a Tauri plugin. A host starts an agent with
 `AgentSpec::start`, registers `adroit_chat::plugin::init` with the session,
 grants its window `adroit-chat:default`, and opens `plugin::page_url()` in a
 webview. The plugin closes the session as the app exits; a host that
-closes the Chat earlier calls `Chat::close`. A program that runs Claude
+closes the Chat earlier calls `Chat::close`. It registers `tauri_plugin_dialog`
+for the file dialog, disables the window's own drop handling so dropped
+files reach the page, and grants `adroit-chat:default` to the `image-*`
+windows images open in. A program that runs Claude
 Code this way calls
 `adroit_chat::run_claude_login` and `adroit_chat::serve_permission_tool`
 first thing in `main`, since Claude Code's sign-in and its permission asks

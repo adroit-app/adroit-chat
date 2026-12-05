@@ -17,6 +17,8 @@
 //! The app's capability grants the page `adroit-chat:default`.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use include_dir::{Dir, include_dir};
@@ -88,6 +90,9 @@ fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
 struct Hosted {
     chat: Chat,
     page: Mutex<Value>,
+    /// The images viewer windows show, by their windows' numbers.
+    images: Mutex<HashMap<u64, Value>>,
+    next_image: AtomicU64,
 }
 
 impl Hosted {
@@ -135,7 +140,10 @@ where
             sign_in_terminal,
             complete_path,
             open_location,
-            open_link
+            open_link,
+            pick_images,
+            open_image,
+            image
         ])
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
         .setup(move |app, _api| {
@@ -143,6 +151,8 @@ where
             app.manage(Hosted {
                 chat,
                 page: Mutex::new(page),
+                images: Mutex::new(HashMap::new()),
+                next_image: AtomicU64::new(1),
             });
             Ok(())
         })
@@ -217,6 +227,81 @@ fn open_link(url: String) -> Result<(), UiError> {
         return Err(UiError::invalid(format!("not a web link: {url}")));
     }
     crate::opener::open(&url).map_err(|e| UiError::invalid(e.to_string()))
+}
+
+/// Images the user picked in the system's file dialog: those read, and why
+/// each other could not be.
+#[derive(serde::Serialize)]
+struct Picked {
+    images: Vec<crate::images::ImageFile>,
+    refused: Vec<String>,
+}
+
+/// Lets the user choose images to attach in the system's file dialog. The
+/// host registers `tauri_plugin_dialog` for it; without it this fails.
+#[tauri::command]
+async fn pick_images<R: Runtime>(app: AppHandle<R>) -> Result<Picked, UiError> {
+    use tauri_plugin_dialog::DialogExt;
+    if app.try_state::<tauri_plugin_dialog::Dialog<R>>().is_none() {
+        return Err(UiError::invalid("the host has no file dialog"));
+    }
+    let (chosen, picked) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Attach images")
+        .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
+        .pick_files(move |paths| {
+            let _ = chosen.send(paths);
+        });
+    let paths = picked.await.ok().flatten().unwrap_or_default();
+    let mut images = Vec::new();
+    let mut refused = Vec::new();
+    for path in paths {
+        let read = path
+            .into_path()
+            .map_err(|error| error.to_string())
+            .and_then(|path| crate::images::read(&path));
+        match read {
+            Ok(image) => images.push(image),
+            Err(why) => refused.push(why),
+        }
+    }
+    Ok(Picked { images, refused })
+}
+
+/// Opens `image`, as the Chat's `open-image` gives it, in a window of its
+/// own: `viewer.html`, labelled `image-<n>`, which the host's capability
+/// grants the plugin as it does the Chat's.
+#[tauri::command]
+async fn open_image<R: Runtime>(
+    app: AppHandle<R>,
+    hosted: State<'_, Hosted>,
+    image: Value,
+) -> Result<(), UiError> {
+    let id = hosted.next_image.fetch_add(1, Ordering::Relaxed);
+    let title = image["name"].as_str().unwrap_or("Image").to_string();
+    hosted
+        .images
+        .lock()
+        .map_err(|_| UiError::closed())?
+        .insert(id, image);
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        format!("image-{id}"),
+        page_url_of(&format!("viewer.html?id={id}")),
+    )
+    .title(title)
+    .inner_size(900.0, 700.0)
+    .min_inner_size(320.0, 240.0)
+    .build()
+    .map_err(|error| UiError::invalid(error.to_string()))?;
+    Ok(())
+}
+
+/// The image the viewer window `id` shows.
+#[tauri::command]
+fn image(hosted: State<'_, Hosted>, id: u64) -> Option<Value> {
+    hosted.images.lock().ok()?.get(&id).cloned()
 }
 
 /// The most paths one completion lists.

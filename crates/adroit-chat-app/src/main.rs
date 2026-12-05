@@ -78,6 +78,8 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             let opening = chat.clone();
             let page_settings = settings_file.clone();
             tauri::Builder::default()
+                // The Chat attaches images from the system's file dialog.
+                .plugin(tauri_plugin_dialog::init())
                 .plugin(adroit_chat::plugin::init(chat, move |_app| {
                     json!({ "label": label, "settings": settings::read(&page_settings) })
                 }))
@@ -124,6 +126,8 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                     });
                     WebviewWindowBuilder::new(app, "chat", adroit_chat::plugin::page_url())
                         .initialization_script(menu::ZOOM_IN_SCRIPT)
+                        // Files dropped on the window reach the page, which attaches images.
+                        .disable_drag_drop_handler()
                         .title(title)
                         .inner_size(880.0, 820.0)
                         .min_inner_size(420.0, 360.0)
