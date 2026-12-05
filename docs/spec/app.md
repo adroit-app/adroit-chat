@@ -17,6 +17,11 @@ adroit-chat --acp -- <agent that speaks ACP>…
 - `--acp -- <command>…` runs any agent that speaks ACP, as it is.
 - The agent works in the current folder, or in the one `--cwd <dir>` names.
 - The window's title is the folder's name and the agent's.
+- `--resume <session>` continues one of Claude Code's sessions in the folder:
+  the window shows what was said in it before it takes a prompt.
+- Closing the window ends the session: the agent is told, and stops.
+- About, in the app's menu, says which ACP the agent speaks: its version
+  and, with acp-adapter, the revision and the SDK.
 
 Started with no agent, as from Finder, it opens a window that says how to
 start it, and prints the same.
@@ -31,6 +36,10 @@ terminal can be opened, the Chat shows the command to run instead. Once
 the login is done, Continue opens the session. A session whose sign-in
 ends between turns asks the same way, and offers the failed prompt again
 after.
+
+Sign Out, in the app's menu, signs the agent out (ACP's `auth/logout`); the
+next prompt then asks for a sign-in. An agent that cannot sign out leaves
+the menu item doing nothing.
 
 ## Settings
 
@@ -82,7 +91,9 @@ a web or mail link in the browser; the window itself never navigates.
 The `adroit-chat` crate is a Tauri plugin. A host starts an agent with
 `AgentSpec::start`, registers `adroit_chat::plugin::init` with the session,
 grants its window `adroit-chat:default`, and opens `plugin::page_url()` in a
-webview. A program that runs Claude Code this way calls
+webview. The plugin closes the session as the app exits; a host that
+closes the Chat earlier calls `Chat::close`. A program that runs Claude
+Code this way calls
 `adroit_chat::run_claude_login` and `adroit_chat::serve_permission_tool`
 first thing in `main`, since Claude Code's sign-in and its permission asks
 start the program again.

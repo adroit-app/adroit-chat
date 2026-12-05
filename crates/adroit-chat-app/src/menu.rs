@@ -1,6 +1,7 @@
 //! The window's menu bar: the app's menu, Edit, View and Window.
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use serde_json::Value;
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Runtime};
 
 use crate::settings::Zoom;
@@ -9,9 +10,12 @@ use crate::settings::Zoom;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Zoom(Zoom),
+    /// Signs the agent out (`auth/logout`).
+    SignOut,
 }
 
 const ITEMS: &[(Action, &str, &str, &str)] = &[
+    (Action::SignOut, "app.sign-out", "Sign Out", ""),
     (
         Action::Zoom(Zoom::Reset),
         "view.actual-size",
@@ -41,7 +45,7 @@ impl Action {
             .map(|(action, ..)| *action)
     }
 
-    /// The id, the title and the key of the menu item for this action.
+    /// The id, the title and the key of the menu item for this action; no key is "".
     pub fn item(self) -> (&'static str, &'static str, &'static str) {
         let (_, id, title, keys) = ITEMS
             .iter()
@@ -53,11 +57,25 @@ impl Action {
 
 fn item<R: Runtime>(app: &AppHandle<R>, action: Action) -> tauri::Result<MenuItem<R>> {
     let (id, title, keys) = action.item();
-    MenuItem::with_id(app, id, title, true, Some(keys))
+    MenuItem::with_id(app, id, title, true, (!keys.is_empty()).then_some(keys))
 }
 
 /// The menu bar.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    build_with_about(app, None)
+}
+
+/// The menu bar, its About saying `about` of the agent's session.
+pub fn build_with_about<R: Runtime>(
+    app: &AppHandle<R>,
+    about: Option<String>,
+) -> tauri::Result<Menu<R>> {
+    let metadata = AboutMetadata {
+        version: Some(app.package_info().version.to_string()),
+        comments: about.clone(),
+        credits: about,
+        ..Default::default()
+    };
     let name = app.package_info().name.clone();
     let separator = || PredefinedMenuItem::separator(app);
     let app_menu = Submenu::with_items(
@@ -65,7 +83,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &name,
         true,
         &[
-            &PredefinedMenuItem::about(app, None, None)?,
+            &PredefinedMenuItem::about(app, None, Some(metadata))?,
+            &separator()?,
+            &item(app, Action::SignOut)?,
             &separator()?,
             &PredefinedMenuItem::services(app, None)?,
             &separator()?,
@@ -113,6 +133,19 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Menu::with_items(app, &[&app_menu, &edit, &view, &window])
 }
 
+/// What About says of the ACP the agent speaks: its version and, from
+/// acp-adapter (`SessionInfo.acp`), the v2 revision and the SDK.
+pub fn about_line(protocol: u8, acp: &Value) -> String {
+    let mut line = format!("ACP v{protocol}");
+    if let Some(revision) = acp["v2Revision"].as_str() {
+        line.push_str(&format!(", revision {revision}"));
+    }
+    if let Some(sdk) = acp["sdk"].as_str() {
+        line.push_str(&format!(", SDK {sdk}"));
+    }
+    line
+}
+
 /// Zooms in on Cmd++ (Ctrl++), the shifted key no menu item can share
 /// with Cmd+=, before the Chat's own keys see it.
 pub const ZOOM_IN_SCRIPT: &str = r#"
@@ -143,6 +176,28 @@ mod tests {
         assert_eq!(Action::Zoom(Zoom::In).item().2, "CmdOrCtrl+=");
         assert_eq!(Action::Zoom(Zoom::Out).item().2, "CmdOrCtrl+-");
         assert_eq!(Action::Zoom(Zoom::Reset).item().2, "CmdOrCtrl+0");
+    }
+
+    #[test]
+    fn sign_out_is_an_item_of_the_app_s_with_no_key() {
+        let (id, title, keys) = Action::SignOut.item();
+        assert_eq!(Action::from_id(id), Some(Action::SignOut));
+        assert_eq!((title, keys), ("Sign Out", ""));
+    }
+
+    #[test]
+    fn about_names_the_acp_revision_acp_adapter_speaks() {
+        let acp =
+            serde_json::json!({ "protocols": [1, 2], "v2Revision": "2026-11-30", "sdk": "5.6.1" });
+        assert_eq!(
+            about_line(2, &acp),
+            "ACP v2, revision 2026-11-30, SDK 5.6.1"
+        );
+    }
+
+    #[test]
+    fn about_names_only_the_version_of_another_agent() {
+        assert_eq!(about_line(1, &Value::Null), "ACP v1");
     }
 
     #[test]

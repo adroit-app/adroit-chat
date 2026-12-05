@@ -74,6 +74,14 @@ impl UiError {
         }
     }
 
+    /// JSON-RPC's method not found: the agent has no `method`.
+    pub fn not_found(method: &str) -> Self {
+        Self {
+            code: -32601,
+            message: format!("the agent has no {method}"),
+        }
+    }
+
     /// The connection to the agent is gone.
     pub fn closed() -> Self {
         Self {

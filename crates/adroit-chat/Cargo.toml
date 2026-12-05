@@ -16,7 +16,7 @@ ignore.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
-tokio = { workspace = true, features = ["io-std", "macros", "rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["io-std", "macros", "rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
 
 [build-dependencies]

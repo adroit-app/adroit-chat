@@ -140,8 +140,25 @@ where
             });
             Ok(())
         })
+        .on_event(|app, event| {
+            if let tauri::RunEvent::Exit = event
+                && let Some(hosted) = app.try_state::<Hosted>()
+            {
+                // The agent is told the session ends before the program does.
+                let chat = hosted.chat.clone();
+                let closed = tauri::async_runtime::block_on(async move {
+                    tokio::time::timeout(CLOSING, chat.close()).await
+                });
+                if !matches!(closed, Ok(Ok(()))) {
+                    tracing::warn!("the session did not close in time");
+                }
+            }
+        })
         .build()
 }
+
+/// How long the program waits, as it exits, for the agent to close the session.
+const CLOSING: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The session, once open, with what the host tells the page.
 #[tauri::command]

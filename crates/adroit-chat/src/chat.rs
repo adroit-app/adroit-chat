@@ -59,6 +59,14 @@ pub(crate) enum Command {
         prompt_id: String,
         reply: oneshot::Sender<Result<bool, UiError>>,
     },
+    /// Ends the session (`session/close`) and the connection with it.
+    Close {
+        reply: oneshot::Sender<Result<(), UiError>>,
+    },
+    /// Signs the agent out (`auth/logout`).
+    Logout {
+        reply: oneshot::Sender<Result<(), UiError>>,
+    },
 }
 
 /// Messages for the webview, held until it attaches.
@@ -127,11 +135,31 @@ impl Chat {
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
     {
+        Self::run_v2(make, cwd, None)
+    }
+
+    /// As [`Chat::start_v2`], continuing the agent's session `session_id`
+    /// (`session/resume`): its history is replayed to the webview before
+    /// the session takes a prompt.
+    pub fn resume_v2<A, F>(make: F, cwd: PathBuf, session_id: String) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+        F: Fn() -> A + Send + 'static,
+    {
+        Self::run_v2(make, cwd, Some(session_id))
+    }
+
+    fn run_v2<A, F>(make: F, cwd: PathBuf, resume: Option<String>) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+        F: Fn() -> A + Send + 'static,
+    {
         Self::launch(move |shared, mut commanded, opened| {
             Box::pin(async move {
                 match crate::chat_v2::run(
                     make(),
                     cwd.clone(),
+                    resume,
                     shared.clone(),
                     &mut commanded,
                     &opened,
@@ -278,6 +306,26 @@ impl Chat {
         let (reply, replied) = oneshot::channel();
         self.commands
             .send(Command::QueueRemove { prompt_id, reply })
+            .map_err(|_| UiError::closed())?;
+        replied.await.map_err(|_| UiError::closed())?
+    }
+
+    /// Ends the session (`session/close`) and the agent with it; prompts
+    /// sent after are refused. Dropping the last clone does the same.
+    pub async fn close(&self) -> Result<(), UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::Close { reply })
+            .map_err(|_| UiError::closed())?;
+        replied.await.map_err(|_| UiError::closed())?
+    }
+
+    /// Signs the agent out (`auth/logout`); an agent that cannot answers
+    /// that the method is not found.
+    pub async fn logout(&self) -> Result<(), UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::Logout { reply })
             .map_err(|_| UiError::closed())?;
         replied.await.map_err(|_| UiError::closed())?
     }
@@ -471,6 +519,13 @@ where
                         if let Some(id) = &session {
                             cx.send_notification(CancelNotification::new(id.clone()))?;
                         }
+                    }
+                    Command::Close { reply } => {
+                        let _ = reply.send(Ok(()));
+                        break;
+                    }
+                    Command::Logout { reply } => {
+                        let _ = reply.send(Err(UiError::not_found("logout")));
                     }
                     Command::QueueRemove { prompt_id, reply } => {
                         let Some(id) = &session else {

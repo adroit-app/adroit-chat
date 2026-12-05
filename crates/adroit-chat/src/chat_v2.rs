@@ -11,7 +11,7 @@ use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
 use agent_client_protocol::v2::InitializeOutcome;
 use agent_client_protocol::v2::schema as v2;
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 use crate::bridge::{self, ToUi, UiError};
 use crate::chat::{Command, SessionInfo, Shared};
@@ -48,6 +48,7 @@ fn request<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, UiError> {
 pub(crate) async fn run<A>(
     agent: A,
     cwd: PathBuf,
+    resume: Option<String>,
     shared: Arc<Shared>,
     commanded: &mut mpsc::UnboundedReceiver<Command>,
     opened: &watch::Sender<Option<Result<SessionInfo, UiError>>>,
@@ -59,10 +60,16 @@ where
     let queue = shared.clone();
     let permissions = shared.clone();
     let elicitations = shared.clone();
+    // Told when a resumed session's history has all been replayed.
+    let replayed = Arc::new(Notify::new());
+    let replaying = replayed.clone();
     Client
         .v2()
         .on_receive_notification(
             async move |notification: v2::UpdateSessionNotification, _cx| {
+                if matches!(notification.update, v2::SessionUpdate::ReplayComplete(_)) {
+                    replaying.notify_one();
+                }
                 updates.emit(ToUi::SessionUpdate {
                     notification: ToUi::json(&notification),
                 });
@@ -137,20 +144,73 @@ where
                 protocol: 2,
                 acp: revision.clone(),
             };
-            let new_session = || request::<v2::NewSessionRequest>(json!({ "cwd": cwd }));
+            let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open = async || -> Result<Option<v2::SessionId>, acp_adapter::acp::Error> {
-                let new = new_session()
-                    .map_err(|e| acp_adapter::acp::Error::invalid_params().data(e.message))?;
-                match cx.send_request(new).block_task().await {
-                    Ok(opened) => Ok(Some(opened.session_id)),
+                let opening = match &resume {
+                    None => {
+                        let new = request::<v2::NewSessionRequest>(json!({ "cwd": cwd }))
+                            .map_err(invalid)?;
+                        cx.send_request(new)
+                            .block_task()
+                            .await
+                            .map(|opened| opened.session_id)
+                    }
+                    Some(id) => {
+                        let resume = request::<v2::ResumeSessionRequest>(json!({
+                            "sessionId": id,
+                            "cwd": cwd,
+                            "replayFrom": { "type": "start" },
+                        }))
+                        .map_err(invalid)?;
+                        let resumed = cx.send_request(resume).block_task().await;
+                        if resumed.is_ok() {
+                            // Prompts wait until the history is all in the transcript.
+                            replayed.notified().await;
+                        }
+                        resumed.map(|_| v2::SessionId::new(id.clone()))
+                    }
+                };
+                match opening {
+                    Ok(id) => Ok(Some(id)),
                     Err(error) if bridge::is_auth_required(&error) => Ok(None),
                     Err(error) => Err(error),
                 }
+            };
+            let close = async |id: &v2::SessionId| -> Result<(), UiError> {
+                let close = request::<v2::CloseSessionRequest>(json!({ "sessionId": id.0 }))?;
+                cx.send_request(close)
+                    .block_task()
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| UiError::from_acp(&e))
             };
             let mut session = open().await?;
             let _ = opened.send(Some(Ok(info(session.as_ref()))));
             while let Some(command) = commanded.recv().await {
                 match command {
+                    Command::Close { reply } => {
+                        let closed = match session.take() {
+                            Some(id) => close(&id).await,
+                            None => Ok(()),
+                        };
+                        let _ = reply.send(closed);
+                        return Ok(Ran::Served);
+                    }
+                    Command::Logout { reply } => {
+                        let sent = request::<v2::LogoutAuthRequest>(json!({}))
+                            .map(|logout| cx.send_request(logout));
+                        tokio::spawn(async move {
+                            let signed_out = match sent {
+                                Ok(sent) => sent
+                                    .block_task()
+                                    .await
+                                    .map(|_| ())
+                                    .map_err(|e| UiError::from_acp(&e)),
+                                Err(error) => Err(error),
+                            };
+                            let _ = reply.send(signed_out);
+                        });
+                    }
                     Command::Authenticate { reply, .. } => {
                         // v2 has no `authenticate`: the user signed in elsewhere,
                         // as in a terminal, so the session is opened again.
@@ -238,6 +298,12 @@ where
                         });
                     }
                 }
+            }
+            // Every Chat is gone: the session ends with them.
+            if let Some(id) = session
+                && let Err(error) = close(&id).await
+            {
+                tracing::warn!(error = %error.message, "could not close the session");
             }
             Ok(Ran::Served)
         })

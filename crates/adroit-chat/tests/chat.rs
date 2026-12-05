@@ -405,3 +405,180 @@ async fn a_session_that_needs_sign_in_opens_once_the_user_has_signed_in() {
         .unwrap();
     assert_eq!(response["stopReason"], "end_turn");
 }
+
+/// What a [`Kept`] agent was asked besides prompts.
+#[derive(Default)]
+struct Seen {
+    /// The sessions the agent was asked to open, and whether each continued one.
+    opened: Vec<(String, bool)>,
+    logged_out: bool,
+}
+
+/// The scripted agent, keeping a session's history to replay when it is
+/// resumed, and saying what it was asked.
+#[derive(Clone)]
+struct Kept {
+    seen: Arc<Mutex<Seen>>,
+}
+
+impl Kept {
+    fn new() -> Self {
+        Self {
+            seen: Arc::new(Mutex::new(Seen::default())),
+        }
+    }
+}
+
+impl Backend for Kept {
+    fn info(&self) -> AgentInfo {
+        AgentInfo {
+            load_session: true,
+            logout: true,
+            ..Scripted.info()
+        }
+    }
+
+    fn logout(&self) -> BoxFuture<'static, Result<(), acp_adapter::acp::Error>> {
+        self.seen.lock().unwrap().logged_out = true;
+        Box::pin(async { Ok(()) })
+    }
+
+    fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
+        self.seen
+            .lock()
+            .unwrap()
+            .opened
+            .push((open.session_id.0.to_string(), open.load));
+        let load = open.load;
+        let session = open.session_id.clone();
+        let opening = Scripted.open(open);
+        Box::pin(async move {
+            let mut opened = opening.await?;
+            if load {
+                opened.history = vec![(
+                    session,
+                    SessionUpdate::AgentMessageChunk(
+                        ContentChunk::new("said before".to_string().into())
+                            .message_id(MessageId::new("m-before")),
+                    ),
+                )];
+            }
+            Ok(opened)
+        })
+    }
+}
+
+fn start_kept(agent: &Kept) -> Chat {
+    let agent = agent.clone();
+    Chat::start_v2(move || Adapter::new(agent.clone()), std::env::temp_dir()).unwrap()
+}
+
+fn updates(seen: &Mutex<Vec<Value>>) -> Vec<String> {
+    seen.lock()
+        .unwrap()
+        .iter()
+        .filter(|m| m["type"] == "sessionUpdate")
+        .filter_map(|m| {
+            m["notification"]["update"]["sessionUpdate"]
+                .as_str()
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+/// Starts a turn that runs until it is stopped.
+async fn hold(chat: &Chat, seen: &Mutex<Vec<Value>>) {
+    tokio::time::timeout(TIMEOUT, chat.prompt(text("hold"), None, None))
+        .await
+        .unwrap()
+        .unwrap();
+    until(|| said(seen) == ["echo: hold"]).await;
+}
+
+#[tokio::test]
+async fn closing_the_chat_closes_its_session() {
+    let chat = start();
+    let seen = attach(&chat);
+    hold(&chat, &seen).await;
+    tokio::time::timeout(TIMEOUT, chat.close())
+        .await
+        .unwrap()
+        .unwrap();
+    // The agent ended the turn as it closed the session, before it answered.
+    assert_eq!(ended(&seen).as_deref(), Some("cancelled"));
+    // Closed, the session takes no more prompts.
+    let error = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None, None))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error, adroit_chat::bridge::UiError::closed());
+}
+
+#[tokio::test]
+async fn the_last_chat_dropped_closes_its_session() {
+    let chat = start();
+    let seen = attach(&chat);
+    hold(&chat, &seen).await;
+    drop(chat);
+    until(|| ended(&seen).is_some()).await;
+    assert_eq!(ended(&seen).as_deref(), Some("cancelled"));
+}
+
+#[tokio::test]
+async fn a_resumed_session_replays_its_history_before_it_takes_a_prompt() {
+    let agent = Kept::new();
+    let opening = agent.clone();
+    let chat = Chat::resume_v2(
+        move || Adapter::new(opening.clone()),
+        std::env::temp_dir(),
+        "s-earlier".into(),
+    )
+    .unwrap();
+    let watched = attach(&chat);
+    // Sent at once, before the session has opened.
+    let response =
+        tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None, Some("k1".into())))
+            .await
+            .unwrap()
+            .unwrap();
+    assert!(response["messageId"].is_string());
+    let info = chat.info().await.unwrap();
+    assert_eq!(info.session_id, "s-earlier");
+    assert_eq!(
+        agent.seen.lock().unwrap().opened,
+        [("s-earlier".to_string(), true)]
+    );
+    until(|| said(&watched).len() == 2).await;
+    assert_eq!(said(&watched), ["said before", "echo: hello"]);
+    let kinds = updates(&watched);
+    let replayed = kinds
+        .iter()
+        .position(|k| k == "replay_complete")
+        .expect("replay_complete");
+    let echoed = kinds
+        .iter()
+        .rposition(|k| k == "agent_message_chunk")
+        .unwrap();
+    assert!(replayed < echoed, "{kinds:?}");
+}
+
+#[tokio::test]
+async fn signing_out_asks_the_agent_to_log_out() {
+    let agent = Kept::new();
+    let chat = start_kept(&agent);
+    tokio::time::timeout(TIMEOUT, chat.logout())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(agent.seen.lock().unwrap().logged_out);
+}
+
+#[tokio::test]
+async fn an_agent_that_cannot_sign_out_says_so() {
+    let chat = start();
+    let error = tokio::time::timeout(TIMEOUT, chat.logout())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, -32601);
+}

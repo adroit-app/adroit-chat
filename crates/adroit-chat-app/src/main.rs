@@ -67,6 +67,8 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         Launch::Chat { agent, cwd, title } => {
             let label = agent.label();
             let chat = agent.start(cwd)?;
+            let signing = chat.clone();
+            let opening = chat.clone();
             tauri::Builder::default()
                 .plugin(adroit_chat::plugin::init(chat, move |app| {
                     let settings = settings_path(app)
@@ -75,15 +77,36 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                     json!({ "label": label, "settings": settings })
                 }))
                 .menu(menu::build)
-                .on_menu_event(|app, event| {
-                    if let Some(menu::Action::Zoom(step)) =
-                        menu::Action::from_id(event.id().as_ref())
-                    {
-                        zoom(app, step);
-                    }
-                })
+                .on_menu_event(
+                    move |app, event| match menu::Action::from_id(event.id().as_ref()) {
+                        Some(menu::Action::Zoom(step)) => zoom(app, step),
+                        Some(menu::Action::SignOut) => {
+                            let chat = signing.clone();
+                            tauri::async_runtime::spawn(async move {
+                                if let Err(error) = chat.logout().await {
+                                    tracing::warn!(error = %error.message, "could not sign out");
+                                }
+                            });
+                        }
+                        None => {}
+                    },
+                )
                 .invoke_handler(tauri::generate_handler![zoom_in])
                 .setup(move |app| {
+                    // About names the ACP the agent speaks once the session says.
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let Ok(info) = opening.info().await else {
+                            return;
+                        };
+                        let about = menu::about_line(info.protocol, &info.acp);
+                        match menu::build_with_about(&handle, Some(about)) {
+                            Ok(menu) => {
+                                let _ = handle.set_menu(menu);
+                            }
+                            Err(error) => tracing::warn!(%error, "could not name the ACP in About"),
+                        }
+                    });
                     WebviewWindowBuilder::new(app, "chat", adroit_chat::plugin::page_url())
                         .initialization_script(menu::ZOOM_IN_SCRIPT)
                         .title(title)

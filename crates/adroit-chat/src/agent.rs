@@ -52,13 +52,15 @@ impl AgentSpec {
             } => {
                 let mut config = ClaudeConfig::new(permission_helper);
                 config.model = model;
-                config.resume = resume;
                 config.login_methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
                 let program = std::env::current_exe()?;
-                Ok(
-                    Chat::start_v2(move || claude::adapter(config.clone()), cwd)?
-                        .with_terminal_program(program),
-                )
+                let make = move || claude::adapter(config.clone());
+                // A session continued is resumed, so its history is in the transcript.
+                let chat = match resume {
+                    Some(id) => Chat::resume_v2(make, cwd, id)?,
+                    None => Chat::start_v2(make, cwd)?,
+                };
+                Ok(chat.with_terminal_program(program))
             }
             Self::Acp { program, args } => {
                 // A wrapped agent is passed through as it is: v2 when it speaks it,
