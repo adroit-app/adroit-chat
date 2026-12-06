@@ -3,6 +3,7 @@
 // started in this window when the user presses Start.
 import "@adroit-app/session-start";
 import type {
+  FolderChoice,
   SessionChoice,
   StartAgent,
   StartChoice,
@@ -65,14 +66,32 @@ interface Defaults {
   agent: string | null;
   cwd: string | null;
   command: string | null;
+  home: string | null;
+}
+
+/** A folder the app started a session in, as it keeps it. */
+interface RecentFolder {
+  cwd: string;
+  agent: string;
+  /** Seconds since the epoch. */
+  at: number;
+}
+
+function recent(folder: RecentFolder): FolderChoice {
+  return {
+    path: folder.cwd,
+    agent: folder.agent,
+    usedAt: new Date(folder.at * 1000).toISOString(),
+  };
 }
 
 async function main(): Promise<void> {
   const page = document.createElement("adroit-session-start");
   page.style.height = "100%";
   page.agents = AGENTS;
-  const [defaults, loaded] = await Promise.all([
+  const [defaults, folders, loaded] = await Promise.all([
     invoke<Defaults>("start_defaults"),
+    invoke<RecentFolder[]>("recent_folders").catch(() => []),
     invoke<{ file: { theme?: unknown } }>("preferences_load").catch(() => null),
   ]);
   const theme = loaded?.file.theme;
@@ -82,6 +101,16 @@ async function main(): Promise<void> {
   if (defaults.cwd) fields.cwd = defaults.cwd;
   if (defaults.command) fields.command = defaults.command;
   page.defaults = fields;
+  page.home = defaults.home;
+  page.recentFolders = folders.map(recent);
+  page.listFolders = async (agent, command) => {
+    const listed = await invoke<{ cwd: string; updatedAt: string | null }[]>("session_folders", {
+      agent,
+      command,
+    });
+    return listed.map((f) => ({ path: f.cwd, usedAt: f.updatedAt }));
+  };
+  page.completeFolder = (typed) => invoke<string[]>("complete_folder", { typed });
   page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
   page.listSessions = (agent, cwd, command) =>
     invoke<SessionChoice[]>("list_sessions", { choice: { agent, cwd, command } });

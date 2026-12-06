@@ -78,6 +78,100 @@ export function sessionSuggestions(
     .map(({ session }) => session);
 }
 
+/** A folder offered to work in. */
+export interface FolderChoice {
+  path: string;
+  /** The agent that last ran there, for a folder the host started a session in. */
+  agent?: string | null;
+  /** When it was last used, in RFC 3339. */
+  usedAt?: string | null;
+}
+
+/**
+ * Where a folder offered comes from: the host's recent folders, those the
+ * agent has sessions in, or the folders that complete what is typed.
+ */
+export type FolderKind = "recent" | "sessions" | "completion";
+
+/** A folder under the folder field. */
+export interface FolderSuggestion {
+  path: string;
+  kind: FolderKind;
+  agent: string | null;
+  usedAt: string | null;
+}
+
+/** `path` written from `~` when it is in `home`. */
+export function homePath(path: string, home: string | null): string {
+  if (!home) return path;
+  if (path === home) return "~";
+  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
+function expandHome(path: string, home: string | null): string {
+  if (!home) return path;
+  if (path === "~") return home;
+  return path.startsWith("~/") ? `${home}${path.slice(1)}` : path;
+}
+
+function samePath(path: string, home: string | null): string {
+  const expanded = expandHome(path.trim(), home);
+  return expanded.length > 1 ? expanded.replace(/\/+$/, "") : expanded;
+}
+
+function time(at: string | null | undefined): number {
+  const parsed = Date.parse(at ?? "");
+  return Number.isNaN(parsed) ? -Infinity : parsed;
+}
+
+/**
+ * The folders to offer under the folder field: the host's recent folders and
+ * those the agent has sessions in, each once and newest first, then the
+ * folders that complete what is typed. Until the field is edited every
+ * folder is offered; once it is, those whose path holds what is typed. Once
+ * the field holds the one folder it matches, there is nothing left to offer.
+ */
+export function folderSuggestions(options: {
+  recent: readonly FolderChoice[];
+  sessions: readonly FolderChoice[];
+  completions: readonly string[];
+  typed: string;
+  edited: boolean;
+  home: string | null;
+}): FolderSuggestion[] {
+  const { home } = options;
+  const known = new Map<string, FolderSuggestion>();
+  const add = (folder: FolderChoice, kind: FolderKind) => {
+    const key = samePath(folder.path, home);
+    const was = known.get(key);
+    const usedAt = folder.usedAt ?? null;
+    if (!was) {
+      known.set(key, { path: folder.path, kind, agent: folder.agent ?? null, usedAt });
+    } else if (time(usedAt) > time(was.usedAt)) {
+      was.usedAt = usedAt;
+    }
+  };
+  for (const folder of options.recent) add(folder, "recent");
+  for (const folder of options.sessions) add(folder, "sessions");
+  const wanted = samePath(options.typed, home).toLowerCase();
+  const folders = [...known.entries()]
+    .filter(([key]) => !options.edited || key.toLowerCase().includes(wanted))
+    .map(([, folder]) => folder)
+    .sort((a, b) => {
+      const [at, bt] = [time(a.usedAt), time(b.usedAt)];
+      return at === bt ? 0 : bt > at ? 1 : -1;
+    });
+  const completions: FolderSuggestion[] = options.edited
+    ? options.completions
+        .filter((path) => !known.has(samePath(path, home)))
+        .map((path) => ({ path, kind: "completion", agent: null, usedAt: null }))
+    : [];
+  const shown = [...folders, ...completions];
+  const only = shown.length === 1 ? shown[0] : undefined;
+  if (only && samePath(only.path, home) === samePath(options.typed, home)) return [];
+  return shown;
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

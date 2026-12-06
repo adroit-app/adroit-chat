@@ -8,14 +8,14 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use adroit_chat::{AgentSpec, Chat, PastSession};
+use adroit_chat::{AgentSpec, Chat, PastSession, SessionFolder};
 use include_dir::{Dir, include_dir};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::cli::{self, Defaults};
 use crate::start::{self, Choice};
-use crate::{menu, settings, settings_file};
+use crate::{folders, menu, recent, settings, settings_file};
 
 /// The scheme the app's own pages, the start form's, are served under.
 pub const SCHEME: &str = "adroit-chat-app";
@@ -209,6 +209,7 @@ impl Session {
 
 /// Binds `chat`, the session `session` describes, to the window `label`; the window's title.
 fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Session) -> String {
+    remember_folder(app, &session.defaults);
     app.state::<Windows>().remember(label, session.defaults);
     adroit_chat::plugin::bind(app, label, chat.clone(), session.page);
     let name = session.name;
@@ -225,6 +226,19 @@ fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Sessio
         }
     });
     session.title
+}
+
+/// Keeps the folder a session started in, with its agent, as the most
+/// recent one, and lists it under File › Open Recent.
+fn remember_folder<R: Runtime>(app: &AppHandle<R>, defaults: &Defaults) {
+    let (Some(agent), Some(cwd)) = (&defaults.agent, &defaults.cwd) else {
+        return;
+    };
+    let folder = recent::Folder::now(cwd.clone(), agent.clone(), defaults.command.clone());
+    if let Err(error) = app.state::<recent::RecentFolders>().record(folder) {
+        tracing::warn!(%error, "could not keep the recent folder");
+    }
+    menu::refresh(app);
 }
 
 /// Opens a window with `agent`'s session in `cwd`.
@@ -261,7 +275,12 @@ pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -
         .and_then(|all| all.get(window.label()).cloned())
         .unwrap_or_default();
     let cwd = defaults.cwd.clone().or_else(dirs::home_dir);
-    json!({ "agent": defaults.agent, "cwd": cwd, "command": defaults.command })
+    json!({
+        "agent": defaults.agent,
+        "cwd": cwd,
+        "command": defaults.command,
+        "home": dirs::home_dir(),
+    })
 }
 
 /// Lets the user choose the folder the agent works in.
@@ -321,4 +340,35 @@ pub async fn start_session<R: Runtime>(
         unreachable!("the Chat's page is served under the plugin's scheme");
     };
     window.navigate(url).map_err(|error| error.to_string())
+}
+
+/// The folders sessions were started in, most recent first, for the form to
+/// offer.
+#[tauri::command]
+pub fn recent_folders<R: Runtime>(app: AppHandle<R>) -> Vec<recent::Folder> {
+    app.state::<recent::RecentFolders>().list()
+}
+
+/// The folders the agent chosen in the start form has sessions in, most
+/// recently used first; none for an agent that does not list them.
+#[tauri::command]
+pub async fn session_folders<R: Runtime>(
+    app: AppHandle<R>,
+    agent: String,
+    command: Option<String>,
+) -> Result<Vec<SessionFolder>, String> {
+    let settings = settings::read(&settings_file(&app));
+    let agent = start::agent_of(&agent, command, &settings, None, Vec::new())?;
+    agent.session_folders().await.map_err(|error| error.message)
+}
+
+/// The folders that complete the last segment of the path typed in the
+/// start form.
+#[tauri::command]
+pub async fn complete_folder(typed: String) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        folders::completions(&typed, dirs::home_dir().as_deref())
+    })
+    .await
+    .unwrap_or_default()
 }

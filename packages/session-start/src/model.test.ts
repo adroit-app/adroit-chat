@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   ago,
+  type FolderChoice,
+  folderSuggestions,
+  homePath,
   nextSuggestion,
   type SessionChoice,
   type StartAgent,
@@ -122,5 +125,92 @@ describe("nextSuggestion", () => {
     expect(nextSuggestion(-1, -1, 3)).toBe(2);
     expect(nextSuggestion(0, -1, 3)).toBe(2);
     expect(nextSuggestion(0, 1, 0)).toBe(-1);
+  });
+});
+
+const RECENT: FolderChoice[] = [
+  { path: "/Users/me/work/adroit-chat", agent: "claude", usedAt: "2026-12-06T09:00:00Z" },
+  { path: "/Users/me/work/acp-adapter", agent: "codex", usedAt: "2026-12-04T09:00:00Z" },
+];
+const AGENT_FOLDERS: FolderChoice[] = [
+  { path: "/Users/me/work/acp-adapter/", usedAt: "2026-12-05T09:00:00Z" },
+  { path: "/Users/me/notes", usedAt: "2026-11-01T09:00:00Z" },
+];
+
+describe("folderSuggestions", () => {
+  test("before anything is typed, offers the recent folders and the agent's, newest first, each once", () => {
+    const shown = folderSuggestions({
+      recent: RECENT,
+      sessions: AGENT_FOLDERS,
+      completions: ["/Users/me/work/x/"],
+      typed: "/Users/me/work/adroit-chat",
+      edited: false,
+      home: "/Users/me",
+    });
+    expect(shown).toEqual([
+      {
+        path: "/Users/me/work/adroit-chat",
+        kind: "recent",
+        agent: "claude",
+        usedAt: "2026-12-06T09:00:00Z",
+      },
+      {
+        path: "/Users/me/work/acp-adapter",
+        kind: "recent",
+        agent: "codex",
+        usedAt: "2026-12-05T09:00:00Z",
+      },
+      { path: "/Users/me/notes", kind: "sessions", agent: null, usedAt: "2026-11-01T09:00:00Z" },
+    ]);
+  });
+
+  test("narrows the folders by what is typed, written from home or not, then completes it", () => {
+    const shown = folderSuggestions({
+      recent: RECENT,
+      sessions: AGENT_FOLDERS,
+      completions: ["~/work/acp-adapter/", "~/work/archive/"],
+      typed: "~/work/a",
+      edited: true,
+      home: "/Users/me",
+    });
+    expect(shown.map((s) => [s.kind, s.path])).toEqual([
+      ["recent", "/Users/me/work/adroit-chat"],
+      ["recent", "/Users/me/work/acp-adapter"],
+      ["completion", "~/work/archive/"],
+    ]);
+  });
+
+  test("matches a folder whatever the case of what is typed", () => {
+    const shown = folderSuggestions({
+      recent: RECENT,
+      sessions: [],
+      completions: [],
+      typed: "ADROIT",
+      edited: true,
+      home: null,
+    });
+    expect(shown.map((s) => s.path)).toEqual(["/Users/me/work/adroit-chat"]);
+  });
+
+  test("offers nothing once what is typed is the one folder it matches", () => {
+    expect(
+      folderSuggestions({
+        recent: RECENT,
+        sessions: [],
+        completions: [],
+        typed: "/Users/me/work/adroit-chat/",
+        edited: true,
+        home: null,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("homePath", () => {
+  test("writes a path in the home folder from ~", () => {
+    expect(homePath("/Users/me/work", "/Users/me")).toBe("~/work");
+    expect(homePath("/Users/me", "/Users/me")).toBe("~");
+    expect(homePath("/Users/meg/work", "/Users/me")).toBe("/Users/meg/work");
+    expect(homePath("/srv", null)).toBe("/srv");
   });
 });

@@ -1,7 +1,9 @@
 //! `adroit-chat`: a window with a coding agent's session in the Chat.
 
 mod cli;
+mod folders;
 mod menu;
+mod recent;
 mod settings;
 mod start;
 mod windows;
@@ -74,6 +76,10 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         .register_uri_scheme_protocol(windows::SCHEME, |_ctx, request| {
             windows::respond(request.uri().path())
         })
+        .manage(recent::RecentFolders::new(config_path(
+            &context.config().identifier,
+            recent::FILE,
+        )))
         .manage(SettingsFile(settings_file))
         .manage(windows::Windows::new(helper))
         .menu(menu::build)
@@ -85,6 +91,26 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                     if let Err(error) = windows::open_form(app, defaults) {
                         tracing::warn!(%error, "could not open a window");
                     }
+                }
+                Some(menu::Action::OpenRecent(place)) => {
+                    let folders = app.state::<recent::RecentFolders>().list();
+                    let Some(folder) = folders.into_iter().nth(place) else {
+                        return;
+                    };
+                    let defaults = cli::Defaults {
+                        agent: Some(folder.agent),
+                        cwd: Some(folder.cwd),
+                        command: folder.command,
+                    };
+                    if let Err(error) = windows::open_form(app, defaults) {
+                        tracing::warn!(%error, "could not open a window");
+                    }
+                }
+                Some(menu::Action::ClearRecent) => {
+                    if let Err(error) = app.state::<recent::RecentFolders>().clear() {
+                        tracing::warn!(%error, "could not forget the recent folders");
+                    }
+                    menu::refresh(app);
                 }
                 Some(menu::Action::Preferences) => {
                     if let Err(error) = open_preferences(app, None) {
@@ -122,7 +148,10 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             windows::start_defaults,
             windows::pick_folder,
             windows::list_sessions,
-            windows::start_session
+            windows::start_session,
+            windows::recent_folders,
+            windows::session_folders,
+            windows::complete_folder
         ])
         .setup(move |app| {
             let app = app.handle();
@@ -137,12 +166,18 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Where the user's settings are kept: `settings.json` in the app's
-/// configuration folder, as Tauri names it for `identifier`.
+/// configuration folder.
 fn settings_path(identifier: &str) -> PathBuf {
+    config_path(identifier, settings::FILE)
+}
+
+/// The file `name` in the app's configuration folder, as Tauri names it for
+/// `identifier`.
+fn config_path(identifier: &str, name: &str) -> PathBuf {
     dirs::config_dir()
         .unwrap_or_default()
         .join(identifier)
-        .join(settings::FILE)
+        .join(name)
 }
 
 /// The settings file, for the commands and the menu.

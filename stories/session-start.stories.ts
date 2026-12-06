@@ -1,6 +1,7 @@
 import "@adroit-app/session-start";
 import type {
   AdroitSessionStart,
+  FolderChoice,
   SessionChoice,
   StartAgent,
   StartChoice,
@@ -203,14 +204,14 @@ export const ContinuingASession: Story = {
       ]),
     );
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(root.querySelector(".sessions")).toBeNull());
+    await waitFor(() => expect(root.querySelector("#sessions")).toBeNull());
     await userEvent.type(field, "the");
     await waitFor(() =>
       expect(titles()).toEqual(["Fix the flaky reconnect test in chat-core", "Review the parser"]),
     );
     await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(field.value).toBe("9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f");
-    await waitFor(() => expect(root.querySelector(".sessions")).toBeNull());
+    await waitFor(() => expect(root.querySelector("#sessions")).toBeNull());
     expect(page.started).toEqual([]);
     await userEvent.keyboard("{Enter}");
     expect(page.started).toEqual([
@@ -220,6 +221,88 @@ export const ContinuingASession: Story = {
         resume: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
         command: null,
       },
+    ]);
+  },
+};
+
+const RECENT: FolderChoice[] = [
+  { path: "/Users/me/work/adroit-chat", agent: "claude", usedAt: past(0.5) },
+  { path: "/Users/me/work/acp-adapter", agent: "codex", usedAt: past(26) },
+];
+
+/** The folders inside each folder, as the host completes a typed path. */
+const TREE: Record<string, string[]> = {
+  "~/": ["notes", "work"],
+  "~/work/": ["acp-adapter", "adroit-chat", "archive"],
+  "~/work/archive/": ["2025", "2026"],
+};
+
+function folders(t: "light" | "dark", started: StartChoice[]): AdroitSessionStart {
+  const page = form(t, started);
+  page.home = "/Users/me";
+  page.recentFolders = RECENT;
+  page.listFolders = async (agent) =>
+    agent === "claude" ? [{ path: "/Users/me/notes", usedAt: past(24 * 12) }] : [];
+  page.completeFolder = async (typed) => {
+    const cut = typed.lastIndexOf("/") + 1;
+    const [parent, segment] = [typed.slice(0, cut), typed.slice(cut).toLowerCase()];
+    return (TREE[parent] ?? [])
+      .filter((name) => name.toLowerCase().startsWith(segment))
+      .map((name) => `${parent}${name}/`);
+  };
+  return page;
+}
+
+/** The folder field offers the recent folders and those the agent has sessions in. */
+export const RecentFolders: Story = {
+  render: (_, { globals }) => folders(theme(globals), []),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart;
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    await new Promise((settled) => setTimeout(settled, 400));
+    await userEvent.click(root.querySelector("input[name=cwd]") as HTMLElement);
+    await waitFor(() =>
+      expect([...root.querySelectorAll(".folder .path")].map((p) => p.textContent)).toEqual([
+        "~/work/adroit-chat",
+        "~/work/acp-adapter",
+        "~/notes",
+      ]),
+    );
+  },
+};
+
+/** Typing narrows the folders and completes the path one folder at a time from the keyboard. */
+export const CompletingAFolder: Story = {
+  render: (_, { globals }) => {
+    const started: StartChoice[] = [];
+    const page = folders(theme(globals), started);
+    Object.assign(page, { started });
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
+      started: StartChoice[];
+    };
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    const field = root.querySelector("input[name=cwd]") as HTMLInputElement;
+    const paths = () => [...root.querySelectorAll(".folder .path")].map((p) => p.textContent);
+    await userEvent.tripleClick(field);
+    await userEvent.keyboard("~/work/a");
+    await waitFor(() =>
+      expect(paths()).toEqual(["~/work/adroit-chat", "~/work/acp-adapter", "~/work/archive/"]),
+    );
+    await userEvent.keyboard("{ArrowUp}{Enter}");
+    expect(field.value).toBe("~/work/archive/");
+    await waitFor(() => expect(paths()).toEqual(["~/work/archive/2025/", "~/work/archive/2026/"]));
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(field.value).toBe("~/work/archive/2026/");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector(".suggestions")).toBeNull());
+    await userEvent.keyboard("{Enter}");
+    expect(page.started).toEqual([
+      { agent: "claude", cwd: "~/work/archive/2026/", resume: null, command: null },
     ]);
   },
 };

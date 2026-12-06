@@ -2,6 +2,10 @@ import { chatTokens } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import {
   ago,
+  type FolderChoice,
+  type FolderSuggestion,
+  folderSuggestions,
+  homePath,
   nextSuggestion,
   type SessionChoice,
   type StartAgent,
@@ -15,6 +19,12 @@ import {
 /** How long the folder or command rests before the sessions there are asked for. */
 const SETTLE_MS = 250;
 
+/** How long a typed path rests before the folders that complete it are asked for. */
+const COMPLETE_MS = 80;
+
+/** The field whose suggestions are shown. */
+type Suggesting = "session" | "folder";
+
 /**
  * The form a session starts from: which agent, in which folder, continuing
  * which session. It starts nothing itself: Start is a `start` event carrying
@@ -26,6 +36,10 @@ export class AdroitSessionStart extends LitElement {
     defaults: { attribute: false },
     pickFolder: { attribute: false },
     listSessions: { attribute: false },
+    recentFolders: { attribute: false },
+    listFolders: { attribute: false },
+    completeFolder: { attribute: false },
+    home: {},
     problem: {},
     starting: { type: Boolean },
     theme: { reflect: true },
@@ -34,6 +48,9 @@ export class AdroitSessionStart extends LitElement {
     _sessions: { state: true },
     _open: { state: true },
     _active: { state: true },
+    _agentFolders: { state: true },
+    _completions: { state: true },
+    _folderEdited: { state: true },
   };
 
   /** The agents the host can start, in the order offered. */
@@ -49,6 +66,17 @@ export class AdroitSessionStart extends LitElement {
   declare listSessions:
     | ((agent: string, cwd: string, command: string | null) => Promise<SessionChoice[]>)
     | null;
+  /** The folders the host started sessions in, offered under the folder field. */
+  declare recentFolders: FolderChoice[];
+  /**
+   * The folders `agent` has sessions in, offered under the folder field;
+   * without one only the recent folders are.
+   */
+  declare listFolders: ((agent: string, command: string | null) => Promise<FolderChoice[]>) | null;
+  /** The folders that complete the last segment of `typed`, each a path ending in `/`. */
+  declare completeFolder: ((typed: string) => Promise<string[]>) | null;
+  /** The home folder, which a folder may be written from as `~`. */
+  declare home: string | null;
   /** Why the session the host was asked for did not start. */
   declare problem: string | null;
   /** The host is starting the session. */
@@ -59,8 +87,14 @@ export class AdroitSessionStart extends LitElement {
   declare _shown: string | null;
   /** The sessions the agent has in the folder, as last listed. */
   declare _sessions: SessionChoice[];
-  /** The suggestions under the session field are shown. */
-  declare _open: boolean;
+  /** The field whose suggestions are shown, if any. */
+  declare _open: Suggesting | null;
+  /** The folders the agent has sessions in, as last listed. */
+  declare _agentFolders: FolderChoice[];
+  /** The folders that complete what is typed in the folder field, as last listed. */
+  declare _completions: string[];
+  /** The folder field was typed in since it was last focused. */
+  declare _folderEdited: boolean;
   /** The suggestion the keyboard is on; -1 for none. */
   declare _active: number;
   /** What the sessions were last asked for, so a change asks again. */
@@ -68,6 +102,14 @@ export class AdroitSessionStart extends LitElement {
   /** Counts the askings, so an answer to an earlier one is dropped. */
   #asking = 0;
   #settle: ReturnType<typeof setTimeout> | undefined;
+  /** What the agent's folders were last asked for, so a change asks again. */
+  #askedFolders: string | null = null;
+  #askingFolders = 0;
+  #settleFolders: ReturnType<typeof setTimeout> | undefined;
+  /** What completions were last asked for. */
+  #askedCompletion: string | null = null;
+  #completing = 0;
+  #settleCompletion: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
@@ -76,7 +118,14 @@ export class AdroitSessionStart extends LitElement {
     this.pickFolder = null;
     this.listSessions = null;
     this._sessions = [];
-    this._open = false;
+    this.recentFolders = [];
+    this.listFolders = null;
+    this.completeFolder = null;
+    this.home = null;
+    this._agentFolders = [];
+    this._completions = [];
+    this._folderEdited = false;
+    this._open = null;
     this._active = -1;
     this.problem = null;
     this.starting = false;
@@ -96,13 +145,17 @@ export class AdroitSessionStart extends LitElement {
       };
     }
     if (changed.has("listSessions")) this.#asked = null;
+    if (changed.has("listFolders")) this.#askedFolders = null;
+    if (changed.has("completeFolder")) this.#askedCompletion = null;
     this.#askForSessions();
+    this.#askForFolders();
+    this.#askForCompletions();
   }
 
   protected override updated(changed: Map<string, unknown>): void {
-    if (changed.has("_active") && this._active >= 0) {
+    if (changed.has("_active") && this._active >= 0 && this._open) {
       this.renderRoot
-        .querySelector(`#session-${this._active}`)
+        .querySelector(`#${this._open}-${this._active}`)
         ?.scrollIntoView({ block: "nearest" });
     }
   }
@@ -110,6 +163,63 @@ export class AdroitSessionStart extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     clearTimeout(this.#settle);
+    clearTimeout(this.#settleFolders);
+    clearTimeout(this.#settleCompletion);
+  }
+
+  /** Asks for the folders the chosen agent has sessions in, once the choice rests. */
+  #askForFolders(): void {
+    const agent = this.agents.find((a) => a.id === this._fields.agent);
+    const command = agent?.command ? this._fields.command.trim() || null : null;
+    const list = this.listFolders;
+    const wanted =
+      list && agent && (!agent.command || command) ? JSON.stringify([agent.id, command]) : null;
+    if (wanted === this.#askedFolders) return;
+    this.#askedFolders = wanted;
+    this.#askingFolders += 1;
+    clearTimeout(this.#settleFolders);
+    this._agentFolders = [];
+    if (!list || !agent || wanted === null) return;
+    const asking = this.#askingFolders;
+    this.#settleFolders = setTimeout(() => {
+      list(agent.id, command).then(
+        (folders) => {
+          if (asking === this.#askingFolders) this._agentFolders = folders;
+        },
+        () => {
+          if (asking === this.#askingFolders) this._agentFolders = [];
+        },
+      );
+    }, SETTLE_MS);
+  }
+
+  /** Asks for the folders that complete the path typed in the folder field. */
+  #askForCompletions(): void {
+    const typed = this._fields.cwd;
+    const complete = this.completeFolder;
+    const wanted =
+      complete && this._folderEdited && (typed.startsWith("/") || typed.startsWith("~"))
+        ? typed
+        : null;
+    if (wanted === this.#askedCompletion) return;
+    this.#askedCompletion = wanted;
+    this.#completing += 1;
+    clearTimeout(this.#settleCompletion);
+    if (!complete || wanted === null) {
+      this._completions = [];
+      return;
+    }
+    const asking = this.#completing;
+    this.#settleCompletion = setTimeout(() => {
+      complete(wanted).then(
+        (paths) => {
+          if (asking === this.#completing) this._completions = paths;
+        },
+        () => {
+          if (asking === this.#completing) this._completions = [];
+        },
+      );
+    }, COMPLETE_MS);
   }
 
   /**
@@ -145,33 +255,49 @@ export class AdroitSessionStart extends LitElement {
 
   #pick(session: SessionChoice): void {
     this.#set({ resume: session.id });
-    this._open = false;
+    this._open = null;
     this._active = -1;
   }
 
-  #keydown(e: KeyboardEvent, shown: SessionChoice[]): void {
-    const active = this._open ? shown[this._active] : undefined;
+  /**
+   * Fills in the folder picked. A folder that completes a path stays open
+   * on the folders inside it, for the next segment.
+   */
+  #pickFolder(folder: FolderSuggestion): void {
+    this.#set({ cwd: folder.path });
+    this._active = -1;
+    if (folder.kind === "completion") {
+      this._folderEdited = true;
+      this._open = "folder";
+    } else {
+      this._open = null;
+    }
+  }
+
+  #keydown<T>(e: KeyboardEvent, field: Suggesting, shown: T[], pick: (choice: T) => void): void {
+    const open = this._open === field;
+    const active = open ? shown[this._active] : undefined;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (shown.length === 0) return;
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      this._active = nextSuggestion(this._open ? this._active : -1, step, shown.length);
-      this._open = true;
+      this._active = nextSuggestion(open ? this._active : -1, step, shown.length);
+      this._open = field;
     } else if (e.key === "Enter" && active) {
       // Enter picks the suggestion rather than sending the form.
       e.preventDefault();
-      this.#pick(active);
-    } else if (e.key === "Escape" && this._open && shown.length > 0) {
+      pick(active);
+    } else if (e.key === "Escape" && open && shown.length > 0) {
       e.preventDefault();
       e.stopPropagation();
-      this._open = false;
+      this._open = null;
       this._active = -1;
     }
   }
 
   #resumeField(label: string): TemplateResult {
     const shown = this.listSessions ? sessionSuggestions(this._sessions, this._fields.resume) : [];
-    const open = this._open && shown.length > 0;
+    const open = this._open === "session" && shown.length > 0;
     const now = Date.now();
     return html`<div class="field">
       <label for="resume">${label}</label>
@@ -190,21 +316,21 @@ export class AdroitSessionStart extends LitElement {
           .value=${this._fields.resume}
           @input=${(e: Event) => {
             this.#set({ resume: (e.target as HTMLInputElement).value });
-            this._open = true;
+            this._open = "session";
             this._active = -1;
           }}
           @focus=${() => {
-            this._open = true;
+            this._open = "session";
           }}
           @blur=${() => {
-            this._open = false;
+            this._open = null;
             this._active = -1;
           }}
-          @keydown=${(e: KeyboardEvent) => this.#keydown(e, shown)}
+          @keydown=${(e: KeyboardEvent) => this.#keydown(e, "session", shown, (s) => this.#pick(s))}
         />
         ${
           open
-            ? html`<ul id="sessions" class="sessions" role="listbox" aria-label=${label}>
+            ? html`<ul id="sessions" class="suggestions" role="listbox" aria-label=${label}>
                 ${shown.map(
                   (s, i) => html`<li
                     id="session-${i}"
@@ -220,6 +346,85 @@ export class AdroitSessionStart extends LitElement {
                   </li>`,
                 )}
               </ul>`
+            : nothing
+        }
+      </div>
+    </div>`;
+  }
+
+  #folderField(): TemplateResult {
+    const offers = Boolean(this.listFolders || this.completeFolder || this.recentFolders.length);
+    const shown = offers
+      ? folderSuggestions({
+          recent: this.recentFolders,
+          sessions: this._agentFolders,
+          completions: this._completions,
+          typed: this._fields.cwd,
+          edited: this._folderEdited,
+          home: this.home,
+        })
+      : [];
+    const open = this._open === "folder" && shown.length > 0;
+    const now = Date.now();
+    const agentLabel = (id: string | null) => this.agents.find((a) => a.id === id)?.label ?? id;
+    return html`<div class="field">
+      <label for="cwd">Folder</label>
+      <div class="row">
+        <div class="combo">
+          <input
+            id="cwd"
+            name="cwd"
+            spellcheck="false"
+            autocomplete="off"
+            role=${offers ? "combobox" : nothing}
+            aria-autocomplete=${offers ? "list" : nothing}
+            aria-expanded=${offers ? (open ? "true" : "false") : nothing}
+            aria-controls=${open ? "folders" : nothing}
+            aria-activedescendant=${open && this._active >= 0 ? `folder-${this._active}` : nothing}
+            .value=${this._fields.cwd}
+            @input=${(e: Event) => {
+              this.#set({ cwd: (e.target as HTMLInputElement).value });
+              this._folderEdited = true;
+              this._open = "folder";
+              this._active = -1;
+            }}
+            @focus=${() => {
+              this._folderEdited = false;
+              this._open = "folder";
+            }}
+            @blur=${() => {
+              this._open = null;
+              this._active = -1;
+            }}
+            @keydown=${(e: KeyboardEvent) =>
+              this.#keydown(e, "folder", shown, (f) => this.#pickFolder(f))}
+          />
+          ${
+            open
+              ? html`<ul id="folders" class="suggestions" role="listbox" aria-label="Folder">
+                  ${shown.map(
+                    (f, i) => html`<li
+                      id="folder-${i}"
+                      role="option"
+                      class="folder ${f.kind} ${i === this._active ? "active" : ""}"
+                      aria-selected=${i === this._active ? "true" : "false"}
+                      @mousedown=${(e: Event) => e.preventDefault()}
+                      @click=${() => this.#pickFolder(f)}
+                    >
+                      <span class="path">${homePath(f.path, this.home)}</span>
+                      <span class="by">
+                        ${f.kind === "recent" ? agentLabel(f.agent) : f.kind === "sessions" ? "Sessions here" : ""}
+                      </span>
+                      <span class="when">${ago(f.usedAt, now)}</span>
+                    </li>`,
+                  )}
+                </ul>`
+              : nothing
+          }
+        </div>
+        ${
+          this.pickFolder
+            ? html`<button type="button" class="choose" @click=${() => void this.#choose()}>Choose…</button>`
             : nothing
         }
       </div>
@@ -285,22 +490,7 @@ export class AdroitSessionStart extends LitElement {
             </label>`
           : nothing
       }
-      <label class="field">
-        <span>Folder</span>
-        <div class="row">
-          <input
-            name="cwd"
-            spellcheck="false"
-            .value=${this._fields.cwd}
-            @input=${(e: Event) => this.#set({ cwd: (e.target as HTMLInputElement).value })}
-          />
-          ${
-            this.pickFolder
-              ? html`<button type="button" class="choose" @click=${() => void this.#choose()}>Choose…</button>`
-              : nothing
-          }
-        </div>
-      </label>
+      ${this.#folderField()}
       ${agent?.resume ? this.#resumeField(agent.resume) : nothing}
       <div class="foot">
         ${said ? html`<p class="problem" role="alert">${said}</p>` : html`<span></span>`}
@@ -384,7 +574,7 @@ export class AdroitSessionStart extends LitElement {
         display: flex;
         flex-direction: column;
       }
-      .sessions {
+      .suggestions {
         position: absolute;
         top: calc(100% + 4 * var(--px));
         left: 0;
@@ -410,8 +600,30 @@ export class AdroitSessionStart extends LitElement {
         cursor: pointer;
       }
       .session:hover,
-      .session.active {
+      .session.active,
+      .folder:hover,
+      .folder.active {
         background: var(--run-tint);
+      }
+      .folder {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: baseline;
+        gap: calc(10 * var(--px));
+        padding: calc(5 * var(--px)) calc(8 * var(--px));
+        border-radius: calc(4 * var(--px));
+        cursor: pointer;
+      }
+      .folder .path {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font: calc(12.5 * var(--px)) var(--mono);
+      }
+      .folder .by,
+      .folder .when {
+        color: var(--text-3);
+        font-size: calc(12 * var(--px));
       }
       .session .title {
         overflow: hidden;
@@ -434,7 +646,7 @@ export class AdroitSessionStart extends LitElement {
         display: flex;
         gap: calc(6 * var(--px));
       }
-      .row input {
+      .row .combo {
         flex: 1;
       }
       input {

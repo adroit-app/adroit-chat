@@ -7,7 +7,7 @@ use adroit_chat::AgentSpec;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::cli;
+use crate::{cli, folders};
 
 /// What the user chose in the start form.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -31,25 +31,36 @@ pub fn chosen(
     settings: &Value,
     helper: Vec<OsString>,
 ) -> Result<(AgentSpec, PathBuf), String> {
-    if !choice.cwd.is_absolute() || !choice.cwd.is_dir() {
+    let cwd = folders::expanded(&choice.cwd.to_string_lossy(), dirs::home_dir().as_deref());
+    if !cwd.is_absolute() || !cwd.is_dir() {
         return Err(format!("{} is no folder", choice.cwd.display()));
     }
     let resume = choice.resume.filter(|resume| !resume.trim().is_empty());
-    let agent = match choice.agent.as_str() {
-        "acp" => {
-            let command = choice.command.unwrap_or_default();
-            let mut words = command.split_whitespace().map(str::to_string);
-            let program = words
-                .next()
-                .ok_or("an ACP agent needs the command that starts it")?;
-            AgentSpec::Acp {
-                program,
-                args: words.collect(),
-            }
-        }
-        other => cli::named(other, settings, resume, helper).ok_or(format!("no agent {other}"))?,
-    };
-    Ok((agent, choice.cwd))
+    let agent = agent_of(&choice.agent, choice.command, settings, resume, helper)?;
+    Ok((agent, cwd))
+}
+
+/// The agent named `agent` (`command`, for `acp`), continuing `resume`,
+/// with what the form leaves out from `settings`; why not, said to the user.
+pub fn agent_of(
+    agent: &str,
+    command: Option<String>,
+    settings: &Value,
+    resume: Option<String>,
+    helper: Vec<OsString>,
+) -> Result<AgentSpec, String> {
+    if agent != "acp" {
+        return cli::named(agent, settings, resume, helper).ok_or(format!("no agent {agent}"));
+    }
+    let command = command.unwrap_or_default();
+    let mut words = command.split_whitespace().map(str::to_string);
+    let program = words
+        .next()
+        .ok_or("an ACP agent needs the command that starts it")?;
+    Ok(AgentSpec::Acp {
+        program,
+        args: words.collect(),
+    })
 }
 
 #[cfg(test)]
@@ -135,6 +146,15 @@ mod tests {
         );
         let without = choice("acp", dir.path().into());
         assert!(chosen(without, &Value::Null, Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_folder_written_from_the_home_folder_is_taken_there() {
+        let Some(home) = dirs::home_dir() else {
+            return;
+        };
+        let (_, cwd) = chosen(choice("claude", "~".into()), &Value::Null, Vec::new()).unwrap();
+        assert_eq!(cwd, home);
     }
 
     #[test]

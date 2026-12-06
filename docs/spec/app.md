@@ -46,7 +46,12 @@ adroit-chat --acp -- <agent that speaks ACP>…
 Started with no agent named, it opens a window with a start form instead
 of a session: the agent (any of those the command line names, or another
 ACP agent's command), the folder it works in, chosen in the system's dialog or
-written, and a session or thread to continue. The field for that one offers
+written, and a session or thread to continue. The folder field offers the
+folders sessions were last started in and those the chosen agent has
+sessions in, newest first, narrowed by what is typed, and completes a
+typed path one folder at a time; `~` stands for the home folder, and
+folders whose names start with a dot are offered once a dot is typed.
+The session field offers
 the sessions the chosen agent has in the chosen folder, narrowed by what is
 typed, each with its title and how long ago it was used; picking one fills
 in its id, and an agent that lists none leaves the id to be written. What
@@ -59,7 +64,12 @@ the settings, the other agents' from their own configuration, and are
 changed in the session.
 
 File › New Window (Cmd+N) opens another window with the form, filled in
-with what the window in front was started with. Each window is its own
+with what the window in front was started with. File › Open Recent lists
+the folders sessions were last started in, each with its agent; one
+picked opens a window with the form filled in with it, and Clear Menu
+forgets them. The app keeps them in a file of its own in the
+configuration folder, apart from the settings; a file it cannot read
+leaves the list empty. Each window is its own
 session; Sign Out signs out the agent of the window in front.
 
 ## Signing in
