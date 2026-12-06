@@ -217,6 +217,11 @@ export const ToolBoxWrap: Story = {
       const code = pre.querySelector("code") as HTMLElement;
       expect(code.scrollHeight).toBeLessThanOrEqual(code.clientHeight);
     }
+    // The copy button fits within a single line of code, clear of the next section.
+    const input = pre() as HTMLElement;
+    await waitFor(() => expect(input.querySelector(".copy-button")).not.toBeNull());
+    const button = (input.querySelector(".copy-button") as HTMLElement).getBoundingClientRect();
+    expect(button.bottom).toBeLessThanOrEqual(input.getBoundingClientRect().bottom + 1);
   },
 };
 

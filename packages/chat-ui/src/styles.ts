@@ -844,6 +844,14 @@ export const chatStyles = css`
   /* The copy button keeps clear of the scrollbar, as the section's own button does. */
   .tool-box .markdown-body .copy-button {
     right: calc(12 * var(--px));
+    /* Small enough for a single line of code, so it never reaches the next section. */
+    top: 0;
+    padding: calc(2 * var(--px)) calc(4 * var(--px));
+    border-radius: calc(4 * var(--px));
+  }
+  .tool-box .markdown-body .copy-button svg {
+    width: calc(12 * var(--px));
+    height: calc(12 * var(--px));
   }
   .tool-box .section > .label {
     padding-right: calc(10 * var(--px));
