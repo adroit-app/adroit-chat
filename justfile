@@ -143,6 +143,13 @@ build: acp-adapter ui
     cd crates/adroit-chat-app && bunx tauri build
 
 # Run the app from source with `args`: `just run -- claude`.
+# Bundle the app for this platform into dist/, as a release attaches it: the
+# disk image on macOS, the .deb and .AppImage on Linux, the installer on
+# Windows. Needs the pages built (`just ui`). A release runs it outside the
+# Nix shell, so nothing it ships refers into /nix/store.
+bundle: acp-adapter
+    scripts/bundle.sh dist
+
 [positional-arguments]
 run *args: acp-adapter ui
     if [ "${1:-}" = "--" ]; then shift; fi; cargo run -p adroit-chat-app -- "$@"

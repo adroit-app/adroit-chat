@@ -1,0 +1,129 @@
+name: Bundle
+
+# The app as a GitHub release carries it (`just bundle`): Adroit Chat.app in a
+# disk image, the .deb and .AppImage for each Linux architecture, and the
+# Windows installer. ci.yml calls it with a placeholder version, so the
+# bundling runs before any release depends on it; release.yml calls it with
+# the tag.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to stamp and to name the bundles by, with or without a leading v
+        type: string
+        default: 0.0.0-ci
+      # Signs Adroit Chat.app by the identity "lambdalisue Release", given as
+      # the secrets below; ad hoc otherwise. Every release is signed by the
+      # same one, so an update keeps what users let the app do. The job runs
+      # in the environment "release", so its protection rules apply.
+      sign:
+        type: boolean
+        default: false
+    secrets:
+      MACOS_SIGNING_P12:
+        description: The signing identity, identity.p12 in base64
+        required: false
+      MACOS_SIGNING_PASSWORD:
+        description: The password of MACOS_SIGNING_P12
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The pages the app embeds, built once in the development shell, where
+  # Bun is; Windows has no Nix to build them in.
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: nicknovitski/nix-develop@v1
+      - run: just install
+      - run: just ui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ui
+          path: |
+            crates/adroit-chat/ui/dist
+            crates/adroit-chat-app/ui/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each job is named <os>-<arch>, as the artifact it uploads is.
+  bundle:
+    name: bundle (${{ matrix.name }})
+    needs: ui
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-aarch64, os: macos-latest }
+          # A named release rather than ubuntu-latest: the glibc the bundles
+          # are built against is the oldest they run on.
+          - { name: linux-x86_64, os: ubuntu-22.04 }
+          - { name: linux-aarch64, os: ubuntu-22.04-arm }
+          # Unsigned: no identity Windows trusts is held, and SmartScreen
+          # warns of an unsigned download either way.
+          - { name: windows-x86_64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    environment: ${{ inputs.sign && matrix.os == 'macos-latest' && 'release' || '' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+    # Release builds use rustup, not Nix, so the executable never refers into
+    # /nix/store, and they start without caches, so nothing a pull request
+    # wrote can reach a published bundle.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The crates take acp-adapter by path until it is on crates.io.
+      - run: git clone --depth 1 https://github.com/adroit-app/acp-adapter ../acp-adapter
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui
+          path: crates
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
+      # The webview and what the bundler needs, as flake.nix provides them.
+      - name: Install the webview's libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+      - name: Import the release signing identity
+        if: inputs.sign && runner.os == 'macOS'
+        run: |
+          scripts/import-identity.sh "$RUNNER_TEMP/signing.keychain-db"
+          echo "APPLE_SIGNING_IDENTITY=lambdalisue Release" >>"$GITHUB_ENV"
+        env:
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+      # The script `just check` also runs, so a placeholder it no longer finds
+      # fails a pull request rather than a release.
+      - name: Stamp the version
+        run: perl scripts/stamp-version.pl "${VERSION#v}"
+      - name: Bundle
+        run: just bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          # A release attaches what it built; a pull request's only needs to
+          # stay while it is reviewed.
+          retention-days: ${{ inputs.version == '0.0.0-ci' && 3 || 30 }}

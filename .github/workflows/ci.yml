@@ -52,6 +52,12 @@ jobs:
         with:
           path: dist/storybook
 
+  # The bundles a release attaches, made the way the release makes them,
+  # with a placeholder version and ad hoc signing, so a release is never
+  # their first run.
+  bundle:
+    uses: ./.github/workflows/bundle.yml # zizmor: ignore[self-repository] actionlint rejects `$/`
+
   # Publishes the Storybook of each commit on main that passed CI. Only this
   # job may write to Pages; the checks above keep read-only permissions.
   pages:

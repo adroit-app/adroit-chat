@@ -5,7 +5,10 @@ name: "Release"
 # crates.io, and the packages under packages/ that have `publishConfig` to
 # npm. Git holds `0.0.0` in the manifests; the tag is stamped over it here, by
 # the script `just stamp-check` runs on every pull request. The app,
-# `adroit-chat-app`, is not published.
+# `adroit-chat-app`, is not published to a registry: it is bundled and
+# attached to the release, and the Homebrew cask is moved to its disk image.
+# The release exists before its assets do: expect a while with the notes up
+# and nothing attached.
 #
 # No registry token lives in this repository. Both registries trust this
 # file, in the environment "release", as a trusted publisher, and exchange
@@ -16,7 +19,8 @@ name: "Release"
 # failed is re-run on its own without trying the other registry again.
 #
 # Both build in the development shell (flake.nix), as CI does, and restore no
-# cache a pull request could have written.
+# cache a pull request could have written. The bundles are built outside it
+# (bundle.yml).
 
 on:
   release:
@@ -91,3 +95,69 @@ jobs:
       # claim itself (trusted publishing) and records the provenance.
       - name: Publish to npm
         run: node scripts/npm-packages.mjs dist/npm --publish
+
+  bundle:
+    uses: ./.github/workflows/bundle.yml # zizmor: ignore[self-repository] actionlint rejects `$/`
+    with:
+      version: ${{ github.event.release.tag_name }}
+      sign: true
+    # The signing identity is the organization's, so it is passed by name
+    # rather than inherited with every other secret.
+    secrets:
+      MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+      MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+
+  # One job owns the upload, so the checksums are of exactly what is attached.
+  attach:
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    outputs:
+      dmg-sha256: ${{ steps.dmg.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: bundle-*
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: for f in *; do sha256sum "$f" > "$f.sha256"; done
+      # The disk image is what the Homebrew cask installs, so a release
+      # without it is not one.
+      - name: Find the disk image
+        id: dmg
+        working-directory: dist
+        run: |
+          dmg="adroit-chat_${TAG#v}_aarch64.dmg"
+          if [ ! -f "$dmg" ]; then
+            echo "::error::$dmg was not built" >&2
+            exit 1
+          fi
+          echo "sha256=$(cut -d' ' -f1 "$dmg.sha256")" >>"$GITHUB_OUTPUT"
+      # `gh release upload` only adds assets, leaving the notes as written;
+      # --clobber keeps a re-run from failing on an asset already there.
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" dist/* --clobber
+
+  # The tap moves Casks/adroit-chat.rb to the disk image just attached. Only
+  # a token allowed to dispatch to adroit-app/homebrew-tap, an organization
+  # secret, can start its run.
+  homebrew:
+    needs: attach
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: peter-evans/repository-dispatch@v4
+        with:
+          token: ${{ secrets.HOMEBREW_TAP_DISPATCH_TOKEN }}
+          repository: adroit-app/homebrew-tap
+          event-type: update
+          client-payload: '{"file": "Casks/adroit-chat.rb", "version": "${{ github.event.release.tag_name }}", "sha256": "${{ needs.attach.outputs.dmg-sha256 }}"}'

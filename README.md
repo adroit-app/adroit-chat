@@ -1,6 +1,13 @@
 # adroit-chat
 
-A chat window for any coding agent that speaks the Agent Client Protocol.
+[![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat)
+[![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core)
+[![npm](https://img.shields.io/npm/v/@adroit-app/chat-ui.svg?label=chat-ui)](https://www.npmjs.com/package/@adroit-app/chat-ui)
+[![npm](https://img.shields.io/npm/v/@adroit-app/chat-tauri.svg?label=chat-tauri)](https://www.npmjs.com/package/@adroit-app/chat-tauri)
+[![npm](https://img.shields.io/npm/v/@adroit-app/session-start.svg?label=session-start)](https://www.npmjs.com/package/@adroit-app/session-start)
+
+A chat window for any coding agent that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com).
 
 ```ts
 import "@adroit-app/chat-ui";
@@ -40,28 +47,41 @@ settings file; where it lives and what it holds is in
 file; a folder and agent picker when started without arguments is still
 to come.
 
-Not released yet: build it from this repository (see Development), with
-`just build` for the bundled app or `just run -- claude` to run it from
-source.
-
 ## Install
+
+The window, on macOS (Apple silicon), with its `adroit-chat` command:
+
+```sh
+brew install --cask adroit-app/tap/adroit-chat
+```
+
+Each [release](https://github.com/adroit-app/adroit-chat/releases) carries
+the window's bundles, with a `.sha256` for each: the disk image for macOS
+(Apple silicon), the `.deb` and `.AppImage` for Linux (x86_64, aarch64), and
+the installer for Windows (x86_64). The app is signed by a self-signed
+certificate and not notarized; the cask lifts the quarantine Gatekeeper
+would refuse it under. It can also be built from this repository (see
+Development), with `just build` for the bundled app or
+`just run -- claude` to run it from source.
 
 What a host embeds the Chat with is published at each release:
 
 | Package | What it is | Published to |
 | --- | --- | --- |
-| `@adroit-app/chat-core` | the view model of a session, its controller, and the ACP v1 adapter | npm |
-| `@adroit-app/chat-ui` | the `<adroit-chat>` element | npm |
-| `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin | npm |
-| `@adroit-app/session-start` | the `<adroit-session-start>` form a session starts from | npm |
-| `adroit-chat` | the library and Tauri plugin another Tauri app embeds the Chat with, its page built in | crates.io |
+| `@adroit-app/chat-core` | the view model of a session, its controller, and the ACP v1 adapter | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core) |
+| `@adroit-app/chat-ui` | the `<adroit-chat>` element | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-ui.svg?label=chat-ui)](https://www.npmjs.com/package/@adroit-app/chat-ui) |
+| `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-tauri.svg?label=chat-tauri)](https://www.npmjs.com/package/@adroit-app/chat-tauri) |
+| `@adroit-app/session-start` | the `<adroit-session-start>` form a session starts from | [![npm](https://img.shields.io/npm/v/@adroit-app/session-start.svg?label=session-start)](https://www.npmjs.com/package/@adroit-app/session-start) |
+| `adroit-chat` | the library and Tauri plugin another Tauri app embeds the Chat with, its page built in | [![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat) |
 | `@adroit-app/fake-agent` | a scripted agent for the design and the tests | no |
 | `@adroit-app/preferences` | the window's Preferences page | no |
-| `adroit-chat-app` | the window | no |
+| `adroit-chat-app` | the window | the release's assets, and the Homebrew cask |
 
 The npm packages are JavaScript with declarations, and keep the Vite asset
-imports of their sources (`?raw`, `?url`, `?inline`), as `@arto-app/markdown`,
-which they render with, does: a host builds them with Vite.
+imports of their sources (`?raw`, `?url`, `?inline`), as
+[arto-markdown](https://github.com/arto-app/arto-markdown)
+(`@arto-app/markdown`), which renders the Chat's Markdown, does: a host
+builds them with Vite.
 
 Inside this repository the packages are Bun workspaces whose exports name
 their TypeScript sources, and the crates are a Cargo workspace.
@@ -96,6 +116,7 @@ just ci-vm    # the web half of `just ci` and the screenshot comparison, in a vi
 just ui       # build the Chat's page the adroit-chat crate embeds
 just package  # the npm packages staged into dist/npm, and the crate's package, checked
 just build    # the bundled app, into target/release/bundle
+just bundle   # what a release attaches for this platform, into dist/ (after `just ui`)
 just run -- claude  # the app from source
 just run -- codex   # the same with Codex
 ```
@@ -112,8 +133,14 @@ main. The release workflow stamps that version over the manifests' `0.0.0`,
 then publishes the `adroit-chat` crate, with the Chat's page built in, to
 crates.io, and the npm packages to npm, their `workspace:` dependencies
 pinned to the same version. Both go through trusted publishing; no token is
-stored. Nothing is committed for a release: the tag is the only record of
-the version. The crate can be released once it takes acp-adapter from
+stored. It also bundles the window for each platform, outside Nix, signs the
+macOS app by the identity "lambdalisue Release" (from the organization's
+secrets `MACOS_SIGNING_P12` and `MACOS_SIGNING_PASSWORD`), attaches the
+bundles and their checksums to the release, and dispatches to
+[adroit-app/homebrew-tap](https://github.com/adroit-app/homebrew-tap), which
+moves `Casks/adroit-chat.rb` to the disk image. CI bundles the same way on
+every pull request, signed ad hoc. Nothing is committed for a release: the
+tag is the only record of the version. The crate can be released once it takes acp-adapter from
 crates.io; until then `just package` skips its verification build, saying
 so.
 
