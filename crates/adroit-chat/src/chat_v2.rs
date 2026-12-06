@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
@@ -64,16 +65,25 @@ where
     // Told when a resumed session's history has all been replayed.
     let replayed = Arc::new(Notify::new());
     let replaying = replayed.clone();
+    // A resumed session's history replays its old turns, failures and all;
+    // those were logged when they happened.
+    let in_replay = Arc::new(AtomicBool::new(false));
+    let replay_seen = in_replay.clone();
     Client
         .v2()
         .on_receive_notification(
             async move |notification: v2::UpdateSessionNotification, _cx| {
                 if matches!(notification.update, v2::SessionUpdate::ReplayComplete(_)) {
+                    replay_seen.store(false, Ordering::SeqCst);
                     replaying.notify_one();
                 }
-                updates.emit(ToUi::SessionUpdate {
-                    notification: ToUi::json(&notification),
-                });
+                let notification = ToUi::json(&notification);
+                if !replay_seen.load(Ordering::SeqCst)
+                    && let Some(error) = bridge::turn_error(&notification)
+                {
+                    error.log("session/prompt");
+                }
+                updates.emit(ToUi::SessionUpdate { notification });
                 Ok(())
             },
             acp_adapter::acp::on_receive_notification!(),
@@ -179,10 +189,13 @@ where
                                 "replayFrom": { "type": "start" },
                             }))
                             .map_err(invalid)?;
+                            in_replay.store(true, Ordering::SeqCst);
                             let resumed = cx.send_request(resume).block_task().await;
                             if resumed.is_ok() {
                                 // Prompts wait until the history is all in the transcript.
                                 replayed.notified().await;
+                            } else {
+                                in_replay.store(false, Ordering::SeqCst);
                             }
                             resumed.map(|resumed| {
                                 (v2::SessionId::new(id.clone()), ToUi::json(&resumed))
@@ -258,7 +271,7 @@ where
                                     .block_task()
                                     .await
                                     .map(|r| ToUi::json(&r))
-                                    .map_err(|e| UiError::with_reason(&e)),
+                                    .map_err(|e| UiError::from_acp(&e)),
                                 Err(error) => Err(error),
                             };
                             let _ = reply.send(changed);

@@ -20,8 +20,9 @@ use tokio::sync::mpsc;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// An agent that echoes each prompt, asks permission when told "ask", and
-/// holds its turn when told "hold" until the next prompt is withdrawn.
+/// An agent that echoes each prompt, asks permission when told "ask",
+/// holds its turn when told "hold" until the next prompt is withdrawn, and
+/// fails its turn when told "fail".
 struct Scripted;
 
 impl Backend for Scripted {
@@ -86,6 +87,11 @@ impl Backend for Scripted {
                                         ],
                                         rule: None,
                                     },
+                                });
+                            }
+                            "fail" => {
+                                let _ = events.send(AgentEvent::TurnFailed {
+                                    error: "the model is overloaded".into(),
                                 });
                             }
                             // Ends when the Chat cancels it.
@@ -377,6 +383,37 @@ async fn a_prompt_sent_during_a_turn_is_held_and_can_be_withdrawn() {
     chat.cancel();
     until(|| ended(&seen).is_some()).await;
     assert_eq!(ended(&seen).as_deref(), Some("cancelled"));
+}
+
+#[tokio::test]
+async fn a_failed_turn_reaches_the_page_with_the_reason_the_agent_gave() {
+    let chat = start();
+    let seen = attach(&chat);
+    tokio::time::timeout(TIMEOUT, chat.prompt(text("fail"), None, Some("k1".into())))
+        .await
+        .unwrap()
+        .unwrap();
+    until(|| ended(&seen).is_some()).await;
+    let seen = seen.lock().unwrap();
+    let failed = seen
+        .iter()
+        .map(|m| &m["notification"]["update"])
+        .find(|u| u["stopReason"] == "error")
+        .expect("the turn ended in error");
+    assert_eq!(failed["error"]["code"], -32603);
+    assert_eq!(failed["error"]["data"], "the model is overloaded");
+}
+
+#[tokio::test]
+async fn a_v1_agent_s_failed_prompt_is_refused_with_the_reason_it_gave() {
+    let chat = start_v1();
+    let error = tokio::time::timeout(TIMEOUT, chat.prompt(text("fail"), None, None))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, -32603);
+    assert_eq!(error.message, "Internal error");
+    assert_eq!(error.data, Some(json!("the model is overloaded")));
 }
 
 #[tokio::test]
@@ -765,7 +802,7 @@ async fn a_config_change_the_agent_refuses_says_why() {
         .unwrap()
         .unwrap_err();
     assert_eq!(error.code, -32602);
-    assert_eq!(error.message, "the model is locked");
+    assert_eq!(error.data, Some(json!("the model is locked")));
 }
 
 #[tokio::test]
@@ -796,7 +833,7 @@ async fn a_v1_agent_s_config_change_is_answered_with_its_options_by_their_v1_id(
         .await
         .unwrap()
         .unwrap_err();
-    assert_eq!(error.message, "the model is locked");
+    assert_eq!(error.data, Some(json!("the model is locked")));
 }
 
 #[tokio::test]

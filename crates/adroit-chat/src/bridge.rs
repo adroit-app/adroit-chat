@@ -40,11 +40,15 @@ impl ToUi {
     }
 }
 
-/// A call from the webview that cannot be made as it came.
+/// A call from the webview that cannot be made as it came, as JSON-RPC
+/// writes an error: the page reads its code, its message and its data,
+/// where the agent says why under the generic message.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct UiError {
     pub code: i64,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 impl UiError {
@@ -53,10 +57,11 @@ impl UiError {
         Self {
             code: -32602,
             message: message.into(),
+            data: None,
         }
     }
 
-    /// An ACP error as the webview's `fromV1` reads one: its code and message.
+    /// An ACP error as the agent answered it, its data with it.
     pub fn from_acp(error: &acp_adapter::acp::Error) -> Self {
         let value = serde_json::to_value(error).unwrap_or(Value::Null);
         Self {
@@ -65,21 +70,20 @@ impl UiError {
                 .as_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| error.to_string()),
+            data: value.get("data").filter(|data| !data.is_null()).cloned(),
         }
     }
 
-    /// As [`UiError::from_acp`], with the reason the error's data gives in
-    /// place of its message, as acp-adapter says why it refused a request
-    /// under JSON-RPC's generic message.
-    pub fn with_reason(error: &acp_adapter::acp::Error) -> Self {
-        let reason = serde_json::to_value(error).unwrap_or(Value::Null)["data"]
-            .as_str()
-            .map(str::to_string);
-        let error = Self::from_acp(error);
-        match reason {
-            Some(message) if !message.is_empty() => Self { message, ..error },
-            _ => error,
-        }
+    /// Logs the error at debug, as the answer to `request`; never the
+    /// request's own params, which may hold the user's words or a key.
+    pub fn log(&self, request: &str) {
+        tracing::debug!(
+            request,
+            code = self.code,
+            message = %self.message,
+            data = %self.data.as_ref().unwrap_or(&serde_json::Value::Null),
+            "a request to the agent failed"
+        );
     }
 
     /// ACP's `auth_required`: the agent needs the user to sign in.
@@ -87,6 +91,7 @@ impl UiError {
         Self {
             code: AUTH_REQUIRED,
             message: "Authentication required".into(),
+            data: None,
         }
     }
 
@@ -95,6 +100,7 @@ impl UiError {
         Self {
             code: -32601,
             message: format!("the agent has no {method}"),
+            data: None,
         }
     }
 
@@ -103,6 +109,7 @@ impl UiError {
         Self {
             code: -32603,
             message: "the agent's connection has ended".into(),
+            data: None,
         }
     }
 }
@@ -113,6 +120,27 @@ pub const AUTH_REQUIRED: i64 = -32000;
 /// Whether `error` is the agent asking the user to sign in.
 pub fn is_auth_required(error: &acp_adapter::acp::Error) -> bool {
     UiError::from_acp(error).code == AUTH_REQUIRED
+}
+
+/// The error a v2 `session/update` reports a turn ended in, if it is one:
+/// a v2 agent answers the prompt at once and tells how its turn went here.
+pub fn turn_error(notification: &Value) -> Option<UiError> {
+    let update = &notification["update"];
+    if update["sessionUpdate"] != "state_update"
+        || update["state"] != "idle"
+        || update["stopReason"] != "error"
+    {
+        return None;
+    }
+    let error = &update["error"];
+    Some(UiError {
+        code: error["code"].as_i64().unwrap_or(-32603),
+        message: error["message"]
+            .as_str()
+            .unwrap_or("the turn ended in error")
+            .to_string(),
+        data: error.get("data").filter(|data| !data.is_null()).cloned(),
+    })
 }
 
 /// Whether `method_id` in the agent's `authMethods` is one the agent
@@ -329,14 +357,86 @@ mod tests {
     }
 
     #[test]
-    fn an_error_s_reason_in_its_data_stands_for_its_message() {
+    fn an_agent_error_reaches_the_page_with_its_code_message_and_data() {
+        let dropped =
+            acp_adapter::acp::Error::internal_error().data(json!({ "method": "session/prompt" }));
+        assert_eq!(
+            serde_json::to_value(UiError::from_acp(&dropped)).unwrap(),
+            json!({
+                "code": -32603,
+                "message": "Internal error",
+                "data": { "method": "session/prompt" }
+            })
+        );
         let refused = acp_adapter::acp::Error::invalid_params().data("the model is locked");
         assert_eq!(
-            UiError::with_reason(&refused),
-            UiError::invalid("the model is locked")
+            UiError::from_acp(&refused).data,
+            Some(json!("the model is locked"))
         );
+    }
+
+    #[test]
+    fn an_error_without_data_reaches_the_page_without_the_field() {
         let bare = acp_adapter::acp::Error::invalid_params();
-        assert_eq!(UiError::with_reason(&bare), UiError::from_acp(&bare));
+        assert_eq!(
+            serde_json::to_value(UiError::from_acp(&bare)).unwrap(),
+            json!({ "code": -32602, "message": "Invalid params" })
+        );
+        assert_eq!(
+            serde_json::to_value(UiError::closed()).unwrap(),
+            json!({ "code": -32603, "message": "the agent's connection has ended" })
+        );
+    }
+
+    #[test]
+    fn a_turn_that_ended_in_error_gives_the_error_the_agent_reported() {
+        let failed = json!({
+            "sessionId": "s1",
+            "update": {
+                "sessionUpdate": "state_update",
+                "state": "idle",
+                "stopReason": "error",
+                "error": { "code": -32603, "message": "Internal error", "data": "overloaded" }
+            }
+        });
+        assert_eq!(
+            turn_error(&failed),
+            Some(UiError {
+                code: -32603,
+                message: "Internal error".into(),
+                data: Some(json!("overloaded")),
+            })
+        );
+    }
+
+    #[test]
+    fn a_turn_that_ended_well_or_still_runs_gives_no_error() {
+        for update in [
+            json!({ "sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn" }),
+            json!({ "sessionUpdate": "state_update", "state": "running" }),
+            json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "error" } }),
+        ] {
+            assert_eq!(
+                turn_error(&json!({ "sessionId": "s1", "update": update })),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_turn_that_ended_in_error_without_saying_how_still_gives_an_error() {
+        let failed = json!({
+            "sessionId": "s1",
+            "update": { "sessionUpdate": "state_update", "state": "idle", "stopReason": "error" }
+        });
+        assert_eq!(
+            turn_error(&failed),
+            Some(UiError {
+                code: -32603,
+                message: "the turn ended in error".into(),
+                data: None,
+            })
+        );
     }
 
     #[test]

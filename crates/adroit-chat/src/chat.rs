@@ -249,6 +249,15 @@ impl Chat {
                 {
                     let _ = opened.send(Some(Err(UiError::from_acp(error))));
                 }
+                if let Err(error) = &result {
+                    let error = UiError::from_acp(error);
+                    tracing::debug!(
+                        code = error.code,
+                        message = %error.message,
+                        data = %error.data.unwrap_or_default(),
+                        "the connection to the agent ended in error"
+                    );
+                }
                 running.asks.lock().expect("the asks").drop_all();
                 running.emit(ToUi::Closed {
                     error: result.err().map(|error| error.to_string()),
@@ -309,7 +318,10 @@ impl Chat {
                 reply,
             })
             .map_err(|_| UiError::closed())?;
-        replied.await.map_err(|_| UiError::closed())?
+        logged(
+            "session/prompt",
+            replied.await.map_err(|_| UiError::closed())?,
+        )
     }
 
     /// Signs in with `method_id`: ACP's `authenticate` for a method the agent
@@ -335,7 +347,10 @@ impl Chat {
                 reply,
             })
             .map_err(|_| UiError::closed())?;
-        replied.await.map_err(|_| UiError::closed())?
+        logged(
+            "authenticate",
+            replied.await.map_err(|_| UiError::closed())?,
+        )
     }
 
     /// `session/cancel`.
@@ -349,7 +364,10 @@ impl Chat {
         self.commands
             .send(Command::QueueRemove { prompt_id, reply })
             .map_err(|_| UiError::closed())?;
-        replied.await.map_err(|_| UiError::closed())?
+        logged(
+            "_acp-adapter/queue/remove",
+            replied.await.map_err(|_| UiError::closed())?,
+        )
     }
 
     /// Ends the session (`session/close`) and the agent with it; prompts
@@ -369,7 +387,10 @@ impl Chat {
         self.commands
             .send(Command::SetTitle { title, reply })
             .map_err(|_| UiError::closed())?;
-        replied.await.map_err(|_| UiError::closed())?
+        logged(
+            "session/set_title",
+            replied.await.map_err(|_| UiError::closed())?,
+        )
     }
 
     /// Sets the config option `config_id` to `value`, a value id or a
@@ -389,7 +410,10 @@ impl Chat {
                 reply,
             })
             .map_err(|_| UiError::closed())?;
-        replied.await.map_err(|_| UiError::closed())?
+        logged(
+            "session/set_config_option",
+            replied.await.map_err(|_| UiError::closed())?,
+        )
     }
 
     /// Signs the agent out (`auth/logout`); an agent that cannot answers
@@ -399,7 +423,7 @@ impl Chat {
         self.commands
             .send(Command::Logout { reply })
             .map_err(|_| UiError::closed())?;
-        replied.await.map_err(|_| UiError::closed())?
+        logged("auth/logout", replied.await.map_err(|_| UiError::closed())?)
     }
 
     /// The webview's answer to the agent's question `id`; false when none waits under it.
@@ -647,7 +671,7 @@ where
                                     let _ = reply.send(
                                         response
                                             .map(|r| ToUi::json(&r))
-                                            .map_err(|e| UiError::with_reason(&e)),
+                                            .map_err(|e| UiError::from_acp(&e)),
                                     );
                                 });
                             }
@@ -679,6 +703,11 @@ where
             Ok(())
         })
         .await
+}
+
+/// `result`, its error logged as the answer to `request`.
+fn logged<T>(request: &str, result: Result<T, UiError>) -> Result<T, UiError> {
+    result.inspect_err(|error| error.log(request))
 }
 
 #[cfg(test)]

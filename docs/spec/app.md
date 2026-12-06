@@ -193,3 +193,11 @@ that speaks only v1 through `fromV1`. Its `terminalSignIn` runs terminal sign-in
 plugin, as ACP has them: the command the agent was started as, with the
 method's arguments after its own and the method's `env` set over the
 environment.
+
+A request the plugin makes of the agent that fails is refused to the page
+as the agent answered it, its JSON-RPC code, message and data; one the
+plugin cannot make has a message of its own. Every such failure, and a
+turn the agent ends in error, is logged once at debug (`tracing`, shown
+with `RUST_LOG=adroit_chat=debug`), with its code, message and data and
+never what the request carried; the old turns a resumed session replays
+are not logged again.
