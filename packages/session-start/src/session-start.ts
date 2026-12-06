@@ -1,6 +1,19 @@
 import { chatTokens } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
-import { type StartAgent, type StartChoice, type StartFields, startChoice } from "./model.ts";
+import {
+  ago,
+  nextSuggestion,
+  type SessionChoice,
+  type StartAgent,
+  type StartChoice,
+  type StartFields,
+  sessionSuggestions,
+  shortId,
+  startChoice,
+} from "./model.ts";
+
+/** How long the folder or command rests before the sessions there are asked for. */
+const SETTLE_MS = 250;
 
 /**
  * The form a session starts from: which agent, in which folder, continuing
@@ -12,11 +25,15 @@ export class AdroitSessionStart extends LitElement {
     agents: { attribute: false },
     defaults: { attribute: false },
     pickFolder: { attribute: false },
+    listSessions: { attribute: false },
     problem: {},
     starting: { type: Boolean },
     theme: { reflect: true },
     _fields: { state: true },
     _shown: { state: true },
+    _sessions: { state: true },
+    _open: { state: true },
+    _active: { state: true },
   };
 
   /** The agents the host can start, in the order offered. */
@@ -25,6 +42,13 @@ export class AdroitSessionStart extends LitElement {
   declare defaults: Partial<StartFields> | null;
   /** The system's folder chooser, from the folder written; without one the folder is written. */
   declare pickFolder: ((from: string) => Promise<string | null>) | null;
+  /**
+   * The sessions `agent` has in `cwd`, offered as the session to continue;
+   * without one the session is written.
+   */
+  declare listSessions:
+    | ((agent: string, cwd: string, command: string | null) => Promise<SessionChoice[]>)
+    | null;
   /** Why the session the host was asked for did not start. */
   declare problem: string | null;
   /** The host is starting the session. */
@@ -33,12 +57,27 @@ export class AdroitSessionStart extends LitElement {
   declare _fields: StartFields;
   /** What is missing, once Start was pressed without it. */
   declare _shown: string | null;
+  /** The sessions the agent has in the folder, as last listed. */
+  declare _sessions: SessionChoice[];
+  /** The suggestions under the session field are shown. */
+  declare _open: boolean;
+  /** The suggestion the keyboard is on; -1 for none. */
+  declare _active: number;
+  /** What the sessions were last asked for, so a change asks again. */
+  #asked: string | null = null;
+  /** Counts the askings, so an answer to an earlier one is dropped. */
+  #asking = 0;
+  #settle: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
     this.agents = [];
     this.defaults = null;
     this.pickFolder = null;
+    this.listSessions = null;
+    this._sessions = [];
+    this._open = false;
+    this._active = -1;
     this.problem = null;
     this.starting = false;
     this.theme = undefined;
@@ -56,6 +95,135 @@ export class AdroitSessionStart extends LitElement {
         command: d.command ?? this._fields.command,
       };
     }
+    if (changed.has("listSessions")) this.#asked = null;
+    this.#askForSessions();
+  }
+
+  protected override updated(changed: Map<string, unknown>): void {
+    if (changed.has("_active") && this._active >= 0) {
+      this.renderRoot
+        .querySelector(`#session-${this._active}`)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this.#settle);
+  }
+
+  /**
+   * Asks for the sessions of the agent and folder chosen, once they rest,
+   * when the session field is shown and they changed since last asked. The
+   * sessions of what was chosen before are dropped at once.
+   */
+  #askForSessions(): void {
+    const agent = this.agents.find((a) => a.id === this._fields.agent);
+    const cwd = this._fields.cwd.trim();
+    const command = agent?.command ? this._fields.command.trim() || null : null;
+    const list = this.listSessions;
+    const wanted = list && agent?.resume && cwd ? JSON.stringify([agent.id, cwd, command]) : null;
+    if (wanted === this.#asked) return;
+    this.#asked = wanted;
+    this.#asking += 1;
+    clearTimeout(this.#settle);
+    this._sessions = [];
+    this._active = -1;
+    if (!list || !agent || wanted === null) return;
+    const asking = this.#asking;
+    this.#settle = setTimeout(() => {
+      list(agent.id, cwd, command).then(
+        (sessions) => {
+          if (asking === this.#asking) this._sessions = sessions;
+        },
+        () => {
+          if (asking === this.#asking) this._sessions = [];
+        },
+      );
+    }, SETTLE_MS);
+  }
+
+  #pick(session: SessionChoice): void {
+    this.#set({ resume: session.id });
+    this._open = false;
+    this._active = -1;
+  }
+
+  #keydown(e: KeyboardEvent, shown: SessionChoice[]): void {
+    const active = this._open ? shown[this._active] : undefined;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (shown.length === 0) return;
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      this._active = nextSuggestion(this._open ? this._active : -1, step, shown.length);
+      this._open = true;
+    } else if (e.key === "Enter" && active) {
+      // Enter picks the suggestion rather than sending the form.
+      e.preventDefault();
+      this.#pick(active);
+    } else if (e.key === "Escape" && this._open && shown.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      this._open = false;
+      this._active = -1;
+    }
+  }
+
+  #resumeField(label: string): TemplateResult {
+    const shown = this.listSessions ? sessionSuggestions(this._sessions, this._fields.resume) : [];
+    const open = this._open && shown.length > 0;
+    const now = Date.now();
+    return html`<div class="field">
+      <label for="resume">${label}</label>
+      <div class="combo">
+        <input
+          id="resume"
+          name="resume"
+          placeholder="Leave empty to start a new one"
+          spellcheck="false"
+          autocomplete="off"
+          role=${this.listSessions ? "combobox" : nothing}
+          aria-autocomplete=${this.listSessions ? "list" : nothing}
+          aria-expanded=${this.listSessions ? (open ? "true" : "false") : nothing}
+          aria-controls=${open ? "sessions" : nothing}
+          aria-activedescendant=${open && this._active >= 0 ? `session-${this._active}` : nothing}
+          .value=${this._fields.resume}
+          @input=${(e: Event) => {
+            this.#set({ resume: (e.target as HTMLInputElement).value });
+            this._open = true;
+            this._active = -1;
+          }}
+          @focus=${() => {
+            this._open = true;
+          }}
+          @blur=${() => {
+            this._open = false;
+            this._active = -1;
+          }}
+          @keydown=${(e: KeyboardEvent) => this.#keydown(e, shown)}
+        />
+        ${
+          open
+            ? html`<ul id="sessions" class="sessions" role="listbox" aria-label=${label}>
+                ${shown.map(
+                  (s, i) => html`<li
+                    id="session-${i}"
+                    role="option"
+                    class="session ${i === this._active ? "active" : ""}"
+                    aria-selected=${i === this._active ? "true" : "false"}
+                    @mousedown=${(e: Event) => e.preventDefault()}
+                    @click=${() => this.#pick(s)}
+                  >
+                    <span class="title ${s.title ? "" : "untitled"}">${s.title || "Untitled"}</span>
+                    <span class="when">${ago(s.updatedAt, now)}</span>
+                    <span class="id">${shortId(s.id)}</span>
+                  </li>`,
+                )}
+              </ul>`
+            : nothing
+        }
+      </div>
+    </div>`;
   }
 
   #set(fields: Partial<StartFields>): void {
@@ -133,20 +301,7 @@ export class AdroitSessionStart extends LitElement {
           }
         </div>
       </label>
-      ${
-        agent?.resume
-          ? html`<label class="field">
-              <span>${agent.resume}</span>
-              <input
-                name="resume"
-                placeholder="Leave empty to start a new one"
-                spellcheck="false"
-                .value=${this._fields.resume}
-                @input=${(e: Event) => this.#set({ resume: (e.target as HTMLInputElement).value })}
-              />
-            </label>`
-          : nothing
-      }
+      ${agent?.resume ? this.#resumeField(agent.resume) : nothing}
       <div class="foot">
         ${said ? html`<p class="problem" role="alert">${said}</p>` : html`<span></span>`}
         <button type="submit" class="start" ?disabled=${this.starting}>
@@ -219,9 +374,61 @@ export class AdroitSessionStart extends LitElement {
         flex-direction: column;
         gap: calc(4 * var(--px));
       }
-      .field > span {
+      .field > span,
+      .field > label {
         color: var(--text-2);
         font-size: calc(12 * var(--px));
+      }
+      .combo {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+      }
+      .sessions {
+        position: absolute;
+        top: calc(100% + 4 * var(--px));
+        left: 0;
+        right: 0;
+        z-index: 1;
+        max-height: calc(240 * var(--px));
+        overflow-y: auto;
+        margin: 0;
+        padding: calc(4 * var(--px));
+        list-style: none;
+        border: 1px solid var(--line-strong);
+        border-radius: calc(6 * var(--px));
+        background: var(--panel);
+        box-shadow: 0 calc(6 * var(--px)) calc(18 * var(--px)) rgb(0 0 0 / 0.25);
+      }
+      .session {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: baseline;
+        gap: calc(10 * var(--px));
+        padding: calc(5 * var(--px)) calc(8 * var(--px));
+        border-radius: calc(4 * var(--px));
+        cursor: pointer;
+      }
+      .session:hover,
+      .session.active {
+        background: var(--run-tint);
+      }
+      .session .title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .session .title.untitled {
+        color: var(--text-3);
+        font-style: italic;
+      }
+      .session .when {
+        color: var(--text-3);
+        font-size: calc(12 * var(--px));
+      }
+      .session .id {
+        color: var(--text-4);
+        font: calc(11.5 * var(--px)) var(--mono);
       }
       .row {
         display: flex;

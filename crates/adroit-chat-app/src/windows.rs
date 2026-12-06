@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use adroit_chat::{AgentSpec, Chat};
+use adroit_chat::{AgentSpec, Chat, PastSession};
 use include_dir::{Dir, include_dir};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -270,6 +270,19 @@ pub async fn pick_folder<R: Runtime>(app: AppHandle<R>, from: Option<PathBuf>) -
         let _ = chosen.send(folder);
     });
     picked.await.ok().flatten()?.into_path().ok()
+}
+
+/// The sessions the agent chosen in the start form has in the chosen folder,
+/// most recent first, for the user to continue one; why not, said to the
+/// user.
+#[tauri::command]
+pub async fn list_sessions<R: Runtime>(
+    app: AppHandle<R>,
+    choice: Choice,
+) -> Result<Vec<PastSession>, String> {
+    let settings = settings::read(&settings_file(&app));
+    let (agent, cwd) = start::chosen(choice, &settings, Vec::new())?;
+    agent.sessions(cwd).await.map_err(|error| error.message)
 }
 
 /// Starts the session the form in `window` was filled in for, in that

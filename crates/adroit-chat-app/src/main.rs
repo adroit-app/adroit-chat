@@ -116,6 +116,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             preferences_about,
             windows::start_defaults,
             windows::pick_folder,
+            windows::list_sessions,
             windows::start_session
         ])
         .setup(move |app| {

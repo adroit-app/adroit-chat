@@ -40,7 +40,11 @@ adroit-chat --acp -- <agent that speaks ACP>…
 Started with no agent named, it opens a window with a start form instead
 of a session: the agent (Claude Code, Codex, or another ACP agent's
 command), the folder it works in, chosen in the system's dialog or
-written, and a session or thread to continue. What the command line gave
+written, and a session or thread to continue. The field for that one offers
+the sessions the chosen agent has in the chosen folder, narrowed by what is
+typed, each with its title and how long ago it was used; picking one fills
+in its id, and an agent that lists none leaves the id to be written. What
+the command line gave
 is filled in: `--cwd`, or the current folder from a terminal; `defaultAgent`
 picks the agent when started from Finder. Start runs the agent in that
 window; one that cannot start says why in the form, which can be sent

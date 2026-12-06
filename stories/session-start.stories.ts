@@ -1,5 +1,10 @@
 import "@adroit-app/session-start";
-import type { AdroitSessionStart, StartAgent, StartChoice } from "@adroit-app/session-start";
+import type {
+  AdroitSessionStart,
+  SessionChoice,
+  StartAgent,
+  StartChoice,
+} from "@adroit-app/session-start";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
 
@@ -92,5 +97,96 @@ export const Failed: Story = {
     const page = form(theme(globals), []);
     page.problem = "/Users/me/work/gone is no folder";
     return page;
+  },
+};
+
+const HOUR = 3_600_000;
+
+/** What Claude Code has in the folder, as the host lists it. */
+function past(hoursAgo: number): string {
+  return new Date(Date.now() - hoursAgo * HOUR).toISOString();
+}
+
+const SESSIONS: SessionChoice[] = [
+  { id: "0b6f3c1e-8d2a-4c57-9a41-5e2f7d90c3ab", title: "Release prep", updatedAt: past(0.2) },
+  { id: "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57", title: null, updatedAt: past(5) },
+  {
+    id: "c2a1f0e9-1b3d-4e5f-9a8b-7c6d5e4f3a2b",
+    title: "Fix the flaky reconnect test in chat-core",
+    updatedAt: past(30),
+  },
+  {
+    id: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+    title: "Review the parser",
+    updatedAt: past(24 * 9),
+  },
+];
+
+function continuing(t: "light" | "dark", started: StartChoice[]): AdroitSessionStart {
+  const page = form(t, started);
+  page.listSessions = async (agent, cwd) =>
+    agent === "claude" && cwd === "/Users/me/work/adroit-chat" ? SESSIONS : [];
+  return page;
+}
+
+/** The sessions the agent has in the folder are offered under the session to continue. */
+export const Suggestions: Story = {
+  render: (_, { globals }) => continuing(theme(globals), []),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart;
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    // The listing is asked for once the folder rests, before the field is touched.
+    await new Promise((settled) => setTimeout(settled, 400));
+    await userEvent.click(root.querySelector("input[name=resume]") as HTMLElement);
+    await waitFor(() => expect(root.querySelectorAll(".session")).toHaveLength(4));
+  },
+};
+
+/** Typing narrows the sessions; the keyboard picks one, whose id is then sent. */
+export const ContinuingASession: Story = {
+  render: (_, { globals }) => {
+    const started: StartChoice[] = [];
+    const page = continuing(theme(globals), started);
+    Object.assign(page, { started });
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
+      started: StartChoice[];
+    };
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    const field = root.querySelector("input[name=resume]") as HTMLInputElement;
+    const titles = () => [...root.querySelectorAll(".session .title")].map((t) => t.textContent);
+    await new Promise((settled) => setTimeout(settled, 400));
+    await userEvent.click(field);
+    await waitFor(() =>
+      expect(titles()).toEqual([
+        "Release prep",
+        "Untitled",
+        "Fix the flaky reconnect test in chat-core",
+        "Review the parser",
+      ]),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector(".sessions")).toBeNull());
+    await userEvent.type(field, "the");
+    await waitFor(() =>
+      expect(titles()).toEqual(["Fix the flaky reconnect test in chat-core", "Review the parser"]),
+    );
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(field.value).toBe("9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f");
+    await waitFor(() => expect(root.querySelector(".sessions")).toBeNull());
+    expect(page.started).toEqual([]);
+    await userEvent.keyboard("{Enter}");
+    expect(page.started).toEqual([
+      {
+        agent: "claude",
+        cwd: "/Users/me/work/adroit-chat",
+        resume: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+        command: null,
+      },
+    ]);
   },
 };

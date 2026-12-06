@@ -2,7 +2,12 @@
 // command line or the window it was opened from chose, and the session
 // started in this window when the user presses Start.
 import "@adroit-app/session-start";
-import type { StartAgent, StartChoice, StartFields } from "@adroit-app/session-start";
+import type {
+  SessionChoice,
+  StartAgent,
+  StartChoice,
+  StartFields,
+} from "@adroit-app/session-start";
 import { invoke } from "@tauri-apps/api/core";
 
 const AGENTS: StartAgent[] = [
@@ -48,6 +53,8 @@ async function main(): Promise<void> {
   if (defaults.command) fields.command = defaults.command;
   page.defaults = fields;
   page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
+  page.listSessions = (agent, cwd, command) =>
+    invoke<SessionChoice[]>("list_sessions", { choice: { agent, cwd, command } });
   page.addEventListener("start", (event) => {
     const choice = (event as CustomEvent<StartChoice>).detail;
     page.starting = true;

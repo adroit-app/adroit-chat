@@ -3,11 +3,84 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use std::time::Duration;
+
+use acp_adapter::Backend;
+use acp_adapter::acp::schema::ProtocolVersion;
+use acp_adapter::acp::v1::schema::{InitializeRequest, ListSessionsRequest, SessionInfo};
+use acp_adapter::acp::{Client, ConnectTo};
+use acp_adapter::adapter::ListQuery;
 use acp_adapter::claude::{self, ClaudeConfig};
 use acp_adapter::codex::{self, CodexConfig};
+use serde::Serialize;
 
 use crate::chat::Chat;
 use crate::terminal::Invocation;
+
+/// How long an ACP agent is given to start and list its sessions.
+const LISTING: Duration = Duration::from_secs(20);
+
+/// A session an agent has a history of, as offered to continue.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PastSession {
+    pub id: String,
+    pub title: Option<String>,
+    /// When it last changed, in RFC 3339.
+    pub updated_at: Option<String>,
+}
+
+impl From<SessionInfo> for PastSession {
+    fn from(info: SessionInfo) -> Self {
+        Self {
+            id: info.session_id.0.to_string(),
+            title: info.title,
+            updated_at: info.updated_at,
+        }
+    }
+}
+
+/// The first page of the sessions `backend` lists in `cwd`; none when it
+/// keeps none.
+async fn listed_by(
+    backend: &impl Backend,
+    cwd: PathBuf,
+) -> Result<Vec<PastSession>, acp_adapter::acp::Error> {
+    if !backend.info().list_sessions {
+        return Ok(Vec::new());
+    }
+    let query = ListQuery {
+        cwd: Some(cwd),
+        cursor: None,
+    };
+    let page = backend.list_sessions(query).await?;
+    Ok(page.sessions.into_iter().map(PastSession::from).collect())
+}
+
+/// The first page of the sessions `agent` lists in `cwd` over ACP; none
+/// when it does not advertise `session/list`.
+async fn listed_over_acp(
+    agent: impl ConnectTo<Client> + 'static,
+    cwd: PathBuf,
+) -> Result<Vec<PastSession>, acp_adapter::acp::Error> {
+    let listing = Client.v1().connect_with(agent, async move |cx| {
+        let init = cx
+            .send_request(InitializeRequest::new(ProtocolVersion::V1))
+            .block_task()
+            .await?;
+        if init.agent_capabilities.session_capabilities.list.is_none() {
+            return Ok(Vec::new());
+        }
+        let listed = cx
+            .send_request(ListSessionsRequest::new().cwd(cwd))
+            .block_task()
+            .await?;
+        Ok(listed.sessions.into_iter().map(PastSession::from).collect())
+    });
+    tokio::time::timeout(LISTING, listing).await.map_err(|_| {
+        acp_adapter::acp::Error::internal_error().data("the agent did not list its sessions")
+    })?
+}
 
 /// The argument after which a program embedding the Chat serves Claude
 /// Code's permission prompt tool; see [`serve_permission_tool`].
@@ -72,6 +145,31 @@ impl AgentSpec {
                 args: args.clone(),
             },
         })
+    }
+
+    /// The sessions the agent has a history of in `cwd`, most recent first,
+    /// without opening one; none for an agent that does not list them.
+    pub async fn sessions(
+        &self,
+        cwd: impl Into<PathBuf>,
+    ) -> Result<Vec<PastSession>, acp_adapter::acp::Error> {
+        let cwd = cwd.into();
+        match self {
+            Self::Claude { .. } => {
+                // The permission tool serves sessions; a listing starts none.
+                listed_by(
+                    &claude::ClaudeBackend::new(ClaudeConfig::new(Vec::new())),
+                    cwd,
+                )
+                .await
+            }
+            Self::Codex { .. } => {
+                listed_by(&codex::CodexBackend::new(CodexConfig::new()), cwd).await
+            }
+            Self::Acp { program, args } => {
+                listed_over_acp(acp_adapter::wrap::wrap(program, args.clone()), cwd).await
+            }
+        }
     }
 
     /// Starts the agent with a session in `cwd`.
@@ -301,6 +399,121 @@ mod tests {
     fn the_permission_tool_without_an_address_is_an_error() {
         let args: Vec<OsString> = vec!["adroit-chat".into(), PERMISSION_TOOL.into()];
         assert!(serve_permission_tool(&args).is_err());
+    }
+
+    /// An ACP agent that has one session in `/work`, and lists it when
+    /// `lists` says it can.
+    struct Listing {
+        lists: bool,
+    }
+
+    impl acp_adapter::Backend for Listing {
+        fn info(&self) -> acp_adapter::adapter::AgentInfo {
+            acp_adapter::adapter::AgentInfo {
+                name: "listing".into(),
+                title: None,
+                version: "0".into(),
+                load_session: true,
+                image: false,
+                embedded_context: false,
+                auth_methods: Vec::new(),
+                logout: false,
+                list_sessions: self.lists,
+                set_title: false,
+            }
+        }
+
+        fn list_sessions(
+            &self,
+            query: acp_adapter::adapter::ListQuery,
+        ) -> acp_adapter::acp::BoxFuture<
+            'static,
+            Result<acp_adapter::adapter::SessionPage, acp_adapter::acp::Error>,
+        > {
+            let sessions = if query.cwd.as_deref() == Some(std::path::Path::new("/work")) {
+                vec![
+                    acp_adapter::acp::v1::schema::SessionInfo::new("s1", "/work")
+                        .title("Release prep".to_string())
+                        .updated_at("2026-12-05T16:53:49Z".to_string()),
+                ]
+            } else {
+                Vec::new()
+            };
+            Box::pin(async move {
+                Ok(acp_adapter::adapter::SessionPage {
+                    sessions,
+                    next_cursor: None,
+                })
+            })
+        }
+
+        fn open(
+            &self,
+            _open: acp_adapter::adapter::Open,
+        ) -> acp_adapter::acp::BoxFuture<
+            'static,
+            Result<acp_adapter::adapter::Opened, acp_adapter::acp::Error>,
+        > {
+            Box::pin(async { Err(acp_adapter::acp::Error::internal_error()) })
+        }
+    }
+
+    fn release_prep() -> PastSession {
+        PastSession {
+            id: "s1".into(),
+            title: Some("Release prep".into()),
+            updated_at: Some("2026-12-05T16:53:49Z".into()),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_agent_run_in_process_lists_its_sessions_in_the_folder() {
+        let listing = Listing { lists: true };
+        assert_eq!(
+            listed_by(&listing, "/work".into()).await.unwrap(),
+            [release_prep()]
+        );
+        assert_eq!(listed_by(&listing, "/other".into()).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn an_agent_run_in_process_that_keeps_no_sessions_lists_none() {
+        let listing = Listing { lists: false };
+        assert_eq!(listed_by(&listing, "/work".into()).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn an_acp_agent_that_lists_its_sessions_is_asked_for_them() {
+        let agent = acp_adapter::Adapter::new(Listing { lists: true });
+        assert_eq!(
+            listed_over_acp(agent, "/work".into()).await.unwrap(),
+            [release_prep()]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_acp_agent_that_does_not_list_its_sessions_has_none() {
+        let agent = acp_adapter::Adapter::new(Listing { lists: false });
+        assert_eq!(listed_over_acp(agent, "/work".into()).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn claude_code_s_sessions_are_its_transcripts_in_the_folder() {
+        let config = tempfile::tempdir().unwrap();
+        let project = config.path().join("projects/-work");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(
+            project.join("s1.jsonl"),
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n",
+        )
+        .unwrap();
+        let mut claude = ClaudeConfig::new(Vec::new());
+        claude.config_dir = Some(config.path().into());
+        let backend = claude::ClaudeBackend::new(claude);
+        let listed = listed_by(&backend, "/work".into()).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "s1");
+        assert_eq!(listed[0].title, None);
     }
 
     #[tokio::test]

@@ -46,3 +46,72 @@ export function startChoice(
     problem: null,
   };
 }
+
+/** A session the chosen agent has in the chosen folder, offered to continue. */
+export interface SessionChoice {
+  id: string;
+  title?: string | null;
+  /** When it last changed, in RFC 3339. */
+  updatedAt?: string | null;
+}
+
+/**
+ * The sessions to offer for what is typed in the session field: those whose
+ * title or id holds it, most recent first. Once the field holds the id of
+ * the one session it matches, there is nothing left to offer.
+ */
+export function sessionSuggestions(
+  sessions: readonly SessionChoice[],
+  typed: string,
+): SessionChoice[] {
+  const wanted = typed.trim().toLowerCase();
+  const matching = sessions.filter(
+    (s) => s.id.toLowerCase().includes(wanted) || (s.title ?? "").toLowerCase().includes(wanted),
+  );
+  if (matching.length === 1 && matching[0]?.id === typed.trim()) return [];
+  return matching
+    .map((session) => {
+      const at = Date.parse(session.updatedAt ?? "");
+      return { session, at: Number.isNaN(at) ? -Infinity : at };
+    })
+    .sort((a, b) => (a.at === b.at ? 0 : b.at > a.at ? 1 : -1))
+    .map(({ session }) => session);
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+function count(n: number, unit: string): string {
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+}
+
+/** How long before `now` (milliseconds since the epoch) `time` was, in words; nothing for no time. */
+export function ago(time: string | null | undefined, now: number): string {
+  const at = Date.parse(time ?? "");
+  if (Number.isNaN(at)) return "";
+  const past = now - at;
+  if (past < MINUTE) return "just now";
+  if (past < HOUR) return count(Math.floor(past / MINUTE), "minute");
+  if (past < DAY) return count(Math.floor(past / HOUR), "hour");
+  if (past < 2 * DAY) return "yesterday";
+  if (past < 14 * DAY) return count(Math.floor(past / DAY), "day");
+  if (past < 60 * DAY) return count(Math.floor(past / (7 * DAY)), "week");
+  if (past < 365 * DAY) return count(Math.floor(past / (30 * DAY)), "month");
+  return count(Math.floor(past / (365 * DAY)), "year");
+}
+
+/** An id short enough to tell sessions apart at a glance. */
+export function shortId(id: string): string {
+  return id.slice(0, 8);
+}
+
+/**
+ * The suggestion `step` (1 down, -1 up) moves to from `current` among
+ * `length`, round at either end; -1 for none.
+ */
+export function nextSuggestion(current: number, step: 1 | -1, length: number): number {
+  if (length === 0) return -1;
+  if (current < 0) return step === 1 ? 0 : length - 1;
+  return (current + step + length) % length;
+}
