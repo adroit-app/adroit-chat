@@ -10,7 +10,9 @@ use acp_adapter::acp::v1::schema::{
     SessionId, SessionNotification, SetSessionConfigOptionRequest,
 };
 use acp_adapter::acp::{Client, ConnectTo, RequestCancellation};
-use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
+use acp_adapter::adapter::ext::{
+    QueueChangedNotification, QueueRemoveRequest, UsageLimitsChangedNotification,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -520,6 +522,12 @@ where
                 });
                 Ok(())
             },
+            acp_adapter::acp::on_receive_notification!(),
+        )
+        // The Chat shows no usage limits; left unhandled, the SDK would park
+        // each one for a session handler that never comes.
+        .on_receive_notification(
+            async |_: UsageLimitsChangedNotification, _cx| Ok(()),
             acp_adapter::acp::on_receive_notification!(),
         )
         .on_receive_request(
