@@ -1,3 +1,4 @@
+import { takesApiKey } from "@adroit-app/chat-core";
 import type {
   AuthHandle,
   AuthStatus,
@@ -128,6 +129,8 @@ export class FakeAgent implements ChatConnection {
   readonly signInRequired: boolean;
   readonly configOptions?: SessionConfigOption[];
   readonly auth?: AuthHandle;
+  /** Each sign-in it was asked for, with the `_meta` it came with. */
+  readonly signIns: Array<{ methodId: string; meta?: Record<string, unknown> }> = [];
   #signedOut: boolean;
 
   constructor(options: FakeAgentOptions = {}) {
@@ -141,7 +144,12 @@ export class FakeAgent implements ChatConnection {
     if (options.signIn) {
       this.auth = {
         methods: options.signIn.methods,
-        authenticate: async () => {
+        authenticate: async (methodId, meta) => {
+          this.signIns.push({ methodId, ...(meta ? { meta } : {}) });
+          const method = options.signIn?.methods.find((m) => m.id === methodId);
+          if (method && takesApiKey(method) && typeof meta?.["api-key"] !== "string") {
+            throw { code: -32000, message: "An API key is required" };
+          }
           this.#signedOut = false;
         },
       };

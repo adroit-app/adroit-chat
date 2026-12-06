@@ -39,6 +39,23 @@ const SIGN_IN_METHODS = [
   { id: "api-key", name: "Use the API key in the environment" },
 ];
 
+/** Gemini CLI's ways to sign in as it advertises them: its key method names an `api-key` in `_meta`. */
+const API_KEY_SIGN_IN_METHODS = [
+  {
+    id: "oauth-personal",
+    name: "Log in with Google",
+    description: "Log in with your Google account",
+    type: "agent",
+  },
+  {
+    id: "gemini-api-key",
+    name: "Gemini API key",
+    description: "Use an API key with Gemini Developer API",
+    type: "agent",
+    _meta: { "api-key": { provider: "google" } },
+  },
+];
+
 const usage = (input: number, output: number): Usage => ({
   inputTokens: input,
   outputTokens: output,
@@ -613,6 +630,14 @@ export const SCENARIOS: Scenario[] = [
       { type: "sign-out" },
       { type: "send", text: "Now add a test for it." },
     ],
+  },
+  {
+    id: "api-key-sign-in",
+    title: "Sign in with an API key",
+    description:
+      "The agent offers a way to sign in that takes an API key, as Gemini CLI does: choosing it asks for the key in a password field.",
+    signIn: { required: true, methods: API_KEY_SIGN_IN_METHODS },
+    steps: [],
   },
   {
     id: "elicitation",

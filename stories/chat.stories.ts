@@ -1,5 +1,5 @@
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
-import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import { type FakeAgent, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, labelled, mount } from "./play.ts";
@@ -293,6 +293,36 @@ export const RetryAfterSignIn: Story = {
         [...(root()?.querySelectorAll(".message.user") ?? [])].map((m) => m.textContent).join(),
       ).toContain("Now add a test for it."),
     );
+  },
+};
+
+/**
+ * A way to sign in that takes an API key asks for it in a password field;
+ * the key reaches the agent with the sign-in and is left nowhere on the page.
+ */
+export const ApiKeySignIn: Story = {
+  name: "API key sign-in",
+  render: (args, { globals }) =>
+    frame(mount(scenario("api-key-sign-in"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot;
+    await waitFor(() => expect(root()?.querySelector(".signin")).not.toBeNull());
+    const key = [
+      ...(root()?.querySelectorAll<HTMLButtonElement>(".signin .ask-answer") ?? []),
+    ].find((b) => b.textContent?.includes("Gemini API key"));
+    await userEvent.click(key as HTMLElement);
+    await waitFor(() => expect(root()?.querySelector(".signin-key input")).not.toBeNull());
+    const field = root()?.querySelector(".signin-key input") as HTMLInputElement;
+    expect(field.type).toBe("password");
+    await userEvent.type(field, "AIza-story-key");
+    await userEvent.click(root()?.querySelector(".signin-key button[type=submit]") as HTMLElement);
+    await waitFor(() => expect(root()?.querySelector(".signin")).toBeNull());
+    const agent = chat.connection as FakeAgent;
+    expect(agent.signIns).toEqual([
+      { methodId: "gemini-api-key", meta: { "api-key": "AIza-story-key" } },
+    ]);
+    expect(root()?.innerHTML).not.toContain("AIza-story-key");
   },
 };
 

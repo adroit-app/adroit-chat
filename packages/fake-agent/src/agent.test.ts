@@ -137,3 +137,30 @@ test("text is streamed in pieces that join back into it", () => {
   const text = "Hello there, this is  a test\nwith lines.";
   expect(chunks(text).join("")).toBe(text);
 });
+
+describe("the fake agent's sign-in", () => {
+  const methods = [
+    { id: "login", name: "Log in" },
+    { id: "key", name: "API key", _meta: { "api-key": { provider: "google" } } },
+  ];
+
+  test("takes a method that asks for an API key with the key, and remembers what it was given", async () => {
+    const { agent, chat } = setup({ signIn: { required: true, methods } });
+    await chat.signIn("key", { apiKey: "AIza-fake" });
+    expect(chat.state.signIn).toBeNull();
+    expect(agent.signIns).toEqual([{ methodId: "key", meta: { "api-key": "AIza-fake" } }]);
+  });
+
+  test("refuses a method that asks for an API key without one", async () => {
+    const { chat } = setup({ signIn: { required: true, methods } });
+    await chat.signIn("key");
+    expect(chat.state.signIn?.error).toBe("An API key is required");
+  });
+
+  test("takes a method that asks for nothing as it is", async () => {
+    const { agent, chat } = setup({ signIn: { required: true, methods } });
+    await chat.signIn("login");
+    expect(chat.state.signIn).toBeNull();
+    expect(agent.signIns).toEqual([{ methodId: "login" }]);
+  });
+});
