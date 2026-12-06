@@ -544,6 +544,52 @@ export const chatStyles = css`
   .image-thumb:hover {
     border-color: var(--focus-border);
   }
+  /* An svg block: its image, or its code, with a switch where the copy button sits. */
+  .svg-block {
+    position: relative;
+    margin-bottom: calc(16 * var(--px));
+  }
+  .svg-block > pre {
+    margin-bottom: 0;
+  }
+  .svg-block[data-svg-view="image"] > pre,
+  .svg-block[data-svg-view="code"] > .svg-image,
+  .svg-block[data-svg-view="image"] .to-image,
+  .svg-block[data-svg-view="code"] .to-code {
+    display: none;
+  }
+  .svg-block > .svg-image {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  .svg-toggle {
+    position: absolute;
+    z-index: 1;
+    top: calc(8 * var(--px));
+    right: calc(8 * var(--px));
+    padding: calc(4 * var(--px)) calc(8 * var(--px));
+    border: 0;
+    border-radius: calc(6 * var(--px));
+    background-color: var(--copy-button-bg);
+    color: var(--copy-button-fg);
+    font-size: calc(11 * var(--px));
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  /* Beside the code's copy button, not over it. */
+  .svg-block[data-svg-view="code"] > .svg-toggle {
+    right: calc(48 * var(--px));
+  }
+  .svg-block:hover > .svg-toggle,
+  .svg-toggle:focus-visible {
+    opacity: 1;
+  }
+  .svg-toggle:hover {
+    background-color: var(--copy-button-hover-bg);
+  }
   /* An image or a diagram in Markdown opens on its own, as a thumbnail does. */
   .markdown-body img,
   .markdown-body pre.preprocessed-mermaid > svg {

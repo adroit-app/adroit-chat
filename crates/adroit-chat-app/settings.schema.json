@@ -69,6 +69,7 @@
         "highlight": { "enum": ["off", "common", "all"], "default": "common" },
         "math": { "type": "boolean", "default": false },
         "mermaid": { "type": "boolean", "default": true },
+        "svg": { "type": "boolean", "default": true },
         "htmlEmbed": { "type": "boolean", "default": false }
       },
       "additionalProperties": false

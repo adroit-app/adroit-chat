@@ -90,6 +90,7 @@ describe("the sections", () => {
       "markdown.highlight",
       "markdown.math",
       "markdown.mermaid",
+      "markdown.svg",
       "markdown.htmlEmbed",
       "claude.model",
       "claude.permissionMode",

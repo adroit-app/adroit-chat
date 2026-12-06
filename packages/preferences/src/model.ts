@@ -199,6 +199,7 @@ export const SECTIONS: Section[] = [
       ),
       toggle(["markdown", "math"], "Math", false),
       toggle(["markdown", "mermaid"], "Diagrams", true),
+      toggle(["markdown", "svg"], "SVG blocks as images", true),
       toggle(["markdown", "htmlEmbed"], "HTML embeds", false),
     ],
   },

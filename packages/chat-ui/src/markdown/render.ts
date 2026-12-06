@@ -1,3 +1,4 @@
+import { base64Utf8 } from "./picture.ts";
 import type { Files, Library, RenderOptions, RenderResult } from "@arto-app/markdown/wasm";
 
 /**
@@ -17,6 +18,8 @@ export interface MarkdownPolicy {
   math: boolean;
   /** Mermaid fences drawn as diagrams. */
   mermaid: boolean;
+  /** `svg` fences drawn as images of their markup, never put in the page as markup. */
+  svg: boolean;
   /** `html-embed` fences drawn as figures in a sandboxed frame. */
   htmlEmbed: boolean;
 }
@@ -28,6 +31,7 @@ export const SAFE_MARKDOWN: Readonly<MarkdownPolicy> = Object.freeze({
   highlight: "common",
   math: false,
   mermaid: true,
+  svg: true,
   htmlEmbed: false,
 });
 
@@ -103,7 +107,10 @@ export function renderMarkdown(
       src.startsWith(call.options.deferredImageBaseUrl)) ||
     (policy.remoteImages === "load" && /^https?:\/\//i.test(src));
   return {
-    html: withoutImages(result.html, (src) => !allowed(src)),
+    html: withoutImages(
+      policy.svg ? withSvgImages(result.html) : result.html,
+      (src) => !allowed(src),
+    ),
     libraries: librariesFor(result.libraries, policy),
   };
 }
@@ -144,4 +151,31 @@ export function fenced(language: string, text: string): string {
   const fence = "`".repeat(Math.max(3, longest + 1));
   const body = text.endsWith("\n") ? text.slice(0, -1) : text;
   return `${fence}${language}\n${body}\n${fence}\n`;
+}
+
+/**
+ * `html` with each `svg` code block that holds SVG drawn as an image of it,
+ * the code kept beside it to switch to. The markup reaches the page only
+ * inside the image's data URL, where nothing in it runs or restyles the Chat.
+ */
+export function withSvgImages(html: string): string {
+  return html.replace(
+    /<pre><code class="language-svg">([^<]*)<\/code><\/pre>/g,
+    (block, escaped: string) => {
+      const markup = unescapeHtml(escaped).replace(/\n$/, "");
+      if (!/^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(markup)) return block;
+      const src = `data:image/svg+xml;base64,${base64Utf8(markup)}`;
+      return `<div class="svg-block" data-svg-view="image"><button type="button" class="svg-toggle" data-svg-toggle><span class="to-code">Code</span><span class="to-image">Image</span></button><img class="svg-image" src="${src}" alt="SVG image">${block}</div>`;
+    },
+  );
+}
+
+function unescapeHtml(text: string): string {
+  return text
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&amp;", "&");
 }

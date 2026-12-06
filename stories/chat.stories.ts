@@ -16,6 +16,7 @@ const meta: Meta<ChatArgs> = {
     highlight: { control: "inline-radio", options: ["off", "common", "all"] },
     math: { control: "boolean" },
     mermaid: { control: "boolean" },
+    svg: { control: "boolean" },
     htmlEmbed: { control: "boolean" },
   },
 };

@@ -287,3 +287,56 @@ export const DiagramOpened: Story = {
     await waitFor(() => expect(shown()?.naturalWidth ?? 0).toBeGreaterThan(0));
   },
 };
+
+const svgBlock: Scenario = {
+  id: "svg-block",
+  title: "An svg block in a reply",
+  description:
+    "SVG the agent wrote as a fenced block, drawn as an image with a switch to its code.",
+  steps: [
+    { type: "user", text: "Draw me a sunset." },
+    { type: "start" },
+    {
+      type: "say",
+      text: [
+        "Here it is:",
+        "",
+        "```svg",
+        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160">',
+        '  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">',
+        '    <stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#f97316"/>',
+        "  </linearGradient></defs>",
+        '  <rect width="320" height="160" fill="url(#sky)"/>',
+        '  <circle cx="160" cy="112" r="32" fill="#fde047"/>',
+        '  <path d="M0 120 L70 80 L130 120 L200 70 L320 128 L320 160 L0 160 Z" fill="#111827"/>',
+        "</svg>",
+        "```",
+      ].join("\n"),
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
+};
+
+/** An svg block is an image, switched to its code and back, and opens on its own like any image. */
+export const SvgBlock: Story = {
+  name: "SVG block",
+  render: (args, { globals }) => frame(seeing(svgBlock, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const image = () => root.querySelector<HTMLImageElement>(".svg-block > .svg-image");
+    const code = () => root.querySelector<HTMLElement>(".svg-block > pre");
+    await waitFor(() => expect(image()?.naturalWidth ?? 0).toBe(320));
+    expect(code()?.offsetParent).toBeNull();
+    const toggle = root.querySelector(".svg-toggle") as HTMLElement;
+    await userEvent.click(toggle);
+    expect(image()?.offsetParent).toBeNull();
+    expect(code()?.offsetParent).not.toBeNull();
+    await userEvent.click(toggle);
+    const seen: Array<{ src?: string; source: string }> = [];
+    chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
+    await userEvent.click(image() as HTMLElement);
+    expect(seen[0]?.src).toMatch(/^data:image\/svg\+xml;base64,/);
+    expect(seen[0]?.source).toBe("markdown");
+  },
+};

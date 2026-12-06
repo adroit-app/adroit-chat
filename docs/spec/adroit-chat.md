@@ -246,9 +246,10 @@ its client hears `authStatus`.
 | `highlight` | `off`, `common`, `all` | `common` |
 | `math` | boolean | off |
 | `mermaid` | boolean | on |
+| `svg` | boolean | on |
 | `htmlEmbed` | boolean | off |
 
-A blocked image is shown by its alt text. Nothing is fetched to render a
+A fenced `svg` block is drawn as an image of its markup, never put in the page as markup, with a switch to its code. A blocked image is shown by its alt text. Nothing is fetched to render a
 message unless the host loosens the policy.
 
 ## Tool calls

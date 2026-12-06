@@ -143,6 +143,48 @@ describe("loosened policies", () => {
   });
 });
 
+describe("an svg block", () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>図 & "x"</text></svg>';
+  const decoded = (html: string) => {
+    const src = /<img [^>]*src="data:image\/svg\+xml;base64,([^"]+)"/.exec(html)?.[1] ?? "";
+    return Buffer.from(src, "base64").toString("utf8");
+  };
+
+  test("is drawn as an image of its markup, by default", () => {
+    const { html } = rendered(`\`\`\`svg\n${svg}\n\`\`\``);
+    expect(decoded(html)).toBe(svg);
+  });
+
+  test("keeps its code, to switch to", () => {
+    const { html } = rendered(`\`\`\`svg\n${svg}\n\`\`\``);
+    expect(html).toContain('<code class="language-svg">&lt;svg');
+    expect(html).toContain('data-svg-view="image"');
+  });
+
+  test("never puts its markup in the page, script and all", () => {
+    const { html } = rendered("```svg\n<svg><script>alert(1)</script><rect/></svg>\n```");
+    expect(html).not.toContain("<svg");
+    expect(html).not.toContain("<script");
+    expect(decoded(html)).toContain("<script>");
+  });
+
+  test("stays code when the policy turns it off", () => {
+    const { html } = rendered(`\`\`\`svg\n${svg}\n\`\`\``, { svg: false });
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("data-svg-view");
+  });
+
+  test("stays code when it holds no SVG", () => {
+    expect(rendered("```svg\nnot a picture\n```").html).not.toContain("<img");
+  });
+
+  test("may start with an XML declaration or a comment", () => {
+    const markup = `<?xml version="1.0"?>\n<!-- a dot -->\n${svg}`;
+    expect(decoded(rendered(`\`\`\`svg\n${markup}\n\`\`\``).html)).toBe(markup);
+  });
+});
+
 test("an image left out keeps its alt text, escaped", () => {
   expect(withoutImages('<img src="x" alt="<b>">', () => true)).toBe(
     '<span class="image-left-out" title="Image not loaded">&lt;b&gt;</span>',

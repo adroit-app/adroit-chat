@@ -669,6 +669,14 @@ export class AdroitChat extends LitElement {
   #onTranscriptClick = (e: MouseEvent): void => {
     const path = e.composedPath().filter((n): n is Element => n instanceof Element);
     const inMarkdown = path.some((n) => n.classList?.contains("markdown-body"));
+    // An svg block switches between its image and its code.
+    const toggle = path.find((n) => n.hasAttribute("data-svg-toggle"));
+    const block = toggle?.closest<HTMLElement>(".svg-block");
+    if (block) {
+      e.preventDefault();
+      block.dataset.svgView = block.dataset.svgView === "code" ? "image" : "code";
+      return;
+    }
     // A diagram drawn from the Markdown opens on its own, as an image does.
     const diagram = path.find(
       (n): n is SVGSVGElement =>
