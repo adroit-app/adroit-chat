@@ -44,8 +44,8 @@ adroit-chat --acp -- <agent that speaks ACP>…
 ## Starting a session from a window
 
 Started with no agent named, it opens a window with a start form instead
-of a session: the agent (Claude Code, Codex, or another ACP agent's
-command), the folder it works in, chosen in the system's dialog or
+of a session: the agent (any of those the command line names, or another
+ACP agent's command), the folder it works in, chosen in the system's dialog or
 written, and a session or thread to continue. The field for that one offers
 the sessions the chosen agent has in the chosen folder, narrowed by what is
 typed, each with its title and how long ago it was used; picking one fills
@@ -54,8 +54,9 @@ the command line gave
 is filled in: `--cwd`, or the current folder from a terminal; `defaultAgent`
 picks the agent when started from Finder. Start runs the agent in that
 window; one that cannot start says why in the form, which can be sent
-again. Model and permission mode come from the settings, and are changed
-in the session.
+again. Claude Code's and Codex's model and permission mode come from
+the settings, the other agents' from their own configuration, and are
+changed in the session.
 
 File › New Window (Cmd+N) opens another window with the form, filled in
 with what the window in front was started with. Each window is its own

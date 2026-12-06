@@ -24,6 +24,36 @@ const AGENTS: StartAgent[] = [
     resume: "Thread to continue",
   },
   {
+    id: "gemini",
+    label: "Gemini CLI",
+    description: "Your own Gemini CLI, signed in here if it is not",
+    resume: "Session to continue",
+  },
+  {
+    id: "opencode",
+    label: "OpenCode",
+    description: "Your own OpenCode, with your configuration",
+    resume: "Session to continue",
+  },
+  {
+    id: "goose",
+    label: "Goose",
+    description: "Your own Goose, with the provider it is set up with",
+    resume: "Session to continue",
+  },
+  {
+    id: "qwen",
+    label: "Qwen Code",
+    description: "Your own Qwen Code, signed in as it is",
+    resume: "Session to continue",
+  },
+  {
+    id: "pi",
+    label: "Pi",
+    description: "Your own Pi, signed in to its providers",
+    resume: "Session to continue",
+  },
+  {
     id: "acp",
     label: "Another ACP agent",
     description: "Any program that speaks ACP",

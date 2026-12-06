@@ -28,6 +28,36 @@ const AGENTS: StartAgent[] = [
     resume: "Thread to continue",
   },
   {
+    id: "gemini",
+    label: "Gemini CLI",
+    description: "Your own Gemini CLI, signed in here if it is not",
+    resume: "Session to continue",
+  },
+  {
+    id: "opencode",
+    label: "OpenCode",
+    description: "Your own OpenCode, with your configuration",
+    resume: "Session to continue",
+  },
+  {
+    id: "goose",
+    label: "Goose",
+    description: "Your own Goose, with the provider it is set up with",
+    resume: "Session to continue",
+  },
+  {
+    id: "qwen",
+    label: "Qwen Code",
+    description: "Your own Qwen Code, signed in as it is",
+    resume: "Session to continue",
+  },
+  {
+    id: "pi",
+    label: "Pi",
+    description: "Your own Pi, signed in to its providers",
+    resume: "Session to continue",
+  },
+  {
     id: "acp",
     label: "Another ACP agent",
     description: "Any program that speaks ACP",
@@ -68,14 +98,17 @@ export const Choosing: Story = {
     await page.updateComplete;
     const root = page.shadowRoot as ShadowRoot;
     const agents = [...root.querySelectorAll<HTMLButtonElement>(".agent")];
-    expect(agents.map((a) => a.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(agents.map((a) => a.getAttribute("aria-checked"))).toEqual([
+      "true",
+      ...agents.slice(1).map(() => "false"),
+    ]);
     await userEvent.click(root.querySelector(".choose") as HTMLElement);
     await waitFor(() =>
       expect((root.querySelector("input[name=cwd]") as HTMLInputElement).value).toBe(
         "/Users/me/work/acp-adapter",
       ),
     );
-    await userEvent.click(agents[2] as HTMLElement);
+    await userEvent.click(agents.at(-1) as HTMLElement);
     await userEvent.click(root.querySelector(".start") as HTMLElement);
     await waitFor(() =>
       expect(root.querySelector(".problem")?.textContent).toBe(
