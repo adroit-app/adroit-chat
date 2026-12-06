@@ -669,6 +669,7 @@ mod tests {
                 logout: false,
                 list_sessions: self.lists,
                 set_title: false,
+                fork_session: false,
             }
         }
 

@@ -41,6 +41,7 @@ impl Backend for Scripted {
             logout: false,
             list_sessions: false,
             set_title: false,
+            fork_session: false,
         }
     }
 
