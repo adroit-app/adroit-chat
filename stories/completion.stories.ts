@@ -204,5 +204,12 @@ export const ManyCommands: Story = {
     await userEvent.keyboard("{Control>}n{/Control}");
     await waitFor(() => expect(area.getAttribute("aria-activedescendant")).toBe("completion-0"));
     await waitFor(() => expect(inView()).toBe(true));
+    // The item under the pointer is not drawn as the chosen one.
+    const items = root.querySelectorAll<HTMLElement>(".commands .command");
+    await userEvent.hover(items[2] as HTMLElement);
+    const background = (el: Element | undefined) =>
+      el ? getComputedStyle(el).backgroundColor : "";
+    expect(background(items[2])).not.toBe(background(items[0]));
+    expect(area.getAttribute("aria-activedescendant")).toBe("completion-0");
   },
 };

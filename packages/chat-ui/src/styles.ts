@@ -1893,9 +1893,15 @@ export const chatStyles = css`
     text-align: left;
     cursor: pointer;
   }
-  .command:hover,
-  .command.selected {
+  /* The chosen item, which Tab or Enter takes, in the accent; the one under the pointer, quieter. */
+  .command:hover {
     background: var(--select);
+  }
+  .command.selected {
+    background: var(--run-tint);
+  }
+  .command.selected .name {
+    color: var(--run);
   }
   .command .name {
     font-family: var(--mono);
