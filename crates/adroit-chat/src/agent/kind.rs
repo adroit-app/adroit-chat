@@ -105,6 +105,21 @@ impl Kind {
         }
     }
 
+    /// The program an agent of the kind runs unless it is set up with
+    /// another: the kind's own, or an ACP agent's command's first word;
+    /// none for an ACP agent with no command.
+    pub fn program(&self) -> Option<&str> {
+        match self {
+            Self::Qwen { .. } => Some(acp_adapter::qwen::PROGRAM),
+            Self::Pi { .. } => Some("pi"),
+            Self::Acp { command } => command.first().map(String::as_str),
+            other => BY_THEMSELVES
+                .iter()
+                .find(|(name, ..)| *name == other.name())
+                .map(|(_, command, _)| *command),
+        }
+    }
+
     /// The kind as it runs by itself, by its name; none for a kind that
     /// needs a value of the user's.
     pub fn by_itself(name: impl AsRef<str>) -> Option<Kind> {
@@ -126,6 +141,20 @@ impl Agent {
         self.name
             .clone()
             .unwrap_or_else(|| self.kind.label().to_string())
+    }
+
+    /// The program the agent runs: the one it is set up with, its leading
+    /// `~` read as the home folder, or else its kind's.
+    pub fn program(&self) -> Option<PathBuf> {
+        self.program_in(dirs::home_dir().as_deref())
+    }
+
+    /// As [`Agent::program`], with `home` as the home folder.
+    pub fn program_in(&self, home: Option<&Path>) -> Option<PathBuf> {
+        match &self.program {
+            Some(program) => Some(expanded(program.to_string_lossy(), home)),
+            None => self.kind.program().map(PathBuf::from),
+        }
     }
 
     /// The kind `name` names, as it runs by itself, as an agent of that id.
@@ -182,6 +211,37 @@ mod tests {
         assert_eq!(
             expanded("~/src", Some(home)),
             PathBuf::from(r"C:\Users\me\src")
+        );
+    }
+
+    #[test]
+    fn each_kind_runs_its_own_program_and_an_acp_agent_its_command_s_first_word() {
+        assert_eq!(Kind::Claude { config_dir: None }.program(), Some("claude"));
+        assert_eq!(Kind::Qwen { model: None }.program(), Some("qwen"));
+        assert_eq!(Kind::OpenCode.program(), Some("opencode"));
+        assert_eq!(Kind::Pi { model: "m".into() }.program(), Some("pi"));
+        let acp = Kind::Acp {
+            command: vec!["zed-agent".into(), "--acp".into()],
+        };
+        assert_eq!(acp.program(), Some("zed-agent"));
+        assert_eq!(
+            Kind::Acp {
+                command: Vec::new()
+            }
+            .program(),
+            None
+        );
+    }
+
+    #[test]
+    fn an_agent_runs_the_program_it_is_set_up_with_over_its_kind_s() {
+        let home = Path::new("/home/me");
+        let mut agent = Agent::by_itself("codex").unwrap();
+        assert_eq!(agent.program_in(Some(home)), Some(PathBuf::from("codex")));
+        agent.program = Some("~/bin/codex".into());
+        assert_eq!(
+            agent.program_in(Some(home)),
+            Some(PathBuf::from("/home/me/bin/codex"))
         );
     }
 

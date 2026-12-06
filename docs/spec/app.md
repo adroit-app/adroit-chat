@@ -136,6 +136,7 @@ always named by its `id`, a kind by itself by its kind's name.
 | `start_session` | `{ choice: { agent, cwd, resume, fork } }`, other keys of the choice ignored | Starts the session in the form's window, which then shows the Chat; refused with why, as a string, the form left to send again |
 | `agents_load` | — | `agents.toml` for Preferences: `{ path, file, problems, readable }`, `file` as JSON |
 | `agents_save` | `{ agents }` | Sets `agents` in `agents.toml`, on the file as it is then, keeping the rest as it was written; resolves as `agents_load`, or is refused with the problems and writes nothing |
+| `find_programs` | `{ agents }`, each `{ kind, program?, command? }` as `agents.toml` sets it, a draft too | For each, the program it runs and where it is on the `PATH`: `[{ program, path }]`, `path` `null` when it is not found, both when it names no program |
 
 In a group, `source` is `{ "kind": "recent" }`, `{ "kind": "pinned" }`,
 `{ "kind": "patterns" }` or `{ "kind": "command", "name" }`; each folder
@@ -197,10 +198,11 @@ and a new Chat window read it as it is then.
 
 Its Agents section lists the agents set up, in the order the start form
 offers them, beside an editor for the one chosen; the list is reordered by
-dragging an agent or from the keyboard. Adding one asks what it runs and
-opens a draft, which is written only once it is added; an agent already
+dragging an agent or from the keyboard. Adding one asks what it runs, saying of each kind whether its program is
+found on the `PATH`, and opens a draft, which is written only once it is added; an agent already
 added is saved as it is changed, and is made the default agent from its
-editor. Its Folders section sets the folder sources. The agents are written
+editor, which says where the program the agent runs is found, or that it is
+not and that its program can be set. Its Folders section sets the folder sources. The agents are written
 to `agents.toml`, which Adroit shares, and the default agent and the folder
 sources to the settings; what they change applies from the next session
 started.

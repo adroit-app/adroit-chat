@@ -1,6 +1,7 @@
 //! `adroit-chat`: a window with a coding agent's session in the Chat.
 
 mod cli;
+mod editing;
 mod elsewhere;
 mod files;
 mod folders;
@@ -167,6 +168,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             preferences_about,
             agents_load,
             agents_save,
+            editing::find_programs,
             windows::start_agents,
             windows::folder_groups,
             windows::recent_folders,

@@ -353,6 +353,33 @@ export function agentOf(
   return agent;
 }
 
+/**
+ * What an agent runs, as the host is asked to find its program: its kind,
+ * and the program or the command it sets over the kind's own.
+ */
+export interface Runs {
+  kind: string;
+  program?: string;
+  command?: string[];
+}
+
+/** Where the host found the program an agent runs. */
+export interface FoundProgram {
+  /** The program, as the agent runs it; none when it names none. */
+  program: string | null;
+  /** Where it is; none when it is not found. */
+  path: string | null;
+}
+
+/** What `draft` runs, for the host to find its program. */
+export function runsOf(draft: AgentDraft): Runs {
+  const agent = agentOf(draft, undefined);
+  const runs: Runs = { kind: draft.kind };
+  if (typeof agent.program === "string") runs.program = agent.program;
+  if (Array.isArray(agent.command)) runs.command = strings(agent.command);
+  return runs;
+}
+
 /** What keeps `draft` from being saved, by the field it is in. */
 export interface DraftProblem {
   field: string;

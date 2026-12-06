@@ -10,7 +10,13 @@ import {
   withSetting,
 } from "./model.ts";
 import { StartSections } from "./start-sections.ts";
-import { type AgentsLoaded, START_SETTINGS, startProblemsOf } from "./start.ts";
+import {
+  type AgentsLoaded,
+  type FoundProgram,
+  type Runs,
+  START_SETTINGS,
+  startProblemsOf,
+} from "./start.ts";
 
 /** What the About section says of the app, as its host knows it. */
 export interface About {
@@ -51,6 +57,7 @@ export class AdroitPreferences extends LitElement {
     agents: { attribute: false },
     updateAgents: { attribute: false },
     pickFolder: { attribute: false },
+    findPrograms: { attribute: false },
     theme: { reflect: true },
     _section: { state: true },
     _recording: { state: true },
@@ -76,6 +83,11 @@ export class AdroitPreferences extends LitElement {
   declare updateAgents: ((agents: unknown[]) => Promise<AgentsLoaded>) | null;
   /** The system's folder chooser, from the folder written; without one a folder is written. */
   declare pickFolder: ((from: string) => Promise<string | null>) | null;
+  /**
+   * Where the program each agent runs is found, for the Agents section to
+   * say whether it is; without it the section says nothing of it.
+   */
+  declare findPrograms: ((agents: Runs[]) => Promise<FoundProgram[]>) | null;
   declare theme: "light" | "dark" | undefined;
   declare _section: string;
   /** The key field recording a chord, by its action. */
@@ -92,6 +104,7 @@ export class AdroitPreferences extends LitElement {
     this.agents = null;
     this.updateAgents = null;
     this.pickFolder = null;
+    this.findPrograms = null;
     this.theme = undefined;
     this._section = START_SECTIONS[0]?.id ?? "";
     this._recording = null;

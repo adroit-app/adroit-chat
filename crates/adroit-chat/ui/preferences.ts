@@ -3,7 +3,14 @@
 // and agents.toml, the agents set up, shared with Adroit.
 import { listenSettings, systemOpener } from "@adroit-app/chat-tauri";
 import "@adroit-app/preferences";
-import type { About, AgentsLoaded, Problem, Settings } from "@adroit-app/preferences";
+import type {
+  About,
+  AgentsLoaded,
+  FoundProgram,
+  Problem,
+  Runs,
+  Settings,
+} from "@adroit-app/preferences";
 import { invoke } from "@tauri-apps/api/core";
 
 interface Loaded {
@@ -35,6 +42,7 @@ async function main(): Promise<void> {
     return loaded;
   };
   page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
+  page.findPrograms = (agents: Runs[]) => invoke<FoundProgram[]>("find_programs", { agents });
   // About asks again each time it is shown: the agent's session may have said what it speaks since.
   const about = async () => {
     const host = await invoke<Omit<About, "tagline" | "links" | "copyright">>("preferences_about");

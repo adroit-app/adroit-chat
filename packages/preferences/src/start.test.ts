@@ -18,6 +18,7 @@ import {
   placeOf,
   newDraft,
   removedAgent,
+  runsOf,
   savedAgent,
   settingsWith,
   splitCommand,
@@ -472,5 +473,26 @@ describe("settingsWith", () => {
 
   test("is none for a change to the agents alone, which agents.toml holds", () => {
     expect(settingsWith({ theme: "dark" }, { agents: [PI] })).toBeUndefined();
+  });
+});
+
+describe("runsOf", () => {
+  test("a kind's own program is left to the host to name", () => {
+    expect(runsOf(newDraft("pi", []))).toEqual({ kind: "pi" });
+  });
+
+  test("the program an agent sets is the one it runs", () => {
+    const draft = { ...newDraft("codex", []), program: " ~/bin/codex " };
+    expect(runsOf(draft)).toEqual({ kind: "codex", program: "~/bin/codex" });
+  });
+
+  test("an ACP agent runs its command", () => {
+    const draft = { ...newDraft("acp", []), values: { command: "zed-agent --acp" } };
+    expect(runsOf(draft)).toEqual({ kind: "acp", command: ["zed-agent", "--acp"] });
+  });
+
+  test("what does not change the program is left out", () => {
+    const draft = draftOf(WORK);
+    expect(runsOf(draft)).toEqual({ kind: "claude", program: "~/bin/claude" });
   });
 });

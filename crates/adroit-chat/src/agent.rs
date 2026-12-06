@@ -267,13 +267,9 @@ impl AgentSpec {
         expanded(path.to_string_lossy(), dirs::home_dir().as_deref())
     }
 
-    /// The program the agent runs, `default` unless it is set up with one.
-    fn program(&self, default: impl Into<PathBuf>) -> PathBuf {
-        self.agent
-            .program
-            .as_deref()
-            .map(Self::path)
-            .unwrap_or_else(|| default.into())
+    /// The program the agent runs ([`Agent::program`]).
+    fn program(&self) -> PathBuf {
+        self.agent.program().unwrap_or_default()
     }
 
     fn args(&self) -> Vec<OsString> {
@@ -287,7 +283,7 @@ impl AgentSpec {
 
     pub(crate) fn claude_config(&self) -> ClaudeConfig {
         let mut config = ClaudeConfig::new(self.permission_helper.clone());
-        config.program = self.program("claude");
+        config.program = self.program();
         config.model = self.model.clone();
         config.permission_mode = self.permission_mode.clone();
         config.args = self.args();
@@ -304,7 +300,7 @@ impl AgentSpec {
 
     pub(crate) fn codex_config(&self) -> CodexConfig {
         let mut config = CodexConfig::new();
-        config.program = self.program("codex");
+        config.program = self.program();
         config.model = self.model.clone();
         config.args = self.args();
         config.env = self.env();
@@ -317,7 +313,7 @@ impl AgentSpec {
 
     pub(crate) fn gemini_config(&self) -> GeminiConfig {
         let mut config = GeminiConfig::new();
-        config.program = self.program("gemini");
+        config.program = self.program();
         config.args = model_args(self.model())
             .into_iter()
             .chain(self.args())
@@ -328,7 +324,7 @@ impl AgentSpec {
 
     pub(crate) fn opencode_config(&self) -> OpenCodeConfig {
         OpenCodeConfig {
-            program: self.program("opencode"),
+            program: self.program(),
             args: self.args(),
             env: self.env(),
         }
@@ -336,7 +332,7 @@ impl AgentSpec {
 
     pub(crate) fn goose_config(&self) -> GooseConfig {
         let mut config = GooseConfig::new();
-        config.program = self.program("goose");
+        config.program = self.program();
         config.args = self.args();
         config.env = self.env();
         config.login_methods = goose::auth::login_methods(&self.login_prefix(GOOSE_LOGIN));
@@ -345,7 +341,7 @@ impl AgentSpec {
 
     pub(crate) fn qwen_config(&self) -> WrapConfig {
         let mut config = qwen::config(model_args(self.model()).into_iter().chain(self.args()));
-        config.program = self.program(qwen::PROGRAM);
+        config.program = self.program();
         config.env = self.env();
         config.login_prefix = Some(self.login_prefix(QWEN_LOGIN));
         config
@@ -353,7 +349,7 @@ impl AgentSpec {
 
     pub(crate) fn pi_config(&self) -> PiConfig {
         let mut config = PiConfig::new();
-        config.program = self.program("pi");
+        config.program = self.program();
         config.model = self.model();
         config.args = self.args();
         config.env = self.env();
@@ -367,11 +363,9 @@ impl AgentSpec {
             Kind::Acp { command } => command.as_slice(),
             _ => &[],
         };
-        let (first, rest) = command
-            .split_first()
-            .map_or(("", &[][..]), |(f, r)| (f.as_str(), r));
+        let rest = command.split_first().map_or(&[][..], |(_, rest)| rest);
         let args = rest.iter().chain(&self.agent.args).cloned().collect();
-        (self.program(first), args)
+        (self.program(), args)
     }
 
     fn acp_agent(&self) -> acp_adapter::acp::AcpAgent {

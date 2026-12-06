@@ -12,6 +12,7 @@ import {
   draftProblems,
   type FolderCommand,
   type FolderSources,
+  type FoundProgram,
   foldersOf,
   followed,
   isAgent,
@@ -23,6 +24,8 @@ import {
   newDraft,
   placeOf,
   removedAgent,
+  type Runs,
+  runsOf,
   type StartChange,
   savedAgent,
   settingsWith,
@@ -49,6 +52,8 @@ export interface StartHost {
   /** Has the host save `settings`, the whole settings. */
   changeSettings(settings: Settings): void;
   pickFolder: ((from: string) => Promise<string | null>) | null;
+  /** Where the program each of `agents` runs is found; without it the page says nothing of it. */
+  findPrograms: ((agents: Runs[]) => Promise<FoundProgram[]>) | null;
 }
 
 /** The agent open in the editor. */
@@ -94,6 +99,8 @@ export class StartSections {
   /** What is typed in the fields that add to a list, by the list. */
   #adding: Record<string, string> = {};
   saving = false;
+  /** Where the host found the program of what runs, by it as JSON; undefined while it is asked. */
+  #found = new Map<string, FoundProgram | undefined>();
 
   constructor(host: StartHost) {
     this.#host = host;
@@ -171,6 +178,38 @@ export class StartSections {
         : nothing;
     if (unreadable !== nothing) return html`${unreadable}${banner("settings.toml", ofSettings)}`;
     return html`${banner("agents.toml", ofAgents)}${banner("settings.toml", ofSettings)}`;
+  }
+
+  /** Asks the host where the programs of `list` are, those not asked before. */
+  #find(list: Runs[]): void {
+    const find = this.#host.findPrograms;
+    const asked = list.filter((runs) => !this.#found.has(JSON.stringify(runs)));
+    if (!find || asked.length === 0) return;
+    for (const runs of asked) this.#found.set(JSON.stringify(runs), undefined);
+    find(asked).then(
+      (found) => {
+        asked.forEach((runs, n) => {
+          this.#found.set(JSON.stringify(runs), found[n] ?? { program: null, path: null });
+        });
+        this.#update();
+      },
+      // Not said is how a page without the host's answer shows it.
+      () => {},
+    );
+  }
+
+  /** Where the host found the program `runs` runs, asking it once. */
+  #foundFor(runs: Runs): FoundProgram | undefined {
+    this.#find([runs]);
+    return this.#found.get(JSON.stringify(runs));
+  }
+
+  /** Found or Missing, for a program the host looked for. */
+  #foundTag(found: FoundProgram | undefined): TemplateResult | typeof nothing {
+    if (!found?.program) return nothing;
+    return found.path
+      ? html`<span class="found">Found</span>`
+      : html`<span class="found missing">Missing</span>`;
   }
 
   /** `selector` in the page once it is drawn, focused. */
@@ -462,6 +501,7 @@ export class StartSections {
       this.#update();
       void this.#focus(".add");
     };
+    this.#find(kindChoices().map((k) => ({ kind: k.kind })));
     return html`<div
       class="kinds"
       role="group"
@@ -476,7 +516,10 @@ export class StartSections {
       <p class="kinds-title" id="kinds-title">What does it run?</p>
       ${kindChoices().map(
         (k) => html`<button class="kind-choice" @click=${() => this.#addDraft(k.kind)}>
-          <span class="name">${k.label}</span>
+          <span class="choice-head">
+            <span class="name">${k.label}</span>
+            ${this.#foundTag(this.#found.get(JSON.stringify({ kind: k.kind })))}
+          </span>
           <span class="description">${k.description}</span>
         </button>`,
       )}
@@ -612,7 +655,7 @@ export class StartSections {
           ${problemsOf("name")}
         </div>
         <span class="key">Runs</span>
-        <div class="cell"><span class="runs">${kind?.label ?? draft.kind}</span></div>
+        <div class="cell">${this.#runs(open)}</div>
         ${runs.map(
           (value) => html`<label for="agent-${value.key}">${value.label}</label>
             <div class="cell">
@@ -717,6 +760,21 @@ export class StartSections {
         }
       </div>
     </form>`;
+  }
+
+  /** What the agent runs, and whether its program is found. */
+  #runs(open: Open): TemplateResult {
+    const { draft } = open;
+    const found = this.#foundFor(runsOf(draft));
+    const said = (): TemplateResult | typeof nothing => {
+      if (!found?.program) return nothing;
+      if (found.path) return html`<p class="hint where">Found at <code>${found.path}</code>.</p>`;
+      return draft.program.trim()
+        ? html`<p class="hint where"><code>${found.program}</code> is not found; change its program under Advanced.</p>`
+        : html`<p class="hint where"><code>${found.program}</code> is not on the PATH; set its program under Advanced.</p>`;
+    };
+    return html`<span class="runs">${kindOf(draft.kind)?.label ?? draft.kind}</span>
+      ${this.#foundTag(found)} ${said()}`;
   }
 
   /** The account of an agent whose kind keeps its sign-in in a folder: the kind's default, or one of its own. */
@@ -1258,6 +1316,26 @@ export class StartSections {
     }
     .start .kind-choice:hover {
       background: var(--run-tint-soft);
+    }
+    .choice-head {
+      display: flex;
+      align-items: baseline;
+      gap: calc(8 * var(--px));
+    }
+    .found {
+      padding: 0 calc(6 * var(--px));
+      border: 1px solid var(--done);
+      border-radius: 999px;
+      color: var(--done);
+      font-size: calc(10 * var(--px));
+      font-weight: 500;
+    }
+    .found.missing {
+      border-color: var(--fail);
+      color: var(--fail);
+    }
+    .runs + .found {
+      margin-left: calc(6 * var(--px));
     }
     .kind-choice .name {
       font-weight: 500;

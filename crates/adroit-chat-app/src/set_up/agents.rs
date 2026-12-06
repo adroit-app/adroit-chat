@@ -42,17 +42,30 @@ pub fn default_agent(start: &Start, found: impl Fn(&str) -> bool) -> Option<Agen
 /// Whether `command` is a program on `path`, the `PATH` as the environment
 /// holds it.
 pub fn on_path(command: impl AsRef<str>, path: Option<&std::ffi::OsStr>) -> bool {
-    let Some(path) = path else { return false };
-    std::env::split_paths(path).any(|dir| {
+    found(std::path::Path::new(command.as_ref()), path).is_some()
+}
+
+/// Where the program `program` is: itself, when it names a folder it is in,
+/// or else the first of `path`'s folders that holds it as a program.
+pub fn found(
+    program: impl AsRef<std::path::Path>,
+    path: Option<&std::ffi::OsStr>,
+) -> Option<std::path::PathBuf> {
+    let program = program.as_ref();
+    if program.components().count() > 1 {
+        return runnable(program).then(|| program.to_path_buf());
+    }
+    let command = program.to_string_lossy();
+    std::env::split_paths(path?).find_map(|dir| {
         let candidates = if cfg!(windows) {
             vec![
-                dir.join(format!("{}.exe", command.as_ref())),
-                dir.join(format!("{}.cmd", command.as_ref())),
+                dir.join(format!("{command}.exe")),
+                dir.join(format!("{command}.cmd")),
             ]
         } else {
-            vec![dir.join(command.as_ref())]
+            vec![dir.join(&*command)]
         };
-        candidates.iter().any(|candidate| runnable(candidate))
+        candidates.into_iter().find(|candidate| runnable(candidate))
     })
 }
 
@@ -156,5 +169,20 @@ mod tests {
         assert!(!on_path("plain", Some(&path)));
         assert!(!on_path("missing", Some(&path)));
         assert!(!on_path("agent", None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_is_found_where_it_is_on_the_path_or_where_its_own_path_says() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("agent");
+        std::fs::write(&program, "").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(found("agent", Some(&path)), Some(program.clone()));
+        assert_eq!(found(&program, None), Some(program.clone()));
+        assert_eq!(found(dir.path().join("missing"), Some(&path)), None);
+        assert_eq!(found("missing", Some(&path)), None);
     }
 }

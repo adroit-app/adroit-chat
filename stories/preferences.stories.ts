@@ -2,7 +2,9 @@ import { START_SETTINGS } from "@adroit-app/preferences";
 import type {
   AdroitPreferences,
   AgentsLoaded,
+  FoundProgram,
   Problem,
+  Runs,
   Settings,
   StartChange,
   StartFile,
@@ -418,6 +420,65 @@ export const AddingAnAgent: Story = {
     expect(rowLabels(root)).toEqual(["Claude (work)", "Codex", "Pi with GPT", "Pi with Claude"]);
     expect(root.querySelector(".agent.selected .name")?.textContent).toBe("Pi with Claude");
     expect(root.querySelector(".editor-foot .hint")?.textContent).toContain("Saved as you type");
+  },
+};
+
+/** The programs on the PATH of a user who installed some of the agents, in Homebrew's folder. */
+const INSTALLED = ["claude", "codex", "gemini", "pi"];
+
+/** Where the host finds each program, as it would on that user's PATH. */
+async function findPrograms(agents: Runs[]): Promise<FoundProgram[]> {
+  const own: Record<string, string> = { qwen: "qwen" };
+  return agents.map(({ kind, program, command }) => {
+    const runs = program ?? (kind === "acp" ? command?.[0] : (own[kind] ?? kind));
+    if (!runs) return { program: null, path: null };
+    return {
+      program: runs,
+      path: INSTALLED.includes(runs) ? `/opt/homebrew/bin/${runs}` : null,
+    };
+  });
+}
+
+/** + Add says which kinds' programs are found on the PATH, and the editor where the agent's is. */
+export const ProgramsOnThePath: Story = {
+  render: (_, { globals }) => {
+    const page = startPreferences(theme(globals), "agents");
+    page.findPrograms = findPrograms;
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { root } = await shadow(canvasElement);
+    await waitFor(() =>
+      expect(root.querySelector(".editor .where code")?.textContent).toBe(
+        "/opt/homebrew/bin/claude",
+      ),
+    );
+    await userEvent.click(button(root, "Add an agent"));
+    const tag = (name: string) =>
+      kindChoice(root, name).querySelector(".found")?.textContent ?? null;
+    await waitFor(() => expect(tag("Claude Code")).toBe("Found"));
+    expect(tag("Goose")).toBe("Missing");
+    expect(tag("Pi")).toBe("Found");
+    expect(tag("Another ACP agent")).toBeNull();
+  },
+};
+
+/** An agent whose program is not found says so where it says what it runs, and where to set it. */
+export const AProgramMissing: Story = {
+  render: (_, { globals }) => {
+    const agents = [...(START.agents as unknown[])];
+    agents[1] = { id: "codex", kind: "codex", program: "~/bin/codex-nightly" };
+    const page = startPreferences(theme(globals), "agents", { ...START, agents });
+    page.findPrograms = findPrograms;
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { root } = await shadow(canvasElement);
+    await userEvent.click(pick(root, "Codex"));
+    await waitFor(() => expect(root.querySelector(".editor .found")?.textContent).toBe("Missing"));
+    expect(root.querySelector(".editor .where")?.textContent).toContain(
+      "~/bin/codex-nightly is not found",
+    );
   },
 };
 
