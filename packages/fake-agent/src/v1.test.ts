@@ -1,4 +1,4 @@
-import { ChatController, fromV1, textOf } from "@adroit-app/chat-core";
+import { ChatController, fromV1, lastTurn, textOf } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import { V1_SCENARIOS } from "./scenarios.ts";
 import { FakeV1Agent } from "./v1.ts";
@@ -85,5 +85,19 @@ describe("the fake v1 agent", () => {
     expect(chat.state.entries.find((e) => e.kind === "thought")).toMatchObject({
       thinkingTokens: 2310,
     });
+  });
+
+  test("refuses the prompt of a turn that ends in error, as a v1 agent does", async () => {
+    const { agent, chat } = setup(false);
+    const error = { code: -32603, message: "Internal error", data: "the model is overloaded" };
+
+    await agent.play([
+      { type: "send", text: "hello" },
+      { type: "start" },
+      { type: "stop", reason: "error", error },
+    ]);
+    await settle();
+
+    expect(lastTurn(chat.state)?.error).toEqual({ summary: "the model is overloaded", ...error });
   });
 });

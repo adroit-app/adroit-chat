@@ -21,6 +21,7 @@ interface Turn {
   prompt: ContentBlock[];
   promptId: string;
   resolve: (r: V1.PromptResponse) => void;
+  reject: (error: unknown) => void;
 }
 
 /**
@@ -103,11 +104,12 @@ export class FakeV1Agent implements V1Connection {
     prompt: V1.ContentBlock[];
     _meta?: Record<string, unknown>;
   }): Promise<V1.PromptResponse> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const turn: Turn = {
         prompt: request.prompt as ContentBlock[],
         promptId: `held-${this.#serial++}`,
         resolve,
+        reject,
       };
       if (!this.#current) {
         this.#begin(turn);
@@ -170,10 +172,13 @@ export class FakeV1Agent implements V1Connection {
         if (sessionId !== this.sessionId || u.state !== "idle" || !this.#current) return;
         const turn = this.#current;
         this.#current = null;
-        turn.resolve({
-          stopReason: (u.stopReason as V1.StopReason) ?? "end_turn",
-          ...(u.usage ? { usage: u.usage as V1.Usage } : {}),
-        });
+        // v1 has no stop reason for a failure: the prompt's request fails instead.
+        if (u.stopReason === "error") turn.reject(u.error);
+        else
+          turn.resolve({
+            stopReason: (u.stopReason as V1.StopReason) ?? "end_turn",
+            ...(u.usage ? { usage: u.usage as V1.Usage } : {}),
+          });
         const next = this.#held.shift();
         if (next) {
           this.#queueChanged();

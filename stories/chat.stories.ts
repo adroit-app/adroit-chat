@@ -139,7 +139,46 @@ export const Sending: Story = {
 export const Queued = story("queued");
 export const Steer = story("steer");
 export const Interrupted = story("interrupted");
-export const Failed = story("failed");
+/** A failed turn told by its message alone: its details hold that message. */
+export const Failed: Story = {
+  ...story("failed"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const line = () => root().querySelector<HTMLElement>("details.turn.failed > summary");
+    await waitFor(() =>
+      expect(line()?.textContent).toContain(
+        "failed: Authentication required: the GitHub token has expired.",
+      ),
+    );
+    await userEvent.click(line() as HTMLElement);
+    await waitFor(() =>
+      expect(root().querySelector(".error-box")?.textContent).toContain('"code": -32603'),
+    );
+  },
+};
+/**
+ * A failed turn summed up by the reason in its error's data, under JSON-RPC's
+ * generic message; opened, the details give the code, the message and the data.
+ */
+export const FailedWithDetails: Story = {
+  ...story("failed-internal"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const line = () => root().querySelector<HTMLElement>("details.turn.failed > summary");
+    await waitFor(() =>
+      expect(line()?.textContent).toContain("failed: the agent's process exited with status 1"),
+    );
+    expect(root().querySelector(".error-box")).toBeNull();
+    await userEvent.click(line() as HTMLElement);
+    await waitFor(() => expect(root().querySelector(".error-box")).toBeTruthy());
+    const details = root().querySelector(".error-box")?.textContent ?? "";
+    expect(details).toContain('"message": "Internal error"');
+    expect(details).toContain('"method": "session/prompt"');
+    expect(details).toContain("ECONNREFUSED");
+  },
+};
 export const Usage = story("usage");
 export const LongConversation: Story = {
   ...story("long-conversation"),

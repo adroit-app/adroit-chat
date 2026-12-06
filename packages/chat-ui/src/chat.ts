@@ -16,6 +16,7 @@ import {
   attachmentsOf,
   type ChatConnection,
   ChatController,
+  type ChatError,
   type ChatState,
   type CompactionEntry,
   Completer,
@@ -28,6 +29,7 @@ import {
   contextShare,
   displayTitle,
   type ElicitationPropertySchema,
+  errorDetails,
   type Entry,
   findTrigger,
   firstLine,
@@ -277,6 +279,8 @@ export class AdroitChat extends LitElement {
   #unsubscribe: (() => void) | null = null;
   #follower: Follower | null = null;
   #tools = new Set<string>();
+  /** Errors the user opened the details of, by where they are shown. */
+  #errors = new Set<string>();
   /** Tool box sections the user switched against `toolWrap`, by call and section. */
   #rewrapped = new Set<string>();
   /** The view the user switched a tool's output to, by the box and its views; the first when none. */
@@ -1070,9 +1074,11 @@ export class AdroitChat extends LitElement {
     const option = state.configOptions.find((o) => o.configId === failed.configId);
     return html`<div class="config-error" role="alert">
       ${icon("alertCircle", 12)}
-      <span class="why">Could not change ${option?.name ?? failed.configId}: ${failed.error}</span>
+      <span class="why">Could not change ${option?.name ?? failed.configId}: ${failed.error.summary}</span>
+      ${this.#errorSwitch(`config:${failed.configId}`)}
       <button @click=${() => this.#controller?.dismissConfigError()}>${icon("x", 11)} Dismiss</button>
-    </div>`;
+    </div>
+    ${this.#errorOpened(`config:${failed.configId}`, failed.error)}`;
   }
 
   #head(state: ChatState | null): TemplateResult {
@@ -1098,7 +1104,7 @@ export class AdroitChat extends LitElement {
             ? html`<span class="ended blocked">Waiting for you</span>`
             : html`<span class="ended running">Working</span>`
           : turn?.outcome === "failed"
-            ? html`<span class="ended failed" title=${turn.error ?? ""}>failed: ${turn.error}</span>`
+            ? html`<span class="ended failed" title=${turn.error?.summary ?? ""}>failed: ${turn.error?.summary ?? ""}</span>`
             : turn?.outcome === "cancelled"
               ? html`<span class="ended cancelled">interrupted</span>`
               : turn?.stopReason && turn.stopReason !== "end_turn"
@@ -1471,11 +1477,55 @@ export class AdroitChat extends LitElement {
   }
 
   #turnEnd(turn: TurnEntry): TemplateResult {
-    const label = turn.outcome === "failed" ? `failed: ${turn.error ?? ""}` : "interrupted";
+    if (turn.outcome === "failed" && turn.error) {
+      const key = `turn:${turn.id}`;
+      const open = this.#errors.has(key);
+      return html`<details class="part turn failed" ?open=${open}>
+        <summary
+          title=${open ? "Hide the error's details" : "Show the error's details"}
+          @click=${(e: Event) => {
+            e.preventDefault();
+            this.#toggle(this.#errors, key);
+          }}
+        >
+          ${icon("alertCircle", 12)}<span class="why">failed: ${turn.error.summary}</span
+          ><span class="chevron">${icon("chevronRight", 11)}</span><span class="rule"></span>
+        </summary>
+        ${open ? this.#errorBox(key, turn.error) : nothing}
+      </details>`;
+    }
+    const label = turn.outcome === "failed" ? "failed" : "interrupted";
     return html`<div class="part turn ${turn.outcome}">
       ${icon(turn.outcome === "failed" ? "alertCircle" : "playerStop", 12)}<span>${label}</span
       ><span class="rule"></span>
     </div>`;
+  }
+
+  /** `error` whole, to read and copy: its code, message and data, wrapped as a tool's output is. */
+  #errorBox(key: string, error: ChatError): TemplateResult {
+    return html`<div class="tool-box error-box">
+      ${this.#section(key, "error", "Error", this.#code("json", errorDetails(error)))}
+    </div>`;
+  }
+
+  /** The switch that opens the details of an error shown by its summary alone, under `key`. */
+  #errorSwitch(key: string): TemplateResult {
+    const open = this.#errors.has(key);
+    return html`<button
+      class="error-switch"
+      aria-expanded=${open ? "true" : "false"}
+      @click=${(e: Event) => {
+        e.preventDefault();
+        this.#toggle(this.#errors, key);
+      }}
+    >
+      <span class="chevron">${icon("chevronRight", 11)}</span>Details
+    </button>`;
+  }
+
+  /** The details `#errorSwitch` opened under `key`, if it did. */
+  #errorOpened(key: string, error: ChatError): TemplateResult | typeof nothing {
+    return this.#errors.has(key) ? this.#errorBox(key, error) : nothing;
   }
 
   /** An ask's trace in the transcript: where it waits, then how it was answered. */
@@ -1585,7 +1635,14 @@ export class AdroitChat extends LitElement {
               ${methods.length === 0 ? html`<span class="description">The agent names no way to sign in.</span>` : nothing}
             </div>`
       }
-      ${signIn.error ? html`<div class="signin-error">${signIn.error}</div>` : nothing}
+      ${
+        signIn.error
+          ? html`<div class="signin-error">
+                <span>${signIn.error.summary}</span>${this.#errorSwitch("sign-in")}
+              </div>
+              ${this.#errorOpened("sign-in", signIn.error)}`
+          : nothing
+      }
     </section>`;
   }
 
@@ -1983,7 +2040,7 @@ export class AdroitChat extends LitElement {
     return html`<details class="queued ${p.error ? "failed" : ""}">
       <summary>
         <span class="chevron">${icon("chevronRight", 11)}</span>
-        <span class="first" title=${p.error ?? ""}>${firstLine(text)}</span>
+        <span class="first" title=${p.error?.summary ?? ""}>${firstLine(text)}</span>
         ${
           p.error
             ? html`<span class="actions">
@@ -2030,7 +2087,8 @@ export class AdroitChat extends LitElement {
               </span>`
         }
       </summary>
-      <div class="queued-whole">${p.error ? html`<strong>${p.error}</strong>\n\n` : nothing}${text}</div>
+      <div class="queued-whole">${p.error ? html`<strong>${p.error.summary}</strong>\n\n` : nothing}${text}</div>
+      ${p.error ? this.#errorBox(`pending:${p.id}`, p.error) : nothing}
     </details>`;
   }
 

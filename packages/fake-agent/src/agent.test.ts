@@ -1,4 +1,4 @@
-import { ChatController, type SessionConfigOption, textOf } from "@adroit-app/chat-core";
+import { ChatController, lastTurn, type SessionConfigOption, textOf } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import { chunks, FakeAgent } from "./agent.ts";
 
@@ -89,7 +89,10 @@ describe("the fake agent", () => {
     await settle();
 
     expect(chat.state.activity).toBe("idle");
-    expect(chat.state.pending[0]?.error).toBe("Request cancelled");
+    expect(chat.state.pending[0]?.error).toMatchObject({
+      summary: "Request cancelled",
+      code: -32800,
+    });
   });
 
   test("stops at an ask when it plays at once, leaving the ask open", async () => {
@@ -131,6 +134,23 @@ describe("the fake agent", () => {
 
     expect(chat.state.entries.map((e) => e.kind)).toEqual(["user", "turn", "agent"]);
   });
+
+  test("ends a turn in the error it is told, its data and all", async () => {
+    const { agent, chat } = setup();
+    const error = { code: -32603, message: "Internal error", data: { reason: "overloaded" } };
+
+    await agent.play([{ type: "start" }, { type: "stop", reason: "error", error }]);
+
+    expect(lastTurn(chat.state)?.error).toEqual({ summary: "overloaded", ...error });
+  });
+
+  test("ends a turn in an error told only as text, as an internal error", async () => {
+    const { agent, chat } = setup();
+
+    await agent.play([{ type: "start" }, { type: "stop", reason: "error", error: "boom" }]);
+
+    expect(lastTurn(chat.state)?.error).toMatchObject({ summary: "boom", code: -32603 });
+  });
 });
 
 test("text is streamed in pieces that join back into it", () => {
@@ -154,7 +174,7 @@ describe("the fake agent's sign-in", () => {
   test("refuses a method that asks for an API key without one", async () => {
     const { chat } = setup({ signIn: { required: true, methods } });
     await chat.signIn("key");
-    expect(chat.state.signIn?.error).toBe("An API key is required");
+    expect(chat.state.signIn?.error?.summary).toBe("An API key is required");
   });
 
   test("takes a method that asks for nothing as it is", async () => {

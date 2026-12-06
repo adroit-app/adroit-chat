@@ -391,10 +391,15 @@ function contentFromV1(content: V1.ToolCallContent): ToolCallContent {
   } as ToolCallContent;
 }
 
-function errorOf(error: unknown): { code: number; message: string } {
+/** `error` as v2 reports a turn's, its data kept: often the only place the reason is. */
+function errorOf(error: unknown): { code: number; message: string; data?: unknown } {
   if (error && typeof error === "object" && "message" in error) {
-    const e = error as { code?: number; message: unknown };
-    return { code: typeof e.code === "number" ? e.code : -32603, message: String(e.message) };
+    const e = error as { code?: number; message: unknown; data?: unknown };
+    return {
+      code: typeof e.code === "number" ? e.code : -32603,
+      message: String(e.message),
+      ...(e.data !== undefined && e.data !== null ? { data: e.data } : {}),
+    };
   }
   return { code: -32603, message: String(error) };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ContentBlock, SessionUpdate } from "./acp.ts";
+import { chatError } from "./errors.ts";
 import { type ChatEvent, isWorking, lastTurn, reduce } from "./reduce.ts";
 import { type ChatState, type Entry, initialState } from "./state.ts";
 
@@ -88,7 +89,39 @@ describe("foreground work", () => {
       }),
     );
 
-    expect(lastTurn(state)).toMatchObject({ outcome: "failed", error: "Claude Code exited" });
+    expect(lastTurn(state)).toMatchObject({
+      outcome: "failed",
+      error: { summary: "Claude Code exited", code: -32603, message: "Claude Code exited" },
+    });
+  });
+
+  test("a turn that failed keeps the whole error, summed up by the reason in its data", () => {
+    const data = { reason: "the model is overloaded", retryAfter: 30 };
+    const state = play(
+      running,
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "error",
+        error: { code: -32603, message: "Internal error", data },
+      }),
+    );
+
+    expect(lastTurn(state)?.error).toEqual({
+      summary: "the model is overloaded",
+      code: -32603,
+      message: "Internal error",
+      data,
+    });
+  });
+
+  test("a turn that failed without saying how says it failed", () => {
+    const state = play(
+      running,
+      update({ sessionUpdate: "state_update", state: "idle", stopReason: "error" }),
+    );
+
+    expect(lastTurn(state)?.error).toMatchObject({ summary: "The turn failed", code: null });
   });
 
   test("idle without a turn running ends nothing", () => {
@@ -229,7 +262,7 @@ describe("prompts", () => {
   test("a prompt that was not taken in does not hold back the next", () => {
     const state = play(
       sent,
-      { type: "prompt-failed", id: "p1", error: "boom" },
+      { type: "prompt-failed", id: "p1", error: chatError("boom") },
       { type: "prompt-sent", id: "p2", prompt, idempotencyKey: "k2" },
     );
 
@@ -258,17 +291,27 @@ describe("prompts", () => {
   });
 
   test("a prompt the agent did not insert stays, with why", () => {
-    const state = play(sent, { type: "prompt-failed", id: "p1", error: "Request cancelled" });
+    const state = play(sent, {
+      type: "prompt-failed",
+      id: "p1",
+      error: chatError("Request cancelled"),
+    });
 
     expect(state.pending).toEqual([
-      { id: "p1", prompt, idempotencyKey: "k1", error: "Request cancelled", sending: false },
+      {
+        id: "p1",
+        prompt,
+        idempotencyKey: "k1",
+        error: chatError("Request cancelled"),
+        sending: false,
+      },
     ]);
   });
 
   test("sending it again keeps its key and clears the error", () => {
     const state = play(
       sent,
-      { type: "prompt-failed", id: "p1", error: "boom" },
+      { type: "prompt-failed", id: "p1", error: chatError("boom") },
       { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1" },
     );
 
@@ -278,12 +321,17 @@ describe("prompts", () => {
   });
 
   test("sending it again while a turn runs queues it", () => {
-    const state = play(sent, { type: "prompt-failed", id: "p1", error: "boom" }, running, {
-      type: "prompt-sent",
-      id: "p1",
-      prompt,
-      idempotencyKey: "k1",
-    });
+    const state = play(
+      sent,
+      { type: "prompt-failed", id: "p1", error: chatError("boom") },
+      running,
+      {
+        type: "prompt-sent",
+        id: "p1",
+        prompt,
+        idempotencyKey: "k1",
+      },
+    );
 
     expect(state.pending[0]?.sending).toBe(false);
   });
@@ -291,7 +339,7 @@ describe("prompts", () => {
   test("a failed prompt can be dismissed", () => {
     const state = play(
       sent,
-      { type: "prompt-failed", id: "p1", error: "boom" },
+      { type: "prompt-failed", id: "p1", error: chatError("boom") },
       {
         type: "prompt-dismissed",
         id: "p1",
@@ -724,11 +772,14 @@ describe("the session's settings", () => {
     const refused = play(
       update({ sessionUpdate: "config_option_update", configOptions: options("opus") }),
       { type: "config-change-sent", configId: "model", value: "sonnet" },
-      { type: "config-change-failed", configId: "model", error: "the model is locked" },
+      { type: "config-change-failed", configId: "model", error: chatError("the model is locked") },
     );
     expect(refused.configChange).toBeNull();
     expect(refused.configOptions).toEqual(options("opus"));
-    expect(refused.configError).toEqual({ configId: "model", error: "the model is locked" });
+    expect(refused.configError).toEqual({
+      configId: "model",
+      error: chatError("the model is locked"),
+    });
 
     const again = reduce(refused, { type: "config-change-sent", configId: "model", value: "opus" });
     expect(again.configError).toBeNull();

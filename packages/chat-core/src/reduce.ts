@@ -11,6 +11,7 @@ import type {
   UpdateSessionNotification,
 } from "./acp.ts";
 import type { AuthStatus } from "./connection.ts";
+import { type ChatError, chatError } from "./errors.ts";
 import {
   AUTH_REQUIRED,
   type AskEntry,
@@ -31,9 +32,9 @@ export type ChatEvent =
   | { type: "update"; notification: UpdateSessionNotification; at?: number }
   | { type: "prompt-sent"; id: string; prompt: ContentBlock[]; idempotencyKey: string }
   | { type: "prompt-inserted"; id: string; messageId: string }
-  | { type: "prompt-failed"; id: string; error: string; code?: number }
+  | { type: "prompt-failed"; id: string; error: ChatError }
   | { type: "sign-in-required"; reason: SignIn["reason"] }
-  | { type: "sign-in-failed"; error: string }
+  | { type: "sign-in-failed"; error: ChatError }
   | { type: "signed-in" }
   | { type: "retry-done" }
   | ({ type: "auth-status" } & AuthStatus)
@@ -47,7 +48,7 @@ export type ChatEvent =
   | { type: "config-change-sent"; configId: string; value: string | boolean }
   /** The agent's answer to the change: every option as it then stands. */
   | { type: "config-changed"; configOptions: SessionConfigOption[] }
-  | { type: "config-change-failed"; configId: string; error: string }
+  | { type: "config-change-failed"; configId: string; error: ChatError }
   | { type: "config-error-dismissed" };
 
 /**
@@ -90,7 +91,7 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
     }
     case "prompt-failed": {
       const failed = state.pending.find((p) => p.id === event.id);
-      if (event.code === AUTH_REQUIRED && failed) {
+      if (event.error.code === AUTH_REQUIRED && failed) {
         // Sent again from the sign-in, not from the list of prompts not taken in.
         return {
           ...state,
@@ -539,12 +540,9 @@ function applyState(transcript: Transcript, update: UpdateOf<"state_update">, id
     error?: unknown;
   };
   const stopReason = idle.stopReason ?? null;
+  const failed = stopReason === "error" ? chatError(idle.error, "The turn failed") : null;
   const error =
-    stopReason === "error"
-      ? (idle.error as { code?: number } | null)?.code === AUTH_REQUIRED
-        ? "Sign-in required"
-        : ((idle.error as { message?: string } | null | undefined)?.message ?? "error")
-      : null;
+    failed?.code === AUTH_REQUIRED ? { ...failed, summary: "Sign-in required" } : failed;
   const closed: TurnEntry = {
     ...open,
     outcome: stopReason === "cancelled" ? "cancelled" : stopReason === "error" ? "failed" : "ended",

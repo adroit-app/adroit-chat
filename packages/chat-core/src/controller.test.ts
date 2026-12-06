@@ -112,9 +112,30 @@ describe("the controller", () => {
     const failed = chat.state.pending[0];
     chat.retry(failed?.id ?? "");
 
-    expect(failed?.error).toBe("Request cancelled");
+    expect(failed?.error).toEqual({
+      summary: "Request cancelled",
+      code: -32800,
+      message: "Request cancelled",
+      data: null,
+    });
     expect(wire.prompts[1]?.idempotencyKey).toBe(wire.prompts[0]?.idempotencyKey);
     expect(chat.state.pending[0]?.error).toBeNull();
+  });
+
+  test("a prompt the host refused keeps the data that says why", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+
+    chat.send("hello");
+    wire.prompts[0]?.reject({ code: -32603, message: "Internal error", data: "the agent exited" });
+    await settle();
+
+    expect(chat.state.pending[0]?.error).toEqual({
+      summary: "the agent exited",
+      code: -32603,
+      message: "Internal error",
+      data: "the agent exited",
+    });
   });
 
   test("cancel asks the agent to stop", () => {
@@ -392,7 +413,10 @@ describe("when the connection closes", () => {
     expect(chat.state.activity).toBe("idle");
     expect(chat.state.entries.filter((e) => e.kind === "ask" && e.answer === null)).toHaveLength(0);
     const turn = chat.state.entries.findLast((e) => e.kind === "turn");
-    expect(turn).toMatchObject({ outcome: "failed" });
+    expect(turn).toMatchObject({
+      outcome: "failed",
+      error: { summary: "exited with 1", code: -32603 },
+    });
   });
 });
 
@@ -449,7 +473,10 @@ describe("changing a setting", () => {
 
     expect(chat.state.configChange).toBeNull();
     expect(chat.state.configOptions).toEqual([model("opus")]);
-    expect(chat.state.configError).toEqual({ configId: "model", error: "the model is locked" });
+    expect(chat.state.configError).toMatchObject({
+      configId: "model",
+      error: { summary: "the model is locked", code: -32602 },
+    });
     chat.dismissConfigError();
     expect(chat.state.configError).toBeNull();
   });

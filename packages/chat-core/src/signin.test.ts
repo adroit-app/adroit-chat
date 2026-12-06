@@ -25,11 +25,13 @@ class Wire implements ChatConnection {
   signedIn: string[] = [];
   metas: Array<Record<string, unknown> | undefined> = [];
   refuse: string | null = null;
+  refusalData: unknown = undefined;
   readonly auth: AuthHandle = {
     methods: METHODS,
     authenticate: (methodId, meta) => {
       this.metas.push(meta);
-      if (this.refuse !== null) return Promise.reject({ code: -32603, message: this.refuse });
+      if (this.refuse !== null)
+        return Promise.reject({ code: -32603, message: this.refuse, data: this.refusalData });
       this.signedIn.push(methodId);
       return Promise.resolve();
     },
@@ -82,7 +84,10 @@ describe("sign-in", () => {
     wire.refuse = "wrong key";
     const chat = new ChatController(wire);
     await chat.signIn("api-key");
-    expect(chat.state.signIn).toMatchObject({ reason: "not_signed_in", error: "wrong key" });
+    expect(chat.state.signIn).toMatchObject({
+      reason: "not_signed_in",
+      error: { summary: "wrong key" },
+    });
   });
 
   test("a turn that fails for want of sign-in is recorded so, and asks for sign-in", async () => {
@@ -100,7 +105,10 @@ describe("sign-in", () => {
     } as never);
 
     const turn = chat.state.entries.find((e) => e.kind === "turn");
-    expect(turn).toMatchObject({ outcome: "failed", error: "Sign-in required" });
+    expect(turn).toMatchObject({
+      outcome: "failed",
+      error: { summary: "Sign-in required", code: AUTH_REQUIRED },
+    });
     expect(chat.state.signIn).toMatchObject({
       reason: "signed_out",
       retry: { prompt: [{ type: "text", text: "hello" }] },
@@ -157,7 +165,20 @@ describe("sign-in", () => {
     wire.refuse = "API key AIza-secret is not valid";
     const chat = new ChatController(wire);
     await chat.signIn("gemini-api-key", { apiKey: "AIza-secret" });
-    expect(chat.state.signIn?.error).toBe("API key … is not valid");
+    expect(chat.state.signIn?.error?.summary).toBe("API key … is not valid");
+  });
+
+  test("an agent's refusal whose details repeat the API key is shown without it", async () => {
+    const wire = new Wire(true);
+    wire.refuse = "Invalid argument";
+    wire.refusalData = { reason: "AIza-secret was refused", got: ["AIza-secret"] };
+    const chat = new ChatController(wire);
+    await chat.signIn("gemini-api-key", { apiKey: "AIza-secret" });
+    expect(chat.state.signIn?.error).toMatchObject({
+      summary: "… was refused",
+      data: { reason: "… was refused", got: ["…"] },
+    });
+    expect(JSON.stringify(chat.state)).not.toContain("AIza-secret");
   });
 
   test("signing in elsewhere, as in a terminal, is confirmed by the user", () => {

@@ -828,6 +828,30 @@ export const SCENARIOS: Scenario[] = [
     ),
   },
   {
+    id: "failed-internal",
+    title: "Failed turn with details",
+    description:
+      "The work ended on JSON-RPC's generic internal error, the reason in its data; the details open under the failed line.",
+    steps: turn(
+      "Run the migration on the staging database.",
+      [{ type: "say", text: "Connecting to the staging database." }],
+      {
+        type: "stop",
+        reason: "error",
+        error: {
+          code: -32603,
+          message: "Internal error",
+          data: {
+            method: "session/prompt",
+            reason: "the agent's process exited with status 1",
+            stderr:
+              "Error: connect ECONNREFUSED 10.0.12.7:5432 at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1607:16) while running migrations/2026_12_01_add_index_on_orders_created_at.sql",
+          },
+        },
+      },
+    ),
+  },
+  {
     id: "usage",
     title: "Usage, notices and compaction",
     description: "What a turn used, the context window, a notice, and a compaction.",

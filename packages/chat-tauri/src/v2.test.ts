@@ -1,4 +1,4 @@
-import type { ChatClient, ChatConnection } from "@adroit-app/chat-core";
+import { type ChatClient, type ChatConnection, ChatController } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import type { SessionInfo, ToUi, Transport } from "./connection.ts";
 import { tauriChat } from "./v2.ts";
@@ -71,6 +71,19 @@ describe("tauriChat over ACP v2", () => {
       command: "prompt",
       args: { prompt, idempotencyKey: "k1", meta: { acpAdapter: { steer: true } } },
     });
+  });
+
+  test("a prompt the Rust side refuses keeps the whole error, its data and all", async () => {
+    const host = new Host();
+    const refused = { code: -32603, message: "Internal error", data: { method: "session/prompt" } };
+    host.replies.set("prompt", () => Promise.reject(refused));
+    const { connection } = await tauriChat(host);
+    const chat = new ChatController(connection);
+
+    chat.send("hi");
+    await tick();
+
+    expect(chat.state.pending[0]?.error).toEqual({ summary: "Internal error", ...refused });
   });
 
   test("a held prompt is withdrawn by the id acp-adapter holds it under", async () => {

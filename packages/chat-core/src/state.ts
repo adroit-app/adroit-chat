@@ -18,6 +18,7 @@ import type {
   Usage,
 } from "./acp.ts";
 import type { ConfigChange } from "./config.ts";
+import type { ChatError } from "./errors.ts";
 
 /** A message, by the `messageId` the agent gave it, and what it holds so far. */
 export interface MessageEntry {
@@ -71,7 +72,8 @@ export interface TurnEntry {
   /** The stop reason the agent gave, as it gave it. */
   stopReason: string | null;
   usage: Usage | null;
-  error: string | null;
+  /** Why it failed; none unless it did. */
+  error: ChatError | null;
   /** Tokens the agent thought in this turn without saying what, when it counted them. */
   thinkingTokens: number | null;
 }
@@ -155,7 +157,7 @@ export interface Submission {
   prompt: ContentBlock[];
   idempotencyKey: string;
   /** Why the last attempt to send it did not reach the transcript. */
-  error: string | null;
+  error: ChatError | null;
   /**
    * Sent while nothing ran, waited on the user, or waited to be taken in:
    * the agent takes it next, so it reads as the user's message on its way,
@@ -202,7 +204,7 @@ export interface SignIn {
   /** The prompt that failed for want of sign-in, to send again once signed in. */
   retry: Resend | null;
   /** Why the last attempt to sign in failed. */
-  error: string | null;
+  error: ChatError | null;
 }
 
 /** Who the agent is signed in as, as it last reported. */
@@ -233,7 +235,7 @@ export interface ChatState extends Transcript {
   /** A change to a config option sent to the agent and not yet answered; one at a time. */
   configChange: ConfigChange | null;
   /** Why the last change to a config option did not take: the agent refused it, or it failed. */
-  configError: { configId: string; error: string } | null;
+  configError: { configId: string; error: ChatError } | null;
   title: string | null;
   /**
    * Prompts sent and not yet inserted: the agent holds them while it works,

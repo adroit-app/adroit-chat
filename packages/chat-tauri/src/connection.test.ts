@@ -1,4 +1,12 @@
-import type { HeldPrompt, V1, V1Client, V1Connection } from "@adroit-app/chat-core";
+import {
+  ChatController,
+  fromV1,
+  type HeldPrompt,
+  lastTurn,
+  type V1,
+  type V1Client,
+  type V1Connection,
+} from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import {
   type SessionInfo,
@@ -81,6 +89,20 @@ describe("tauriConnection", () => {
       command: "prompt",
       args: { prompt, meta: { idempotencyKey: "k" } },
     });
+  });
+
+  test("a prompt the Rust side refuses fails its turn with the whole error, its data and all", async () => {
+    const host = new Host();
+    const refused = { code: -32603, message: "Internal error", data: "the model is overloaded" };
+    host.replies.set("prompt", Promise.reject(refused));
+    const { connection } = await tauriConnection(host);
+    const chat = new ChatController(fromV1(connection));
+
+    chat.send("hi");
+    await tick();
+    await tick();
+
+    expect(lastTurn(chat.state)?.error).toEqual({ summary: "the model is overloaded", ...refused });
   });
 
   test("a config change is invoked, and resolves with the options the agent answered with", async () => {

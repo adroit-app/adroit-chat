@@ -1146,6 +1146,72 @@ export const chatStyles = css`
   .turn.cancelled {
     color: var(--wait);
   }
+  /* A failed turn's line opens its error's details, as a tool's row opens its box. */
+  details.turn {
+    display: block;
+  }
+  details.turn > summary {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    cursor: pointer;
+    list-style: none;
+    border-radius: calc(4 * var(--px));
+  }
+  details.turn > summary::-webkit-details-marker {
+    display: none;
+  }
+  details.turn > summary:hover .why {
+    text-decoration: underline;
+  }
+  details.turn .why {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .turn .chevron,
+  .error-switch .chevron {
+    transition: transform 0.12s;
+  }
+  details.turn[open] > summary .chevron,
+  .error-switch[aria-expanded="true"] .chevron {
+    transform: rotate(90deg);
+  }
+  /* What an error said, whole: read and copied like a tool's output. */
+  .error-box {
+    font-size: calc(12 * var(--px));
+    color: var(--text-2);
+    user-select: text;
+  }
+  details.turn > .error-box {
+    margin-left: calc(18 * var(--px));
+  }
+  .error-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(2 * var(--px));
+    padding: 0 calc(6 * var(--px)) 0 calc(2 * var(--px));
+    border: 0;
+    background: transparent;
+    font-size: calc(11 * var(--px));
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .error-switch:hover {
+    color: var(--text-2);
+  }
+  .config-error .error-switch {
+    border: 0;
+  }
+  .config-error + .error-box {
+    flex: none;
+    margin: 0;
+    max-height: 40vh;
+    overflow: auto;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
   .working {
     display: flex;
     align-items: center;
@@ -1457,6 +1523,9 @@ export const chatStyles = css`
     border-color: var(--run);
   }
   .signin-error {
+    display: flex;
+    align-items: center;
+    gap: calc(4 * var(--px));
     font-size: calc(12 * var(--px));
     color: var(--fail);
   }

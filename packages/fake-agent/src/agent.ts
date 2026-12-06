@@ -51,7 +51,8 @@ export type Step =
       type: "stop";
       reason?: string;
       usage?: Usage;
-      error?: string;
+      /** Why it failed: a JSON-RPC error, or its message alone, as an internal error. */
+      error?: string | { code: number; message: string; data?: unknown };
       session?: string;
     }
   | { type: "wait"; ms: number }
@@ -346,7 +347,14 @@ export class FakeAgent implements ChatConnection {
             state: "idle",
             stopReason: step.reason ?? "end_turn",
             ...(step.usage ? { usage: step.usage } : {}),
-            ...(step.error ? { error: { code: -32603, message: step.error } } : {}),
+            ...(step.error
+              ? {
+                  error:
+                    typeof step.error === "string"
+                      ? { code: -32603, message: step.error }
+                      : step.error,
+                }
+              : {}),
           } as SessionUpdate,
           step.session,
         );

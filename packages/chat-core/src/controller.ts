@@ -1,6 +1,7 @@
 import type { ContentBlock, CreateElicitationResponse, RequestPermissionOutcome } from "./acp.ts";
 import { openAsks } from "./asks.ts";
 import type { Abilities, AuthHandle, ChatConnection } from "./connection.ts";
+import { type ChatError, chatError } from "./errors.ts";
 import { type ChatEvent, isWorking, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
 
@@ -175,7 +176,7 @@ export class ChatController {
     set.call(this.#connection, configId, value).then(
       (configOptions) => this.#apply({ type: "config-changed", configOptions }),
       (error: unknown) =>
-        this.#apply({ type: "config-change-failed", configId, error: messageOf(error) }),
+        this.#apply({ type: "config-change-failed", configId, error: chatError(error) }),
     );
   }
 
@@ -198,10 +199,10 @@ export class ChatController {
         : auth.authenticate(methodId, { "api-key": apiKey }));
       this.#apply({ type: "signed-in" });
     } catch (error) {
-      const message = messageOf(error);
+      const failed = chatError(error);
       this.#apply({
         type: "sign-in-failed",
-        error: apiKey ? message.replaceAll(apiKey, "…") : message,
+        error: apiKey ? (withheld(failed, apiKey) as ChatError) : failed,
       });
     }
   }
@@ -305,8 +306,7 @@ export class ChatController {
     this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey });
     this.#connection.prompt({ prompt, idempotencyKey, ...(steer ? { steer } : {}) }).then(
       (response) => this.#apply({ type: "prompt-inserted", id, messageId: response.messageId }),
-      (error: unknown) =>
-        this.#apply({ type: "prompt-failed", id, error: messageOf(error), code: codeOf(error) }),
+      (error: unknown) => this.#apply({ type: "prompt-failed", id, error: chatError(error) }),
     );
   }
 
@@ -320,14 +320,12 @@ export class ChatController {
   }
 }
 
-function messageOf(error: unknown): string {
-  if (error && typeof error === "object" && "message" in error) return String(error.message);
-  return String(error);
-}
-
-function codeOf(error: unknown): number | undefined {
-  if (error && typeof error === "object" && "code" in error && typeof error.code === "number") {
-    return error.code;
+/** `value` with `secret` cut out of every string in it, however deep. */
+function withheld(value: unknown, secret: string): unknown {
+  if (typeof value === "string") return value.replaceAll(secret, "…");
+  if (Array.isArray(value)) return value.map((v) => withheld(v, secret));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withheld(v, secret)]));
   }
-  return undefined;
+  return value;
 }

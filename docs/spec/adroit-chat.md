@@ -378,6 +378,12 @@ call is drawn by its kind and what its input carries:
   them in; when the agent side can, each can be withdrawn or sent at once,
   stopping the work running. A prompt the agent did not take in is listed
   with why, to send again or dismiss.
+- Whatever fails, a turn, a prompt, a sign-in or a change to a setting,
+  says why in a line: the reason the agent gave in the error's data when
+  JSON-RPC's own message is only the generic one ("Internal error"),
+  otherwise that message. The whole error, its code, message and data,
+  opens from that line, to read and copy, and wraps long lines as tool
+  output does.
 - The stop key, Ctrl+C by default, stops the work running.
 - A prompt is shown as it was written, every line break kept, its Markdown
   drawn.

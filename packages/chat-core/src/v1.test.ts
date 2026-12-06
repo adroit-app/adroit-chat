@@ -102,7 +102,27 @@ describe("a v1 turn", () => {
     chat.send("hello");
     await settle();
 
-    expect(chat.state.entries[0]).toMatchObject({ outcome: "failed", error: "Internal error" });
+    expect(chat.state.entries[0]).toMatchObject({
+      outcome: "failed",
+      error: { summary: "Internal error", code: -32603 },
+    });
+  });
+
+  test("a prompt the agent rejects with a reason fails its turn with the whole error", async () => {
+    const wire = new V1Wire(false);
+    const data = { method: "session/prompt", reason: "the responder was dropped" };
+    wire.prompt = () => Promise.reject({ code: -32603, message: "Internal error", data });
+    const chat = new ChatController(fromV1(wire));
+
+    chat.send("hello");
+    await settle();
+
+    expect(lastTurn(chat.state)?.error).toEqual({
+      summary: "the responder was dropped",
+      code: -32603,
+      message: "Internal error",
+      data,
+    });
   });
 });
 
