@@ -2,6 +2,7 @@ import type {
   CompletionItem,
   CompletionProvider,
   AuthStatus,
+  FileFinder,
   HeldPrompt,
   OpenImage,
   SignInMethod,
@@ -325,6 +326,17 @@ export function pathProvider(
       const items = await transport.invoke<CompletionItem[]>("complete_path", { query, hidden });
       return signal.aborted ? [] : items;
     },
+  };
+}
+
+/**
+ * The Chat's file finder over the session's folder, through the Rust side:
+ * which paths are there, and the files under the folder a path ends with.
+ */
+export function fileFinder(transport: Transport = pluginTransport()): FileFinder {
+  return {
+    existing: (paths) => transport.invoke<string[]>("existing_files", { paths }),
+    find: (path) => transport.invoke<string[]>("find_files", { path }),
   };
 }
 

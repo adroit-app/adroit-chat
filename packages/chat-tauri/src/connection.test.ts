@@ -14,6 +14,7 @@ import {
   type Transport,
   imagePicker,
   imageWindow,
+  fileFinder,
   pathProvider,
   systemOpener,
   systemImageActions,
@@ -422,6 +423,21 @@ describe("path completion", () => {
     const stale = new AbortController();
     stale.abort();
     expect(await pathProvider(host).complete("", { signal: stale.signal })).toEqual([]);
+  });
+});
+
+describe("fileFinder", () => {
+  test("asks the Rust side which paths are there, and for the files a path ends with", async () => {
+    const host = new Host();
+    host.replies.set("existing_files", ["/work/app/a.ts"]);
+    host.replies.set("find_files", ["/work/app/src/b.ts"]);
+    const finder = fileFinder(host);
+    expect(await finder.existing(["/work/app/a.ts", "/work/app/c.ts"])).toEqual(["/work/app/a.ts"]);
+    expect(await finder.find("b.ts")).toEqual(["/work/app/src/b.ts"]);
+    expect(host.calls.slice(-2)).toEqual([
+      { command: "existing_files", args: { paths: ["/work/app/a.ts", "/work/app/c.ts"] } },
+      { command: "find_files", args: { path: "b.ts" } },
+    ]);
   });
 });
 
