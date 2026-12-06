@@ -44,8 +44,7 @@ it opens a start form to choose the agent and the folder; File › New Window
 opens another window, each with its own session. The composer's keys can be set in a
 settings file; where it lives and what it holds is in
 [docs/spec/app.md](docs/spec/app.md). Settings… opens a Preferences window over that
-file; a folder and agent picker when started without arguments is still
-to come.
+file.
 
 ## Install
 
