@@ -37,10 +37,10 @@ describe("withSetting", () => {
 
 describe("settingAt", () => {
   test("reads a value at its path, or nothing where there is none", () => {
-    const settings = { claude: { model: "opus" } };
-    expect(settingAt(settings, ["claude", "model"])).toBe("opus");
-    expect(settingAt(settings, ["claude", "permissionMode"])).toBeUndefined();
-    expect(settingAt(settings, ["markdown", "math"])).toBeUndefined();
+    const settings = { markdown: { math: true } };
+    expect(settingAt(settings, ["markdown", "math"])).toBe(true);
+    expect(settingAt(settings, ["markdown", "svg"])).toBeUndefined();
+    expect(settingAt(settings, ["images", "maxDimension"])).toBeUndefined();
   });
 });
 
@@ -62,20 +62,11 @@ describe("the sections", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  test("offer every agent the window runs as the default agent", () => {
-    const field = SECTIONS.flatMap((s) => s.fields).find(
-      (f) => f.path.join(".") === "defaultAgent",
-    );
-    const values = field?.kind === "choice" ? field.options.map((o) => o.value) : [];
-    expect(values).toEqual(["", "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi"]);
-  });
-
   test("cover what the settings file holds", () => {
     const paths = new Set(SECTIONS.flatMap((s) => s.fields.map((f) => f.path.join("."))));
     for (const path of [
       "theme",
       "fontScale",
-      "defaultAgent",
       "keymap.send",
       "keymap.newline",
       "keymap.steer",
@@ -93,12 +84,14 @@ describe("the sections", () => {
       "markdown.mermaid",
       "markdown.svg",
       "markdown.htmlEmbed",
-      "claude.model",
-      "claude.permissionMode",
-      "codex.model",
       "images.maxDimension",
     ]) {
       expect(paths, path).toContain(path);
     }
+  });
+
+  test("leave the agents, the folder sources and the default agent to the Agents and Folders sections", () => {
+    const paths = SECTIONS.flatMap((s) => s.fields.map((f) => f.path[0]));
+    for (const key of ["agents", "defaultAgent", "folders"]) expect(paths).not.toContain(key);
   });
 });

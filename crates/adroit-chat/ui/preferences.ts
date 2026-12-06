@@ -1,14 +1,16 @@
-// The adroit-chat window's Preferences page: the app's settings.json, read
-// and saved through the app's own commands, applied to every Chat at once.
+// The adroit-chat window's Preferences page: the app's settings.toml, read
+// and saved through the app's own commands, applied to every Chat at once,
+// and agents.toml, the agents set up, shared with Adroit.
 import { listenSettings, systemOpener } from "@adroit-app/chat-tauri";
 import "@adroit-app/preferences";
-import type { About, Problem, Settings } from "@adroit-app/preferences";
+import type { About, AgentsLoaded, Problem, Settings } from "@adroit-app/preferences";
 import { invoke } from "@tauri-apps/api/core";
 
 interface Loaded {
   path: string;
   file: Settings;
   problems: Problem[];
+  readable: boolean;
 }
 
 const page = document.createElement("adroit-preferences");
@@ -18,6 +20,7 @@ function show(loaded: Loaded): void {
   page.settings = loaded.file;
   page.problems = loaded.problems;
   page.path = loaded.path;
+  page.readable = loaded.readable;
   const theme = loaded.file.theme;
   page.theme = theme === "light" || theme === "dark" ? theme : undefined;
   document.body.style.background = "";
@@ -25,6 +28,13 @@ function show(loaded: Loaded): void {
 
 async function main(): Promise<void> {
   show(await invoke<Loaded>("preferences_load"));
+  page.agents = await invoke<AgentsLoaded>("agents_load").catch(() => null);
+  page.updateAgents = async (agents: unknown[]) => {
+    const loaded = await invoke<AgentsLoaded>("agents_save", { agents });
+    page.agents = loaded;
+    return loaded;
+  };
+  page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
   // About asks again each time it is shown: the agent's session may have said what it speaks since.
   const about = async () => {
     const host = await invoke<Omit<About, "tagline" | "links" | "copyright">>("preferences_about");

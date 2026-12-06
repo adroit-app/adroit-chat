@@ -1,4 +1,4 @@
-/** The user's settings, as `settings.json` holds them. */
+/** The user's settings, as `settings.toml` holds them. */
 export type Settings = Record<string, unknown>;
 
 /** A value in the settings that does not hold, as the host found it. */
@@ -65,28 +65,6 @@ const toggle = (path: string[], label: string, fallback: boolean, description?: 
 
 /** The settings, in the sections the window lists them in. */
 export const SECTIONS: Section[] = [
-  {
-    id: "general",
-    title: "General",
-    fields: [
-      choice(
-        ["defaultAgent"],
-        "Default agent",
-        [
-          ["", "None: say how to start one"],
-          ["claude", "Claude Code"],
-          ["codex", "Codex"],
-          ["gemini", "Gemini CLI"],
-          ["opencode", "OpenCode"],
-          ["goose", "Goose"],
-          ["qwen", "Qwen Code"],
-          ["pi", "Pi"],
-        ],
-        "",
-        "What adroit-chat runs when started from a terminal with no agent named.",
-      ),
-    ],
-  },
   {
     id: "appearance",
     title: "Appearance",
@@ -231,39 +209,6 @@ export const SECTIONS: Section[] = [
         max: 8192,
         step: 1,
         unit: "px",
-      },
-    ],
-  },
-  {
-    id: "agents",
-    title: "Agents",
-    fields: [
-      {
-        kind: "text",
-        path: ["claude", "model"],
-        label: "Claude Code's model",
-        placeholder: "Claude Code's own default",
-        description: "Takes effect in the next window; --model still wins.",
-      },
-      choice(
-        ["claude", "permissionMode"],
-        "Claude Code's permissions",
-        [
-          ["", "Claude Code's own settings"],
-          ["default", "Ask"],
-          ["acceptEdits", "Accept edits"],
-          ["plan", "Plan only"],
-          ["bypassPermissions", "Never ask"],
-        ],
-        "",
-        "Takes effect in the next window.",
-      ),
-      {
-        kind: "text",
-        path: ["codex", "model"],
-        label: "Codex's model",
-        placeholder: "Codex's own configuration",
-        description: "Takes effect in the next window; --model still wins.",
       },
     ],
   },

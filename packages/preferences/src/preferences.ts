@@ -9,6 +9,8 @@ import {
   settingAt,
   withSetting,
 } from "./model.ts";
+import { StartSections } from "./start-sections.ts";
+import { type AgentsLoaded, START_SETTINGS, startProblemsOf } from "./start.ts";
 
 /** What the About section says of the app, as its host knows it. */
 export interface About {
@@ -27,8 +29,14 @@ export interface About {
 /** The About section's id: the last in the list, there when the host gives `about`. */
 export const ABOUT = "about";
 
+/** The sections over the agents and the folder sources, first in the list, there when the host gives `agents`. */
+const START_SECTIONS = [
+  { id: "agents", title: "Agents", keys: ["agents", "defaultAgent"] },
+  { id: "folders", title: "Folders", keys: ["folders"] },
+];
+
 /**
- * The Preferences window's page: every setting of `settings.json`, in
+ * The Preferences window's page: every setting of `settings.toml`, in
  * sections, with the problems the host found in the file beside them. It
  * edits nothing itself: each change is a `settings-change` event carrying the
  * whole settings, for the host to save and give back.
@@ -39,6 +47,10 @@ export class AdroitPreferences extends LitElement {
     problems: { attribute: false },
     path: {},
     about: { attribute: false },
+    readable: { attribute: false },
+    agents: { attribute: false },
+    updateAgents: { attribute: false },
+    pickFolder: { attribute: false },
     theme: { reflect: true },
     _section: { state: true },
     _recording: { state: true },
@@ -50,12 +62,25 @@ export class AdroitPreferences extends LitElement {
   declare problems: Problem[];
   /** Where the file is, to say so. */
   declare path: string | null;
+  /** The file could be read; one that could not is never written over. */
+  declare readable: boolean;
   /** What About says; without it there is no About. */
   declare about: About | null;
+  /** `agents.toml`, shared with Adroit; without it there are no Agents and Folders sections. */
+  declare agents: AgentsLoaded | null;
+  /**
+   * Sets `agents` in `agents.toml` as the file is then, and resolves as it
+   * reads after; refused with the problems, it writes nothing. Without it
+   * the Agents section only shows the file.
+   */
+  declare updateAgents: ((agents: unknown[]) => Promise<AgentsLoaded>) | null;
+  /** The system's folder chooser, from the folder written; without one a folder is written. */
+  declare pickFolder: ((from: string) => Promise<string | null>) | null;
   declare theme: "light" | "dark" | undefined;
   declare _section: string;
   /** The key field recording a chord, by its action. */
   declare _recording: string | null;
+  #start = new StartSections(this);
 
   constructor() {
     super();
@@ -63,8 +88,12 @@ export class AdroitPreferences extends LitElement {
     this.problems = [];
     this.path = null;
     this.about = null;
+    this.readable = true;
+    this.agents = null;
+    this.updateAgents = null;
+    this.pickFolder = null;
     this.theme = undefined;
-    this._section = SECTIONS[0]?.id ?? "";
+    this._section = START_SECTIONS[0]?.id ?? "";
     this._recording = null;
   }
 
@@ -74,7 +103,11 @@ export class AdroitPreferences extends LitElement {
   }
 
   #change(path: string[], value: unknown, fallback: unknown): void {
-    const settings = withSetting(this.settings, path, value, fallback);
+    this.changeSettings(withSetting(this.settings, path, value, fallback));
+  }
+
+  /** Shows `settings` and has the host save them, by a `settings-change` event. */
+  changeSettings(settings: Settings): void {
     this.settings = settings;
     this.dispatchEvent(
       new CustomEvent<{ settings: Settings }>("settings-change", {
@@ -87,13 +120,33 @@ export class AdroitPreferences extends LitElement {
 
   protected override render(): TemplateResult {
     const about = this._section === ABOUT ? this.about : null;
-    const section = about ? null : (SECTIONS.find((s) => s.id === this._section) ?? SECTIONS[0]);
-    const known = SECTIONS.flatMap((s) => s.fields.map((f) => f.path));
+    const starts = this.agents ? START_SECTIONS : [];
+    const ofStart = about ? undefined : starts.find((s) => s.id === this._section);
+    const section =
+      about || ofStart ? null : (SECTIONS.find((s) => s.id === this._section) ?? SECTIONS[0]);
+    const startProblems = startProblemsOf(this.agents, this.problems);
+    const known = [
+      ...SECTIONS.flatMap((s) => s.fields.map((f) => f.path)),
+      ...START_SETTINGS.map((key) => [key]),
+    ];
     const elsewhere = this.problems.filter(
       (p) => !known.some((path) => problemsAt([p], path).length > 0),
     );
     return html`<div class="page">
       <nav aria-label="Sections">
+        ${starts.map(
+          (s) => html`<button
+            class=${s.id === ofStart?.id ? "active" : ""}
+            aria-current=${s.id === ofStart?.id ? "page" : "false"}
+            @click=${() => this.show(s.id)}
+          >
+            ${s.title}${
+              s.keys.some((k) => problemsAt(startProblems, [k]).length > 0)
+                ? html`<span class="dot" title="Something here has a problem"></span>`
+                : nothing
+            }
+          </button>`,
+        )}
         ${SECTIONS.map(
           (s) => html`<button
             class=${s.id === section?.id ? "active" : ""}
@@ -119,14 +172,27 @@ export class AdroitPreferences extends LitElement {
               </button>`
             : nothing
         }
-        ${this.path ? html`<p class="file" title=${this.path}>Kept in settings.json, which can be edited by hand too.</p>` : nothing}
+        ${
+          ofStart?.id === "agents" && this.agents
+            ? html`<p class="file" title=${this.agents.path}>Kept in agents.toml, shared with Adroit, which can be edited by hand too.</p>`
+            : this.path
+              ? html`<p class="file" title=${this.path}>Kept in settings.toml, which can be edited by hand too.</p>`
+              : nothing
+        }
       </nav>
-      <main>
+      <main class=${ofStart?.id === "agents" ? "wide" : ""}>
         ${about ? this.#about(about) : nothing}
         ${
-          !about && elsewhere.length > 0
+          ofStart
+            ? html`<div class="start">
+                ${ofStart.id === "agents" ? this.#start.agents() : this.#start.folders()}
+              </div>`
+            : nothing
+        }
+        ${
+          section && elsewhere.length > 0
             ? html`<div class="banner" role="alert">
-                <strong>settings.json has problems; the settings they are in take their defaults.</strong>
+                <strong>settings.toml has problems; the settings they are in take their defaults.</strong>
                 <ul>
                   ${elsewhere.map((p) => html`<li><code>${p.path || "(the file)"}</code> ${p.message}</li>`)}
                 </ul>
@@ -323,6 +389,7 @@ export class AdroitPreferences extends LitElement {
 
   static override styles = [
     chatTokens,
+    StartSections.styles,
     css`
       :host {
         display: block;
@@ -391,8 +458,12 @@ export class AdroitPreferences extends LitElement {
       }
       main {
         overflow-y: auto;
+        container-type: inline-size;
         padding: calc(8 * var(--px)) calc(32 * var(--px)) calc(32 * var(--px));
         max-width: calc(640 * var(--px));
+      }
+      main.wide {
+        max-width: calc(1000 * var(--px));
       }
       h1 {
         margin: calc(16 * var(--px)) 0 calc(8 * var(--px));
