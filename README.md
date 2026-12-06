@@ -61,6 +61,9 @@ window.
 
 ## Usage
 
+The Storybook of main is published at
+<https://adroit-app.github.io/adroit-chat/>.
+
 `just storybook` opens Storybook with every scenario the fake agent plays,
 at its end or live, in light and dark; its toolbar switches the theme and
 its controls set the rendering policy. It serves on a local port.

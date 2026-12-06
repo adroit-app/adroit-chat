@@ -46,3 +46,28 @@ jobs:
       - run: just ci
         env:
           CI: "1"
+      # Storybook, as `just ci` built it, is what main publishes to GitHub Pages.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/storybook
+
+  # Publishes the Storybook of each commit on main that passed CI. Only this
+  # job may write to Pages; the checks above keep read-only permissions.
+  pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time; a newer commit's waits rather than cancels.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
