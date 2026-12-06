@@ -83,8 +83,9 @@ configuration folder:
 
 Settings…, in the app's menu (Cmd+, or Ctrl+,), opens the Preferences
 window, one at most: every setting in sections, each change saved to the
-file and applied at once to the open Chat. The file can be edited by hand
-as well; the window and a new Chat window read it as it is then.
+file and applied at once to the open Chat. Like a system settings window it
+never goes full screen. The file can be edited by hand as well; the window
+and a new Chat window read it as it is then.
 
 The file names its JSON Schema in `$schema`
 (`crates/adroit-chat-app/settings.schema.json`), which editors can check

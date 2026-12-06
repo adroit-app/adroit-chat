@@ -224,8 +224,9 @@ fn open_preferences<R: Runtime>(app: &AppHandle<R>, section: Option<&str>) -> ta
         .title("Settings")
         .inner_size(760.0, 560.0)
         .min_inner_size(600.0, 420.0)
-        .build()?;
-    Ok(())
+        .maximizable(false)
+        .build()
+        .and_then(|window| keep_out_of_full_screen(&window))
 }
 
 /// What About in Settings says of the app: its name and version, the agent
@@ -250,3 +251,26 @@ fn preferences_about<R: Runtime>(app: AppHandle<R>) -> Value {
 
 /// The Preferences window's label.
 const PREFERENCES: &str = "preferences";
+
+/// A settings window stays a window: macOS offers full screen to any window
+/// that can be resized, from the keyboard (Globe+F) as well as from the green
+/// button, which `maximizable(false)` alone does not take away.
+#[cfg(target_os = "macos")]
+fn keep_out_of_full_screen<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+    let ns_window = window.ns_window()? as usize;
+    window.run_on_main_thread(move || {
+        // SAFETY: the pointer is the window's NSWindow, used on the main thread.
+        let ns_window = unsafe { &*(ns_window as *const NSWindow) };
+        let behavior = (ns_window.collectionBehavior()
+            - NSWindowCollectionBehavior::FullScreenPrimary
+            - NSWindowCollectionBehavior::FullScreenAuxiliary)
+            | NSWindowCollectionBehavior::FullScreenNone;
+        ns_window.setCollectionBehavior(behavior);
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keep_out_of_full_screen<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    Ok(())
+}

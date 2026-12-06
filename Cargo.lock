@@ -59,6 +59,7 @@ dependencies = [
  "dirs",
  "include_dir",
  "jsonschema",
+ "objc2-app-kit",
  "pretty_assertions",
  "serde",
  "serde_json",
