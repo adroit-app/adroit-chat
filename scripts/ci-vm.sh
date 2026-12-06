@@ -7,11 +7,17 @@
 set -euo pipefail
 
 image="${1:-linux}"
-vm="$(vitro run "$image")"
-trap 'vitro destroy "$vm"' EXIT
+# Named here rather than read back from `vitro run`, whose stdout is a
+# sentence about the VM, not its name.
+vm="adroit-chat-ci-$$"
+trap 'vitro destroy "$vm" || true' EXIT
+vitro run --name "$vm" "$image" >/dev/null
 
+# `--sync` copies the checkout into a folder of the same name in the guest's
+# home, where a relative `vitro cp` path starts.
+guest="$(basename "$PWD")"
 status=0
-vitro exec --sync . "$vm" --script scripts/ci-guest.sh || status=$?
-vitro cp "$vm:stories/__screenshots__" stories/ || true
-vitro cp "$vm:.vitest-attachments" . || true
+vitro exec --sync . --script scripts/ci-guest.sh "$vm" || status=$?
+vitro cp "$vm:$guest/stories/__screenshots__" stories/ || true
+vitro cp "$vm:$guest/.vitest-attachments" . || true
 exit "$status"
