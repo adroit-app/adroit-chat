@@ -544,6 +544,11 @@ export const chatStyles = css`
   .image-thumb:hover {
     border-color: var(--focus-border);
   }
+  /* An image or a diagram in Markdown opens on its own, as a thumbnail does. */
+  .markdown-body img,
+  .markdown-body pre.preprocessed-mermaid > svg {
+    cursor: zoom-in;
+  }
   .image-thumb img {
     display: block;
     max-width: calc(240 * var(--px));

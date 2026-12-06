@@ -187,9 +187,10 @@ once sent. `attachments`, `attach(files)`, `removeAttachment(id)` and
 the composer does, unless `images` are given.
 
 Images in the user's messages, in the agent's and in a tool's content are
-drawn as thumbnails. An image clicked there, an attached one, or one the
-Markdown policy let into a message goes to the host as an `open-image`
-event, or `openImage(image)`: its `data` and `mimeType`, or its `src`,
+drawn as thumbnails. An image clicked there, an attached one, one the
+Markdown policy let into a message, or a diagram drawn in one goes to the
+host as an `open-image` event, or `openImage(image)`: its `data` and
+`mimeType` (a diagram as SVG, in the colours it was drawn in), or its `src`,
 with `name` when known and `source` (`attachment`, `message`, `tool` or
 `markdown`). The event bubbles out of the element and can be cancelled,
 as `open-location` can; unhandled, the Chat shows the image over itself

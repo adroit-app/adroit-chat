@@ -241,3 +241,49 @@ export const Viewer: Story = {
     return viewer;
   },
 };
+
+const diagram: Scenario = {
+  id: "diagram",
+  title: "A diagram in a reply",
+  description: "A Mermaid diagram the agent drew in its reply.",
+  steps: [
+    { type: "user", text: "How does a prompt reach the screen?" },
+    { type: "start" },
+    {
+      type: "say",
+      text: [
+        "Like this:",
+        "",
+        "```mermaid",
+        "graph LR",
+        "  A[Agent] -->|ACP| B[acp-adapter] --> C[chat-core] --> D[chat-ui]",
+        "```",
+      ].join("\n"),
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
+};
+
+/** A diagram clicked opens as an image of its own, SVG in the colours it was drawn in. */
+export const DiagramOpened: Story = {
+  name: "Diagram, opened",
+  render: (args, { globals }) => frame(seeing(diagram, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const seen: Array<{ data: string; mimeType: string; source: string }> = [];
+    chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
+    const svg = () => root.querySelector<SVGSVGElement>("pre.preprocessed-mermaid > svg");
+    await waitFor(() => expect(svg()).not.toBeNull(), { timeout: 5000 });
+    expect(getComputedStyle(svg() as Element).cursor).toBe("zoom-in");
+    await userEvent.click(svg() as Element);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ mimeType: "image/svg+xml", source: "markdown" });
+    const markup = new TextDecoder().decode(
+      Uint8Array.from(atob(seen[0]?.data ?? ""), (c) => c.charCodeAt(0)),
+    );
+    expect(markup).not.toContain("var(");
+    const shown = () => root.querySelector<HTMLImageElement>(".lightbox img");
+    await waitFor(() => expect(shown()?.naturalWidth ?? 0).toBeGreaterThan(0));
+  },
+};

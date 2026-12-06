@@ -83,6 +83,7 @@ import {
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
+import { svgElementImage } from "./markdown/picture.ts";
 import {
   fenced,
   type MarkdownHost,
@@ -667,9 +668,20 @@ export class AdroitChat extends LitElement {
    */
   #onTranscriptClick = (e: MouseEvent): void => {
     const path = e.composedPath().filter((n): n is Element => n instanceof Element);
+    const inMarkdown = path.some((n) => n.classList?.contains("markdown-body"));
+    // A diagram drawn from the Markdown opens on its own, as an image does.
+    const diagram = path.find(
+      (n): n is SVGSVGElement =>
+        n instanceof SVGSVGElement && n.parentElement?.matches("pre.preprocessed-mermaid") === true,
+    );
+    if (diagram && inMarkdown) {
+      e.preventDefault();
+      this.#showImage({ ...svgElementImage(diagram), name: "Diagram", source: "markdown" });
+      return;
+    }
     // An image the policy let into Markdown opens on its own.
     const picture = path.find((n): n is HTMLImageElement => n instanceof HTMLImageElement);
-    if (picture && path.some((n) => n.classList?.contains("markdown-body"))) {
+    if (picture && inMarkdown) {
       e.preventDefault();
       this.#showImage({
         src: picture.currentSrc || picture.src,
