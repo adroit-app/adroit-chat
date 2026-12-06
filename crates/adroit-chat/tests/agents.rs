@@ -7,27 +7,24 @@
 
 use std::time::Duration;
 
-use adroit_chat::AgentSpec;
+use adroit_chat::{Agent, AgentSpec, Kind};
 
 const STARTING: Duration = Duration::from_secs(60);
 
-fn agents() -> [AgentSpec; 5] {
-    [
-        AgentSpec::Gemini {
-            model: None,
-            resume: None,
+fn agents() -> Vec<AgentSpec> {
+    let pi = Agent {
+        id: "pi".into(),
+        kind: Kind::Pi {
+            model: String::new(),
         },
-        AgentSpec::OpenCode { resume: None },
-        AgentSpec::Goose { resume: None },
-        AgentSpec::Qwen {
-            model: None,
-            resume: None,
-        },
-        AgentSpec::Pi {
-            model: None,
-            resume: None,
-        },
-    ]
+        ..Agent::by_itself("goose").expect("goose runs by itself")
+    };
+    ["gemini", "opencode", "goose", "qwen"]
+        .into_iter()
+        .filter_map(Agent::by_itself)
+        .chain([pi])
+        .map(AgentSpec::new)
+        .collect()
 }
 
 #[tokio::test]

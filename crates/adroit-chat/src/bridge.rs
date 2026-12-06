@@ -329,11 +329,75 @@ impl Asks {
     }
 }
 
+/// The changes that set the session's config options `options` (as the
+/// agent gave them, by `configId` or v1's `id`) to `defaults`, by option id:
+/// only those the agent offers, to a value it lists, that are not so already.
+pub fn default_changes(
+    options: &Value,
+    defaults: &BTreeMap<String, String>,
+) -> Vec<(String, Value)> {
+    let offered = options.as_array().into_iter().flatten();
+    offered
+        .filter_map(|option| {
+            let id = option["configId"].as_str().or(option["id"].as_str())?;
+            let wanted = defaults.get(id)?;
+            let value = match option["type"].as_str() {
+                Some("boolean") => json!(wanted.parse::<bool>().ok()?),
+                Some("select") => {
+                    let listed = option["options"].as_array().into_iter().flatten();
+                    let values = listed.flat_map(|entry| match entry["options"].as_array() {
+                        Some(grouped) => grouped.iter().map(|o| &o["value"]).collect(),
+                        None => vec![&entry["value"]],
+                    });
+                    let found = values.into_iter().any(|value| value == wanted.as_str());
+                    found.then(|| json!(wanted))?
+                }
+                _ => return None,
+            };
+            (option["currentValue"] != value).then(|| (id.to_string(), value))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use acp_adapter::acp::v1::schema::{ContentBlock, ElicitationAction};
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn defaults_set_only_the_options_offered_to_values_listed_that_differ() {
+        let options = json!([
+            { "configId": "model", "type": "select", "currentValue": "small",
+              "options": [{ "value": "small" }, { "value": "large" }] },
+            { "configId": "mode", "type": "select", "currentValue": "default",
+              "options": [{ "groupId": "g", "options": [{ "value": "default" }, { "value": "plan" }] }] },
+            { "id": "fast", "type": "boolean", "currentValue": false },
+            { "configId": "effort", "type": "select", "currentValue": "low",
+              "options": [{ "value": "low" }] }
+        ]);
+        let defaults: BTreeMap<String, String> = [
+            ("model", "large"),
+            ("mode", "plan"),
+            ("fast", "true"),
+            ("effort", "high"),
+            ("thinking", "on"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        assert_eq!(
+            default_changes(&options, &defaults),
+            [
+                ("model".to_string(), json!("large")),
+                ("mode".to_string(), json!("plan")),
+                ("fast".to_string(), json!(true)),
+            ]
+        );
+        let already: BTreeMap<String, String> = [("model".to_string(), "small".to_string())].into();
+        assert_eq!(default_changes(&options, &already), []);
+        assert_eq!(default_changes(&Value::Null, &defaults), []);
+    }
 
     fn session() -> SessionId {
         SessionId::new("s1")

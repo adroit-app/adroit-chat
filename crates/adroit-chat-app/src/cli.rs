@@ -1,19 +1,22 @@
 //! The command line: which agent to run, and where.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use adroit_chat::AgentSpec;
+use adroit_chat::agent::{Agent, Kind};
 use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::link;
-use serde_json::Value;
+use crate::set_up::Start;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "adroit-chat",
     version,
-    about = "A chat window for a coding agent, in the current directory"
+    about = "A chat window for a coding agent, in the current directory",
+    after_help = "An agent set up in agents.toml runs by its id: adroit-chat <id> [--resume <session> [--fork]]"
 )]
 pub struct Cli {
     /// The directory the agent works in; the current one by default.
@@ -26,93 +29,117 @@ pub struct Cli {
     #[arg(last = true, requires = "acp")]
     pub command: Vec<String>,
     #[command(subcommand)]
-    pub agent: Option<Agent>,
+    pub agent: Option<Named>,
 }
 
+/// Continuing a session, as every agent takes it.
+#[derive(Debug, Default, clap::Args)]
+pub struct Resuming {
+    /// A session to continue.
+    #[arg(long)]
+    pub resume: Option<String>,
+    /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+    #[arg(long, requires = "resume")]
+    pub fork: bool,
+}
+
+/// The agent the command line names: a kind by its name, with its options,
+/// or an agent set up in `agents.toml` by its id.
 #[derive(Debug, Subcommand)]
-pub enum Agent {
+pub enum Named {
     /// The user's own Claude Code, signed in as it is.
     Claude {
-        /// The model Claude Code uses; the settings' `claude.model` when left out.
+        /// The model Claude Code uses; the agent set up as `claude` decides when left out.
         #[arg(long)]
         model: Option<String>,
-        /// Claude Code's permission mode; the settings' `claude.permissionMode` when left out.
+        /// Claude Code's permission mode; Claude Code's settings decide when left out.
         #[arg(long)]
         permission_mode: Option<String>,
-        /// A Claude Code session to continue.
-        #[arg(long)]
-        resume: Option<String>,
-        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-        #[arg(long, requires = "resume")]
-        fork: bool,
+        #[command(flatten)]
+        resuming: Resuming,
     },
     /// The user's own Codex, signed in as it is.
     Codex {
-        /// The model Codex uses; the settings' `codex.model` when left out.
+        /// The model Codex uses; its configuration decides when left out.
         #[arg(long)]
         model: Option<String>,
-        /// A Codex thread to continue.
-        #[arg(long)]
-        resume: Option<String>,
-        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-        #[arg(long, requires = "resume")]
-        fork: bool,
+        /// A Codex thread to continue, as `--resume`.
+        #[command(flatten)]
+        resuming: Resuming,
     },
     /// The user's own Gemini CLI, signed in as it is or signing in in the window.
     Gemini {
         /// The model Gemini CLI uses; its settings decide when left out.
         #[arg(long)]
         model: Option<String>,
-        /// A Gemini CLI session to continue.
-        #[arg(long)]
-        resume: Option<String>,
-        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-        #[arg(long, requires = "resume")]
-        fork: bool,
+        #[command(flatten)]
+        resuming: Resuming,
     },
     /// The user's own OpenCode, with its configuration; its model is chosen in the session.
     #[command(name = "opencode")]
     OpenCode {
-        /// An OpenCode session to continue.
-        #[arg(long)]
-        resume: Option<String>,
-        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-        #[arg(long, requires = "resume")]
-        fork: bool,
+        #[command(flatten)]
+        resuming: Resuming,
     },
     /// The user's own Goose, with the provider it is configured with.
     Goose {
-        /// A Goose session to continue.
-        #[arg(long)]
-        resume: Option<String>,
-        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-        #[arg(long, requires = "resume")]
-        fork: bool,
+        #[command(flatten)]
+        resuming: Resuming,
     },
     /// The user's own Qwen Code, signed in as it is.
     Qwen {
         /// The model Qwen Code uses; its settings decide when left out.
         #[arg(long)]
         model: Option<String>,
-        /// A Qwen Code session to continue.
-        #[arg(long)]
-        resume: Option<String>,
-        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-        #[arg(long, requires = "resume")]
-        fork: bool,
+        #[command(flatten)]
+        resuming: Resuming,
     },
     /// The user's own Pi, signed in to its providers as it is.
     Pi {
         /// The model Pi uses, as `pi --model` takes it; its settings decide when left out.
         #[arg(long)]
         model: Option<String>,
-        /// A Pi session to continue.
-        #[arg(long)]
-        resume: Option<String>,
-        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-        #[arg(long, requires = "resume")]
-        fork: bool,
+        #[command(flatten)]
+        resuming: Resuming,
     },
+}
+
+/// The command line of an agent set up, its id taken out: `adroit-chat
+/// <id> [--resume <session> [--fork]]`.
+#[derive(Debug, Parser)]
+#[command(name = "adroit-chat")]
+struct SetUpCli {
+    /// The directory the agent works in; the current one by default.
+    #[arg(long)]
+    cwd: Option<PathBuf>,
+    #[command(flatten)]
+    resuming: Resuming,
+}
+
+/// The kinds of agent the command line names by themselves, as subcommands.
+const KINDS: &[&str] = &[
+    "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi",
+];
+
+/// Where in `args` (the program's name first) the agent is named by an id
+/// that is not a kind's, and the id: the first word that is neither an
+/// option nor the folder `--cwd` takes, before a `--`. Not a subcommand of
+/// clap's: the `--acp` command after `--` keeps clap from taking an
+/// external one.
+fn set_up_id(args: &[OsString]) -> Option<(usize, String)> {
+    let mut words = args.iter().enumerate().skip(1);
+    while let Some((place, word)) = words.next() {
+        match word.to_str()? {
+            "--" => return None,
+            "--cwd" => {
+                words.next();
+            }
+            option if option.starts_with('-') => {}
+            name if KINDS.contains(&name) || name == "help" => return None,
+            id => return Some((place, id.to_string())),
+        }
+    }
+    None
 }
 
 /// What the program does when started.
@@ -120,7 +147,7 @@ pub enum Agent {
 pub enum Launch {
     /// A window with the agent's session in `cwd`.
     Chat {
-        agent: AgentSpec,
+        agent: Box<AgentSpec>,
         cwd: PathBuf,
         title: String,
         /// Continue a copy of the session `agent` continues, leaving it as it is.
@@ -133,29 +160,87 @@ pub enum Launch {
     Link(String),
 }
 
-/// What the start form starts with: the agent, the folder and the command of
-/// an ACP agent, as far as the command line or the window it opens from says.
+/// What the start form starts with: the agent, by its id, the folder and a
+/// session, as far as the command line or the window it opens from says.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Defaults {
-    /// The agent's name on the command line (`claude`, `gemini` and the
-    /// rest), or `acp`.
     pub agent: Option<String>,
     pub cwd: Option<PathBuf>,
-    pub command: Option<String>,
     /// A session to continue, which the form starts with when continuing it
     /// needs the user's word.
     pub resume: Option<String>,
 }
 
+/// The agent `name` names on the command line, as `start` sets it up: the
+/// agent set up with that id, else the kind of that name as it runs by
+/// itself. Pi runs by itself from here too, with the model its settings
+/// choose, though the start forms offer it only once set up.
+pub fn named(start: &Start, name: &str) -> Option<Agent> {
+    crate::set_up::agents::named(start, name).or_else(|| {
+        (name == "pi").then(|| Agent {
+            id: name.into(),
+            name: None,
+            kind: Kind::Pi {
+                model: String::new(),
+            },
+            defaults: BTreeMap::new(),
+            program: None,
+            args: Vec::new(),
+            env: BTreeMap::new(),
+        })
+    })
+}
+
+/// The agent `name` names, continuing `resume`, with `helper` serving
+/// Claude Code's permission prompt tool.
+pub fn spec_of(
+    start: &Start,
+    name: &str,
+    resume: Option<String>,
+    helper: Vec<OsString>,
+) -> Option<AgentSpec> {
+    let mut spec = AgentSpec::new(named(start, name)?);
+    spec.resume = resume;
+    spec.permission_helper = helper;
+    Some(spec)
+}
+
+/// An agent that speaks ACP, run as `command` says.
+fn acp(command: &[String]) -> AgentSpec {
+    let program = command.first().cloned().unwrap_or_default();
+    let name = Path::new(&program)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| program.clone());
+    AgentSpec::new(Agent {
+        id: "acp".into(),
+        name: Some(name),
+        kind: Kind::Acp {
+            command: command.to_vec(),
+        },
+        defaults: BTreeMap::new(),
+        program: None,
+        args: Vec::new(),
+        env: BTreeMap::new(),
+    })
+}
+
+/// Whether `command` is a program on the `PATH`.
+pub fn found(command: &str) -> bool {
+    crate::set_up::agents::on_path(command, std::env::var_os("PATH").as_deref())
+}
+
 /// What to do for `args` (the program's name first), run from `here`, with
-/// `helper` serving Claude Code's permission prompt tool and `settings` (the
-/// user's `settings.json`) saying what the command line leaves out.
+/// `helper` serving Claude Code's permission prompt tool, `start` setting
+/// up the agents, the default agent and the folder sources, and `found`
+/// telling which programs are on the `PATH`.
 pub fn launch(
     args: impl IntoIterator<Item = OsString>,
     here: &Path,
     helper: Vec<OsString>,
-    settings: &Value,
+    start: &Start,
+    found: impl Fn(&str) -> bool,
 ) -> Result<Launch, clap::Error> {
     let args: Vec<OsString> = args.into_iter().collect();
     if let [_, arg] = args.as_slice()
@@ -164,143 +249,100 @@ pub fn launch(
     {
         return Ok(Launch::Link(arg.to_string()));
     }
-    let cli = Cli::try_parse_from(args)?;
-    let cwd = match &cli.cwd {
+    let folder = |cwd: &Option<PathBuf>| match cwd {
         Some(cwd) if cwd.is_absolute() => Some(cwd.clone()),
         Some(cwd) => Some(here.join(cwd)),
         // Started from Finder the folder is the root, where no one works.
         None if here == Path::new("/") => None,
         None => Some(here.to_path_buf()),
     };
-    let form = |agent: Option<&str>| {
-        Ok(Launch::Form(Defaults {
-            agent: agent.map(str::to_string),
-            cwd: cwd.clone(),
-            command: None,
-            resume: None,
-        }))
+    let unknown = |name: &str| {
+        Cli::command().error(
+            clap::error::ErrorKind::InvalidSubcommand,
+            format!("no agent is set up as {name}, and no kind of agent is named so"),
+        )
     };
-    let fork = match &cli.agent {
-        Some(
-            Agent::Claude { fork, .. }
-            | Agent::Codex { fork, .. }
-            | Agent::Gemini { fork, .. }
-            | Agent::OpenCode { fork, .. }
-            | Agent::Goose { fork, .. }
-            | Agent::Qwen { fork, .. }
-            | Agent::Pi { fork, .. },
-        ) => *fork,
-        None => false,
+    if let Some((place, id)) = set_up_id(&args) {
+        let mut rest = args;
+        rest.remove(place);
+        let set_up = SetUpCli::try_parse_from(rest)?;
+        let agent = crate::set_up::agents::named(start, &id)
+            .filter(|agent| agent.id == id)
+            .ok_or_else(|| unknown(&id))?;
+        let mut spec = AgentSpec::new(agent);
+        spec.resume = set_up.resuming.resume;
+        spec.permission_helper = helper;
+        let cwd = folder(&set_up.cwd).unwrap_or_else(|| here.to_path_buf());
+        let title = title(&cwd, &spec);
+        return Ok(Launch::Chat {
+            agent: Box::new(spec),
+            cwd,
+            title,
+            fork: set_up.resuming.fork,
+        });
+    }
+    let cli = Cli::try_parse_from(args)?;
+    let cwd = folder(&cli.cwd);
+    let kind = |name: &str, model: Option<String>, resuming: Resuming| {
+        let mut spec =
+            spec_of(start, name, resuming.resume, helper.clone()).ok_or_else(|| unknown(name))?;
+        spec.model = model;
+        Ok::<_, clap::Error>((spec, resuming.fork))
     };
-    let agent = match (cli.acp, cli.agent) {
+    let (agent, fork) = match (cli.acp, cli.agent) {
         (true, Some(_)) => {
             return Err(Cli::command().error(
                 clap::error::ErrorKind::ArgumentConflict,
                 "name an agent or `--acp -- <command>`, not both",
             ));
         }
-        (true, None) => {
-            let (program, args) = cli.command.split_first().expect("required by clap");
-            AgentSpec::Acp {
-                program: program.clone(),
-                args: args.to_vec(),
-            }
-        }
+        (true, None) => (acp(&cli.command), false),
         (
             false,
-            Some(Agent::Claude {
+            Some(Named::Claude {
                 model,
                 permission_mode,
-                resume,
-                ..
+                resuming,
             }),
-        ) => claude(settings, model, permission_mode, resume, helper),
-        (false, Some(Agent::Codex { model, resume, .. })) => codex(settings, model, resume),
-        (false, Some(Agent::Gemini { model, resume, .. })) => AgentSpec::Gemini { model, resume },
-        (false, Some(Agent::OpenCode { resume, .. })) => AgentSpec::OpenCode { resume },
-        (false, Some(Agent::Goose { resume, .. })) => AgentSpec::Goose { resume },
-        (false, Some(Agent::Qwen { model, resume, .. })) => AgentSpec::Qwen { model, resume },
-        (false, Some(Agent::Pi { model, resume, .. })) => AgentSpec::Pi { model, resume },
-        (false, None) if cwd.is_none() => return form(settings["defaultAgent"].as_str()),
+        ) => {
+            let (mut spec, fork) = kind("claude", model, resuming)?;
+            spec.permission_mode = permission_mode;
+            (spec, fork)
+        }
+        (false, Some(Named::Codex { model, resuming })) => kind("codex", model, resuming)?,
+        (false, Some(Named::Gemini { model, resuming })) => kind("gemini", model, resuming)?,
+        (false, Some(Named::OpenCode { resuming })) => kind("opencode", None, resuming)?,
+        (false, Some(Named::Goose { resuming })) => kind("goose", None, resuming)?,
+        (false, Some(Named::Qwen { model, resuming })) => kind("qwen", model, resuming)?,
+        (false, Some(Named::Pi { model, resuming })) => kind("pi", model, resuming)?,
         (false, None) => {
-            match named(
-                settings["defaultAgent"].as_str().unwrap_or_default(),
-                settings,
-                None,
-                helper,
-            ) {
-                Some(agent) => agent,
-                None => return form(None),
+            let agent = cwd
+                .as_ref()
+                .and_then(|_| crate::set_up::agents::default_agent(start, &found));
+            match agent {
+                Some(agent) => {
+                    let mut spec = AgentSpec::new(agent);
+                    spec.permission_helper = helper.clone();
+                    (spec, false)
+                }
+                None => {
+                    return Ok(Launch::Form(Defaults {
+                        agent: start.default_agent.clone(),
+                        cwd,
+                        resume: None,
+                    }));
+                }
             }
         }
     };
     let cwd = cwd.unwrap_or_else(|| here.to_path_buf());
     let title = title(&cwd, &agent);
     Ok(Launch::Chat {
-        agent,
+        agent: Box::new(agent),
         cwd,
         title,
         fork,
     })
-}
-
-/// Claude Code, with what the command line leaves out from `settings`.
-pub fn claude(
-    settings: &Value,
-    model: Option<String>,
-    permission_mode: Option<String>,
-    resume: Option<String>,
-    helper: Vec<OsString>,
-) -> AgentSpec {
-    let setting = |key: &str| settings["claude"][key].as_str().map(str::to_string);
-    AgentSpec::Claude {
-        model: model.or_else(|| setting("model")),
-        permission_mode: permission_mode.or_else(|| setting("permissionMode")),
-        resume,
-        permission_helper: helper,
-    }
-}
-
-/// The agents the command line names by themselves, `acp` aside.
-pub const AGENTS: &[&str] = &[
-    "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi",
-];
-
-/// The agent the command line names `name` (`acp` aside), as it runs
-/// with no options but `resume`; none for a name it does not take.
-pub fn named(
-    name: &str,
-    settings: &Value,
-    resume: Option<String>,
-    helper: Vec<OsString>,
-) -> Option<AgentSpec> {
-    Some(match name {
-        "claude" => claude(settings, None, None, resume, helper),
-        "codex" => codex(settings, None, resume),
-        "gemini" => AgentSpec::Gemini {
-            model: None,
-            resume,
-        },
-        "opencode" => AgentSpec::OpenCode { resume },
-        "goose" => AgentSpec::Goose { resume },
-        "qwen" => AgentSpec::Qwen {
-            model: None,
-            resume,
-        },
-        "pi" => AgentSpec::Pi {
-            model: None,
-            resume,
-        },
-        _ => return None,
-    })
-}
-
-/// Codex, with what the command line leaves out from `settings`.
-pub fn codex(settings: &Value, model: Option<String>, resume: Option<String>) -> AgentSpec {
-    AgentSpec::Codex {
-        model: model.or_else(|| settings["codex"]["model"].as_str().map(str::to_string)),
-        resume,
-    }
 }
 
 /// The window's title: the folder, then the agent.
@@ -316,191 +358,165 @@ pub fn title(cwd: &Path, agent: &AgentSpec) -> String {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+    use serde_json::json;
 
-    fn run(args: &[&str]) -> Result<Launch, clap::Error> {
-        run_with(args, &serde_json::json!({}))
+    fn helper() -> Vec<OsString> {
+        vec!["/bin/adroit-chat".into(), "--acp-permission-tool".into()]
     }
 
-    fn run_with(args: &[&str], settings: &Value) -> Result<Launch, clap::Error> {
+    fn start(file: serde_json::Value) -> Start {
+        serde_json::from_value(file).unwrap()
+    }
+
+    fn run(args: &[&str]) -> Result<Launch, clap::Error> {
+        run_with(args, &Start::default())
+    }
+
+    fn run_with(args: &[&str], start: &Start) -> Result<Launch, clap::Error> {
         launch(
             args.iter().map(OsString::from),
             Path::new("/work/app"),
-            vec!["/bin/adroit-chat".into(), "--acp-permission-tool".into()],
-            settings,
+            helper(),
+            start,
+            |_| true,
         )
+    }
+
+    fn chat(launched: Launch) -> (AgentSpec, String, bool) {
+        match launched {
+            Launch::Chat {
+                agent, title, fork, ..
+            } => (*agent, title, fork),
+            other => panic!("a chat, not {other:?}"),
+        }
     }
 
     #[test]
     fn claude_runs_in_the_current_directory_with_its_model_and_session() {
-        assert_eq!(
-            run(&["adroit-chat", "claude", "--model", "opus", "--resume", "s1"]).unwrap(),
-            Launch::Chat {
-                agent: AgentSpec::Claude {
-                    model: Some("opus".into()),
-                    permission_mode: None,
-                    resume: Some("s1".into()),
-                    permission_helper: vec![
-                        "/bin/adroit-chat".into(),
-                        "--acp-permission-tool".into()
-                    ],
-                },
-                cwd: "/work/app".into(),
-                title: "app — Claude Code".into(),
-                fork: false,
-            }
-        );
-    }
-
-    #[test]
-    fn codex_runs_in_the_current_directory_with_its_model_and_thread() {
-        assert_eq!(
-            run(&[
-                "adroit-chat",
-                "codex",
-                "--model",
-                "gpt-5.5",
-                "--resume",
-                "t1"
-            ])
-            .unwrap(),
-            Launch::Chat {
-                agent: AgentSpec::Codex {
-                    model: Some("gpt-5.5".into()),
-                    resume: Some("t1".into()),
-                },
-                cwd: "/work/app".into(),
-                title: "app — Codex".into(),
-                fork: false,
-            }
-        );
-    }
-
-    #[test]
-    fn the_settings_say_which_model_codex_uses_when_the_command_line_does_not() {
-        let settings = serde_json::json!({ "codex": { "model": "gpt-5.5" } });
-        let Launch::Chat { agent, .. } = run_with(&["adroit-chat", "codex"], &settings).unwrap()
+        let launched = run(&["adroit-chat", "claude", "--model", "opus", "--resume", "s1"]);
+        let Launch::Chat {
+            agent,
+            cwd,
+            title,
+            fork,
+        } = launched.unwrap()
         else {
             panic!("a chat")
         };
-        assert_eq!(
-            agent,
-            AgentSpec::Codex {
-                model: Some("gpt-5.5".into()),
-                resume: None
-            }
-        );
-        let Launch::Chat { agent, .. } =
-            run_with(&["adroit-chat", "codex", "--model", "o4"], &settings).unwrap()
-        else {
-            panic!("a chat")
-        };
-        assert_eq!(
-            agent,
-            AgentSpec::Codex {
-                model: Some("o4".into()),
-                resume: None
-            }
-        );
+        assert_eq!(agent.agent, Agent::by_itself("claude").unwrap());
+        assert_eq!(agent.model.as_deref(), Some("opus"));
+        assert_eq!(agent.resume.as_deref(), Some("s1"));
+        assert_eq!(agent.permission_helper, helper());
+        assert_eq!(cwd, PathBuf::from("/work/app"));
+        assert_eq!(title, "app — Claude Code");
+        assert!(!fork);
     }
 
     #[test]
-    fn codex_as_the_default_agent_runs_when_none_is_named() {
-        let settings = serde_json::json!({ "defaultAgent": "codex", "codex": { "model": "o4" } });
-        let Launch::Chat { agent, title, .. } = run_with(&["adroit-chat"], &settings).unwrap()
-        else {
-            panic!("a chat")
-        };
-        assert_eq!(
-            agent,
-            AgentSpec::Codex {
-                model: Some("o4".into()),
-                resume: None
-            }
-        );
-        assert_eq!(title, "app — Codex");
-    }
-
-    #[test]
-    fn the_agents_acp_adapter_runs_are_named_on_the_command_line_with_their_options() {
-        let chat = |args: &[&str]| match run(args).unwrap() {
-            Launch::Chat { agent, title, .. } => (agent, title),
-            other => panic!("a chat, not {other:?}"),
-        };
-        assert_eq!(
-            chat(&[
-                "adroit-chat",
-                "gemini",
-                "--model",
-                "gemini-2.5-pro",
-                "--resume",
-                "s1"
-            ]),
-            (
-                AgentSpec::Gemini {
-                    model: Some("gemini-2.5-pro".into()),
-                    resume: Some("s1".into()),
-                },
-                "app — Gemini CLI".into()
+    fn an_agent_set_up_runs_by_its_id_as_it_is_set_up() {
+        let start = start(json!({ "agents": [
+            { "id": "claude-work", "name": "Claude (work)", "kind": "claude", "configDir": "/c" }
+        ] }));
+        let (agent, title, fork) = chat(
+            run_with(
+                &["adroit-chat", "claude-work", "--resume", "s1", "--fork"],
+                &start,
             )
+            .unwrap(),
         );
-        assert_eq!(
-            chat(&["adroit-chat", "opencode", "--resume", "ses_1"]).0,
-            AgentSpec::OpenCode {
-                resume: Some("ses_1".into())
-            }
-        );
-        assert_eq!(
-            chat(&["adroit-chat", "goose"]).0,
-            AgentSpec::Goose { resume: None }
-        );
-        assert_eq!(
-            chat(&["adroit-chat", "qwen", "--model", "qwen3-coder-plus"]).0,
-            AgentSpec::Qwen {
-                model: Some("qwen3-coder-plus".into()),
-                resume: None,
-            }
-        );
-        assert_eq!(
-            chat(&["adroit-chat", "pi", "--model", "sonnet:high"]).0,
-            AgentSpec::Pi {
-                model: Some("sonnet:high".into()),
-                resume: None,
-            }
-        );
+        assert_eq!(agent.agent, start.agents[0]);
+        assert_eq!(agent.resume.as_deref(), Some("s1"));
+        assert_eq!(agent.permission_helper, helper());
+        assert_eq!(title, "app — Claude (work)");
+        assert!(fork);
+    }
+
+    #[test]
+    fn an_agent_set_up_is_named_wherever_cwd_is_and_never_after_a_double_dash() {
+        let start = start(json!({ "agents": [{ "id": "work", "kind": "goose" }] }));
+        for args in [
+            ["adroit-chat", "--cwd", "/x", "work"],
+            ["adroit-chat", "work", "--cwd", "/x"],
+        ] {
+            let Launch::Chat { agent, cwd, .. } = run_with(&args, &start).unwrap() else {
+                panic!("a chat")
+            };
+            assert_eq!(
+                (agent.agent.id.as_str(), cwd),
+                ("work", PathBuf::from("/x"))
+            );
+        }
+        let (acp, ..) = chat(run_with(&["adroit-chat", "--acp", "--", "work"], &start).unwrap());
+        assert_eq!(acp.agent.id, "acp");
+    }
+
+    #[test]
+    fn a_kind_s_name_runs_the_agent_set_up_with_that_id_before_the_kind_by_itself() {
+        let start = start(json!({ "agents": [
+            { "id": "codex", "kind": "codex", "home": "/h" }
+        ] }));
+        let (agent, ..) =
+            chat(run_with(&["adroit-chat", "codex", "--model", "o4"], &start).unwrap());
+        assert_eq!(agent.agent, start.agents[0]);
+        assert_eq!(agent.model.as_deref(), Some("o4"));
+        let (gemini, ..) = chat(run_with(&["adroit-chat", "gemini"], &start).unwrap());
+        assert_eq!(gemini.agent, Agent::by_itself("gemini").unwrap());
+    }
+
+    #[test]
+    fn a_name_neither_set_up_nor_a_kind_is_refused() {
+        assert!(run(&["adroit-chat", "aider"]).is_err());
+        let start = start(json!({ "agents": [{ "id": "work", "kind": "goose" }] }));
+        assert!(run_with(&["adroit-chat", "work", "--model", "x"], &start).is_err());
+        assert!(run_with(&["adroit-chat", "work", "--fork"], &start).is_err());
+    }
+
+    #[test]
+    fn each_kind_runs_by_its_name_with_its_options() {
+        for name in KINDS {
+            let (agent, title, fork) =
+                chat(run(&["adroit-chat", name, "--resume", "s1", "--fork"]).unwrap());
+            assert_eq!(agent.agent.id, *name);
+            assert_eq!(agent.agent.kind.name(), *name);
+            assert_eq!(agent.resume.as_deref(), Some("s1"), "{name}");
+            assert!(fork, "{name}");
+            assert!(title.starts_with("app — "), "{title}");
+        }
+        let (pi, ..) = chat(run(&["adroit-chat", "pi", "--model", "sonnet:high"]).unwrap());
+        assert_eq!(pi.model().as_deref(), Some("sonnet:high"));
+        assert_eq!(pi.label(), "Pi");
         assert!(run(&["adroit-chat", "goose", "--model", "x"]).is_err());
     }
 
     #[test]
-    fn any_agent_the_window_runs_by_name_can_be_the_default() {
-        for (name, label) in [
-            ("gemini", "Gemini CLI"),
-            ("opencode", "OpenCode"),
-            ("goose", "Goose"),
-            ("qwen", "Qwen Code"),
-            ("pi", "Pi"),
-        ] {
-            let settings = serde_json::json!({ "defaultAgent": name });
-            let Launch::Chat { title, .. } = run_with(&["adroit-chat"], &settings).unwrap() else {
-                panic!("a chat")
-            };
-            assert_eq!(title, format!("app — {label}"));
-        }
-        let unknown = serde_json::json!({ "defaultAgent": "acp" });
-        assert!(matches!(
-            run_with(&["adroit-chat"], &unknown).unwrap(),
-            Launch::Form(_)
-        ));
+    fn the_default_agent_runs_when_none_is_named() {
+        let start = start(json!({
+            "agents": [{ "id": "a", "kind": "goose" }, { "id": "b", "kind": "codex", "name": "B" }],
+            "defaultAgent": "b"
+        }));
+        let (agent, title, _) = chat(run_with(&["adroit-chat"], &start).unwrap());
+        assert_eq!(agent.agent.id, "b");
+        assert_eq!(title, "app — B");
     }
 
     #[test]
-    fn every_agent_the_command_line_names_by_itself_is_one_it_runs() {
-        for name in AGENTS {
-            assert!(
-                named(name, &Value::Null, None, Vec::new()).is_some(),
-                "{name}"
-            );
-        }
-        assert!(named("acp", &Value::Null, None, Vec::new()).is_none());
+    fn with_nothing_set_up_the_first_kind_found_runs_and_with_none_found_the_form_opens() {
+        let launched = launch(
+            [OsString::from("adroit-chat")],
+            Path::new("/work/app"),
+            Vec::new(),
+            &Start::default(),
+            |command| command == "codex",
+        );
+        assert_eq!(chat(launched.unwrap()).0.agent.id, "codex");
+        let nothing = launch(
+            [OsString::from("adroit-chat")],
+            Path::new("/work/app"),
+            Vec::new(),
+            &Start::default(),
+            |_| false,
+        );
+        assert!(matches!(nothing.unwrap(), Launch::Form(_)));
     }
 
     #[test]
@@ -513,22 +529,21 @@ mod tests {
     }
 
     #[test]
-    fn acp_and_codex_together_are_refused() {
-        assert!(run(&["adroit-chat", "--acp", "codex"]).is_err());
-    }
-
-    #[test]
-    fn an_acp_agent_is_the_command_after_a_double_dash() {
-        let Launch::Chat { agent, title, .. } =
-            run(&["adroit-chat", "--acp", "--", "gemini", "--experimental-acp"]).unwrap()
-        else {
-            panic!("a chat")
-        };
+    fn an_acp_agent_is_the_command_after_a_double_dash_named_by_its_program() {
+        let (agent, title, _) = chat(
+            run(&[
+                "adroit-chat",
+                "--acp",
+                "--",
+                "/usr/bin/gemini",
+                "--experimental-acp",
+            ])
+            .unwrap(),
+        );
         assert_eq!(
-            agent,
-            AgentSpec::Acp {
-                program: "gemini".into(),
-                args: vec!["--experimental-acp".into()]
+            agent.agent.kind,
+            Kind::Acp {
+                command: vec!["/usr/bin/gemini".into(), "--experimental-acp".into()]
             }
         );
         assert_eq!(title, "app — gemini");
@@ -549,89 +564,24 @@ mod tests {
     }
 
     #[test]
-    fn started_without_an_agent_it_opens_the_form_in_the_current_folder() {
-        assert_eq!(
-            run(&["adroit-chat", "--cwd", "../lib"]).unwrap(),
-            Launch::Form(Defaults {
-                agent: None,
-                cwd: Some("/work/app/../lib".into()),
-                command: None,
-                resume: None,
-            })
-        );
-    }
-
-    #[test]
-    fn the_settings_say_how_claude_runs_when_the_command_line_does_not() {
-        let settings =
-            serde_json::json!({ "claude": { "model": "sonnet", "permissionMode": "plan" } });
-        let Launch::Chat { agent, .. } =
-            run_with(&["adroit-chat", "claude", "--model", "opus"], &settings).unwrap()
-        else {
-            panic!("a chat")
-        };
-        let AgentSpec::Claude {
-            model,
-            permission_mode,
-            ..
-        } = agent
-        else {
-            panic!("claude")
-        };
-        assert_eq!(model.as_deref(), Some("opus"));
-        assert_eq!(permission_mode.as_deref(), Some("plan"));
-    }
-
-    #[test]
-    fn the_default_agent_runs_when_none_is_named() {
-        let settings = serde_json::json!({ "defaultAgent": "claude" });
-        let Launch::Chat { title, .. } = run_with(&["adroit-chat"], &settings).unwrap() else {
-            panic!("a chat")
-        };
-        assert_eq!(title, "app — Claude Code");
-    }
-
-    #[test]
     fn started_from_finder_the_form_opens_on_the_default_agent_with_no_folder() {
-        let settings = serde_json::json!({ "defaultAgent": "claude" });
+        let start =
+            start(json!({ "agents": [{ "id": "w", "kind": "goose" }], "defaultAgent": "w" }));
         let launched = launch(
             [OsString::from("adroit-chat")],
             Path::new("/"),
             Vec::new(),
-            &settings,
+            &start,
+            |_| true,
         );
         assert_eq!(
             launched.unwrap(),
             Launch::Form(Defaults {
-                agent: Some("claude".into()),
+                agent: Some("w".into()),
                 cwd: None,
-                command: None,
                 resume: None,
             })
         );
-    }
-
-    #[test]
-    fn fork_continues_a_copy_of_the_session_resume_names() {
-        for name in AGENTS {
-            let Launch::Chat { agent, fork, .. } =
-                run(&["adroit-chat", name, "--resume", "s1", "--fork"]).unwrap()
-            else {
-                panic!("a chat")
-            };
-            assert!(fork, "{name}");
-            assert_eq!(
-                agent,
-                named(
-                    name,
-                    &Value::Null,
-                    Some("s1".into()),
-                    vec!["/bin/adroit-chat".into(), "--acp-permission-tool".into()]
-                )
-                .unwrap(),
-                "{name}"
-            );
-        }
     }
 
     #[test]
@@ -641,12 +591,9 @@ mod tests {
     }
 
     #[test]
-    fn acp_without_a_command_is_refused() {
+    fn acp_without_a_command_or_with_an_agent_named_is_refused() {
         assert!(run(&["adroit-chat", "--acp"]).is_err());
-    }
-
-    #[test]
-    fn acp_and_claude_together_are_refused() {
         assert!(run(&["adroit-chat", "--acp", "claude"]).is_err());
+        assert!(run(&["adroit-chat", "--acp", "codex"]).is_err());
     }
 }

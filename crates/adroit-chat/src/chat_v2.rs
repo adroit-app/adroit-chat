@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::bridge::{self, ToUi, UiError};
-use crate::chat::{Command, Opening, SessionInfo, Shared};
+use crate::chat::{Command, Defaults, Opening, SessionInfo, Shared};
 
 /// How a v2 connection ended.
 pub(crate) enum Ran {
@@ -50,6 +50,7 @@ pub(crate) async fn run<A>(
     agent: A,
     cwd: PathBuf,
     opening: Opening,
+    defaults: &Defaults,
     shared: Arc<Shared>,
     commanded: &mut mpsc::UnboundedReceiver<Command>,
     opened: &watch::Sender<Option<Result<SessionInfo, UiError>>>,
@@ -228,7 +229,31 @@ where
                         }
                     };
                     match opening {
-                        Ok(opened) => Ok(Some(opened)),
+                        Ok((id, mut given)) => {
+                            let changes =
+                                bridge::default_changes(&given["configOptions"], defaults);
+                            for (config_id, value) in changes {
+                                let change = request::<v2::SetSessionConfigOptionRequest>(
+                                    bridge::config_change(&id.0, &config_id, value, true),
+                                )
+                                .map_err(invalid)?;
+                                match cx.send_request(change).block_task().await {
+                                    Ok(changed) => {
+                                        given["configOptions"] =
+                                            ToUi::json(&changed)["configOptions"].clone();
+                                    }
+                                    Err(error) => {
+                                        let error = UiError::from_acp(&error);
+                                        tracing::debug!(
+                                            %config_id,
+                                            message = %error.message,
+                                            "the agent did not take a default"
+                                        );
+                                    }
+                                }
+                            }
+                            Ok(Some((id, given)))
+                        }
                         Err(error) if bridge::is_auth_required(&error) => Ok(None),
                         Err(error) => Err(error),
                     }

@@ -1,5 +1,6 @@
 //! Which agent the Chat talks to, and starting it.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ListQuery;
 use acp_adapter::claude::{self, ClaudeConfig};
 use acp_adapter::codex::{self, CodexConfig};
+use acp_adapter::command::{Env, LoginCommand};
 use acp_adapter::gemini::{self, GeminiConfig};
 use acp_adapter::goose::{self, GooseConfig};
 use acp_adapter::opencode::{self, OpenCodeConfig};
@@ -22,6 +24,10 @@ use serde::Serialize;
 
 use crate::chat::Chat;
 use crate::terminal::Invocation;
+
+mod kind;
+
+pub use kind::*;
 
 /// How long an ACP agent is given to start and list its sessions.
 const LISTING: Duration = Duration::from_secs(20);
@@ -158,16 +164,22 @@ where
 
 /// Opens a session in `cwd` with the agent `make` gives, continuing `resume`
 /// when given, so its history is in the transcript: a copy of it, with
-/// `fork`.
-fn open<A, F>(make: F, cwd: PathBuf, resume: Option<String>, fork: bool) -> std::io::Result<Chat>
+/// `fork`; whichever it opens, with `defaults` (see [`Chat::start_v2_with`]).
+fn open<A, F>(
+    make: F,
+    cwd: PathBuf,
+    resume: Option<String>,
+    fork: bool,
+    defaults: BTreeMap<String, String>,
+) -> std::io::Result<Chat>
 where
     A: ConnectTo<Client> + Send + 'static,
     F: Fn() -> A + Send + 'static,
 {
     match resume {
-        Some(id) if fork => Chat::fork_v2(make, cwd, id),
-        Some(id) => Chat::resume_v2(make, cwd, id),
-        None => Chat::start_v2(make, cwd),
+        Some(id) if fork => Chat::fork_v2_with(make, cwd, id, defaults),
+        Some(id) => Chat::resume_v2_with(make, cwd, id, defaults),
+        None => Chat::start_v2_with(make, cwd, defaults),
     }
 }
 
@@ -177,30 +189,6 @@ fn model_args(model: Option<String>) -> Vec<OsString> {
         .into_iter()
         .flat_map(|model| ["--model".into(), model.into()])
         .collect()
-}
-
-fn gemini_config(model: Option<String>) -> GeminiConfig {
-    let mut config = GeminiConfig::new();
-    config.args = model_args(model);
-    config
-}
-
-fn goose_config() -> GooseConfig {
-    let mut config = GooseConfig::new();
-    config.login_methods = goose::auth::login_methods(&[GOOSE_LOGIN.into()]);
-    config
-}
-
-fn qwen_config(model: Option<String>) -> WrapConfig {
-    let mut config = qwen::config(model_args(model));
-    config.login_prefix = Some(vec![QWEN_LOGIN.into()]);
-    config
-}
-
-fn pi_config(model: Option<String>) -> PiConfig {
-    let mut config = PiConfig::new();
-    config.model = model;
-    config
 }
 
 /// The argument after which a program embedding the Chat serves Claude
@@ -225,87 +213,195 @@ pub const GOOSE_LOGIN: &str = "--acp-goose-login";
 /// sign-ins, named by the `--login=<id>` after it; see [`run_qwen_login`].
 pub const QWEN_LOGIN: &str = "--acp-qwen-login";
 
-/// An agent the Chat can run.
+/// An agent the Chat can run: one a host describes, or a kind as it runs by
+/// itself, with what the command line adds.
 #[derive(Clone, Debug, PartialEq)]
-pub enum AgentSpec {
-    /// The user's own Claude Code, through acp-adapter in-process.
-    Claude {
-        model: Option<String>,
-        /// Claude Code's `--permission-mode`; its own settings decide without one.
-        permission_mode: Option<String>,
-        resume: Option<String>,
-        /// The program and arguments Claude Code starts as its permission
-        /// prompt tool; [`permission_helper`] for this program.
-        permission_helper: Vec<OsString>,
-    },
-    /// The user's own Codex, through acp-adapter in-process.
-    Codex {
-        model: Option<String>,
-        /// A Codex thread to continue.
-        resume: Option<String>,
-    },
-    /// The user's own Gemini CLI in its ACP mode, through acp-adapter
-    /// in-process.
-    Gemini {
-        model: Option<String>,
-        resume: Option<String>,
-    },
-    /// The user's own OpenCode (`opencode acp`), through acp-adapter
-    /// in-process; its model is chosen in the session.
-    OpenCode { resume: Option<String> },
-    /// The user's own Goose (`goose acp`), through acp-adapter in-process;
-    /// its provider and model are Goose's own configuration.
-    Goose { resume: Option<String> },
-    /// The user's own Qwen Code in its ACP mode, through acp-adapter in-process.
-    Qwen {
-        model: Option<String>,
-        resume: Option<String>,
-    },
-    /// The user's own Pi in its RPC mode, through acp-adapter in-process.
-    Pi {
-        model: Option<String>,
-        resume: Option<String>,
-    },
-    /// A program that speaks ACP itself, passed through acp-adapter.
-    Acp { program: String, args: Vec<String> },
+pub struct AgentSpec {
+    pub agent: Agent,
+    /// The model the command line names, over the one the agent is set up
+    /// with.
+    pub model: Option<String>,
+    /// Claude Code's `--permission-mode`, as the command line names it; its
+    /// own settings decide without one.
+    pub permission_mode: Option<String>,
+    /// A session or thread to continue.
+    pub resume: Option<String>,
+    /// The program and arguments Claude Code starts as its permission
+    /// prompt tool; [`permission_helper`] for this program.
+    pub permission_helper: Vec<OsString>,
 }
 
 impl AgentSpec {
-    /// How the window names the agent.
-    pub fn label(&self) -> String {
-        match self {
-            Self::Claude { .. } => "Claude Code".into(),
-            Self::Codex { .. } => "Codex".into(),
-            Self::Gemini { .. } => "Gemini CLI".into(),
-            Self::OpenCode { .. } => "OpenCode".into(),
-            Self::Goose { .. } => "Goose".into(),
-            Self::Qwen { .. } => "Qwen Code".into(),
-            Self::Pi { .. } => "Pi".into(),
-            Self::Acp { program, .. } => std::path::Path::new(program)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| program.clone()),
+    /// `agent`, starting a new session, with nothing the command line adds.
+    pub fn new(agent: Agent) -> Self {
+        Self {
+            agent,
+            model: None,
+            permission_mode: None,
+            resume: None,
+            permission_helper: Vec::new(),
         }
+    }
+
+    /// How the window names the agent: its name, or its kind's.
+    pub fn label(&self) -> String {
+        self.agent.label()
+    }
+
+    /// The model the agent starts with: the command line's, else the one it
+    /// is set up with.
+    pub fn model(&self) -> Option<String> {
+        let set_up = match &self.agent.kind {
+            Kind::Gemini { model } | Kind::Qwen { model } => model.clone(),
+            // Pi run by itself from the command line has no model of the
+            // user's: Pi's settings decide.
+            Kind::Pi { model } => Some(model.clone()).filter(|model| !model.is_empty()),
+            _ => None,
+        };
+        self.model.clone().or(set_up)
+    }
+
+    /// A path the agent is described with, its leading `~` read as the home
+    /// folder.
+    fn path(path: &Path) -> PathBuf {
+        expanded(path.to_string_lossy(), dirs::home_dir().as_deref())
+    }
+
+    /// The program the agent runs, `default` unless it is set up with one.
+    fn program(&self, default: impl Into<PathBuf>) -> PathBuf {
+        self.agent
+            .program
+            .as_deref()
+            .map(Self::path)
+            .unwrap_or_else(|| default.into())
+    }
+
+    fn args(&self) -> Vec<OsString> {
+        self.agent.args.iter().map(OsString::from).collect()
+    }
+
+    /// The environment every process of the agent runs with, over the app's.
+    fn env(&self) -> Env {
+        acp_adapter::command::env(&self.agent.env)
+    }
+
+    pub(crate) fn claude_config(&self) -> ClaudeConfig {
+        let mut config = ClaudeConfig::new(self.permission_helper.clone());
+        config.program = self.program("claude");
+        config.model = self.model.clone();
+        config.permission_mode = self.permission_mode.clone();
+        config.args = self.args();
+        config.env = self.env();
+        if let Kind::Claude {
+            config_dir: Some(dir),
+        } = &self.agent.kind
+        {
+            config.config_dir = Some(Self::path(dir));
+        }
+        config.login_methods = claude::auth::login_methods(&self.login_prefix(CLAUDE_LOGIN));
+        config
+    }
+
+    pub(crate) fn codex_config(&self) -> CodexConfig {
+        let mut config = CodexConfig::new();
+        config.program = self.program("codex");
+        config.model = self.model.clone();
+        config.args = self.args();
+        config.env = self.env();
+        if let Kind::Codex { home: Some(home) } = &self.agent.kind {
+            config.home = Some(Self::path(home));
+        }
+        config.login_methods = codex::auth::login_methods(&self.login_prefix(CODEX_LOGIN));
+        config
+    }
+
+    pub(crate) fn gemini_config(&self) -> GeminiConfig {
+        let mut config = GeminiConfig::new();
+        config.program = self.program("gemini");
+        config.args = model_args(self.model())
+            .into_iter()
+            .chain(self.args())
+            .collect();
+        config.env = self.env();
+        config
+    }
+
+    pub(crate) fn opencode_config(&self) -> OpenCodeConfig {
+        OpenCodeConfig {
+            program: self.program("opencode"),
+            args: self.args(),
+            env: self.env(),
+        }
+    }
+
+    pub(crate) fn goose_config(&self) -> GooseConfig {
+        let mut config = GooseConfig::new();
+        config.program = self.program("goose");
+        config.args = self.args();
+        config.env = self.env();
+        config.login_methods = goose::auth::login_methods(&self.login_prefix(GOOSE_LOGIN));
+        config
+    }
+
+    pub(crate) fn qwen_config(&self) -> WrapConfig {
+        let mut config = qwen::config(model_args(self.model()).into_iter().chain(self.args()));
+        config.program = self.program(qwen::PROGRAM);
+        config.env = self.env();
+        config.login_prefix = Some(self.login_prefix(QWEN_LOGIN));
+        config
+    }
+
+    pub(crate) fn pi_config(&self) -> PiConfig {
+        let mut config = PiConfig::new();
+        config.program = self.program("pi");
+        config.model = self.model();
+        config.args = self.args();
+        config.env = self.env();
+        config
+    }
+
+    /// The program an agent that speaks ACP runs as, with its arguments:
+    /// its command, its program set up over the command's first word.
+    fn acp_command(&self) -> (PathBuf, Vec<String>) {
+        let command = match &self.agent.kind {
+            Kind::Acp { command } => command.as_slice(),
+            _ => &[],
+        };
+        let (first, rest) = command
+            .split_first()
+            .map_or(("", &[][..]), |(f, r)| (f.as_str(), r));
+        let args = rest.iter().chain(&self.agent.args).cloned().collect();
+        (self.program(first), args)
+    }
+
+    fn acp_agent(&self) -> acp_adapter::acp::AcpAgent {
+        let (program, args) = self.acp_command();
+        acp_adapter::acp::AcpAgent::new(
+            acp_adapter::acp::AcpAgentConfig::new(program)
+                .args(args)
+                .envs(self.agent.env.clone()),
+        )
+    }
+
+    /// The arguments a terminal sign-in method starts this program with
+    /// before its own: `marker`, then the agent, so the sign-in runs the
+    /// agent as it is set up.
+    fn login_prefix(&self, marker: &str) -> Vec<String> {
+        vec![marker.to_string(), format!("{AGENT_ARG}{}", self.agent.id)]
     }
 
     /// The command the agent's terminal sign-in methods run again: a program
     /// with the arguments it was started with, or this program for an agent
     /// run in-process, whose methods' arguments say what to run.
     pub fn terminal_invocation(&self) -> std::io::Result<Invocation> {
-        Ok(match self {
-            Self::Claude { .. }
-            | Self::Codex { .. }
-            | Self::Gemini { .. }
-            | Self::OpenCode { .. }
-            | Self::Goose { .. }
-            | Self::Qwen { .. }
-            | Self::Pi { .. } => Invocation {
+        Ok(match &self.agent.kind {
+            Kind::Acp { .. } => {
+                let (program, args) = self.acp_command();
+                Invocation { program, args }
+            }
+            _ => Invocation {
                 program: std::env::current_exe()?,
                 args: Vec::new(),
-            },
-            Self::Acp { program, args } => Invocation {
-                program: program.into(),
-                args: args.clone(),
             },
         })
     }
@@ -338,36 +434,32 @@ impl AgentSpec {
     }
 
     async fn listed(&self, cwd: Option<PathBuf>) -> Result<Listed, acp_adapter::acp::Error> {
-        match self {
-            Self::Claude { .. } => {
+        match &self.agent.kind {
+            Kind::Claude { .. } => {
                 // The permission tool serves sessions; a listing starts none.
-                listed_by(
-                    &claude::ClaudeBackend::new(ClaudeConfig::new(Vec::new())),
-                    cwd,
-                )
-                .await
+                let mut config = self.claude_config();
+                config.permission_helper = Vec::new();
+                listed_by(&claude::ClaudeBackend::new(config), cwd).await
             }
-            Self::Codex { .. } => {
-                listed_by(&codex::CodexBackend::new(CodexConfig::new()), cwd).await
+            Kind::Codex { .. } => {
+                listed_by(&codex::CodexBackend::new(self.codex_config()), cwd).await
             }
             // Gemini CLI keeps no list of its sessions, so it is not started to say so.
-            Self::Gemini { .. } => Ok(Listed {
+            Kind::Gemini { .. } => Ok(Listed {
                 sessions: Vec::new(),
                 forks: false,
             }),
-            Self::OpenCode { .. } => {
-                listed_over_acp(Launching(opencode::adapter(OpenCodeConfig::default())), cwd).await
+            Kind::OpenCode => {
+                listed_over_acp(Launching(opencode::adapter(self.opencode_config())), cwd).await
             }
-            Self::Goose { .. } => {
-                listed_over_acp(Launching(goose::adapter(goose_config())), cwd).await
+            Kind::Goose => {
+                listed_over_acp(Launching(goose::adapter(self.goose_config())), cwd).await
             }
-            Self::Qwen { .. } => {
-                listed_over_acp(Launching(qwen::adapter(qwen_config(None))), cwd).await
+            Kind::Qwen { .. } => {
+                listed_over_acp(Launching(qwen::adapter(self.qwen_config())), cwd).await
             }
-            Self::Pi { .. } => listed_by(&pi::PiBackend::new(PiConfig::new()), cwd).await,
-            Self::Acp { program, args } => {
-                listed_over_acp(acp_adapter::wrap::wrap(program, args.clone()), cwd).await
-            }
+            Kind::Pi { .. } => listed_by(&pi::PiBackend::new(self.pi_config()), cwd).await,
+            Kind::Acp { .. } => listed_over_acp(self.acp_agent(), cwd).await,
         }
     }
 
@@ -385,145 +477,207 @@ impl AgentSpec {
 
     fn launch(self, cwd: PathBuf, fork: bool) -> std::io::Result<Chat> {
         let invocation = self.terminal_invocation()?;
-        let chat = match self {
-            Self::Claude {
-                model,
-                permission_mode,
-                resume,
-                permission_helper,
-            } => {
-                let mut config = ClaudeConfig::new(permission_helper);
-                config.model = model;
-                config.permission_mode = permission_mode;
-                config.login_methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
-                open(move || claude::adapter(config.clone()), cwd, resume, fork)?
+        let defaults = self.agent.defaults.clone();
+        let resume = self.resume.clone();
+        let chat = match &self.agent.kind {
+            Kind::Claude { .. } => {
+                let config = self.claude_config();
+                open(
+                    move || claude::adapter(config.clone()),
+                    cwd,
+                    resume,
+                    fork,
+                    defaults,
+                )?
             }
-            Self::Codex { model, resume } => {
-                let mut config = CodexConfig::new();
-                config.model = model;
-                config.login_methods = codex::auth::login_methods(&[CODEX_LOGIN.into()]);
-                open(move || codex::adapter(config.clone()), cwd, resume, fork)?
+            Kind::Codex { .. } => {
+                let config = self.codex_config();
+                open(
+                    move || codex::adapter(config.clone()),
+                    cwd,
+                    resume,
+                    fork,
+                    defaults,
+                )?
             }
-            Self::Gemini { model, resume } => {
-                let config = gemini_config(model);
+            Kind::Gemini { .. } => {
+                let config = self.gemini_config();
                 open(
                     move || Launching(gemini::adapter(config.clone())),
                     cwd,
                     resume,
                     fork,
+                    defaults,
                 )?
             }
-            Self::OpenCode { resume } => {
-                let config = OpenCodeConfig::default();
+            Kind::OpenCode => {
+                let config = self.opencode_config();
                 open(
                     move || Launching(opencode::adapter(config.clone())),
                     cwd,
                     resume,
                     fork,
+                    defaults,
                 )?
             }
-            Self::Goose { resume } => {
-                let config = goose_config();
+            Kind::Goose => {
+                let config = self.goose_config();
                 open(
                     move || Launching(goose::adapter(config.clone())),
                     cwd,
                     resume,
                     fork,
+                    defaults,
                 )?
             }
-            Self::Qwen { model, resume } => {
-                let config = qwen_config(model);
+            Kind::Qwen { .. } => {
+                let config = self.qwen_config();
                 open(
                     move || Launching(qwen::adapter(config.clone())),
                     cwd,
                     resume,
                     fork,
+                    defaults,
                 )?
             }
-            Self::Pi { model, resume } => {
-                let config = pi_config(model);
-                open(move || pi::adapter(config.clone()), cwd, resume, fork)?
+            Kind::Pi { .. } => {
+                let config = self.pi_config();
+                open(
+                    move || pi::adapter(config.clone()),
+                    cwd,
+                    resume,
+                    fork,
+                    defaults,
+                )?
             }
-            Self::Acp { program, args } => {
+            Kind::Acp { .. } => {
                 // A wrapped agent is passed through as it is: v2 when it speaks it,
                 // otherwise v1 without acp-adapter's queue.
-                Chat::start_v2(
-                    move || acp_adapter::wrap::wrap(program.clone(), args.clone()),
-                    cwd,
-                )?
+                let spec = self.clone();
+                Chat::start_v2_with(move || spec.acp_agent(), cwd, defaults)?
             }
         };
         Ok(chat.with_terminal_invocation(invocation))
     }
 }
 
-/// When `args` (the program's own, its name first) start it as a terminal
-/// sign-in method for Claude Code, runs `claude auth login` in this terminal
-/// and returns its exit code. A program embedding the Chat calls this first
-/// thing in `main`, beside [`serve_permission_tool`].
-pub fn run_claude_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
-    if args.get(1).and_then(|a| a.to_str()) != Some(CLAUDE_LOGIN) {
-        return Ok(None);
-    }
-    let console = args.iter().any(|a| a == "--console");
-    let (program, login) = claude::auth::login_command(std::path::Path::new("claude"), console);
-    let status = std::process::Command::new(program).args(login).status()?;
-    Ok(Some(status.code().unwrap_or(1)))
-}
+/// The argument, after a sign-in marker, that names the agent the sign-in
+/// is for by its id: `--agent=<id>`.
+pub const AGENT_ARG: &str = "--agent=";
 
-/// When `args` (the program's own, its name first) start it as a terminal
-/// sign-in method for Codex, runs `codex login` in this terminal and returns
-/// its exit code. A program embedding the Chat calls this first thing in
-/// `main`, beside [`run_claude_login`].
-pub fn run_codex_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
-    let Some((program, login)) = codex_login(args) else {
-        return Ok(None);
-    };
-    let status = std::process::Command::new(program).args(login).status()?;
-    Ok(Some(status.code().unwrap_or(1)))
-}
-
-/// The login [`run_codex_login`] runs for `args`; none when they are not a
-/// Codex sign-in method's.
-fn codex_login(args: &[OsString]) -> Option<(PathBuf, Vec<String>)> {
-    if args.get(1).and_then(|a| a.to_str()) != Some(CODEX_LOGIN) {
+/// The agent a terminal sign-in started with `args` after `marker` is for:
+/// the one `set_up` gives for the id [`AGENT_ARG`] names, when it is of
+/// `kind`, or else `kind` as it runs by itself. None when `args` are not
+/// that sign-in's.
+fn login_agent(
+    args: &[OsString],
+    marker: &str,
+    kind: &str,
+    set_up: impl Fn(&str) -> Option<Agent>,
+) -> Option<AgentSpec> {
+    if args.get(1).and_then(|a| a.to_str()) != Some(marker) {
         return None;
     }
+    let id = args[2..]
+        .iter()
+        .find_map(|a| a.to_str()?.strip_prefix(AGENT_ARG));
+    let agent = id
+        .and_then(set_up)
+        .filter(|agent| agent.kind.name() == kind)
+        .or_else(|| Agent::by_itself(kind))?;
+    Some(AgentSpec::new(agent))
+}
+
+/// Runs `login` in this terminal and returns its exit code.
+fn run_login(login: LoginCommand) -> std::io::Result<Option<i32>> {
+    let status = login.command().status()?;
+    Ok(Some(status.code().unwrap_or(1)))
+}
+
+/// The login [`run_claude_login`] runs for `args`, for the agent `set_up`
+/// gives; none when they are not a Claude Code sign-in method's.
+fn claude_login(args: &[OsString], set_up: impl Fn(&str) -> Option<Agent>) -> Option<LoginCommand> {
+    let agent = login_agent(args, CLAUDE_LOGIN, "claude", set_up)?;
+    let console = args.iter().any(|a| a == "--console");
+    Some(agent.claude_config().login_command(console))
+}
+
+/// When `args` (the program's own, its name first) start it as a terminal
+/// sign-in method for Claude Code, runs `claude auth login` in this
+/// terminal, for the agent as it is set up, and returns its exit code.
+/// `set_up` gives the agent the host has set up under an id, which the
+/// sign-in names; it is asked only when `args` are a sign-in's. A program
+/// embedding the Chat calls this first thing in `main`, beside
+/// [`serve_permission_tool`].
+pub fn run_claude_login(
+    args: &[OsString],
+    set_up: impl Fn(&str) -> Option<Agent>,
+) -> std::io::Result<Option<i32>> {
+    match claude_login(args, set_up) {
+        Some(login) => run_login(login),
+        None => Ok(None),
+    }
+}
+
+/// The login [`run_codex_login`] runs for `args`, for the agent `set_up`
+/// gives; none when they are not a Codex sign-in method's.
+fn codex_login(args: &[OsString], set_up: impl Fn(&str) -> Option<Agent>) -> Option<LoginCommand> {
+    let agent = login_agent(args, CODEX_LOGIN, "codex", set_up)?;
     let device = args.iter().any(|a| a == "--device-auth");
-    Some(codex::auth::login_command(
-        std::path::Path::new("codex"),
-        device,
-    ))
+    Some(agent.codex_config().login_command(device))
+}
+
+/// When `args` (the program's own, its name first) start it as a terminal
+/// sign-in method for Codex, runs `codex login` in this terminal, for the
+/// agent `set_up` gives as [`run_claude_login`] does, and returns its exit
+/// code. A program embedding the Chat calls this first thing in `main`,
+/// beside [`run_claude_login`].
+pub fn run_codex_login(
+    args: &[OsString],
+    set_up: impl Fn(&str) -> Option<Agent>,
+) -> std::io::Result<Option<i32>> {
+    match codex_login(args, set_up) {
+        Some(login) => run_login(login),
+        None => Ok(None),
+    }
+}
+
+/// The setup [`run_goose_login`] runs for `args`, for the agent `set_up`
+/// gives; none when they are not Goose's sign-in method's.
+fn goose_login(args: &[OsString], set_up: impl Fn(&str) -> Option<Agent>) -> Option<LoginCommand> {
+    let agent = login_agent(args, GOOSE_LOGIN, "goose", set_up)?;
+    Some(agent.goose_config().login_command())
 }
 
 /// When `args` (the program's own, its name first) start it as Goose's
-/// terminal sign-in method, runs `goose configure` in this terminal and
-/// returns its exit code. A program embedding the Chat calls this first
-/// thing in `main`, beside [`run_claude_login`].
-pub fn run_goose_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
-    let Some((program, setup)) = goose_login(args) else {
-        return Ok(None);
-    };
-    let status = std::process::Command::new(program).args(setup).status()?;
-    Ok(Some(status.code().unwrap_or(1)))
-}
-
-/// The setup [`run_goose_login`] runs for `args`; none when they are not
-/// Goose's sign-in method's.
-fn goose_login(args: &[OsString]) -> Option<(PathBuf, Vec<String>)> {
-    if args.get(1).and_then(|a| a.to_str()) != Some(GOOSE_LOGIN) {
-        return None;
+/// terminal sign-in method, runs `goose configure` in this terminal, for
+/// the agent `set_up` gives as [`run_claude_login`] does, and returns its
+/// exit code. A program embedding the Chat calls this first thing in
+/// `main`, beside [`run_claude_login`].
+pub fn run_goose_login(
+    args: &[OsString],
+    set_up: impl Fn(&str) -> Option<Agent>,
+) -> std::io::Result<Option<i32>> {
+    match goose_login(args, set_up) {
+        Some(login) => run_login(login),
+        None => Ok(None),
     }
-    Some(goose::auth::login_command(Path::new("goose")))
 }
 
 /// When `args` (the program's own, its name first) start it as one of Qwen
 /// Code's terminal sign-in methods, runs that sign-in, as Qwen Code
-/// describes it, in this terminal and returns its exit code. A program
+/// describes it, in this terminal, for the agent `set_up` gives as
+/// [`run_claude_login`] does, and returns its exit code. A program
 /// embedding the Chat calls this first thing in `main`, beside
 /// [`run_claude_login`].
-pub fn run_qwen_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
+pub fn run_qwen_login(
+    args: &[OsString],
+    set_up: impl Fn(&str) -> Option<Agent>,
+) -> std::io::Result<Option<i32>> {
     let Some(method) = qwen_login(args) else {
+        return Ok(None);
+    };
+    let Some(agent) = login_agent(args, QWEN_LOGIN, "qwen", set_up) else {
         return Ok(None);
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -531,13 +685,9 @@ pub fn run_qwen_login(args: &[OsString]) -> std::io::Result<Option<i32>> {
         .build()?;
     // Qwen Code is started once to read the method's command.
     let login = runtime
-        .block_on(wrap::login_command(&qwen_config(None), &method))
+        .block_on(wrap::login_command(&agent.qwen_config(), &method))
         .map_err(|error| std::io::Error::other(error.to_string()))?;
-    let status = std::process::Command::new(login.program)
-        .args(login.args)
-        .envs(login.env)
-        .status()?;
-    Ok(Some(status.code().unwrap_or(1)))
+    run_login(login)
 }
 
 /// The id of the Qwen Code sign-in method `args` start this program for;
@@ -588,22 +738,44 @@ pub fn serve_permission_tool(args: &[OsString]) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pretty_assertions::assert_eq;
+    use serde_json::json;
+
+    /// The agent a host sets up as `agent`.
+    fn set_up(agent: serde_json::Value) -> AgentSpec {
+        AgentSpec::new(serde_json::from_value(agent).unwrap())
+    }
+
+    fn by_itself(kind: &str) -> AgentSpec {
+        AgentSpec::new(Agent::by_itself(kind).unwrap())
+    }
+
+    /// The agents a host has set up as `agents`, looked up by id.
+    fn set_up_as(agents: serde_json::Value) -> impl Fn(&str) -> Option<Agent> {
+        let agents: Vec<Agent> = serde_json::from_value(agents).unwrap();
+        move |id| agents.iter().find(|agent| agent.id == id).cloned()
+    }
+
+    fn args(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> Env {
+        acp_adapter::command::env(pairs.iter().copied())
+    }
 
     #[test]
-    fn a_program_s_agent_is_named_by_its_file() {
-        let spec = AgentSpec::Acp {
-            program: "/usr/bin/gemini".into(),
-            args: vec!["--acp".into()],
-        };
-        assert_eq!(spec.label(), "gemini");
+    fn an_agent_is_named_by_its_name_or_else_by_its_kind() {
+        let named = set_up(json!({ "id": "w", "kind": "codex", "name": "Codex (work)" }));
+        assert_eq!(named.label(), "Codex (work)");
+        assert_eq!(by_itself("codex").label(), "Codex");
     }
 
     #[test]
     fn a_program_s_sign_in_runs_it_again_with_the_arguments_it_was_started_with() {
-        let spec = AgentSpec::Acp {
-            program: "/usr/bin/node".into(),
-            args: vec!["/opt/agent.js".into(), "--acp".into()],
-        };
+        let spec = set_up(json!({
+            "id": "a", "kind": "acp", "command": ["/usr/bin/node", "/opt/agent.js"], "args": ["--acp"]
+        }));
         assert_eq!(
             spec.terminal_invocation().unwrap(),
             Invocation {
@@ -611,78 +783,254 @@ mod tests {
                 args: vec!["/opt/agent.js".into(), "--acp".into()],
             }
         );
+        let elsewhere = set_up(json!({
+            "id": "a", "kind": "acp", "command": ["node", "agent.js"], "program": "/opt/node"
+        }));
+        assert_eq!(
+            elsewhere.terminal_invocation().unwrap().program,
+            PathBuf::from("/opt/node")
+        );
     }
 
     #[test]
     fn an_in_process_agent_s_sign_in_runs_this_program_with_the_method_s_arguments_alone() {
-        let spec = AgentSpec::Codex {
-            model: None,
-            resume: None,
-        };
+        for kind in ["codex", "qwen"] {
+            assert_eq!(
+                by_itself(kind).terminal_invocation().unwrap(),
+                Invocation {
+                    program: std::env::current_exe().unwrap(),
+                    args: vec![],
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn each_kind_acp_adapter_runs_is_named_as_it_is_known() {
+        let names = ["gemini", "opencode", "goose", "qwen"].map(|kind| by_itself(kind).label());
+        assert_eq!(names, ["Gemini CLI", "OpenCode", "Goose", "Qwen Code"]);
+    }
+
+    #[test]
+    fn claude_runs_as_it_is_set_up_with_what_the_command_line_adds() {
+        let mut spec = set_up(json!({
+            "id": "work", "kind": "claude", "configDir": "/c/work", "program": "/opt/claude",
+            "args": ["--verbose"], "env": { "B": "2", "A": "1" }
+        }));
+        spec.model = Some("opus".into());
+        spec.permission_mode = Some("plan".into());
+        spec.permission_helper = args(&["helper"]);
+        let config = spec.claude_config();
+        assert_eq!(config.program, PathBuf::from("/opt/claude"));
+        assert_eq!(config.config_dir, Some("/c/work".into()));
+        assert_eq!(config.args, ["--verbose"]);
+        assert_eq!(config.env, env(&[("A", "1"), ("B", "2")]));
+        assert_eq!(config.model.as_deref(), Some("opus"));
+        assert_eq!(config.permission_mode.as_deref(), Some("plan"));
+        assert_eq!(config.permission_helper, args(&["helper"]));
+        let methods = serde_json::to_value(&config.login_methods).unwrap();
+        assert_eq!(methods[0]["args"][0], CLAUDE_LOGIN);
+        assert_eq!(methods[0]["args"][1], "--agent=work");
+    }
+
+    #[test]
+    fn codex_runs_in_the_home_it_is_set_up_with() {
+        let spec = set_up(json!({
+            "id": "c2", "kind": "codex", "home": "/h/codex-2", "env": { "OPENAI_BASE_URL": "x" }
+        }));
+        let config = spec.codex_config();
+        assert_eq!(config.home, Some("/h/codex-2".into()));
+        assert_eq!(config.env, env(&[("OPENAI_BASE_URL", "x")]));
+        let methods = serde_json::to_value(&config.login_methods).unwrap();
         assert_eq!(
-            spec.terminal_invocation().unwrap(),
-            Invocation {
-                program: std::env::current_exe().unwrap(),
-                args: vec![],
-            }
+            methods[0]["args"],
+            json!([CODEX_LOGIN, "--agent=c2", "--login"])
         );
+        assert_eq!(by_itself("codex").codex_config().home, None);
+    }
+
+    #[test]
+    fn a_path_set_up_from_the_home_folder_is_taken_there() {
+        let Some(home) = dirs::home_dir() else {
+            return;
+        };
+        let spec = set_up(json!({ "id": "w", "kind": "claude", "configDir": "~/.claude-work" }));
+        assert_eq!(
+            spec.claude_config().config_dir,
+            Some(home.join(".claude-work"))
+        );
+    }
+
+    #[test]
+    fn every_agent_acp_adapter_runs_takes_the_environment_it_is_set_up_with() {
+        let set = |kind: serde_json::Value| {
+            let mut agent = kind;
+            agent["id"] = json!("a");
+            agent["env"] = json!({ "K": "v" });
+            set_up(agent)
+        };
+        let k = env(&[("K", "v")]);
+        assert_eq!(set(json!({ "kind": "gemini" })).gemini_config().env, k);
+        assert_eq!(set(json!({ "kind": "opencode" })).opencode_config().env, k);
+        assert_eq!(set(json!({ "kind": "goose" })).goose_config().env, k);
+        assert_eq!(set(json!({ "kind": "qwen" })).qwen_config().env, k);
+        assert_eq!(
+            set(json!({ "kind": "pi", "model": "m" })).pi_config().env,
+            k
+        );
+    }
+
+    #[test]
+    fn a_model_is_passed_on_as_the_agent_takes_it_the_command_line_s_first() {
+        let gemini = set_up(
+            json!({ "id": "g", "kind": "gemini", "model": "gemini-2.5-pro", "args": ["--debug"] }),
+        );
+        assert_eq!(
+            gemini.gemini_config().args,
+            ["--model", "gemini-2.5-pro", "--debug"]
+        );
+        let mut qwen = set_up(json!({ "id": "q", "kind": "qwen", "model": "a" }));
+        qwen.model = Some("qwen3-coder-plus".into());
+        assert_eq!(
+            qwen.qwen_config().args,
+            ["--acp", "--model", "qwen3-coder-plus"]
+        );
+        let pi = set_up(json!({ "id": "p", "kind": "pi", "model": "openai/gpt-5.5" }));
+        assert_eq!(pi.pi_config().model.as_deref(), Some("openai/gpt-5.5"));
+        assert!(by_itself("gemini").gemini_config().args.is_empty());
+    }
+
+    #[test]
+    fn pi_with_no_model_of_the_user_s_leaves_it_to_pi() {
+        let pi = AgentSpec::new(Agent {
+            kind: Kind::Pi {
+                model: String::new(),
+            },
+            ..Agent::by_itself("goose").unwrap()
+        });
+        assert_eq!(pi.pi_config().model, None);
     }
 
     #[test]
     fn a_program_started_otherwise_runs_no_login() {
-        let args: Vec<OsString> = vec!["adroit-chat".into(), "claude".into()];
-        assert_eq!(run_claude_login(&args).unwrap(), None);
-    }
-
-    #[test]
-    fn claude_s_login_methods_start_this_program_with_the_login_marker() {
-        let methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
-        let json = serde_json::to_value(&methods).unwrap();
-        assert_eq!(json[0]["args"][0], CLAUDE_LOGIN);
-    }
-
-    #[test]
-    fn codex_is_named_codex() {
-        let spec = AgentSpec::Codex {
-            model: None,
-            resume: None,
-        };
-        assert_eq!(spec.label(), "Codex");
-    }
-
-    #[test]
-    fn a_program_started_otherwise_runs_no_codex_login() {
-        let args: Vec<OsString> = vec!["adroit-chat".into(), "codex".into()];
-        assert_eq!(run_codex_login(&args).unwrap(), None);
-    }
-
-    #[test]
-    fn codex_s_login_methods_start_this_program_with_the_codex_login_marker() {
-        let methods = codex::auth::login_methods(&[CODEX_LOGIN.into()]);
-        let json = serde_json::to_value(&methods).unwrap();
-        assert_eq!(json[0]["args"][0], CODEX_LOGIN);
-        assert_eq!(json[1]["args"][0], CODEX_LOGIN);
-        assert_ne!(CODEX_LOGIN, CLAUDE_LOGIN);
-    }
-
-    #[test]
-    fn codex_s_login_runs_codex_login_and_by_device_code_when_asked() {
-        let browser: Vec<OsString> =
-            vec!["adroit-chat".into(), CODEX_LOGIN.into(), "--login".into()];
-        assert_eq!(
-            codex_login(&browser),
-            Some(("codex".into(), vec!["login".into()]))
-        );
-        let device: Vec<OsString> = vec![
-            "adroit-chat".into(),
-            CODEX_LOGIN.into(),
-            "--login".into(),
-            "--device-auth".into(),
+        let started = args(&["adroit-chat", "claude", "--login=openai"]);
+        let unread = |id: &str| -> Option<Agent> { panic!("{id} was looked up") };
+        assert_eq!(run_claude_login(&started, unread).unwrap(), None);
+        assert_eq!(run_codex_login(&started, unread).unwrap(), None);
+        assert_eq!(run_goose_login(&started, unread).unwrap(), None);
+        assert_eq!(run_qwen_login(&started, unread).unwrap(), None);
+        let markers = [
+            CLAUDE_LOGIN,
+            CODEX_LOGIN,
+            GOOSE_LOGIN,
+            QWEN_LOGIN,
+            PERMISSION_TOOL,
         ];
+        let distinct: std::collections::BTreeSet<_> = markers.iter().collect();
+        assert_eq!(distinct.len(), markers.len());
+    }
+
+    #[test]
+    fn a_sign_in_runs_the_login_of_the_agent_it_names_as_it_is_set_up() {
+        let agents = set_up_as(json!([
+            { "id": "work", "kind": "claude", "configDir": "/c/work", "env": { "A": "1" } },
+            { "id": "c2", "kind": "codex", "home": "/h/c2" },
+            { "id": "g", "kind": "goose", "env": { "GOOSE_PROVIDER": "openai" } }
+        ]));
+        let claude = claude_login(
+            &args(&[
+                "adroit-chat",
+                CLAUDE_LOGIN,
+                "--agent=work",
+                "--login",
+                "--console",
+            ]),
+            &agents,
+        )
+        .unwrap();
+        assert_eq!(claude.program, PathBuf::from("claude"));
+        assert_eq!(claude.args, ["auth", "login", "--console"]);
         assert_eq!(
-            codex_login(&device),
-            Some(("codex".into(), vec!["login".into(), "--device-auth".into()]))
+            claude.env,
+            env(&[("A", "1"), ("CLAUDE_CONFIG_DIR", "/c/work")])
         );
+        let codex = codex_login(
+            &args(&[
+                "adroit-chat",
+                CODEX_LOGIN,
+                "--agent=c2",
+                "--login",
+                "--device-auth",
+            ]),
+            &agents,
+        )
+        .unwrap();
+        assert_eq!(codex.args, ["login", "--device-auth"]);
+        assert_eq!(codex.env, env(&[("CODEX_HOME", "/h/c2")]));
+        let goose = goose_login(
+            &args(&["adroit-chat", GOOSE_LOGIN, "--agent=g", "--login"]),
+            &agents,
+        )
+        .unwrap();
+        assert_eq!(goose.args, ["configure"]);
+        assert_eq!(goose.env, env(&[("GOOSE_PROVIDER", "openai")]));
+    }
+
+    #[test]
+    fn a_sign_in_for_an_agent_no_longer_set_up_signs_in_the_kind_as_it_runs_by_itself() {
+        let agents = set_up_as(json!([{ "id": "work", "kind": "codex", "home": "/h" }]));
+        for named in ["--agent=gone", "--agent=work"] {
+            let login = claude_login(
+                &args(&["adroit-chat", CLAUDE_LOGIN, named, "--login"]),
+                &agents,
+            )
+            .unwrap();
+            assert_eq!(login.args, ["auth", "login", "--claudeai"], "{named}");
+            assert_eq!(login.env, Env::new(), "{named}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_login_a_sign_in_runs_sees_the_agent_s_environment() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let seen = dir.path().join("seen");
+        let program = dir.path().join("claude");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\necho \"$@\" > '{0}'\necho \"dir=$CLAUDE_CONFIG_DIR mark=$MARK\" >> '{0}'\n",
+                seen.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let agents = set_up_as(json!([{
+            "id": "work", "kind": "claude", "configDir": "/c/work",
+            "program": program, "env": { "MARK": "set up" }
+        }]));
+        let login = claude_login(
+            &args(&["adroit-chat", CLAUDE_LOGIN, "--agent=work", "--login"]),
+            &agents,
+        )
+        .unwrap();
+        assert_eq!(run_login(login).unwrap(), Some(0));
+        assert_eq!(
+            std::fs::read_to_string(&seen).unwrap(),
+            "auth login --claudeai\ndir=/c/work mark=set up\n"
+        );
+    }
+
+    #[test]
+    fn qwen_s_terminal_sign_ins_start_this_program_with_the_qwen_login_marker() {
+        let spec = set_up(json!({ "id": "q", "kind": "qwen" }));
+        assert_eq!(
+            spec.qwen_config().login_prefix,
+            Some(vec![QWEN_LOGIN.to_string(), "--agent=q".to_string()])
+        );
+        let started = args(&["adroit-chat", QWEN_LOGIN, "--agent=q", "--login=openai"]);
+        assert_eq!(qwen_login(&started).as_deref(), Some("openai"));
     }
 
     #[test]
@@ -935,10 +1283,7 @@ mod tests {
     #[tokio::test]
     async fn an_agent_that_cannot_be_run_says_so_when_its_session_is_asked_for() {
         let dir = tempfile::tempdir().unwrap();
-        let agent = AgentSpec::Acp {
-            program: "/no/such/agent".into(),
-            args: Vec::new(),
-        };
+        let agent = set_up(json!({ "id": "a", "kind": "acp", "command": ["/no/such/agent"] }));
         let chat = agent.start(dir.path().into()).unwrap();
         let waited = tokio::time::timeout(std::time::Duration::from_secs(10), chat.info()).await;
         assert!(
@@ -948,111 +1293,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn each_agent_run_through_acp_adapter_is_named_as_it_is_known() {
-        let names = [
-            AgentSpec::Gemini {
-                model: None,
-                resume: None,
-            },
-            AgentSpec::OpenCode { resume: None },
-            AgentSpec::Goose { resume: None },
-            AgentSpec::Qwen {
-                model: None,
-                resume: None,
-            },
-            AgentSpec::Pi {
-                model: None,
-                resume: None,
-            },
-        ]
-        .map(|spec| spec.label());
-        assert_eq!(
-            names,
-            ["Gemini CLI", "OpenCode", "Goose", "Qwen Code", "Pi"]
-        );
-    }
-
-    #[test]
-    fn an_agent_run_through_acp_adapter_signs_in_by_running_this_program_again() {
-        let spec = AgentSpec::Qwen {
-            model: None,
-            resume: None,
-        };
-        assert_eq!(
-            spec.terminal_invocation().unwrap(),
-            Invocation {
-                program: std::env::current_exe().unwrap(),
-                args: vec![],
-            }
-        );
-    }
-
-    #[test]
-    fn a_model_given_is_passed_on_as_the_agent_takes_it() {
-        assert_eq!(
-            gemini_config(Some("gemini-2.5-pro".into())).args,
-            ["--model", "gemini-2.5-pro"]
-        );
-        assert_eq!(
-            qwen_config(Some("qwen3-coder-plus".into())).args,
-            ["--acp", "--model", "qwen3-coder-plus"]
-        );
-        assert_eq!(
-            pi_config(Some("sonnet".into())).model.as_deref(),
-            Some("sonnet")
-        );
-        assert!(gemini_config(None).args.is_empty());
-    }
-
-    #[test]
-    fn goose_s_setup_starts_this_program_with_the_goose_login_marker() {
-        let json = serde_json::to_value(&goose_config().login_methods).unwrap();
-        assert_eq!(json[0]["args"][0], GOOSE_LOGIN);
-        let args: Vec<OsString> = vec!["adroit-chat".into(), GOOSE_LOGIN.into(), "--login".into()];
-        assert_eq!(
-            goose_login(&args),
-            Some(("goose".into(), vec!["configure".into()]))
-        );
-    }
-
-    #[test]
-    fn qwen_s_terminal_sign_ins_start_this_program_with_the_qwen_login_marker() {
-        assert_eq!(
-            qwen_config(None).login_prefix,
-            Some(vec![QWEN_LOGIN.to_string()])
-        );
-        let args: Vec<OsString> = vec![
-            "adroit-chat".into(),
-            QWEN_LOGIN.into(),
-            "--login=openai".into(),
-        ];
-        assert_eq!(qwen_login(&args).as_deref(), Some("openai"));
-    }
-
-    #[test]
-    fn a_program_started_otherwise_runs_no_goose_or_qwen_login() {
-        let args: Vec<OsString> =
-            vec!["adroit-chat".into(), "qwen".into(), "--login=openai".into()];
-        assert_eq!(run_goose_login(&args).unwrap(), None);
-        assert_eq!(run_qwen_login(&args).unwrap(), None);
-        let markers = [
-            CLAUDE_LOGIN,
-            CODEX_LOGIN,
-            GOOSE_LOGIN,
-            QWEN_LOGIN,
-            PERMISSION_TOOL,
-        ];
-        let distinct: std::collections::BTreeSet<_> = markers.iter().collect();
-        assert_eq!(distinct.len(), markers.len());
-    }
-
     #[tokio::test]
     async fn gemini_cli_lists_no_sessions_and_is_not_started_to_say_so() {
-        let spec = AgentSpec::Gemini {
-            model: None,
-            resume: None,
-        };
+        let spec = by_itself("gemini");
         assert_eq!(spec.sessions("/work").await.unwrap(), []);
         assert_eq!(
             spec.session_list("/work").await.unwrap(),

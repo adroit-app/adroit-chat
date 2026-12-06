@@ -162,12 +162,17 @@ impl Shared {
 /// How the Chat's session opens.
 #[derive(Clone, Debug)]
 pub(crate) enum Opening {
+    /// A new session.
     New,
     /// Continues the agent's session of this id (`session/resume`).
     Resume(String),
     /// Opens a copy of the agent's session of this id (`session/fork`).
     Fork(String),
 }
+
+/// Config option values by id, set on a session once it opens where the
+/// agent offers them.
+pub(crate) type Defaults = std::collections::BTreeMap<String, String>;
 
 /// What an agent that does not advertise `session/fork` is refused.
 pub(crate) fn cannot_fork() -> acp_adapter::acp::Error {
@@ -245,7 +250,22 @@ impl Chat {
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
     {
-        Self::run_v2(make, cwd, Opening::New)
+        Self::start_v2_with(make, cwd, Default::default())
+    }
+
+    /// As [`Chat::start_v2`], the new session's config options set to
+    /// `defaults`, by option id, before it is shown: those the agent does not
+    /// offer, a value it does not list and a change it refuses are passed over.
+    pub fn start_v2_with<A, F>(
+        make: F,
+        cwd: PathBuf,
+        defaults: std::collections::BTreeMap<String, String>,
+    ) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+        F: Fn() -> A + Send + 'static,
+    {
+        Self::run_v2(make, cwd, Opening::New, defaults)
     }
 
     /// As [`Chat::start_v2`], continuing the agent's session `session_id`
@@ -256,7 +276,22 @@ impl Chat {
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
     {
-        Self::run_v2(make, cwd, Opening::Resume(session_id))
+        Self::resume_v2_with(make, cwd, session_id, Defaults::new())
+    }
+
+    /// As [`Chat::resume_v2`], the session's config options set to
+    /// `defaults` as [`Chat::start_v2_with`] sets them.
+    pub fn resume_v2_with<A, F>(
+        make: F,
+        cwd: PathBuf,
+        session_id: String,
+        defaults: std::collections::BTreeMap<String, String>,
+    ) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+        F: Fn() -> A + Send + 'static,
+    {
+        Self::run_v2(make, cwd, Opening::Resume(session_id), defaults)
     }
 
     /// As [`Chat::start_v2`], opening a copy of the agent's session
@@ -268,10 +303,30 @@ impl Chat {
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
     {
-        Self::run_v2(make, cwd, Opening::Fork(session_id))
+        Self::fork_v2_with(make, cwd, session_id, Defaults::new())
     }
 
-    fn run_v2<A, F>(make: F, cwd: PathBuf, opening: Opening) -> std::io::Result<Self>
+    /// As [`Chat::fork_v2`], the copy's config options set to `defaults` as
+    /// [`Chat::start_v2_with`] sets them.
+    pub fn fork_v2_with<A, F>(
+        make: F,
+        cwd: PathBuf,
+        session_id: String,
+        defaults: std::collections::BTreeMap<String, String>,
+    ) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+        F: Fn() -> A + Send + 'static,
+    {
+        Self::run_v2(make, cwd, Opening::Fork(session_id), defaults)
+    }
+
+    fn run_v2<A, F>(
+        make: F,
+        cwd: PathBuf,
+        opening: Opening,
+        defaults: Defaults,
+    ) -> std::io::Result<Self>
     where
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
@@ -282,6 +337,7 @@ impl Chat {
                     make(),
                     cwd.clone(),
                     opening.clone(),
+                    &defaults,
                     shared.clone(),
                     &mut commanded,
                     &opened,
@@ -292,7 +348,8 @@ impl Chat {
                     crate::chat_v2::Ran::Lower => {
                         tracing::info!("the agent speaks only ACP v1; speaking v1 to it");
                         // v1 forks as v2 does; a session to resume opens new,
-                        // as the v1 client resumes none.
+                        // as the v1 client resumes none. The defaults are left
+                        // out: the v1 client sets no config option on its own.
                         let fork = match opening {
                             Opening::Fork(id) => Some(id),
                             Opening::New | Opening::Resume(_) => None,

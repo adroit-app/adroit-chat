@@ -23,7 +23,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * Sets the Chat as `settings` (the host's `settings.json`) say: every
+ * Sets the Chat as `settings` (the host's settings) say: every
  * setting, so one taken out of the file goes back to its default. `paths`
  * gives the `@` completion, offering hidden files as the settings say,
  * unless they turn it off. Where `imageBaseUrl` serves local images,

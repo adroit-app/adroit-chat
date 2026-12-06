@@ -3,9 +3,9 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::set_up::Start;
 use adroit_chat::AgentSpec;
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::{cli, folders};
 
@@ -13,25 +13,22 @@ use crate::{cli, folders};
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Choice {
-    /// The agent's name on the command line, or `acp`.
+    /// The `id` of the agent.
     pub agent: String,
     pub cwd: PathBuf,
     /// A session or thread to continue.
     #[serde(default)]
     pub resume: Option<String>,
-    /// The command of an ACP agent, its words split on spaces.
-    #[serde(default)]
-    pub command: Option<String>,
     /// Continue a copy of the session `resume` names, leaving it as it is.
     #[serde(default)]
     pub fork: bool,
 }
 
-/// The agent `choice` starts and where, with what the form leaves out from
-/// `settings` as the command line takes it; why not, said to the user.
+/// The agent `choice` starts, as `start` sets it up, and where; why not,
+/// said to the user.
 pub fn chosen(
     choice: Choice,
-    settings: &Value,
+    start: &Start,
     helper: Vec<OsString>,
 ) -> Result<(AgentSpec, PathBuf), String> {
     let cwd = folders::expanded(&choice.cwd.to_string_lossy(), dirs::home_dir().as_deref());
@@ -39,65 +36,54 @@ pub fn chosen(
         return Err(format!("{} is no folder", choice.cwd.display()));
     }
     let resume = choice.resume.filter(|resume| !resume.trim().is_empty());
-    let agent = agent_of(&choice.agent, choice.command, settings, resume, helper)?;
+    let agent = cli::spec_of(start, &choice.agent, resume, helper)
+        .ok_or(format!("no agent {}", choice.agent))?;
     Ok((agent, cwd))
-}
-
-/// The agent named `agent` (`command`, for `acp`), continuing `resume`,
-/// with what the form leaves out from `settings`; why not, said to the user.
-pub fn agent_of(
-    agent: &str,
-    command: Option<String>,
-    settings: &Value,
-    resume: Option<String>,
-    helper: Vec<OsString>,
-) -> Result<AgentSpec, String> {
-    if agent != "acp" {
-        return cli::named(agent, settings, resume, helper).ok_or(format!("no agent {agent}"));
-    }
-    let command = command.unwrap_or_default();
-    let mut words = command.split_whitespace().map(str::to_string);
-    let program = words
-        .next()
-        .ok_or("an ACP agent needs the command that starts it")?;
-    Ok(AgentSpec::Acp {
-        program,
-        args: words.collect(),
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use adroit_chat::agent::Agent;
     use pretty_assertions::assert_eq;
+    use serde_json::json;
 
     fn choice(agent: &str, cwd: PathBuf) -> Choice {
         Choice {
             agent: agent.into(),
             cwd,
             resume: None,
-            command: None,
             fork: false,
         }
     }
 
+    fn start() -> Start {
+        serde_json::from_value(json!({ "agents": [
+            { "id": "work", "kind": "claude", "configDir": "/c", "defaults": { "model": "opus" } }
+        ] }))
+        .unwrap()
+    }
+
     #[test]
-    fn claude_starts_in_the_chosen_folder_as_the_settings_say_it_runs() {
+    fn the_agent_chosen_starts_in_the_chosen_folder_as_it_is_set_up() {
         let dir = tempfile::tempdir().unwrap();
-        let settings = serde_json::json!({ "claude": { "model": "opus" } });
-        let mut chose = choice("claude", dir.path().into());
+        let mut chose = choice("work", dir.path().into());
         chose.resume = Some("s1".into());
+        let (agent, cwd) = chosen(chose, &start(), vec!["helper".into()]).unwrap();
+        assert_eq!(agent.agent, start().agents[0]);
+        assert_eq!(agent.resume.as_deref(), Some("s1"));
+        assert_eq!(agent.permission_helper, ["helper"]);
+        assert_eq!(cwd, dir.path());
+    }
+
+    #[test]
+    fn a_kind_not_set_up_starts_as_it_runs_by_itself_and_another_name_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (agent, _) = chosen(choice("qwen", dir.path().into()), &start(), Vec::new()).unwrap();
+        assert_eq!(agent.agent, Agent::by_itself("qwen").unwrap());
         assert_eq!(
-            chosen(chose, &settings, vec!["helper".into()]).unwrap(),
-            (
-                AgentSpec::Claude {
-                    model: Some("opus".into()),
-                    permission_mode: None,
-                    resume: Some("s1".into()),
-                    permission_helper: vec!["helper".into()],
-                },
-                dir.path().into()
-            )
+            chosen(choice("aider", dir.path().into()), &start(), Vec::new()).unwrap_err(),
+            "no agent aider"
         );
     }
 
@@ -106,50 +92,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut chose = choice("codex", dir.path().into());
         chose.resume = Some("  ".into());
-        let (agent, _) = chosen(chose, &Value::Null, Vec::new()).unwrap();
-        assert_eq!(
-            agent,
-            AgentSpec::Codex {
-                model: None,
-                resume: None
-            }
-        );
-    }
-
-    #[test]
-    fn an_agent_acp_adapter_runs_starts_by_its_name_continuing_the_session_chosen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut chose = choice("qwen", dir.path().into());
-        chose.resume = Some("s1".into());
-        let (agent, _) = chosen(chose, &Value::Null, Vec::new()).unwrap();
-        assert_eq!(
-            agent,
-            AgentSpec::Qwen {
-                model: None,
-                resume: Some("s1".into())
-            }
-        );
-        assert_eq!(
-            chosen(choice("aider", dir.path().into()), &Value::Null, Vec::new()).unwrap_err(),
-            "no agent aider"
-        );
-    }
-
-    #[test]
-    fn an_acp_agent_is_its_command_split_into_words() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut chose = choice("acp", dir.path().into());
-        chose.command = Some(" gemini  --experimental-acp ".into());
-        let (agent, _) = chosen(chose, &Value::Null, Vec::new()).unwrap();
-        assert_eq!(
-            agent,
-            AgentSpec::Acp {
-                program: "gemini".into(),
-                args: vec!["--experimental-acp".into()]
-            }
-        );
-        let without = choice("acp", dir.path().into());
-        assert!(chosen(without, &Value::Null, Vec::new()).is_err());
+        let (agent, _) = chosen(chose, &Start::default(), Vec::new()).unwrap();
+        assert_eq!(agent.resume, None);
     }
 
     #[test]
@@ -157,7 +101,7 @@ mod tests {
         let Some(home) = dirs::home_dir() else {
             return;
         };
-        let (_, cwd) = chosen(choice("claude", "~".into()), &Value::Null, Vec::new()).unwrap();
+        let (_, cwd) = chosen(choice("claude", "~".into()), &Start::default(), Vec::new()).unwrap();
         assert_eq!(cwd, home);
     }
 
@@ -165,16 +109,20 @@ mod tests {
     fn a_folder_that_is_not_there_is_refused() {
         let missing = choice("claude", "/no/such/folder".into());
         assert_eq!(
-            chosen(missing, &Value::Null, Vec::new()).unwrap_err(),
+            chosen(missing, &Start::default(), Vec::new()).unwrap_err(),
             "/no/such/folder is no folder"
         );
-        assert!(
-            chosen(
-                choice("claude", "relative".into()),
-                &Value::Null,
-                Vec::new()
-            )
-            .is_err()
-        );
+        let relative = choice("claude", "relative".into());
+        assert!(chosen(relative, &Start::default(), Vec::new()).is_err());
+    }
+
+    #[test]
+    fn the_form_s_choice_is_read_as_the_page_sends_it() {
+        let choice: Choice = serde_json::from_value(
+            json!({ "agent": "work", "cwd": "/w", "resume": null, "command": null, "fork": true }),
+        )
+        .unwrap();
+        assert_eq!(choice.agent, "work");
+        assert!(choice.fork);
     }
 }

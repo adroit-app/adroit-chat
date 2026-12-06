@@ -4,11 +4,12 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use adroit_chat::{AgentSpec, Chat, PastSession, SessionFolder};
+use crate::set_up::folders::{Folder, Group, Source};
+use adroit_chat::{AgentSpec, Chat, PastSession};
 use include_dir::{Dir, include_dir};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -16,7 +17,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindo
 use crate::cli::{self, Defaults};
 use crate::held::{Held, Key};
 use crate::start::{self, Choice};
-use crate::{elsewhere, folders, link, menu, recent, settings, settings_file};
+use crate::{elsewhere, folders, link, menu, shared};
 
 /// The scheme the app's own pages, the start form's, are served under.
 pub const SCHEME: &str = "adroit-chat-app";
@@ -141,63 +142,25 @@ impl Windows {
 
 /// The form's defaults for a session of `agent` in `cwd`.
 fn defaults_of(agent: &AgentSpec, cwd: PathBuf) -> Defaults {
-    let (kind, command) = match agent {
-        AgentSpec::Claude { .. } => ("claude", None),
-        AgentSpec::Codex { .. } => ("codex", None),
-        AgentSpec::Gemini { .. } => ("gemini", None),
-        AgentSpec::OpenCode { .. } => ("opencode", None),
-        AgentSpec::Goose { .. } => ("goose", None),
-        AgentSpec::Qwen { .. } => ("qwen", None),
-        AgentSpec::Pi { .. } => ("pi", None),
-        AgentSpec::Acp { program, args } => (
-            "acp",
-            Some(
-                std::iter::once(program.clone())
-                    .chain(args.iter().cloned())
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ),
-        ),
-    };
     Defaults {
-        agent: Some(kind.into()),
+        agent: Some(agent.agent.id.clone()),
         cwd: Some(cwd),
-        command,
         resume: None,
     }
 }
 
-/// The session `agent` continues, if it continues one.
-fn resumed(agent: &AgentSpec) -> Option<&str> {
-    match agent {
-        AgentSpec::Claude { resume, .. }
-        | AgentSpec::Codex { resume, .. }
-        | AgentSpec::Gemini { resume, .. }
-        | AgentSpec::OpenCode { resume }
-        | AgentSpec::Goose { resume }
-        | AgentSpec::Qwen { resume, .. }
-        | AgentSpec::Pi { resume, .. } => resume.as_deref(),
-        AgentSpec::Acp { .. } => None,
-    }
-}
-
-/// The session `session` of the agent `defaults` name.
-fn key_of(defaults: &Defaults, session: &str) -> Key {
-    Key::of(
-        defaults.agent.as_deref().unwrap_or_default(),
-        defaults.command.as_deref(),
-        session,
-    )
+/// The session `session` of `agent`.
+fn key_of(agent: &AgentSpec, session: &str) -> Key {
+    Key::new(&agent.agent.id, session)
 }
 
 /// Lets the window `label` hold the session `agent` continues; the window
 /// that holds it already, if another does.
 fn claim<R: Runtime>(app: &AppHandle<R>, label: &str, agent: &AgentSpec) -> Result<(), String> {
-    let Some(session) = resumed(agent) else {
+    let Some(session) = agent.resume.as_deref() else {
         return Ok(());
     };
-    let key = key_of(&defaults_of(agent, PathBuf::new()), session);
-    app.state::<Held>().claim(label, key)
+    app.state::<Held>().claim(label, key_of(agent, session))
 }
 
 /// Brings the window `label` to the front.
@@ -240,20 +203,11 @@ struct Session {
 impl Session {
     fn of(agent: &AgentSpec, cwd: &std::path::Path) -> Self {
         let name = agent.label();
-        let (model, mode) = match agent {
-            AgentSpec::Claude {
-                model,
-                permission_mode,
-                ..
-            } => (model.clone(), permission_mode.clone()),
-            AgentSpec::Codex { model, .. }
-            | AgentSpec::Gemini { model, .. }
-            | AgentSpec::Qwen { model, .. }
-            | AgentSpec::Pi { model, .. } => (model.clone(), None),
-            AgentSpec::OpenCode { .. } | AgentSpec::Goose { .. } | AgentSpec::Acp { .. } => {
-                (None, None)
-            }
-        };
+        // Until the agent reports its own: the command line's, else what the
+        // session starts with.
+        let default = |id: &str| agent.agent.defaults.get(id).cloned();
+        let model = agent.model().or_else(|| default("model"));
+        let mode = agent.permission_mode.clone().or_else(|| default("mode"));
         Self {
             title: cli::title(cwd, agent),
             page: json!({ "label": name, "model": model, "mode": mode }),
@@ -266,7 +220,7 @@ impl Session {
 /// Binds `chat`, the session `session` describes, to the window `label`; the window's title.
 fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Session) -> String {
     remember_folder(app, &session.defaults);
-    let defaults = session.defaults.clone();
+    let agent = session.defaults.agent.clone().unwrap_or_default();
     app.state::<Windows>().remember(label, session.defaults);
     adroit_chat::plugin::bind(app, label, chat.clone(), session.page);
     let name = session.name;
@@ -281,7 +235,7 @@ fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Sessio
         if !info.session_id.is_empty()
             && let Err(holder) = handle
                 .state::<Held>()
-                .claim(&label, key_of(&defaults, &info.session_id))
+                .claim(&label, Key::new(agent, &info.session_id))
         {
             tracing::warn!(%holder, session = %info.session_id, "the session is open in two windows");
         }
@@ -299,8 +253,7 @@ fn remember_folder<R: Runtime>(app: &AppHandle<R>, defaults: &Defaults) {
     let (Some(agent), Some(cwd)) = (&defaults.agent, &defaults.cwd) else {
         return;
     };
-    let folder = recent::Folder::now(cwd.clone(), agent.clone(), defaults.command.clone());
-    if let Err(error) = app.state::<recent::RecentFolders>().record(folder) {
+    if let Err(error) = shared::record_folder(cwd.clone(), agent.clone()) {
         tracing::warn!(%error, "could not keep the recent folder");
     }
     menu::refresh(app);
@@ -343,11 +296,10 @@ pub fn open_from_command_line<R: Runtime>(
     agent: AgentSpec,
     cwd: PathBuf,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(session) = resumed(&agent).map(str::to_string) else {
+    let Some(session) = agent.resume.clone() else {
         return open_chat(app, agent, cwd, false);
     };
-    let key = key_of(&defaults_of(&agent, PathBuf::new()), &session);
-    if let Some(holder) = app.state::<Held>().holder(&key) {
+    if let Some(holder) = app.state::<Held>().holder(&key_of(&agent, &session)) {
         bring_forward(app, &holder)?;
         return Ok(());
     }
@@ -403,22 +355,23 @@ pub fn open_link<R: Runtime>(
     app: &AppHandle<R>,
     link: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let resume = match link::parse(link) {
+    let start = shared::start();
+    let resume = match link::parse(link, &start) {
         Ok(resume) => resume,
         Err(problem) => {
             open_form_saying(app, format!("The link could not be opened: {problem}"))?;
             return Ok(());
         }
     };
-    let settings = settings::read(&settings_file(app));
     let helper = app.state::<Windows>().helper();
-    let agent = cli::named(&resume.agent, &settings, Some(resume.session), helper)
+    let agent = cli::spec_of(&start, &resume.agent, Some(resume.session), helper)
         .ok_or("the link names no agent the app runs")?;
     open_chat(app, agent, resume.cwd, false)
 }
 
-/// What the start form in `window` starts with; the home folder when no
-/// folder was given.
+/// What the start form in `window` starts with: the agent the window was
+/// opened for, else the one the last session started with, else
+/// `defaultAgent`; the home folder when no folder was given.
 #[tauri::command]
 pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -> Value {
     let defaults = app
@@ -428,6 +381,11 @@ pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -
         .ok()
         .and_then(|all| all.get(window.label()).cloned())
         .unwrap_or_default();
+    let agent = defaults.agent.clone().or_else(|| {
+        let last = shared::recent_folders().into_iter().next();
+        last.map(|folder| folder.agent)
+            .or_else(|| shared::start().default_agent)
+    });
     let cwd = defaults.cwd.clone().or_else(dirs::home_dir);
     let problem = app
         .state::<Windows>()
@@ -437,12 +395,121 @@ pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -
         .and_then(|mut problems| problems.remove(window.label()));
     json!({
         "problem": problem,
-        "agent": defaults.agent,
+        "agent": agent,
         "cwd": cwd,
-        "command": defaults.command,
         "resume": defaults.resume,
         "home": dirs::home_dir(),
     })
+}
+
+/// An agent the start form offers.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct OfferedAgent {
+    id: String,
+    name: Option<String>,
+    kind: &'static str,
+    label: String,
+}
+
+/// The agents the start form offers, in order: those set up, or with none
+/// set up each kind that runs by itself and is found on the `PATH`.
+#[tauri::command]
+pub async fn start_agents() -> Vec<OfferedAgent> {
+    tauri::async_runtime::spawn_blocking(|| offered_agents(&shared::start(), cli::found))
+        .await
+        .unwrap_or_default()
+}
+
+fn offered_agents(start: &crate::set_up::Start, found: impl Fn(&str) -> bool) -> Vec<OfferedAgent> {
+    crate::set_up::agents::offered(start, found)
+        .into_iter()
+        .map(|agent| OfferedAgent {
+            label: agent.label(),
+            kind: agent.kind.name(),
+            id: agent.id,
+            name: agent.name,
+        })
+        .collect()
+}
+
+/// The folders the settings' sources offer, a group per source; the recent
+/// group's folders each with the agent and the time of the session that
+/// started there.
+#[tauri::command]
+pub async fn folder_groups() -> Vec<Value> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let start = shared::start();
+        let recent = shared::recent_folders();
+        let groups = crate::set_up::folders::offered(
+            &start.folders,
+            &recent,
+            dirs::home_dir().as_deref(),
+            crate::set_up::folders::COMMAND_TIME,
+        );
+        with_recent(groups, &recent)
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// `groups` with the agent and the time `recent` has for each folder of the
+/// recent group.
+fn with_recent(groups: Vec<Group>, recent: &[crate::set_up::recent::Recent]) -> Vec<Value> {
+    groups
+        .into_iter()
+        .map(|group| {
+            let is_recent = group.source == Source::Recent;
+            let mut shown = json!(group);
+            if is_recent && let Some(folders) = shown["folders"].as_array_mut() {
+                for folder in folders {
+                    let Some(used) = recent.iter().find(|used| {
+                        Some(used.cwd.as_path()) == folder["path"].as_str().map(Path::new)
+                    }) else {
+                        continue;
+                    };
+                    let used = RecentFolder::from(used.clone());
+                    folder["agent"] = json!(used.agent);
+                    folder["usedAt"] = json!(used.used_at);
+                }
+            }
+            shown
+        })
+        .collect()
+}
+
+/// A folder a session started in lately, as the start form offers it.
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentFolder {
+    path: PathBuf,
+    /// The `id` of the agent the session started with.
+    agent: String,
+    /// When, in RFC 3339.
+    used_at: Option<String>,
+}
+
+impl From<crate::set_up::recent::Recent> for RecentFolder {
+    fn from(recent: crate::set_up::recent::Recent) -> Self {
+        let used_at = i64::try_from(recent.at)
+            .ok()
+            .and_then(|at| jiff::Timestamp::from_second(at).ok())
+            .map(|at| at.to_string());
+        Self {
+            path: recent.cwd,
+            agent: recent.agent,
+            used_at,
+        }
+    }
+}
+
+/// The folders sessions started in lately, the latest first, each with the
+/// agent it started with.
+#[tauri::command]
+pub fn recent_folders() -> Vec<RecentFolder> {
+    shared::recent_folders()
+        .into_iter()
+        .map(RecentFolder::from)
+        .collect()
 }
 
 /// Lets the user choose the folder the agent works in.
@@ -470,11 +537,16 @@ pub async fn pick_folder<R: Runtime>(app: AppHandle<R>, from: Option<PathBuf>) -
 pub async fn list_sessions<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
-    choice: Choice,
+    agent: String,
+    cwd: PathBuf,
 ) -> Result<ListedSessions, String> {
-    let settings = settings::read(&settings_file(&app));
-    let (name, command) = (choice.agent.clone(), choice.command.clone());
-    let (agent, cwd) = start::chosen(choice, &settings, Vec::new())?;
+    let choice = Choice {
+        agent,
+        cwd,
+        resume: None,
+        fork: false,
+    };
+    let (agent, cwd) = start::chosen(choice, &shared::start(), Vec::new())?;
     let list = agent
         .session_list(cwd)
         .await
@@ -485,8 +557,9 @@ pub async fn list_sessions<R: Runtime>(
         .sessions
         .into_iter()
         .map(|session| {
-            let key = Key::of(&name, command.as_deref(), &session.id);
-            let open = held.held_elsewhere(&key, window.label()).is_some();
+            let open = held
+                .held_elsewhere(&key_of(&agent, &session.id), window.label())
+                .is_some();
             ListedSession {
                 open,
                 // A session a window of the app holds runs there, not elsewhere.
@@ -518,15 +591,11 @@ pub struct ListedSession {
     live: bool,
 }
 
-/// Brings forward the window that holds the session `choice` names; false
-/// when none does.
+/// Brings forward the window that holds the session `session` of the agent
+/// `agent` (its id); false when none does.
 #[tauri::command]
-pub fn show_session<R: Runtime>(app: AppHandle<R>, choice: Choice) -> bool {
-    let Some(session) = choice.resume.as_deref() else {
-        return false;
-    };
-    let key = Key::of(&choice.agent, choice.command.as_deref(), session);
-    let Some(holder) = app.state::<Held>().holder(&key) else {
+pub fn show_session<R: Runtime>(app: AppHandle<R>, agent: String, session: String) -> bool {
+    let Some(holder) = app.state::<Held>().holder(&Key::new(agent, session)) else {
         return false;
     };
     bring_forward(&app, &holder).is_ok()
@@ -541,10 +610,9 @@ pub async fn start_session<R: Runtime>(
     window: WebviewWindow<R>,
     choice: Choice,
 ) -> Result<(), String> {
-    let settings = settings::read(&settings_file(&app));
     let helper = app.state::<Windows>().helper.clone();
     let fork = choice.fork;
-    let (agent, cwd) = start::chosen(choice, &settings, helper)?;
+    let (agent, cwd) = start::chosen(choice, &shared::start(), helper)?;
     let label = window.label().to_string();
     // A copy is a session of its own, claimed by its id once it opens.
     if !fork && let Err(holder) = claim(&app, &label, &agent) {
@@ -577,24 +645,38 @@ pub async fn start_session<R: Runtime>(
     window.navigate(url).map_err(|error| error.to_string())
 }
 
-/// The folders sessions were started in, most recent first, for the form to
-/// offer.
+/// The folders the agent chosen in the start form (its id) has sessions
+/// in, most recently used first, as a group; why it lists none in the
+/// group's failure.
 #[tauri::command]
-pub fn recent_folders<R: Runtime>(app: AppHandle<R>) -> Vec<recent::Folder> {
-    app.state::<recent::RecentFolders>().list()
+pub async fn session_folders(agent: String) -> Group {
+    let listed = match cli::spec_of(&shared::start(), &agent, None, Vec::new()) {
+        Some(agent) => agent.session_folders().await.map_err(|error| error.message),
+        None => Err(format!("no agent {agent}")),
+    };
+    sessions_group(listed)
 }
 
-/// The folders the agent chosen in the start form has sessions in, most
-/// recently used first; none for an agent that does not list them.
-#[tauri::command]
-pub async fn session_folders<R: Runtime>(
-    app: AppHandle<R>,
-    agent: String,
-    command: Option<String>,
-) -> Result<Vec<SessionFolder>, String> {
-    let settings = settings::read(&settings_file(&app));
-    let agent = start::agent_of(&agent, command, &settings, None, Vec::new())?;
-    agent.session_folders().await.map_err(|error| error.message)
+/// The group of the folders an agent listed its sessions in.
+fn sessions_group(listed: Result<Vec<adroit_chat::SessionFolder>, String>) -> Group {
+    let (folders, failure) = match listed {
+        Ok(folders) => (
+            folders
+                .into_iter()
+                .map(|folder| Folder::at(folder.cwd))
+                .collect(),
+            None,
+        ),
+        Err(failure) => (Vec::new(), Some(failure)),
+    };
+    let group = Group {
+        source: Source::Sessions,
+        folders,
+        failure,
+    };
+    crate::set_up::folders::distinct(vec![group])
+        .pop()
+        .expect("one group in, one out")
 }
 
 /// The folders that complete the last segment of the path typed in the
@@ -606,4 +688,88 @@ pub async fn complete_folder(typed: String) -> Vec<String> {
     })
     .await
     .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn the_agents_offered_are_named_by_id_kind_and_label() {
+        let start: crate::set_up::Start = serde_json::from_value(json!({ "agents": [
+            { "id": "work", "kind": "claude", "name": "Claude (work)" },
+            { "id": "pi", "kind": "pi", "model": "m" }
+        ] }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(offered_agents(&start, |_| false)).unwrap(),
+            json!([
+                { "id": "work", "name": "Claude (work)", "kind": "claude", "label": "Claude (work)" },
+                { "id": "pi", "name": null, "kind": "pi", "label": "Pi" }
+            ])
+        );
+    }
+
+    #[test]
+    fn the_recent_group_s_folders_carry_the_agent_and_time_of_their_session() {
+        let recent = [crate::set_up::recent::Recent::new(
+            "/w",
+            "work",
+            1_765_000_000,
+        )];
+        let groups = vec![
+            Group {
+                source: Source::Recent,
+                folders: vec![
+                    Folder::at(PathBuf::from("/w")),
+                    Folder::at(PathBuf::from("/x")),
+                ],
+                failure: None,
+            },
+            Group {
+                source: Source::Pinned,
+                folders: vec![Folder::at(PathBuf::from("/w"))],
+                failure: None,
+            },
+        ];
+        let shown = with_recent(groups, &recent);
+        assert_eq!(shown[0]["folders"][0]["agent"], "work");
+        assert_eq!(shown[0]["folders"][0]["usedAt"], "2025-12-06T05:46:40Z");
+        assert_eq!(shown[0]["folders"][1].get("agent"), None);
+        assert_eq!(shown[1]["folders"][0].get("agent"), None);
+    }
+
+    #[test]
+    fn a_recent_folder_is_offered_with_its_agent_and_when_it_was_used() {
+        let recent = crate::set_up::recent::Recent::new("/w", "work", 1_765_000_000);
+        assert_eq!(
+            serde_json::to_value(RecentFolder::from(recent)).unwrap(),
+            json!({ "path": "/w", "agent": "work", "usedAt": "2025-12-06T05:46:40Z" })
+        );
+    }
+
+    #[test]
+    fn the_folders_an_agent_has_sessions_in_are_a_group_of_those_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let listed = Ok(vec![
+            adroit_chat::SessionFolder {
+                cwd: dir.path().into(),
+                updated_at: None,
+            },
+            adroit_chat::SessionFolder {
+                cwd: "/no/such/folder".into(),
+                updated_at: None,
+            },
+        ]);
+        let group = serde_json::to_value(sessions_group(listed)).unwrap();
+        assert_eq!(group["source"], json!({ "kind": "sessions" }));
+        assert_eq!(group["folders"].as_array().unwrap().len(), 1);
+        assert_eq!(group.get("failure"), None);
+        let failed = serde_json::to_value(sessions_group(Err("no claude".into()))).unwrap();
+        assert_eq!(
+            failed,
+            json!({ "source": { "kind": "sessions" }, "folders": [], "failure": "no claude" })
+        );
+    }
 }

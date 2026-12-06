@@ -25,6 +25,7 @@ include_dir = "0.7.4"
 jsonschema = { version = "0.64.1", default-features = false }
 ignore = "0.4.35"
 jiff = "1.1.0"
+libc = "0.2.191"
 pretty_assertions = "1.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -36,5 +37,7 @@ tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-single-instance = "2.5.5"
 tokio = "1.54.1"
+toml = "1.2.3"
+toml_edit = "0.25.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

@@ -4,10 +4,12 @@ use std::path::Path;
 
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
+use crate::set_up::recent::Recent;
 use crate::settings::Zoom;
-use crate::{cli, recent};
+
+use crate::{cli, shared};
 
 /// What a menu item of the app's own does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,30 +93,28 @@ const RECENT: &str = "file.recent.";
 
 /// The title of a recent folder's item: the folder, `~` for the home
 /// folder, then the agent.
-pub fn recent_title(folder: &recent::Folder, home: Option<&Path>) -> String {
+pub fn recent_title(folder: &Recent, start: &crate::set_up::Start, home: Option<&Path>) -> String {
     let path = match home.and_then(|home| folder.cwd.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
         Some(rest) => format!("~/{}", rest.display()),
         None => folder.cwd.display().to_string(),
     };
-    let agent = match folder.agent.as_str() {
-        "acp" => folder.command.clone().unwrap_or_else(|| "ACP".into()),
-        name => cli::named(name, &Value::Null, None, Vec::new())
-            .map(|agent| agent.label())
-            .unwrap_or_else(|| name.to_string()),
-    };
+    let agent = cli::named(start, &folder.agent)
+        .map(|agent| agent.label())
+        .unwrap_or_else(|| folder.agent.clone());
     format!("{path} — {agent}")
 }
 
 /// File › Open Recent: the folders sessions were started in, and Clear Menu.
 fn open_recent<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
-    let folders = app.state::<recent::RecentFolders>().list();
+    let folders = shared::recent_folders();
+    let start = shared::start();
     let home = dirs::home_dir();
     let items = folders
         .iter()
         .enumerate()
         .map(|(place, folder)| {
-            let title = recent_title(folder, home.as_deref());
+            let title = recent_title(folder, &start, home.as_deref());
             MenuItem::with_id(app, format!("{RECENT}{place}"), title, true, None::<&str>)
         })
         .collect::<tauri::Result<Vec<_>>>()?;
@@ -320,24 +320,23 @@ mod tests {
 
     #[test]
     fn a_recent_folder_is_titled_by_its_path_from_home_and_its_agent() {
-        let folder = |cwd: &str, agent: &str, command: Option<&str>| recent::Folder {
-            cwd: cwd.into(),
-            agent: agent.into(),
-            command: command.map(str::to_string),
-            at: 0,
-        };
+        let start: crate::set_up::Start = serde_json::from_value(serde_json::json!({
+            "agents": [{ "id": "work", "kind": "claude", "name": "Claude (work)" }]
+        }))
+        .unwrap();
+        let folder = |cwd: &str, agent: &str| Recent::new(cwd, agent, 0);
         let home = Some(Path::new("/Users/me"));
         assert_eq!(
-            recent_title(&folder("/Users/me/work/app", "claude", None), home),
-            "~/work/app — Claude Code"
+            recent_title(&folder("/Users/me/work/app", "work"), &start, home),
+            "~/work/app — Claude (work)"
         );
         assert_eq!(
-            recent_title(&folder("/Users/me", "codex", None), home),
+            recent_title(&folder("/Users/me", "codex"), &start, home),
             "~ — Codex"
         );
         assert_eq!(
-            recent_title(&folder("/srv/app", "acp", Some("gemini --acp")), home),
-            "/srv/app — gemini --acp"
+            recent_title(&folder("/srv/app", "gone"), &start, home),
+            "/srv/app — gone"
         );
     }
 

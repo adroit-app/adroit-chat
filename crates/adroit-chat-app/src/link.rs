@@ -14,7 +14,7 @@ const MAX_SESSION: usize = 256;
 /// The session a resume link asks to continue.
 #[derive(Debug, PartialEq)]
 pub struct Resume {
-    /// The agent's name on the command line.
+    /// The agent's `id`, or a kind's name.
     pub agent: String,
     pub cwd: PathBuf,
     pub session: String,
@@ -27,8 +27,9 @@ pub fn is_link(arg: &str) -> bool {
 }
 
 /// The session `link` asks to continue; why not, said to the user. Only an
-/// agent the command line names by itself is taken, never a command.
-pub fn parse(link: &str) -> Result<Resume, String> {
+/// agent the command line names is taken, as `start` sets it up: never a
+/// command.
+pub fn parse(link: &str, start: &crate::set_up::Start) -> Result<Resume, String> {
     let url = Url::parse(link).map_err(|_| "it is not a link".to_string())?;
     if url.scheme() != SCHEME {
         return Err(format!("it is not an {SCHEME}:// link"));
@@ -49,7 +50,7 @@ pub fn parse(link: &str) -> Result<Resume, String> {
         }
     }
     let agent = agent.ok_or("it names no agent")?;
-    if !crate::cli::AGENTS.contains(&agent.as_str()) {
+    if crate::cli::named(start, &agent).is_none() {
         return Err(format!("it names no agent the app runs: {agent}"));
     }
     let cwd = PathBuf::from(cwd.ok_or("it names no folder")?);
@@ -84,6 +85,15 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
+    /// `link` read with an agent `work` set up.
+    fn read_link(link: &str) -> Result<Resume, String> {
+        let start = serde_json::from_value(
+            serde_json::json!({ "agents": [{ "id": "work", "kind": "goose" }] }),
+        )
+        .unwrap();
+        parse(link, &start)
+    }
+
     fn link(query: &str) -> String {
         format!("adroit-chat://resume?{query}")
     }
@@ -107,7 +117,7 @@ mod tests {
     fn a_resume_link_names_the_agent_the_folder_and_the_session() {
         let (_dir, cwd) = folder();
         assert_eq!(
-            parse(&link(&format!(
+            read_link(&link(&format!(
                 "agent=claude&cwd={}&session=0b6f3c1e-8d2a",
                 encoded(&cwd)
             ))),
@@ -124,7 +134,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cwd = dir.path().join("my work ノート&more");
         std::fs::create_dir(&cwd).unwrap();
-        let parsed = parse(&link(&format!(
+        let parsed = read_link(&link(&format!(
             "session=s1&agent=codex&cwd={}",
             encoded(&cwd.display().to_string())
         )))
@@ -133,15 +143,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_agents_the_command_line_names_are_taken() {
+    fn only_the_agents_set_up_and_the_kinds_the_command_line_names_are_taken() {
         let (_dir, cwd) = folder();
         let with = |agent: &str| {
-            parse(&link(&format!(
+            read_link(&link(&format!(
                 "agent={agent}&cwd={}&session=s1",
                 encoded(&cwd)
             )))
         };
-        for agent in crate::cli::AGENTS {
+        for agent in [
+            "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi", "work",
+        ] {
             assert!(with(agent).is_ok(), "{agent}");
         }
         assert_eq!(
@@ -153,9 +165,9 @@ mod tests {
 
     #[test]
     fn a_folder_that_is_relative_or_missing_is_refused() {
-        assert!(parse(&link("agent=claude&cwd=work&session=s1")).is_err());
+        assert!(read_link(&link("agent=claude&cwd=work&session=s1")).is_err());
         assert_eq!(
-            parse(&link("agent=claude&cwd=%2Fno%2Fsuch%2Ffolder&session=s1")),
+            read_link(&link("agent=claude&cwd=%2Fno%2Fsuch%2Ffolder&session=s1")),
             Err("/no/such/folder is no folder".into())
         );
     }
@@ -164,7 +176,7 @@ mod tests {
     fn a_session_id_must_be_one() {
         let (_dir, cwd) = folder();
         let with = |session: &str| {
-            parse(&link(&format!(
+            read_link(&link(&format!(
                 "agent=claude&cwd={}&session={}",
                 encoded(&cwd),
                 encoded(session)
@@ -188,25 +200,25 @@ mod tests {
         let (_dir, cwd) = folder();
         let cwd = encoded(&cwd);
         assert_eq!(
-            parse(&link(&format!("cwd={cwd}&session=s1"))),
+            read_link(&link(&format!("cwd={cwd}&session=s1"))),
             Err("it names no agent".into())
         );
         assert_eq!(
-            parse(&link("agent=claude&session=s1")),
+            read_link(&link("agent=claude&session=s1")),
             Err("it names no folder".into())
         );
         assert_eq!(
-            parse(&link(&format!("agent=claude&cwd={cwd}"))),
+            read_link(&link(&format!("agent=claude&cwd={cwd}"))),
             Err("it names no session".into())
         );
         assert_eq!(
-            parse(&link(&format!(
+            read_link(&link(&format!(
                 "agent=claude&cwd={cwd}&session=s1&command=sh"
             ))),
             Err("it has a parameter command it should not".into())
         );
         assert_eq!(
-            parse(&link(&format!(
+            read_link(&link(&format!(
                 "agent=claude&agent=codex&cwd={cwd}&session=s1"
             ))),
             Err("it names agent twice".into())
@@ -215,10 +227,10 @@ mod tests {
 
     #[test]
     fn a_link_for_anything_but_resuming_is_refused() {
-        assert!(parse("adroit-chat://start?agent=claude").is_err());
-        assert!(parse("adroit-chat://resume/more?agent=claude").is_err());
-        assert!(parse("https://resume?agent=claude").is_err());
-        assert!(parse("not a link").is_err());
+        assert!(read_link("adroit-chat://start?agent=claude").is_err());
+        assert!(read_link("adroit-chat://resume/more?agent=claude").is_err());
+        assert!(read_link("https://resume?agent=claude").is_err());
+        assert!(read_link("not a link").is_err());
     }
 
     #[test]

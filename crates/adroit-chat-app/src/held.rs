@@ -3,8 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// A session as an agent knows it: the agent's name on the command line
-/// (`acp` with its command for an ACP agent), and the session's id.
+/// A session as an agent knows it: the agent's `id`, and the session's id.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
     pub agent: String,
@@ -17,16 +16,6 @@ impl Key {
             agent: agent.into(),
             session: session.into(),
         }
-    }
-
-    /// The session `session` of the agent named `agent` on the command line,
-    /// or of the ACP agent `command` starts.
-    pub fn of(agent: &str, command: Option<&str>, session: &str) -> Self {
-        if agent != "acp" {
-            return Self::new(agent, session);
-        }
-        let words: Vec<&str> = command.unwrap_or_default().split_whitespace().collect();
-        Self::new(format!("acp {}", words.join(" ")), session)
     }
 }
 
@@ -101,22 +90,6 @@ mod tests {
         assert_eq!(
             held.holder(&Key::new("claude", "s1")),
             Some("window-1".into())
-        );
-    }
-
-    #[test]
-    fn an_acp_agent_s_session_is_known_by_its_command_however_it_is_spaced() {
-        assert_eq!(
-            Key::of("acp", Some(" gemini  --acp "), "s1"),
-            Key::of("acp", Some("gemini --acp"), "s1")
-        );
-        assert_ne!(
-            Key::of("acp", Some("gemini --acp"), "s1"),
-            Key::of("acp", Some("other"), "s1")
-        );
-        assert_eq!(
-            Key::of("claude", Some("ignored"), "s1"),
-            Key::new("claude", "s1")
         );
     }
 

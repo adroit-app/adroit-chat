@@ -34,6 +34,7 @@ dependencies = [
  "agent-client-protocol",
  "arboard",
  "base64 0.23.1",
+ "dirs",
  "futures",
  "ignore",
  "include_dir",
@@ -64,6 +65,7 @@ dependencies = [
  "include_dir",
  "jiff 1.1.0",
  "jsonschema",
+ "libc",
  "objc2-app-kit",
  "pretty_assertions",
  "serde",
@@ -75,6 +77,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
+ "toml",
+ "toml_edit",
  "tracing",
  "tracing-subscriber",
 ]
@@ -4650,6 +4654,7 @@ dependencies = [
  "indexmap 2.14.2",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

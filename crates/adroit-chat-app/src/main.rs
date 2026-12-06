@@ -2,12 +2,14 @@
 
 mod cli;
 mod elsewhere;
+mod files;
 mod folders;
 mod held;
 mod link;
 mod menu;
-mod recent;
+mod set_up;
 mod settings;
+mod shared;
 mod start;
 mod windows;
 
@@ -15,21 +17,26 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use adroit_chat::Agent;
 use base64::Engine;
 use cli::Launch;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 
+/// A terminal sign-in, for the agent the lookup gives by the id it names.
+type Login = fn(&[OsString], fn(&str) -> Option<Agent>) -> std::io::Result<Option<i32>>;
+
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     // A terminal sign-in method starts this program again to run the agent's own login.
-    for login in [
+    let logins: [Login; 4] = [
         adroit_chat::run_claude_login,
         adroit_chat::run_codex_login,
         adroit_chat::run_goose_login,
         adroit_chat::run_qwen_login,
-    ] {
-        match login(&args) {
+    ];
+    for login in logins {
+        match login(&args, shared::agent) {
             Ok(Some(code)) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Ok(None) => {}
             Err(error) => {
@@ -64,8 +71,9 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
     let here = std::env::current_dir()?;
     let context = tauri::generate_context!();
     let settings_file = settings_path(&context.config().identifier);
+    shared::keep_settings_at(settings_file.clone());
     let helper = adroit_chat::permission_helper()?;
-    let launch = match cli::launch(args, &here, helper.clone(), &settings::read(&settings_file)) {
+    let launch = match cli::launch(args, &here, helper.clone(), &shared::start(), cli::found) {
         Ok(launch) => launch,
         Err(error) => error.exit(),
     };
@@ -87,10 +95,6 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         .register_uri_scheme_protocol(windows::SCHEME, |_ctx, request| {
             windows::respond(request.uri().path())
         })
-        .manage(recent::RecentFolders::new(config_path(
-            &context.config().identifier,
-            recent::FILE,
-        )))
         .manage(SettingsFile(settings_file))
         .manage(held::Held::default())
         .manage(windows::Windows::new(helper))
@@ -105,14 +109,13 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 Some(menu::Action::OpenRecent(place)) => {
-                    let folders = app.state::<recent::RecentFolders>().list();
+                    let folders = shared::recent_folders();
                     let Some(folder) = folders.into_iter().nth(place) else {
                         return;
                     };
                     let defaults = cli::Defaults {
                         agent: Some(folder.agent),
                         cwd: Some(folder.cwd),
-                        command: folder.command,
                         resume: None,
                     };
                     if let Err(error) = windows::open_form(app, defaults) {
@@ -120,7 +123,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 Some(menu::Action::ClearRecent) => {
-                    if let Err(error) = app.state::<recent::RecentFolders>().clear() {
+                    if let Err(error) = shared::clear_folders() {
                         tracing::warn!(%error, "could not forget the recent folders");
                     }
                     menu::refresh(app);
@@ -162,11 +165,15 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             preferences_load,
             preferences_save,
             preferences_about,
+            agents_load,
+            agents_save,
+            windows::start_agents,
+            windows::folder_groups,
+            windows::recent_folders,
             windows::start_defaults,
             windows::pick_folder,
             windows::list_sessions,
             windows::start_session,
-            windows::recent_folders,
             windows::session_folders,
             windows::complete_folder,
             windows::show_session
@@ -193,9 +200,9 @@ fn open<R: Runtime>(
             cwd,
             fork: true,
             ..
-        } => windows::open_chat(app, agent, cwd, true).map(|()| None),
+        } => windows::open_chat(app, *agent, cwd, true).map(|()| None),
         Launch::Chat { agent, cwd, .. } => {
-            windows::open_from_command_line(app, agent, cwd).map(|()| None)
+            windows::open_from_command_line(app, *agent, cwd).map(|()| None)
         }
         Launch::Form(defaults) => Ok(Some(windows::open_form(app, defaults)?)),
         Launch::Link(link) => windows::open_link(app, &link).map(|()| None),
@@ -252,10 +259,10 @@ fn follow_links<R: Runtime>(app: &AppHandle<R>, _form: Option<String>) {
 /// Opens what the program started again with `args` in `cwd` asks for, as
 /// the first start would have.
 fn again<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
-    let settings = settings::read(&settings_file(app));
     let helper = app.state::<windows::Windows>().helper();
     let args = args.into_iter().map(OsString::from);
-    let launched = match cli::launch(args, std::path::Path::new(&cwd), helper, &settings) {
+    let start = shared::start();
+    let launched = match cli::launch(args, std::path::Path::new(&cwd), helper, &start, cli::found) {
         Ok(launch) => open(app, launch).map(|_| ()),
         // The second start already said what was wrong with its command line.
         Err(error) => Err(error.into()),
@@ -265,7 +272,7 @@ fn again<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
     }
 }
 
-/// Where the user's settings are kept: `settings.json` in the app's
+/// Where the user's settings are kept: `settings.toml` in the app's
 /// configuration folder.
 fn settings_path(identifier: &str) -> PathBuf {
     config_path(identifier, settings::FILE)
@@ -344,6 +351,37 @@ fn preferences_save<R: Runtime>(
     let loaded = settings::save(&path, settings)?;
     send_settings(&app, &loaded.settings);
     Ok(preferences_load(app))
+}
+
+/// `agents.toml`, the agents set up, and its problems, for the Preferences
+/// window.
+#[tauri::command]
+fn agents_load() -> Result<Value, String> {
+    let path = crate::set_up::paths::agents_file().ok_or("there is no folder for agents.toml")?;
+    Ok(agents_loaded(&path, crate::set_up::file::load(&path)))
+}
+
+fn agents_loaded(path: &std::path::Path, loaded: crate::set_up::file::Loaded) -> Value {
+    json!({
+        "path": path,
+        "file": loaded.file,
+        "problems": loaded.problems,
+        "readable": loaded.readable,
+    })
+}
+
+/// Sets `agents` in `agents.toml`, as the file is now, and saves it; the
+/// problems when it then does not hold, and nothing saved.
+#[tauri::command]
+fn agents_save(agents: Vec<Value>) -> Result<Value, Vec<crate::set_up::file::Problem>> {
+    let path = crate::set_up::paths::agents_file().ok_or_else(|| {
+        vec![crate::set_up::file::Problem {
+            path: String::new(),
+            message: "there is no folder for agents.toml".into(),
+        }]
+    })?;
+    let loaded = crate::set_up::file::update(&path, |file| file["agents"] = Value::Array(agents))?;
+    Ok(agents_loaded(&path, loaded))
 }
 
 /// The one Preferences window, on `section` when one is named: brought to

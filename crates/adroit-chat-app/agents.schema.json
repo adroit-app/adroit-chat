@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/adroit-app/adroit-chat/main/crates/adroit-chat-app/agents.schema.json",
+  "title": "agents.toml",
+  "description": "The agents a user has set up, shared by Adroit Chat and Adroit.",
+  "type": "object",
+  "properties": {
+    "agents": {
+      "description": "The agents the start forms offer, in this order.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/agent" }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "path": { "type": "string", "minLength": 1 },
+    "command": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1,
+      "prefixItems": [{ "type": "string", "minLength": 1 }]
+    },
+    "strings": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": {
+          "enum": ["claude", "codex", "gemini", "qwen", "opencode", "goose", "pi", "acp"]
+        },
+        "defaults": {
+          "description": "The values a session starts with that it can change once it runs, by the id of the session option.",
+          "$ref": "#/$defs/strings"
+        },
+        "program": { "$ref": "#/$defs/path" },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "env": { "$ref": "#/$defs/strings" },
+        "configDir": { "$ref": "#/$defs/path" },
+        "home": { "$ref": "#/$defs/path" },
+        "model": { "type": "string", "minLength": 1 },
+        "command": { "$ref": "#/$defs/command" }
+      },
+      "required": ["id", "kind"],
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "pi" } } },
+          "then": { "required": ["model"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "acp" } } },
+          "then": { "required": ["command"] }
+        }
+      ]
+    }
+  }
+}

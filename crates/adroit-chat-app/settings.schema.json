@@ -2,13 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/adroit-app/adroit-chat/main/crates/adroit-chat-app/settings.schema.json",
   "title": "adroit-chat settings",
-  "description": "The adroit-chat window's settings.json. Every key may be left out; it then takes its default.",
+  "description": "The adroit-chat window's settings.toml. Every key may be left out; it then takes its default.",
   "type": "object",
   "properties": {
-    "$schema": {
-      "type": "string",
-      "description": "This schema, for editors that read it."
-    },
     "theme": {
       "description": "The window's colours: the system's, light or dark.",
       "enum": ["system", "light", "dark"],
@@ -94,39 +90,51 @@
       "additionalProperties": false
     },
     "defaultAgent": {
-      "description": "The agent `adroit-chat` runs when started from a terminal with none named.",
-      "enum": ["claude", "codex", "gemini", "opencode", "goose", "qwen", "pi"]
+      "description": "The id of the agent adroit-chat runs when started from a terminal with no agent named.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
     },
-    "claude": {
-      "description": "How Claude Code is run when the command line does not say.",
+    "folders": {
+      "description": "The sources the start form offers folders from.",
       "type": "object",
       "properties": {
-        "model": {
-          "description": "The model Claude Code uses; its own default when left out.",
-          "type": "string",
-          "minLength": 1
+        "recent": {
+          "description": "How many of the folders sessions started in lately are kept; 0 for none.",
+          "type": "integer",
+          "minimum": 0
         },
-        "permissionMode": {
-          "description": "Claude Code's --permission-mode; its own settings decide when left out.",
-          "enum": ["default", "acceptEdits", "plan", "bypassPermissions"]
+        "pinned": {
+          "description": "Folders offered as they are listed.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/path" }
+        },
+        "patterns": {
+          "description": "Folders the patterns match: * and ? match within one part of a path.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/path" }
+        },
+        "commands": {
+          "description": "Commands that print folders, one per line.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "run": {
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 1,
+                "prefixItems": [{ "type": "string", "minLength": 1 }]
+              }
+            },
+            "required": ["name", "run"]
+          }
         }
-      },
-      "additionalProperties": false
-    },
-    "codex": {
-      "description": "How Codex is run when the command line does not say.",
-      "type": "object",
-      "properties": {
-        "model": {
-          "description": "The model Codex uses; its own configuration decides when left out.",
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "additionalProperties": false
+      }
     }
   },
   "$defs": {
+    "path": { "type": "string", "minLength": 1 },
     "chords": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 }

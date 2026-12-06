@@ -880,6 +880,41 @@ async fn the_session_opens_with_the_config_options_the_agent_offers() {
     assert_eq!(info.config_options[0]["currentValue"], "small");
 }
 
+fn start_with(defaults: &[(&str, &str)]) -> Chat {
+    let defaults = defaults
+        .iter()
+        .map(|(id, value)| (id.to_string(), value.to_string()))
+        .collect();
+    Chat::start_v2_with(|| Adapter::new(Scripted), std::env::temp_dir(), defaults).unwrap()
+}
+
+#[tokio::test]
+async fn a_new_session_opens_with_the_defaults_it_starts_with_applied() {
+    let info = tokio::time::timeout(TIMEOUT, start_with(&[("model", "large")]).info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.config_options[0]["currentValue"], "large");
+}
+
+#[tokio::test]
+async fn a_default_the_agent_does_not_offer_or_list_or_refuses_is_passed_over() {
+    for defaults in [
+        [("effort", "high"), ("model", "huge")],
+        [("model", "locked"), ("thinking", "on")],
+    ] {
+        let info = tokio::time::timeout(TIMEOUT, start_with(&defaults).info())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            info.config_options[0]["currentValue"], "small",
+            "{defaults:?}"
+        );
+        assert!(!info.sign_in_required);
+    }
+}
+
 #[tokio::test]
 async fn a_config_change_is_answered_with_every_option_as_the_agent_then_has_them() {
     let chat = start();
@@ -1293,4 +1328,32 @@ async fn an_ask_a_v1_agent_withdraws_is_closed_in_the_page() {
         &agent,
     )
     .await;
+}
+
+#[tokio::test]
+async fn a_session_continued_or_forked_opens_with_the_defaults_it_starts_with_applied() {
+    let defaults = || [("model".to_string(), "large".to_string())].into();
+    let agent = Kept::new();
+    let (resuming, forking) = (agent.clone(), agent.clone());
+    let resumed = Chat::resume_v2_with(
+        move || Adapter::new(resuming.clone()),
+        std::env::temp_dir(),
+        "s-earlier".into(),
+        defaults(),
+    )
+    .unwrap();
+    let forked = Chat::fork_v2_with(
+        move || Adapter::new(forking.clone()),
+        std::env::temp_dir(),
+        "s-earlier".into(),
+        defaults(),
+    )
+    .unwrap();
+    for chat in [resumed, forked] {
+        let info = tokio::time::timeout(TIMEOUT, chat.info())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.config_options[0]["currentValue"], "large");
+    }
 }
