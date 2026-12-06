@@ -4,7 +4,9 @@ version = 4
 
 [[package]]
 name = "acp-adapter"
-version = "0.0.0"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071e95009c1f774df34833e0a1d0d0b683c3866b50710ff3307c3f51682847fd"
 dependencies = [
  "agent-client-protocol",
  "futures",

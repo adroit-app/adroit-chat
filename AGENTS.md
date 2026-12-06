@@ -33,12 +33,9 @@ A chat window for any coding agent that speaks the Agent Client Protocol.
   is tested without a browser; `chat-ui` draws its state and nothing else.
 - **The Rust side is a Cargo workspace.** It lives in `crates/*` beside the
   TypeScript packages in `packages/*`, and takes acp-adapter, a separate
-  repository, as a crate dependency. Until acp-adapter is on crates.io it is
-  taken by path from a checkout beside this one (`../acp-adapter`); the
-  `just` recipes that build the crates fail, saying so, without it. When it
-  is published, `Cargo.toml` switches to the release.
-  `agent-client-protocol` is pinned exactly, with the same pin as
-  acp-adapter, since it serves ACP v2 behind an unstable feature: bumping it
+  repository, as a crate dependency from crates.io.
+  `agent-client-protocol` is pinned exactly, with the same pin as the
+  acp-adapter release it takes, since it serves ACP v2 behind an unstable feature: bumping it
   moves acp-adapter, adroit-chat and the Adroit session host together.
 - **No local ports on a workstation.** `just storybook`, `just stories` and
   `just visual` open one; run them through `just ci-vm`, in a vitro VM.

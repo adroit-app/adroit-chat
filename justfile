@@ -2,9 +2,6 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# The checkout of acp-adapter the crates take by path until it is published.
-acp_adapter := "../acp-adapter"
-
 # List the recipes.
 default:
     @just --list
@@ -13,12 +10,8 @@ default:
 install:
     bun install --frozen-lockfile
 
-# Fail, saying why, when the acp-adapter checkout the crates build with is missing.
-acp-adapter:
-    @test -f {{ acp_adapter }}/crates/acp-adapter/Cargo.toml || { echo "error: {{ acp_adapter }} is missing. The crates take acp-adapter by path until it is on crates.io: clone https://github.com/adroit-app/acp-adapter beside this checkout." >&2; exit 1; }
-
 # Format every source.
-fmt: acp-adapter
+fmt:
     bunx biome format --write .
     nixfmt flake.nix
     cargo fmt --all
@@ -30,7 +23,7 @@ fmt-check-web:
     bunx biome format .
     nixfmt --check flake.nix
 
-fmt-check-rust: acp-adapter
+fmt-check-rust:
     cargo fmt --all --check
 
 # Lint with every warning as an error.
@@ -39,7 +32,7 @@ lint: lint-web lint-rust
 lint-web:
     bunx biome lint --error-on-warnings .
 
-lint-rust: acp-adapter
+lint-rust:
     cargo clippy --workspace --all-targets -- -D warnings
 
 # Type-check every package, the stories, the app's page and the configs.
@@ -52,7 +45,7 @@ test: test-web test-rust
 test-web:
     bunx vitest run --project unit
 
-test-rust: acp-adapter
+test-rust:
     cargo test --workspace
 
 # The npm `playwright` must be the version of the browsers the dev shell
@@ -81,7 +74,8 @@ visual *args: playwright-pin
 # Everything CI runs that opens no port.
 check: fmt-check lint typecheck test storybook-build package stamp-check workflows
 
-# `just check` without the Rust crates, which need the acp-adapter checkout.
+# `just check` without the Rust crates, for the VM, which leaves them to the
+# workstation.
 check-web: fmt-check-web lint-web typecheck test-web storybook-build npm-package stamp-check
 
 # Everything CI runs: every story is played, but compared with its screenshot
@@ -123,9 +117,8 @@ npm-package: packages
     node scripts/npm-packages.mjs dist/npm
 
 # The crate's package must carry the Chat's built page, and build from its
-# package alone as `cargo publish` verifies it. The build is skipped, saying
-# so, while acp-adapter is taken by path.
-crate-package: acp-adapter ui
+# package alone as `cargo publish` verifies it.
+crate-package: ui
     perl scripts/check-crate-package.pl
 
 # Stamp a copy of the manifests the way a release does, so a placeholder the
@@ -139,7 +132,7 @@ workflows:
     zizmor --min-severity low --config .github/zizmor.yml .
 
 # Build the app, bundled for this platform, into target/release/bundle.
-build: acp-adapter ui
+build: ui
     cd crates/adroit-chat-app && bunx tauri build
 
 # Run the app from source with `args`: `just run -- claude`.
@@ -147,9 +140,9 @@ build: acp-adapter ui
 # disk image on macOS, the .deb and .AppImage on Linux, the installer on
 # Windows. Needs the pages built (`just ui`). A release runs it outside the
 # Nix shell, so nothing it ships refers into /nix/store.
-bundle: acp-adapter
+bundle:
     scripts/bundle.sh dist
 
 [positional-arguments]
-run *args: acp-adapter ui
+run *args: ui
     if [ "${1:-}" = "--" ]; then shift; fi; cargo run -p adroit-chat-app -- "$@"

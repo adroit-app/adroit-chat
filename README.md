@@ -100,9 +100,7 @@ themes into `dist/shots/`, from the build opened from disk, without a port.
 
 ## Development
 
-The crates take acp-adapter by path until it is on crates.io: clone
-<https://github.com/adroit-app/acp-adapter> beside this checkout
-(`../acp-adapter`). Then enter the development shell with `nix develop` (or
+Enter the development shell with `nix develop` (or
 copy `.envrc.sample` to `.envrc` and `direnv allow`), which carries Bun,
 Node, Rust and, on Linux, the libraries Tauri builds against, and:
 
@@ -140,9 +138,7 @@ bundles and their checksums to the release, and dispatches to
 [adroit-app/homebrew-tap](https://github.com/adroit-app/homebrew-tap), which
 moves `Casks/adroit-chat.rb` to the disk image. CI bundles the same way on
 every pull request, signed ad hoc. Nothing is committed for a release: the
-tag is the only record of the version. The crate can be released once it takes acp-adapter from
-crates.io; until then `just package` skips its verification build, saying
-so.
+tag is the only record of the version.
 
 Dependabot keeps the crates, the Bun packages and the actions current,
 except `agent-client-protocol` and `playwright`, which move by hand; a weekly
