@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "../../README.md"
 links = "adroit-chat"
 # The Chat's built page is build output git does not track (`just ui`), and
 # the crate embeds it; list it so a package without it cannot be published.

@@ -115,6 +115,9 @@ function stage(pkg) {
     cpSync(from, join(dir, entry), { recursive: true });
   }
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"));
+  // The packages are described together, so each page on npm shows the
+  // repository's README rather than nothing.
+  cpSync(join(root, "README.md"), join(dir, "README.md"));
   writeFileSync(join(dir, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   return { dir, manifest };
 }
@@ -134,6 +137,7 @@ function check({ dir, manifest }) {
     if (!packed.has(path)) failures.push(`export ${target} is not packed`);
   }
   const files = [...packed];
+  if (!packed.has("README.md")) failures.push("no README.md is packed");
   if (!files.some((f) => f.endsWith(".js"))) failures.push("no JavaScript is packed");
   if (!files.some((f) => f.endsWith(".d.ts"))) failures.push("no declarations are packed");
   for (const f of files) {

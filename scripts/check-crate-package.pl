@@ -24,6 +24,8 @@ push @failures, 'ui/dist/assets/ is empty in the package (run `just ui`)'
   unless grep { m{\Aui/dist/assets/} } @files;
 push @failures, map { "$_ is packaged: the page that says to build the page" }
   grep { m{\Aui/missing/} } @files;
+push @failures, "README.md is not packaged: crates.io would show no README"
+  unless $packed{"README.md"};
 if (@failures) {
     print STDERR "$_\n" for @failures;
     exit 1;
