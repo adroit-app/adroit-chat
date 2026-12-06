@@ -48,6 +48,7 @@ import {
   linkTarget,
   looksLikePath,
   type MessageEntry,
+  Mentions,
   money,
   type NoticeEntry,
   type OpenImage,
@@ -59,7 +60,6 @@ import {
   questionsLine,
   type RequestPermissionRequest,
   type Row,
-  resourceLinks,
   type SendOptions,
   type SessionMessageEntry,
   type SessionSetting,
@@ -153,6 +153,8 @@ export class AdroitChat extends LitElement {
     _composeInstead: { state: true },
     _signInStep: { state: true },
     _completion: { state: true },
+    _resolving: { state: true },
+    _unsent: { state: true },
     _delivery: { state: true },
     completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
@@ -243,6 +245,10 @@ export class AdroitChat extends LitElement {
    * answers. The Chat reads no files itself; paths come from a provider.
    */
   declare completionProviders: CompletionProvider[];
+  /** The mentions in the draft are being read before it is sent. */
+  declare _resolving: boolean;
+  /** Why the draft was not sent, until the user sends again or dismisses it. */
+  declare _unsent: string[];
   /**
    * A sign-in the user started: a terminal one waiting for them to finish
    * it, or one asking for an API key, which is only ever in its field.
@@ -294,8 +300,8 @@ export class AdroitChat extends LitElement {
   #completer = new Completer(80, (items) => {
     if (this._completion) this._completion = { ...this._completion, items, loading: false };
   });
-  /** Paths accepted in the draft, sent beside it as resource links while still written. */
-  #accepted: CompletionItem[] = [];
+  /** Items accepted in the draft, sent beside it while still written. */
+  #accepted = new Mentions();
   #inputState: InputState = inputStateOf(null, {});
   #asking = false;
   #askFocused = false;
@@ -329,6 +335,8 @@ export class AdroitChat extends LitElement {
     this._askIndex = 0;
     this._composeInstead = false;
     this._completion = null;
+    this._resolving = false;
+    this._unsent = [];
     this._delivery = "after";
     this.completionProviders = [];
     this._signInStep = null;
@@ -475,7 +483,8 @@ export class AdroitChat extends LitElement {
   }
 
   stop(): void {
-    if (this.#inputState.working) this.#controller?.cancel();
+    if (this.#accepted.resolving) this.#accepted.abort();
+    else if (this.#inputState.working) this.#controller?.cancel();
   }
 
   /** The keys in effect: `keymap` over the default, for a host's own input to read too. */
@@ -606,6 +615,7 @@ export class AdroitChat extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#accepted.abort();
     this.#dark.removeEventListener("change", this.#retheme);
     this.removeEventListener("keydown", this.#onKey);
     this.#follower?.dispose();
@@ -1283,7 +1293,7 @@ export class AdroitChat extends LitElement {
       ${all.map((a) =>
         a.type === "image"
           ? this.#imageThumb(a, "message")
-          : html`<span class="link" title=${a.uri}>@${a.name}</span>`,
+          : html`<span class="link" title=${a.uri}>${a.label}</span>`,
       )}
     </div>`;
   }
@@ -2102,7 +2112,7 @@ export class AdroitChat extends LitElement {
     const hint = argumentHint(this._draft, this._state?.commands ?? []);
     return html`<form class="composer" @submit=${(e: Event) => {
       e.preventDefault();
-      this.#submit();
+      void this.#submit();
     }}>
       ${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
@@ -2111,6 +2121,7 @@ export class AdroitChat extends LitElement {
         rows="1"
         .value=${this._draft}
         ?disabled=${!state}
+        ?readonly=${this._resolving}
         placeholder=${placeholderOf(working, triggers)}
         aria-controls=${completion ? "completion-list" : nothing}
         aria-expanded=${completion ? "true" : "false"}
@@ -2160,15 +2171,15 @@ export class AdroitChat extends LitElement {
             : nothing
         }
         <span class="spacer"></span>
-        <span class="keys-hint" aria-hidden="true">${this.#keysHint(working, steerable)}</span>
+        <span class="keys-hint" aria-hidden="true">${this.#keysHint(working || this._resolving, steerable)}</span>
         ${
-          working
+          working || this._resolving
             ? html`<button
                 type="button"
                 class="composer-button stop"
                 title="Stop${this.#chordHint("stop")}"
                 aria-label="Stop"
-                @click=${() => this.#controller?.cancel()}
+                @click=${() => this.stop()}
               >
                 ${icon("playerStop", 14)}
               </button>`
@@ -2179,7 +2190,7 @@ export class AdroitChat extends LitElement {
           class="composer-button send"
           title="Send${delivery === "steer" ? " now" : ""}${this.#chordHint("send")}"
           aria-label="Send"
-          ?disabled=${!this.#canSend(empty) || !state}
+          ?disabled=${!this.#canSend(empty) || !state || this._resolving}
         >
           ${icon("arrowUp", 14)}
         </button>
@@ -2189,6 +2200,32 @@ export class AdroitChat extends LitElement {
 
   /** What sits above the text area: nothing yet; attachments when there are. */
   #composerTop(): unknown {
+    return html`${this.#sending()}${this.#attachmentStrip()}`;
+  }
+
+  /** The mentions being read before the draft is sent, or why it was not sent. */
+  #sending(): unknown {
+    if (this._resolving) {
+      return html`<div class="unsent resolving" role="status">
+        ${icon("loader", 12)}<span class="why">Reading what the prompt mentions…</span>
+      </div>`;
+    }
+    if (this._unsent.length === 0) return nothing;
+    return html`<div class="unsent" role="alert">
+      ${icon("alertCircle", 12)}
+      <span class="why">Not sent: ${this._unsent.join("; ")}</span>
+      <button
+        type="button"
+        title="Dismiss"
+        aria-label="Dismiss"
+        @click=${() => {
+          this._unsent = [];
+        }}
+      >${icon("x", 11)}</button>
+    </div>`;
+  }
+
+  #attachmentStrip(): unknown {
     if (this._attachments.length === 0 && this._rejected.length === 0) return nothing;
     return html`<div class="strip" role="list" aria-label="Attached images">
       ${this._rejected.map(
@@ -2361,7 +2398,7 @@ export class AdroitChat extends LitElement {
     const area = this.renderRoot.querySelector("textarea");
     if (!completion || !area) return;
     const done = accept(this._draft, completion.range, item);
-    if (item.uri) this.#accepted.push(item);
+    this.#accepted.accept(item, this.#completer.sourceOf(item));
     this._draft = done.text;
     area.value = done.text;
     area.setSelectionRange(done.caret, done.caret);
@@ -2414,7 +2451,7 @@ export class AdroitChat extends LitElement {
       case "steer":
         e.preventDefault();
         // The steer key steers whatever is chosen; the send key sends as chosen.
-        this.#submit(actionOf(e, this.effectiveKeymap) === "steer" ? "steer" : undefined);
+        void this.#submit(actionOf(e, this.effectiveKeymap) === "steer" ? "steer" : undefined);
         return;
       case "newline": {
         // The textarea writes Enter's new line itself; other keys bound to one need it written.
@@ -2434,19 +2471,40 @@ export class AdroitChat extends LitElement {
     return chord ? chordLabel(chord) : "";
   }
 
-  #submit(delivery?: Delivery): void {
+  /**
+   * Sends the draft, its mentions read first when a provider resolves them:
+   * a read that fails, runs too long or brings too much keeps the draft, and
+   * says why; one stopped keeps it as well.
+   */
+  async #submit(delivery?: Delivery): Promise<void> {
+    if (this._resolving) return;
     const text = this._draft;
     if (!text.trim() && this._attachments.length === 0) return;
     const chosen =
       delivery ?? deliveryOf(this._delivery, { working: this.working, canSteer: this.canSteer });
-    const resources = resourceLinks(text, this.#accepted);
+    this._unsent = [];
+    this.#closeCompletion();
+    if (!this.#accepted.needsResolving(text)) {
+      this.#sendDraft(text, chosen, this.#accepted.links(text));
+      return;
+    }
+    this._resolving = true;
+    const resolved = await this.#accepted.resolve(
+      text,
+      this.#controller?.closed ?? new AbortController().signal,
+    );
+    this._resolving = false;
+    if (resolved.type === "refused") this._unsent = resolved.reasons;
+    if (resolved.type === "resolved") this.#sendDraft(text, chosen, resolved.blocks);
+  }
+
+  #sendDraft(text: string, delivery: Delivery, resources: ContentBlock[]): void {
     this.send(text, {
-      delivery: chosen,
+      delivery,
       ...(resources.length > 0 ? { resources } : {}),
     });
     this._delivery = "after";
-    this.#accepted = [];
-    this.#closeCompletion();
+    this.#accepted.clear();
     this._draft = "";
     const area = this.renderRoot.querySelector("textarea");
     if (area) {
@@ -2470,6 +2528,11 @@ export class AdroitChat extends LitElement {
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
     if (!state || e.isComposing || this.#fromSlot(e)) return;
+    if (actionOf(e, this.effectiveKeymap) === "stop" && this._resolving && !this.#hasSelection(e)) {
+      e.preventDefault();
+      this.#accepted.abort();
+      return;
+    }
     if (actionOf(e, this.effectiveKeymap) === "stop" && isWorking(state)) {
       // With text selected, the key copies it, as Ctrl+C does everywhere else.
       if (this.#hasSelection(e)) return;

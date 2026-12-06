@@ -508,3 +508,19 @@ describe("changing a setting", () => {
     expect(configurable().chat.canSetConfigOption).toBe(true);
   });
 });
+
+describe("the controller's closed signal", () => {
+  test("is aborted once the connection closes, to stop what waits on the session", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    expect(chat.closed.aborted).toBe(false);
+    wire.client?.closed?.(null);
+    expect(chat.closed.aborted).toBe(true);
+  });
+
+  test("is aborted once the controller is let go of", () => {
+    const chat = new ChatController(new Wire());
+    chat.dispose();
+    expect(chat.closed.aborted).toBe(true);
+  });
+});

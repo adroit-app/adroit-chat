@@ -312,6 +312,30 @@ describe("Completer", () => {
     expect(shown.at(-1)).toEqual(["fix-login", "dev"]);
   });
 
+  test("remembers which provider listed each item, to resolve it by", async () => {
+    const sessions: CompletionProvider = {
+      trigger: "#",
+      prefix: "s",
+      complete: () => [{ label: "a", insertText: "#s:a", kind: "session" }],
+    };
+    const terminals: CompletionProvider = {
+      trigger: "#",
+      prefix: "t",
+      complete: () => [{ label: "b", insertText: "#t:b", kind: "terminal" }],
+    };
+    let shown: CompletionItem[] = [];
+    const completer = new Completer(0, (items) => {
+      shown = items;
+    });
+    completer.update([
+      { provider: sessions, query: "" },
+      { provider: terminals, query: "" },
+    ]);
+    await tick(10);
+    expect(shown.map((i) => completer.sourceOf(i))).toEqual([sessions, terminals]);
+    expect(completer.sourceOf({ label: "x", insertText: "x", kind: "file" })).toBeNull();
+  });
+
   test("closing aborts what is in flight", async () => {
     let signal: AbortSignal | undefined;
     const provider: CompletionProvider = {
@@ -342,7 +366,12 @@ describe("resourceLinks", () => {
       { label: "gone.ts", insertText: "@gone.ts", kind: "file" as const, uri: "file:///w/gone.ts" },
     ];
     expect(resourceLinks("look at @src/main.ts please", accepted)).toEqual([
-      { type: "resource_link", uri: "file:///w/src/main.ts", name: "src/main.ts" },
+      {
+        type: "resource_link",
+        uri: "file:///w/src/main.ts",
+        name: "src/main.ts",
+        _meta: { adroitChat: { mention: "@src/main.ts" } },
+      },
     ]);
   });
 
@@ -357,7 +386,13 @@ describe("resourceLinks", () => {
       { label: file, insertText: `@${file}`, kind: "file" as const, uri: `file:///w/${file}` },
     ];
     expect(resourceLinks(`see @${file}`, accepted)).toEqual([
-      { type: "resource_link", uri: `file:///w/${file}`, name: file, mimeType },
+      {
+        type: "resource_link",
+        uri: `file:///w/${file}`,
+        name: file,
+        mimeType,
+        _meta: { adroitChat: { mention: `@${file}` } },
+      },
     ]);
   });
 

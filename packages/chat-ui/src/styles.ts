@@ -2041,6 +2041,44 @@ export const chatStyles = css`
     color: inherit;
     cursor: pointer;
   }
+  /* The draft's mentions being read before it is sent, or why it was not. */
+  .unsent {
+    display: flex;
+    align-items: flex-start;
+    gap: calc(6 * var(--px));
+    margin: calc(12 * var(--px)) calc(12 * var(--px)) 0;
+    padding: calc(4 * var(--px)) calc(4 * var(--px)) calc(4 * var(--px)) calc(8 * var(--px));
+    border: 1px solid var(--fail);
+    border-radius: calc(8 * var(--px));
+    background: var(--fail-tint);
+    color: var(--fail);
+    font-size: calc(11.5 * var(--px));
+  }
+  .unsent .icon {
+    margin-top: calc(2 * var(--px));
+  }
+  .unsent .why {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .unsent.resolving {
+    border-color: var(--line);
+    background: transparent;
+    color: var(--text-3);
+  }
+  .unsent.resolving svg {
+    animation: spin 1s linear infinite;
+  }
+  .unsent button {
+    display: inline-flex;
+    padding: calc(2 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
   /* Files dragged over the Chat: where they go when dropped. */
   .drop-target {
     position: absolute;

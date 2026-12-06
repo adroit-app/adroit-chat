@@ -159,6 +159,8 @@ interface CompletionProvider {
   prefix?: string; // the kind it answers: "s" answers "#s:"
   complete(query: string, context: { signal: AbortSignal }):
     CompletionItem[] | Promise<CompletionItem[]> | AsyncIterable<CompletionItem[]>;
+  resolve?(item: CompletionItem, context: { signal: AbortSignal }):
+    ContentBlock | ContentBlock[] | Promise<ContentBlock | ContentBlock[]>;
 }
 
 interface CompletionItem {
@@ -190,10 +192,25 @@ the prefix and a colon (`#s:` for `prefix: "s"`), with what follows the
 colon; after the bare trigger every provider is asked, and each item shows
 its kind.
 
-A path taken from a completion whose item names a `uri` is sent as written,
-`@path` in the text, and, while it is still written there, as a
-`resource_link` after it; a link to a PNG, JPEG, GIF or WebP file, by its
-extension, carries that image type.
+An item taken from a completion is sent as written, `@path` or
+`#s:fix-login` in the text, and, while it is still written there, with what
+it stands for after it: what its provider's `resolve` returns, such as an
+embedded `resource` with a session's transcript, or else, when the item
+names a `uri`, a `resource_link`; a link to a PNG, JPEG, GIF or WebP
+file, by its extension, carries that image type. `resolve` is called when
+the prompt is sent, never while completing.
+
+While mentions are being read the composer says so, keeps the text as it
+is, and Stop, or the stop key, stops the reading. A read that fails, takes
+longer than `RESOLVE_TIMEOUT_MS`, or brings more in all than
+`RESOLVED_MAX_BYTES` leaves the prompt unsent: the text stays in the
+composer and the reason shows above it, so the user can take the mention
+out or send again. A read stopped, by the user, by the session closing or
+by the Chat leaving the page, is aborted through its signal and leaves the
+text unsent too, without a reason.
+
+The links and resources under a sent message are labelled as the mention
+was written, `#s:fix-login` or `@src/main.ts`.
 
 ## Opening files and links
 

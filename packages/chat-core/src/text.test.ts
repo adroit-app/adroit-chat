@@ -210,7 +210,26 @@ describe("message content", () => {
       ]),
     ).toEqual([
       { type: "image", mimeType: "image/png", data: "AAAA" },
-      { type: "link", name: "a.ts", uri: "file:///r/a.ts" },
+      { type: "link", name: "a.ts", uri: "file:///r/a.ts", label: "@a.ts" },
     ]);
+  });
+
+  test("a link or resource sent for a mention is labelled as the mention was written", () => {
+    const mention = (written: string) => ({ adroitChat: { mention: written } });
+    expect(
+      attachmentsOf([
+        {
+          type: "resource",
+          resource: { uri: "adroit://session/fix-login", text: "..." },
+          _meta: mention("#s:fix-login"),
+        },
+        {
+          type: "resource_link",
+          name: "dev-server",
+          uri: "adroit://terminal/dev-server",
+          _meta: mention("#t:dev-server"),
+        },
+      ]).map((a) => a.type === "link" && a.label),
+    ).toEqual(["#s:fix-login", "#t:dev-server"]);
   });
 });

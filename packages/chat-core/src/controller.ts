@@ -19,6 +19,7 @@ export class ChatController {
   readonly #listeners = new Set<Listener>();
   readonly #asks = new Map<string, (answer: unknown) => void>();
   readonly #disconnect: () => void;
+  readonly #closing = new AbortController();
   #next = 0;
 
   constructor(connection: ChatConnection) {
@@ -68,6 +69,14 @@ export class ChatController {
   subscribe(listener: Listener): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /**
+   * Aborted once nothing more will come of the session: its connection
+   * closed, or the controller was let go of.
+   */
+  get closed(): AbortSignal {
+    return this.#closing.signal;
   }
 
   /** Signing in to the agent, when it offers it. */
@@ -227,6 +236,7 @@ export class ChatController {
 
   /** Stops listening, and lets go of what the agent asked, so it waits on nothing. */
   dispose(): void {
+    this.#closing.abort();
     this.#disconnect();
     this.#listeners.clear();
     this.#letGoOfAsks();
@@ -244,6 +254,7 @@ export class ChatController {
    * cancelled, and the work it was running ends as failed with why.
    */
   #closed(error: string | null): void {
+    this.#closing.abort();
     this.#letGoOfAsks();
     const working = [this.#state, ...Object.values(this.#state.subagents)].filter(isWorking);
     for (const { sessionId } of working) {

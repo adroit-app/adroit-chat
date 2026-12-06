@@ -1,3 +1,4 @@
+import type { ContentBlock } from "@adroit-app/chat-core";
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import {
@@ -261,5 +262,103 @@ export const KindsBehindOneTrigger: Story = {
     await userEvent.keyboard("{Enter}");
     expect(area.value).toBe("Compare #t:dev-server ");
     expect((await chat.complete("#", "s:fix")).map((i) => i.label)).toEqual(["fix-login"]);
+  },
+};
+
+/** What the fake agent was sent, prompt by prompt. */
+function recordPrompts(chat: AdroitChat): ContentBlock[][] {
+  const sent: ContentBlock[][] = [];
+  const agent = chat.connection as FakeAgent;
+  const prompt = agent.prompt.bind(agent);
+  agent.prompt = (request) => {
+    sent.push(request.prompt);
+    return prompt(request);
+  };
+  return sent;
+}
+
+async function mentionBoth(chat: AdroitChat, area: HTMLTextAreaElement, labels: () => unknown[]) {
+  await waitFor(() => expect(area.disabled).toBe(false));
+  type(area, "Compare #s:fix");
+  await waitFor(() => expect(labels()).toEqual(["fix-login"]));
+  await userEvent.keyboard("{Enter}");
+  type(area, "with @src/ma");
+  await waitFor(() => expect(labels()).toEqual(["main.ts"]));
+  await userEvent.keyboard("{Enter}");
+  expect(area.value).toBe("Compare #s:fix-login with @src/main.ts ");
+  (
+    (chat.shadowRoot as ShadowRoot).querySelector(".composer-button.send") as HTMLButtonElement
+  ).click();
+}
+
+/**
+ * A mention whose provider reads it is sent with what it holds, read as the
+ * prompt goes: a session's transcript as an embedded resource. A path with
+ * nothing to read still goes as a link. Each shows under the sent message as
+ * it was written.
+ */
+export const EmbedsWhatIsMentioned: Story = {
+  name: "Embeds what is mentioned",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider(), ...heldProviders()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    const sent = recordPrompts(chat);
+    await mentionBoth(chat, area, labels);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.map((b) => b.type)).toEqual(["text", "resource", "resource_link"]);
+    expect(JSON.stringify(sent[0]?.[1])).toContain("The login form rejects valid passwords.");
+    const shown = () =>
+      [...(chat.shadowRoot?.querySelectorAll(".message.user .attachments .link") ?? [])].map(
+        (n) => n.textContent,
+      );
+    await waitFor(() => expect(shown()).toEqual(["#s:fix-login", "@src/main.ts"]));
+    expect(area.value).toBe("");
+  },
+};
+
+/** A mention that cannot be read keeps the prompt unsent, the text as written, and says why. */
+export const MentionNotRead: Story = {
+  name: "Mention not read",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider(), ...heldProviders({ gone: ["fix-login"] })];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    const sent = recordPrompts(chat);
+    await mentionBoth(chat, area, labels);
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".unsent[role=alert]")?.textContent).toContain(
+        "#s:fix-login could not be read: the session fix-login is gone",
+      ),
+    );
+    expect(area.value).toBe("Compare #s:fix-login with @src/main.ts ");
+    expect(sent).toHaveLength(0);
+    expect(chat.shadowRoot?.querySelector(".message.user")).toBeNull();
+  },
+};
+
+/** Reading a mention that takes its time can be stopped: the prompt stays unsent, the text kept. */
+export const StopReadingMentions: Story = {
+  name: "Stop reading mentions",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider(), ...heldProviders({ readDelay: 60_000 })];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    const sent = recordPrompts(chat);
+    await mentionBoth(chat, area, labels);
+    const root = chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root.querySelector(".unsent.resolving")).not.toBeNull());
+    expect(area.readOnly).toBe(true);
+    (root.querySelector(".composer-button.stop") as HTMLButtonElement).click();
+    await waitFor(() => expect(root.querySelector(".unsent")).toBeNull());
+    expect(area.readOnly).toBe(false);
+    expect(area.value).toBe("Compare #s:fix-login with @src/main.ts ");
+    expect(sent).toHaveLength(0);
   },
 };

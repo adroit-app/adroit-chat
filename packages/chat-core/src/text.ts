@@ -1,10 +1,17 @@
 import type { ContentBlock, ContentOf, Cost } from "./acp.ts";
+import type { MentionMeta } from "./completion.ts";
 import type { ContextUsage, ToolEntry } from "./state.ts";
 
 /** What a message holds besides its text. */
 export type Attachment =
   | { type: "image"; mimeType: string; data: string }
-  | { type: "link"; name: string; uri: string };
+  | {
+      type: "link";
+      name: string;
+      uri: string;
+      /** How it is shown: the mention as it was written, or `@name`. */
+      label: string;
+    };
 
 type Block<Tag extends string> = Extract<ContentBlock, { type: Tag }>;
 
@@ -23,16 +30,25 @@ export function attachmentsOf(blocks: readonly ContentBlock[]): Attachment[] {
       }
       case "resource_link": {
         const link = b as Block<"resource_link">;
-        return [{ type: "link", name: link.title ?? link.name, uri: link.uri }];
+        const name = link.title ?? link.name;
+        return [{ type: "link", name, uri: link.uri, label: mentionOf(b) ?? `@${name}` }];
       }
       case "resource": {
         const { uri } = (b as Block<"resource">).resource;
-        return [{ type: "link", name: uri.split("/").pop() || uri, uri }];
+        const name = uri.split("/").pop() || uri;
+        return [{ type: "link", name, uri, label: mentionOf(b) ?? `@${name}` }];
       }
       default:
         return [];
     }
   });
+}
+
+/** The mention a block was sent for, as it was written, when the Chat marked it. */
+function mentionOf(block: ContentBlock): string | undefined {
+  const meta = (block as { _meta?: MentionMeta | null })._meta;
+  const mention = meta?.adroitChat?.mention;
+  return typeof mention === "string" ? mention : undefined;
 }
 
 /** A block of code and the language it is coloured as. */

@@ -12,7 +12,10 @@ export interface CompletionItem {
   kind: "command" | "skill" | "file" | "directory" | (string & {});
   /** A placeholder for what the item takes after it, such as a command's input. */
   hint?: string;
-  /** The resource an accepted path stands for, sent beside the text as a `resource_link`. */
+  /**
+   * The resource an accepted item stands for, sent beside the text as a
+   * `resource_link` unless its provider resolves it.
+   */
   uri?: string;
 }
 
@@ -42,6 +45,16 @@ export interface CompletionProvider {
     query: string,
     context: CompletionContext,
   ): CompletionItems | AsyncIterable<CompletionItem[]>;
+  /**
+   * What an accepted item stands for, read when the prompt is sent: an ACP
+   * `resource` with its content, or any blocks, sent in place of its
+   * `resource_link`. The signal is aborted when the send is stopped or runs
+   * too long.
+   */
+  resolve?(
+    item: CompletionItem,
+    context: CompletionContext,
+  ): ContentBlock | ContentBlock[] | Promise<ContentBlock | ContentBlock[]>;
 }
 
 /** Where a completion is in the text: the trigger at `start`, the query up to `end`. */
@@ -197,6 +210,7 @@ export class Completer {
   readonly #show: (items: CompletionItem[]) => void;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #running: AbortController | null = null;
+  #sources = new WeakMap<CompletionItem, CompletionProvider>();
 
   constructor(delay: number, show: (items: CompletionItem[]) => void) {
     this.#delay = delay;
@@ -210,6 +224,11 @@ export class Completer {
     this.close();
     const all = Array.isArray(asks) ? asks : [{ provider: asks, query }];
     this.#timer = setTimeout(() => void this.#runAll(all), this.#delay);
+  }
+
+  /** The provider that listed `item`, for resolving it once it is accepted. */
+  sourceOf(item: CompletionItem): CompletionProvider | null {
+    return this.#sources.get(item) ?? null;
   }
 
   close(): void {
@@ -227,6 +246,8 @@ export class Completer {
     const show = (n: number, items: CompletionItem[]) => {
       if (signal.aborted) return;
       lists[n] = items;
+      const provider = asks[n]?.provider;
+      if (provider) for (const item of items) this.#sources.set(item, provider);
       this.#show(mergeCompletions(lists));
     };
     await Promise.all(
@@ -271,14 +292,7 @@ export function resourceLinks(text: string, accepted: CompletionItem[]): Content
   return accepted.flatMap((item) => {
     if (!item.uri || seen.has(item.uri) || !text.includes(item.insertText)) return [];
     seen.add(item.uri);
-    return [
-      {
-        type: "resource_link",
-        uri: item.uri,
-        name: item.insertText.replace(/^@/, ""),
-        ...imageTypeOf(item.uri),
-      } as ContentBlock,
-    ];
+    return [linkOf(item, item.uri)];
   });
 }
 
@@ -296,6 +310,34 @@ function imageTypeOf(uri: string): { mimeType?: string } {
   const extension = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase();
   const mimeType = extension === undefined ? undefined : IMAGE_EXTENSIONS[extension];
   return mimeType ? { mimeType } : {};
+}
+
+/** Where a block sent for a mention keeps the mention as it was written, to label it by. */
+export interface MentionMeta {
+  adroitChat?: { mention?: string };
+}
+
+/** `item`, accepted and still written, as the `resource_link` sent for it. */
+export function linkOf(item: CompletionItem, uri: string): ContentBlock {
+  return labelled(
+    {
+      type: "resource_link",
+      uri,
+      name: item.insertText.replace(/^@/, ""),
+      ...imageTypeOf(uri),
+    } as ContentBlock,
+    item,
+  );
+}
+
+/** `block` marked as sent for the mention `item`, unless it is marked already. */
+export function labelled(block: ContentBlock, item: CompletionItem): ContentBlock {
+  const meta = (block as { _meta?: (Record<string, unknown> & MentionMeta) | null })._meta ?? {};
+  if (meta.adroitChat?.mention !== undefined) return block;
+  return {
+    ...block,
+    _meta: { ...meta, adroitChat: { ...meta.adroitChat, mention: item.insertText } },
+  } as ContentBlock;
 }
 
 function hintOf(command: AvailableCommand): string | undefined {
