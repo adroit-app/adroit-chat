@@ -56,12 +56,31 @@ function seeing(s: Scenario, args: ChatArgs, t: "light" | "dark"): AdroitChat {
   return chat;
 }
 
+/** The attaching each Chat's render started, for its play to wait on. */
+const attachingOf = new WeakMap<AdroitChat, Promise<void>>();
+
+/** Attaches `files` to `chat` once it is drawn. */
+function attachOnce(chat: AdroitChat, files: () => File[]): AdroitChat {
+  attachingOf.set(
+    chat,
+    chat.updateComplete.then(() => chat.attach(files())),
+  );
+  return chat;
+}
+
+/** The Chat in `canvas`, once the images its render attaches are all read. */
+async function attached(canvas: HTMLElement): Promise<AdroitChat> {
+  const chat = canvas.querySelector("adroit-chat") as AdroitChat;
+  await attachingOf.get(chat);
+  return chat;
+}
+
 function attaching(files: () => File[]): Story {
   return {
-    render: (args, { globals }) => {
-      const chat = seeing(scenario("reply"), args, theme(globals));
-      void chat.updateComplete.then(() => chat.attach(files()));
-      return frame(chat);
+    render: (args, { globals }) =>
+      frame(attachOnce(seeing(scenario("reply"), args, theme(globals)), files)),
+    play: async ({ canvasElement }) => {
+      await attached(canvasElement);
     },
   };
 }
@@ -73,8 +92,8 @@ export const Attached: Story = {
     file("error-dialog.png", picture(640, 480, 0, "Error")),
   ]),
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    await waitFor(() => expect(chat.attachments).toHaveLength(2));
+    const chat = await attached(canvasElement);
+    expect(chat.attachments).toHaveLength(2);
     const root = chat.shadowRoot as ShadowRoot;
     // Something to send: the images alone are.
     expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(false);
@@ -102,10 +121,10 @@ export const Refused: Story = {
     file("diagram.png", picture(800, 600, 140, "Diagram")),
   ]),
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const chat = await attached(canvasElement);
     const root = chat.shadowRoot as ShadowRoot;
     await waitFor(() => expect(root.querySelector(".refused")?.textContent).toContain("notes.pdf"));
-    await waitFor(() => expect(chat.attachments.map((a) => a.name)).toEqual(["diagram.png"]));
+    expect(chat.attachments.map((a) => a.name)).toEqual(["diagram.png"]);
   },
 };
 
@@ -115,14 +134,11 @@ export const ScaledDown: Story = {
   render: (args, { globals }) => {
     const chat = seeing(scenario("reply"), args, theme(globals));
     chat.imageMaxDimension = 400;
-    void chat.updateComplete.then(() =>
-      chat.attach([file("wide.png", picture(1600, 900, 280, "Wide"))]),
-    );
-    return frame(chat);
+    return frame(attachOnce(chat, () => [file("wide.png", picture(1600, 900, 280, "Wide"))]));
   },
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    await waitFor(() => expect(chat.attachments).toHaveLength(1));
+    const chat = await attached(canvasElement);
+    expect(chat.attachments).toHaveLength(1);
     const [image] = chat.attachments;
     const bitmap = await createImageBitmap(new Blob([bytesOf(image?.data ?? "")]));
     expect([bitmap.width, bitmap.height]).toEqual([400, 225]);
