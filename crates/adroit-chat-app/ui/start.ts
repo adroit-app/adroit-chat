@@ -112,6 +112,7 @@ async function main(): Promise<void> {
   };
   page.completeFolder = (typed) => invoke<string[]>("complete_folder", { typed });
   page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
+  page.showSession = (choice) => void invoke("show_session", { choice });
   page.listSessions = (agent, cwd, command) =>
     invoke<SessionChoice[]>("list_sessions", { choice: { agent, cwd, command } });
   page.addEventListener("start", (event) => {

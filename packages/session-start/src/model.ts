@@ -53,6 +53,8 @@ export interface SessionChoice {
   title?: string | null;
   /** When it last changed, in RFC 3339. */
   updatedAt?: string | null;
+  /** Another window of the host holds it. */
+  open?: boolean;
 }
 
 /**

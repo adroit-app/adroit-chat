@@ -2,6 +2,7 @@
 
 mod cli;
 mod folders;
+mod held;
 mod menu;
 mod recent;
 mod settings;
@@ -68,6 +69,11 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
     };
     let page_settings = settings_file.clone();
     tauri::Builder::default()
+        // Started again while it runs, the program hands its command line to
+        // the running app, which holds every session, and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            again(app, args, cwd)
+        }))
         // The Chat attaches images, and the start form picks a folder, from the system's dialogs.
         .plugin(tauri_plugin_dialog::init())
         .plugin(adroit_chat::plugin::init(
@@ -81,6 +87,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             recent::FILE,
         )))
         .manage(SettingsFile(settings_file))
+        .manage(held::Held::default())
         .manage(windows::Windows::new(helper))
         .menu(menu::build)
         .on_menu_event(
@@ -135,10 +142,14 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                 None => {}
             },
         )
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Focused(true) = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(true) => {
                 window.state::<windows::Windows>().focused(window.label());
             }
+            tauri::WindowEvent::Destroyed => {
+                window.state::<held::Held>().release(window.label());
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             zoom_in,
@@ -151,18 +162,36 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             windows::start_session,
             windows::recent_folders,
             windows::session_folders,
-            windows::complete_folder
+            windows::complete_folder,
+            windows::show_session
         ])
-        .setup(move |app| {
-            let app = app.handle();
-            match launch {
-                Launch::Chat { agent, cwd, .. } => windows::open_chat(app, agent, cwd)?,
-                Launch::Form(defaults) => windows::open_form(app, defaults)?,
-            }
-            Ok(())
-        })
+        .setup(move |app| open(app.handle(), launch))
         .run(context)?;
     Ok(())
+}
+
+/// Opens what `launch` asks for: a session's window, or the form's.
+fn open<R: Runtime>(app: &AppHandle<R>, launch: Launch) -> Result<(), Box<dyn std::error::Error>> {
+    match launch {
+        Launch::Chat { agent, cwd, .. } => windows::open_chat(app, agent, cwd),
+        Launch::Form(defaults) => Ok(windows::open_form(app, defaults)?),
+    }
+}
+
+/// Opens what the program started again with `args` in `cwd` asks for, as
+/// the first start would have.
+fn again<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
+    let settings = settings::read(&settings_file(app));
+    let helper = app.state::<windows::Windows>().helper();
+    let args = args.into_iter().map(OsString::from);
+    let launched = match cli::launch(args, std::path::Path::new(&cwd), helper, &settings) {
+        Ok(launch) => open(app, launch),
+        // The second start already said what was wrong with its command line.
+        Err(error) => Err(error.into()),
+    };
+    if let Err(error) = launched {
+        tracing::warn!(%error, "could not open what the program was started again for");
+    }
 }
 
 /// Where the user's settings are kept: `settings.json` in the app's

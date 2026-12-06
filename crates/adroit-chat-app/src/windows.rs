@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::cli::{self, Defaults};
+use crate::held::{Held, Key};
 use crate::start::{self, Choice};
 use crate::{folders, menu, recent, settings, settings_file};
 
@@ -80,6 +81,11 @@ impl Windows {
             about: Mutex::new(HashMap::new()),
             focused: Mutex::new(None),
         }
+    }
+
+    /// Claude Code's permission prompt tool, as every Claude session serves it.
+    pub fn helper(&self) -> Vec<OsString> {
+        self.helper.clone()
     }
 
     fn label(&self) -> String {
@@ -157,6 +163,52 @@ fn defaults_of(agent: &AgentSpec, cwd: PathBuf) -> Defaults {
     }
 }
 
+/// The session `agent` continues, if it continues one.
+fn resumed(agent: &AgentSpec) -> Option<&str> {
+    match agent {
+        AgentSpec::Claude { resume, .. }
+        | AgentSpec::Codex { resume, .. }
+        | AgentSpec::Gemini { resume, .. }
+        | AgentSpec::OpenCode { resume }
+        | AgentSpec::Goose { resume }
+        | AgentSpec::Qwen { resume, .. }
+        | AgentSpec::Pi { resume, .. } => resume.as_deref(),
+        AgentSpec::Acp { .. } => None,
+    }
+}
+
+/// The session `session` of the agent `defaults` name.
+fn key_of(defaults: &Defaults, session: &str) -> Key {
+    Key::of(
+        defaults.agent.as_deref().unwrap_or_default(),
+        defaults.command.as_deref(),
+        session,
+    )
+}
+
+/// Lets the window `label` hold the session `agent` continues; the window
+/// that holds it already, if another does.
+fn claim<R: Runtime>(app: &AppHandle<R>, label: &str, agent: &AgentSpec) -> Result<(), String> {
+    let Some(session) = resumed(agent) else {
+        return Ok(());
+    };
+    let key = key_of(&defaults_of(agent, PathBuf::new()), session);
+    app.state::<Held>().claim(label, key)
+}
+
+/// Brings the window `label` to the front.
+pub fn bring_forward<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(());
+    };
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()
+}
+
+/// What the form says when the session it was to start is open in another window.
+const HELD_ELSEWHERE: &str = "That session is open in another window, now in front";
+
 fn window<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
@@ -210,6 +262,7 @@ impl Session {
 /// Binds `chat`, the session `session` describes, to the window `label`; the window's title.
 fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Session) -> String {
     remember_folder(app, &session.defaults);
+    let defaults = session.defaults.clone();
     app.state::<Windows>().remember(label, session.defaults);
     adroit_chat::plugin::bind(app, label, chat.clone(), session.page);
     let name = session.name;
@@ -220,6 +273,14 @@ fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Sessio
         let Ok(info) = chat.info().await else {
             return;
         };
+        // A new session is known by its id once it opens.
+        if !info.session_id.is_empty()
+            && let Err(holder) = handle
+                .state::<Held>()
+                .claim(&label, key_of(&defaults, &info.session_id))
+        {
+            tracing::warn!(%holder, session = %info.session_id, "the session is open in two windows");
+        }
         let line = menu::about_line(&name, info.protocol, &info.acp);
         if let Ok(mut about) = handle.state::<Windows>().about.lock() {
             about.insert(label, line);
@@ -241,15 +302,23 @@ fn remember_folder<R: Runtime>(app: &AppHandle<R>, defaults: &Defaults) {
     menu::refresh(app);
 }
 
-/// Opens a window with `agent`'s session in `cwd`.
+/// Opens a window with `agent`'s session in `cwd`; brings forward the
+/// window that holds it instead, when another does.
 pub fn open_chat<R: Runtime>(
     app: &AppHandle<R>,
     agent: AgentSpec,
     cwd: PathBuf,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let label = app.state::<Windows>().label();
+    if let Err(holder) = claim(app, &label, &agent) {
+        bring_forward(app, &holder)?;
+        return Ok(());
+    }
     let session = Session::of(&agent, &cwd);
-    let title = bind(app, &label, agent.start(cwd)?, session);
+    let chat = agent
+        .start(cwd)
+        .inspect_err(|_| app.state::<Held>().release(&label))?;
+    let title = bind(app, &label, chat, session);
     window(app, &label, adroit_chat::plugin::page_url(), &title)?;
     Ok(())
 }
@@ -307,11 +376,46 @@ pub async fn pick_folder<R: Runtime>(app: AppHandle<R>, from: Option<PathBuf>) -
 #[tauri::command]
 pub async fn list_sessions<R: Runtime>(
     app: AppHandle<R>,
+    window: WebviewWindow<R>,
     choice: Choice,
-) -> Result<Vec<PastSession>, String> {
+) -> Result<Vec<ListedSession>, String> {
     let settings = settings::read(&settings_file(&app));
+    let (name, command) = (choice.agent.clone(), choice.command.clone());
     let (agent, cwd) = start::chosen(choice, &settings, Vec::new())?;
-    agent.sessions(cwd).await.map_err(|error| error.message)
+    let sessions = agent.sessions(cwd).await.map_err(|error| error.message)?;
+    let held = app.state::<Held>();
+    Ok(sessions
+        .into_iter()
+        .map(|session| {
+            let key = Key::of(&name, command.as_deref(), &session.id);
+            ListedSession {
+                open: held.held_elsewhere(&key, window.label()).is_some(),
+                session,
+            }
+        })
+        .collect())
+}
+
+/// A session the start form offers, and whether another window holds it.
+#[derive(serde::Serialize)]
+pub struct ListedSession {
+    #[serde(flatten)]
+    session: PastSession,
+    open: bool,
+}
+
+/// Brings forward the window that holds the session `choice` names; false
+/// when none does.
+#[tauri::command]
+pub fn show_session<R: Runtime>(app: AppHandle<R>, choice: Choice) -> bool {
+    let Some(session) = choice.resume.as_deref() else {
+        return false;
+    };
+    let key = Key::of(&choice.agent, choice.command.as_deref(), session);
+    let Some(holder) = app.state::<Held>().holder(&key) else {
+        return false;
+    };
+    bring_forward(&app, &holder).is_ok()
 }
 
 /// Starts the session the form in `window` was filled in for, in that
@@ -326,9 +430,19 @@ pub async fn start_session<R: Runtime>(
     let settings = settings::read(&settings_file(&app));
     let helper = app.state::<Windows>().helper.clone();
     let (agent, cwd) = start::chosen(choice, &settings, helper)?;
+    let label = window.label().to_string();
+    if let Err(holder) = claim(&app, &label, &agent) {
+        bring_forward(&app, &holder).map_err(|error| error.to_string())?;
+        return Err(HELD_ELSEWHERE.into());
+    }
     let session = Session::of(&agent, &cwd);
-    let chat = agent.start(cwd).map_err(|error| error.to_string())?;
+    let release = || app.state::<Held>().release(&label);
+    let chat = agent.start(cwd).map_err(|error| {
+        release();
+        error.to_string()
+    })?;
     if let Err(error) = chat.info().await {
+        release();
         let _ = chat.close().await;
         return Err(error.message);
     }

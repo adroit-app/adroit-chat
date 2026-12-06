@@ -36,6 +36,12 @@ adroit-chat --acp -- <agent that speaks ACP>…
   shows what was said in it before it takes a prompt.
 - Closing a window ends its session: the agent is told, and stops. The
   other windows' sessions go on.
+- Started while it already runs, the program opens the window in the
+  app that runs, with the agent working in the folder it was started
+  from, and returns; what is wrong with the command line is still said
+  where it was started. The agent then runs with that app's environment.
+- A session runs in one window at most: `--resume` with a session that a
+  window already holds brings that window to the front instead.
 - About Adroit Chat, in the app's menu, opens Settings on About: the
   app's version, which agent the window in front runs and which ACP it speaks (its version and,
   with acp-adapter, the revision and the SDK), and the folder the settings
@@ -54,7 +60,10 @@ folders whose names start with a dot are offered once a dot is typed.
 The session field offers
 the sessions the chosen agent has in the chosen folder, narrowed by what is
 typed, each with its title and how long ago it was used; picking one fills
-in its id, and an agent that lists none leaves the id to be written. What
+in its id, and an agent that lists none leaves the id to be written. A
+session another window holds is marked as open there, and picking it
+brings that window to the front; started anyway, the form says it is
+open there and brings that window forward. What
 the command line gave
 is filled in: `--cwd`, or the current folder from a terminal; `defaultAgent`
 picks the agent when started from Finder. Start runs the agent in that

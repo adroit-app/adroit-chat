@@ -306,3 +306,41 @@ export const CompletingAFolder: Story = {
     ]);
   },
 };
+
+/** A session another window holds is marked; picking it brings that window forward. */
+export const OpenInAnotherWindow: Story = {
+  render: (_, { globals }) => {
+    const shown: StartChoice[] = [];
+    const page = form(theme(globals), []);
+    page.listSessions = async () => SESSIONS.map((s, i) => (i === 1 ? { ...s, open: true } : s));
+    page.showSession = (choice) => shown.push(choice);
+    Object.assign(page, { shown });
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
+      shown: StartChoice[];
+    };
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    const field = root.querySelector("input[name=resume]") as HTMLInputElement;
+    await new Promise((settled) => setTimeout(settled, 400));
+    await userEvent.click(field);
+    await waitFor(() =>
+      expect([...root.querySelectorAll(".session .open")].map((o) => o.textContent)).toEqual([
+        "Open in another window",
+      ]),
+    );
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(page.shown).toEqual([
+      {
+        agent: "claude",
+        cwd: "/Users/me/work/adroit-chat",
+        resume: "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57",
+        command: null,
+      },
+    ]);
+    expect(field.value).toBe("");
+    await waitFor(() => expect(root.querySelector("#sessions")).toBeNull());
+  },
+};

@@ -36,6 +36,7 @@ export class AdroitSessionStart extends LitElement {
     defaults: { attribute: false },
     pickFolder: { attribute: false },
     listSessions: { attribute: false },
+    showSession: { attribute: false },
     recentFolders: { attribute: false },
     listFolders: { attribute: false },
     completeFolder: { attribute: false },
@@ -66,6 +67,11 @@ export class AdroitSessionStart extends LitElement {
   declare listSessions:
     | ((agent: string, cwd: string, command: string | null) => Promise<SessionChoice[]>)
     | null;
+  /**
+   * Brings forward the window that holds the session `choice` continues,
+   * for a session listed as open; without one, picking it fills in its id.
+   */
+  declare showSession: ((choice: StartChoice) => void) | null;
   /** The folders the host started sessions in, offered under the folder field. */
   declare recentFolders: FolderChoice[];
   /**
@@ -118,6 +124,7 @@ export class AdroitSessionStart extends LitElement {
     this.pickFolder = null;
     this.listSessions = null;
     this._sessions = [];
+    this.showSession = null;
     this.recentFolders = [];
     this.listFolders = null;
     this.completeFolder = null;
@@ -254,9 +261,14 @@ export class AdroitSessionStart extends LitElement {
   }
 
   #pick(session: SessionChoice): void {
-    this.#set({ resume: session.id });
     this._open = null;
     this._active = -1;
+    const { choice } = startChoice(this.agents, { ...this._fields, resume: session.id });
+    if (session.open && this.showSession && choice) {
+      this.showSession(choice);
+      return;
+    }
+    this.#set({ resume: session.id });
   }
 
   /**
@@ -341,7 +353,9 @@ export class AdroitSessionStart extends LitElement {
                     @click=${() => this.#pick(s)}
                   >
                     <span class="title ${s.title ? "" : "untitled"}">${s.title || "Untitled"}</span>
-                    <span class="when">${ago(s.updatedAt, now)}</span>
+                    <span class="when">
+                      ${s.open ? html`<span class="open">Open in another window</span>` : ago(s.updatedAt, now)}
+                    </span>
                     <span class="id">${shortId(s.id)}</span>
                   </li>`,
                 )}
@@ -637,6 +651,9 @@ export class AdroitSessionStart extends LitElement {
       .session .when {
         color: var(--text-3);
         font-size: calc(12 * var(--px));
+      }
+      .session .open {
+        color: var(--run);
       }
       .session .id {
         color: var(--text-4);
