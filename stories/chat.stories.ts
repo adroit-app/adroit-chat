@@ -2,23 +2,12 @@ import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, labelled, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Scenarios",
   args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
-  argTypes: {
-    pace: { control: "inline-radio", options: ["end", "live"] },
-    openTools: { control: "boolean" },
-    rawHtml: { control: "inline-radio", options: ["escape", "filter", "allow"] },
-    remoteImages: { control: "inline-radio", options: ["block", "load"] },
-    localImages: { control: "inline-radio", options: ["block", "defer", "inline"] },
-    highlight: { control: "inline-radio", options: ["off", "common", "all"] },
-    math: { control: "boolean" },
-    mermaid: { control: "boolean" },
-    svg: { control: "boolean" },
-    htmlEmbed: { control: "boolean" },
-  },
+  argTypes: CHAT_ARG_TYPES,
 };
 export default meta;
 
@@ -228,7 +217,10 @@ export const BothThemes: StoryObj<ChatArgs & { scenario: string }> = {
   args: { scenario: "reply" },
   argTypes: { scenario: { control: "select", options: SCENARIOS.map((s) => s.id) } },
   render: ({ scenario: id, ...args }) =>
-    frame(mount(scenario(id), args, "light"), mount(scenario(id), args, "dark")),
+    frame(
+      labelled("Light", mount(scenario(id), args, "light")),
+      labelled("Dark", mount(scenario(id), args, "dark")),
+    ),
 };
 
 /** Thinking started folded, as a host can choose; a click on its header opens it. */

@@ -2,12 +2,12 @@ import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { V1_SCENARIOS, type V1Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
-import { type ChatArgs, frame, mountV1 } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mountV1 } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/ACP v1",
   args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
-  argTypes: { pace: { control: "inline-radio", options: ["end", "live"] } },
+  argTypes: CHAT_ARG_TYPES,
 };
 export default meta;
 

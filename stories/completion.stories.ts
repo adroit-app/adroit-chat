@@ -3,11 +3,12 @@ import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Completion",
   args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+  argTypes: CHAT_ARG_TYPES,
 };
 export default meta;
 

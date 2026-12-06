@@ -51,6 +51,33 @@ export function mount(
 }
 
 /** A frame as tall as the story's canvas, holding what is rendered in it. */
+/** The controls of every Chat story: each policy's values offered as choices. */
+export const CHAT_ARG_TYPES = {
+  pace: { control: "inline-radio", options: ["end", "live"] },
+  openTools: { control: "boolean" },
+  rawHtml: { control: "inline-radio", options: ["escape", "filter", "allow"] },
+  remoteImages: { control: "inline-radio", options: ["block", "load"] },
+  localImages: { control: "inline-radio", options: ["block", "defer", "inline"] },
+  highlight: { control: "inline-radio", options: ["off", "common", "all"] },
+  math: { control: "boolean" },
+  mermaid: { control: "boolean" },
+  svg: { control: "boolean" },
+  htmlEmbed: { control: "boolean" },
+} as const;
+
+/** `child` under a caption saying what sets it apart from the Chat beside it. */
+export function labelled(caption: string, child: HTMLElement): HTMLElement {
+  const box = document.createElement("div");
+  box.style.cssText =
+    "display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;background:#888";
+  const label = document.createElement("div");
+  label.textContent = caption;
+  label.style.cssText =
+    "padding:4px 10px;font:600 12px/1.4 system-ui,sans-serif;color:#f4f4f5;background:#3f3f46";
+  box.append(label, child);
+  return box;
+}
+
 export function frame(...children: HTMLElement[]): HTMLElement {
   const box = document.createElement("div");
   box.style.cssText = `height:100vh;display:grid;grid-template-columns:repeat(${children.length},minmax(0,1fr));gap:1px;background:#888`;

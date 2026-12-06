@@ -7,11 +7,12 @@ import {
 import { MARKDOWN_SAMPLE, SCENARIOS, type Scenario, TOOL_SAMPLE } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
-import { type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, labelled, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Rendering",
   args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+  argTypes: CHAT_ARG_TYPES,
 };
 export default meta;
 
@@ -24,8 +25,11 @@ export const RawHtmlEscapedAndAllowed: Story = {
   name: "Markdown: raw HTML escaped / allowed",
   render: (args, { globals }) =>
     frame(
-      mount(MARKDOWN_SAMPLE, args, theme(globals)),
-      mount(MARKDOWN_SAMPLE, { ...args, rawHtml: "allow" }, theme(globals)),
+      labelled(`rawHtml: ${args.rawHtml}`, mount(MARKDOWN_SAMPLE, args, theme(globals))),
+      labelled(
+        "rawHtml: allow",
+        mount(MARKDOWN_SAMPLE, { ...args, rawHtml: "allow" }, theme(globals)),
+      ),
     ),
 };
 
@@ -58,8 +62,11 @@ export const DefaultRendererSet: Story = {
   render: (args, { globals }) => {
     const kinds = SCENARIOS.find((s) => s.id === "tool-kinds") as Scenario;
     return frame(
-      mount(kinds, args, theme(globals)),
-      mount(kinds, args, theme(globals), defaultToolRenderer),
+      labelled("No toolRenderer", mount(kinds, args, theme(globals))),
+      labelled(
+        "toolRenderer: defaultToolRenderer (draws the same)",
+        mount(kinds, args, theme(globals), defaultToolRenderer),
+      ),
     );
   },
   play: async ({ canvasElement }) => {
