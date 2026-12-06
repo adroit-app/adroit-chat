@@ -241,6 +241,9 @@ function recording(): ImageActions & { done: string[] } {
     share: async () => {
       done.push("share");
     },
+    openInWindow: async () => {
+      done.push("window");
+    },
   };
 }
 
@@ -300,6 +303,17 @@ export const Lightbox: Story = {
     expect(root.querySelector(".lightbox")).not.toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
+    // Opened again, it moves to a window of its own, and leaves the Chat.
+    await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
+    await waitFor(() => expect(root.querySelector(".lightbox")).not.toBeNull());
+    const again = (root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer)
+      .shadowRoot as ShadowRoot;
+    await waitFor(() =>
+      expect(again.querySelector("[aria-label='Open in a window']")).not.toBeNull(),
+    );
+    await userEvent.click(again.querySelector("[aria-label='Open in a window']") as HTMLElement);
+    await waitFor(() => expect(actions.done.at(-1)).toBe("window"));
+    await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
   },
 };
 
@@ -328,6 +342,8 @@ export const Viewer: Story = {
     const inside = viewer.shadowRoot as ShadowRoot;
     const more = () => inside.querySelector("[aria-label=More]") as HTMLElement;
     await waitFor(() => expect(more()).not.toBeNull());
+    // Already in a window of its own: nothing to move it to.
+    expect(inside.querySelector("[aria-label='Open in a window']")).toBeNull();
     await userEvent.click(more());
     const item = (id: string) => inside.querySelector<HTMLElement>(`.menu [data-item="${id}"]`);
     expect(item("copy-path")).not.toBeNull();

@@ -33,14 +33,14 @@ async function main(): Promise<void> {
     const { absolutePath } = (event as CustomEvent<{ absolutePath?: string }>).detail;
     if (absolutePath) void opener.openFile(absolutePath);
   });
-  // Images attach from the system's dialog, and open in a window of their own.
+  // Images attach from the system's dialog. One clicked opens over the Chat,
+  // and moves to a window of its own from there.
   chat.pickImages = imagePicker();
-  chat.imageActions = await systemImageActions();
   const openImage = imageWindow();
-  chat.addEventListener("open-image", (event) => {
-    event.preventDefault();
-    void openImage((event as CustomEvent<Record<string, unknown>>).detail);
-  });
+  chat.imageActions = {
+    ...(await systemImageActions()),
+    openInWindow: (image) => openImage({ ...image }),
+  };
   // The window is named after the session, then its folder and the agent.
   if (info.label) {
     const folder = info.cwd.split(/[\\/]/).filter(Boolean).pop() ?? info.cwd;

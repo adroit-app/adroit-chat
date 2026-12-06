@@ -1,5 +1,6 @@
 import alertCircle from "@tabler/icons/outline/alert-circle.svg?raw";
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
+import appWindow from "@tabler/icons/outline/app-window.svg?raw";
 import arrowBarToDown from "@tabler/icons/outline/arrow-bar-to-down.svg?raw";
 import arrowUp from "@tabler/icons/outline/arrow-up.svg?raw";
 import arrowsRightLeft from "@tabler/icons/outline/arrows-right-left.svg?raw";
@@ -50,6 +51,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 const ICONS = {
   alertCircle,
   alertTriangle,
+  appWindow,
   arrowBarToDown,
   arrowUp,
   arrowsRightLeft,

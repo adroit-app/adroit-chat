@@ -243,6 +243,14 @@ export class AdroitImageViewer extends LitElement {
     else this.fit();
   };
 
+  /** Moves the image to a window of its own, and closes it here. */
+  async #openInWindow(): Promise<void> {
+    const image = this.image;
+    if (!image) return;
+    this.#close();
+    await this.actions?.openInWindow?.(image);
+  }
+
   #close(): void {
     this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true }));
   }
@@ -306,6 +314,13 @@ export class AdroitImageViewer extends LitElement {
                   </button>
                   ${this._menu ? this.#menu(items) : nothing}
                 </span>`
+              : nothing
+          }
+          ${
+            this.closable && this.actions?.openInWindow
+              ? html`<button class="pop-out" title="Open in a window" aria-label="Open in a window" @click=${() => void this.#openInWindow()}>
+                  ${icon("appWindow", 14)}
+                </button>`
               : nothing
           }
           ${

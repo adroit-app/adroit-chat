@@ -23,7 +23,7 @@ the element, gives it a connection, and may set how it renders.
 | `titleEditable` | `title-editable` | The session's title can be renamed from the header; true by default |
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
-| `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path |
+| `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path, moves it to a window of its own |
 
 `send(text, { delivery, images })` sends a prompt, with any images, as the
 composer does: `after` (the default) lets the agent take it in when it can,
@@ -204,7 +204,9 @@ keys (+, -, 0, 1, with or without Cmd) do the same. It copies the image, as
 the host's `actions.copyImage` does or else as PNG through the page's
 clipboard, and its More menu offers what the host's `actions` do: open in
 the system's app, show in the file manager, the share sheet, and the
-image's path to copy when it has one.
+image's path to copy when it has one. Shown over the Chat, it has a button
+to move the image to a window of its own when the host's
+`actions.openInWindow` does.
 
 ## Asks
 

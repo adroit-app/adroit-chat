@@ -23,6 +23,8 @@ export interface ImageActions {
   reveal?(image: OpenImage): Promise<void>;
   /** Offers the image to the system's share sheet, next to `anchor` (in the window's CSS pixels). */
   share?(image: OpenImage, anchor: DOMRect): Promise<void>;
+  /** Moves an image the Chat shows over itself to a window of its own. */
+  openInWindow?(image: OpenImage): Promise<void>;
 }
 
 /** An item of the share menu. */
