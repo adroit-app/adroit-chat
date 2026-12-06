@@ -462,15 +462,20 @@ export const SvgBlock: Story = {
 const leftOut: Scenario = {
   id: "left-out-images",
   title: "Images the policy leaves out",
-  description: "A local image under the safe policy: it says why it is not shown.",
+  description:
+    "A local image and a web image under the safe policy: each says why it is not shown, and nothing is fetched.",
   steps: [
     { type: "user", text: "Paste the screenshots here." },
     { type: "start" },
     {
       type: "say",
-      text: ["The light theme:", "", "![questions light](/tmp/shots/questions-light.png)"].join(
-        "\n",
-      ),
+      text: [
+        "The light theme:",
+        "",
+        "![questions light](/tmp/shots/questions-light.png)",
+        "",
+        "And the build badge: ![build status](https://ci.example.com/badge.svg)",
+      ].join("\n"),
     },
     { type: "stop", reason: "end_turn" },
   ],
@@ -483,7 +488,13 @@ export const LeftOut: Story = {
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = chat.shadowRoot as ShadowRoot;
-    await waitFor(() => expect(root.querySelectorAll(".image-left-out")).toHaveLength(1));
-    expect(root.querySelector(".image-left-out .why")?.textContent).toContain("allow local images");
+    await waitFor(() => expect(root.querySelectorAll(".image-left-out")).toHaveLength(2));
+    expect(root.querySelector(".image-left-out.local .why")?.textContent).toContain(
+      "allow local images",
+    );
+    expect(root.querySelector(".image-left-out.remote .why")?.textContent).toContain(
+      "allow web images",
+    );
+    expect(root.querySelector('img[src^="https:"]')).toBeNull();
   },
 };

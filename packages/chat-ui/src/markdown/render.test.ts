@@ -26,18 +26,26 @@ function rendered(markdown: string, policy: Partial<MarkdownPolicy> = {}) {
 }
 
 /** A renderer that tells which entry point and which options it was called with. */
-function spy(): ArtoRenderer & { calls: Array<{ fn: string; options: unknown; files: unknown }> } {
+function spy(
+  html: { render?: string; renderDetached?: string } = {},
+): ArtoRenderer & { calls: Array<{ fn: string; options: unknown; files: unknown }> } {
   const calls: Array<{ fn: string; options: unknown; files: unknown }> = [];
-  const answer = { html: "", headings: [], images: [], reading: [], libraries: [] };
+  const answer = (fn: "render" | "renderDetached") => ({
+    html: html[fn] ?? "",
+    headings: [],
+    images: [],
+    reading: [],
+    libraries: [],
+  });
   return {
     calls,
     render: (_m, _b, options, files) => {
       calls.push({ fn: "render", options, files });
-      return answer;
+      return answer("render");
     },
     renderDetached: (_m, _b, options, files) => {
       calls.push({ fn: "renderDetached", options, files });
-      return answer;
+      return answer("renderDetached");
     },
   };
 }
@@ -53,6 +61,23 @@ describe("the safe defaults", () => {
     const { html } = rendered("![pixel](https://evil.example/p.png?k=secret)");
     expect(html).not.toContain("evil.example");
     expect(html).toContain("pixel");
+  });
+
+  test("say why a web image is left out, and what would load it, fetching nothing", () => {
+    const { html } = rendered("See ![pixel](https://evil.example/p.png?k=secret) here.");
+    expect(html).not.toContain("evil.example");
+    expect(html).toContain('<span class="alt">pixel</span>');
+    expect(html).toContain("allow web images");
+  });
+
+  test("leave a web image as plain alt text when the loaded rendering differs in anything else", () => {
+    const arto = spy({
+      render:
+        '<p><img src="https://a.example/p.png" alt="p"><video src="https://a.example/v.mp4"></video></p>',
+      renderDetached: "<p>p</p>",
+    });
+    const { html } = renderMarkdown(arto, "![p](https://a.example/p.png)", SAFE_MARKDOWN, host);
+    expect(html).toBe("<p>p</p>");
   });
 
   test("leave local images out, as a relative source would be fetched from the page's origin", () => {
@@ -93,7 +118,8 @@ describe("each option reaches the renderer", () => {
     const arto = spy();
     renderMarkdown(arto, "x", SAFE_MARKDOWN, host);
     renderMarkdown(arto, "x", { ...SAFE_MARKDOWN, remoteImages: "load" }, host);
-    expect(arto.calls.map((c) => c.fn)).toEqual(["renderDetached", "render"]);
+    // Blocking renders loaded too, as a string, only to name the web images it left out.
+    expect(arto.calls.map((c) => c.fn)).toEqual(["renderDetached", "render", "render"]);
   });
 
   test("local images reach the host's files only when not blocked", () => {
@@ -205,6 +231,17 @@ describe("local images the host serves", () => {
 
   const serving = { ...host, deferredImageBaseUrl: "adroit-image://localhost" };
   const at = (src: string) => `adroit-image://localhost/${encodeURIComponent(src)}`;
+
+  test("are asked for by a path without . or .. in it", () => {
+    const { html } = renderMarkdown(
+      arto,
+      "![a](./shots/a.png) ![b](../up/b.png)",
+      { ...SAFE_MARKDOWN, localImages: "defer" },
+      serving,
+    );
+    expect(html).toContain(`src="${at("/work/app/shots/a.png")}"`);
+    expect(html).toContain(`src="${at("/work/up/b.png")}"`);
+  });
 
   test("are asked for at the host's base by their absolute path, without the host's files", () => {
     const { html } = renderMarkdown(

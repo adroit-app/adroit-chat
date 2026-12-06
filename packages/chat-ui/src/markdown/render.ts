@@ -96,15 +96,16 @@ export function renderMarkdown(
   host: MarkdownHost,
 ): Rendered {
   const call = callFor(policy, host);
-  const result = (call.detached ? arto.renderDetached : arto.render)(
-    markdown,
-    host.basePath,
-    call.options,
-    call.files,
-  );
   const base = call.options.deferredImageBaseUrl;
-  const served = new Map(result.images.map((image) => [image.id, image.path]));
-  const html = base ? servedByPath(result.html, base, served) : result.html;
+  const run = (fn: ArtoRenderer["render"]) => {
+    const result = fn(markdown, host.basePath, call.options, call.files);
+    const served = new Map(result.images.map((image) => [image.id, image.path]));
+    return { ...result, html: base ? servedByPath(result.html, base, served) : result.html };
+  };
+  const result = call.detached
+    ? webImagesNamed(run(arto.renderDetached), run(arto.render))
+    : run(arto.render);
+  const html = result.html;
   const leftOut = (src: string): LeftOut | null => {
     if (src.startsWith("data:") || (base && src.startsWith(`${base}/`))) return null;
     if (/^https?:\/\//i.test(src)) return policy.remoteImages === "load" ? null : "remote";
@@ -114,6 +115,22 @@ export function renderMarkdown(
     html: withoutImages(policy.svg ? withSvgImages(html) : html, leftOut),
     libraries: librariesFor(result.libraries, policy),
   };
+}
+
+/**
+ * The detached rendering, or the loaded one when it differs only in the web
+ * images the detached one dropped to their alt text, so that each can say
+ * why it is left out. Neither is fetched: the loaded one is a string here,
+ * and every web image in it is drawn as its alt text before it reaches the
+ * page. Anything else that differs keeps the detached rendering.
+ */
+function webImagesNamed<T extends { html: string }>(detached: T, loaded: T): T {
+  // Only the loaded rendering marks where each block came from.
+  const html = loaded.html.replace(/ data-source-range="[^"]*"/g, "");
+  const asAlt = html.replace(/<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) =>
+    /^https?:\/\//i.test(attribute(tag, "src") ?? "") ? (attribute(tag, "alt") ?? "") : tag,
+  );
+  return asAlt === detached.html ? { ...loaded, html } : detached;
 }
 
 /**
@@ -152,12 +169,27 @@ export function servedPath(src: string, base: string | null | undefined): string
   return encoded ? fromUrl(encoded) : null;
 }
 
+/** An absolute `path` with its `.` and `..` segments resolved, as the file system reads it. */
+function withoutDots(path: string): string {
+  const out: string[] = [];
+  for (const segment of path.split("/")) {
+    if (segment === "..") {
+      if (out.length > 1) out.pop();
+    } else if (segment !== ".") {
+      out.push(segment);
+    }
+  }
+  return out.join("/");
+}
+
 function servedByPath(html: string, base: string, served: Map<string, string>): string {
   const prefix = `${base}/`;
   return html.replace(/(<img\b[^>]*?\ssrc=")([^"]*)"/gi, (whole, head: string, src: string) => {
     if (!src.startsWith(prefix)) return whole;
     const path = served.get(src.slice(prefix.length).replace(/\.[^./]*$/, ""));
-    return path === undefined ? whole : `${head}${prefix}${encodeURIComponent(fromUrl(path))}"`;
+    return path === undefined
+      ? whole
+      : `${head}${prefix}${encodeURIComponent(withoutDots(fromUrl(path)))}"`;
   });
 }
 
