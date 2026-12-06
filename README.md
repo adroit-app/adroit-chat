@@ -118,6 +118,11 @@ just run -- claude  # the app from source
 just run -- codex   # the same with Codex
 ```
 
+`nix develop .#agents` is the same shell with the agents the window runs
+(Claude Code, Codex, Gemini CLI, OpenCode, Goose, Qwen Code and Pi), at the
+versions nixpkgs carries, to try them with `just run`. Each still needs your
+own sign-in; CI never runs them.
+
 The stories run in Chromium through a local port, so on a workstation they
 run in a throwaway vitro VM (`just ci-vm`). The screenshots they are
 compared with are taken there, in vitro's `linux` image, and only compare in

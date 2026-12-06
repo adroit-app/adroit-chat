@@ -47,8 +47,13 @@
             withFfmpeg = false;
           };
           rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+          # Claude Code is unfree; nothing else in the shells is.
+          agentPkgs = import nixpkgs {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            config.allowUnfreePredicate = pkg: nixpkgs.lib.getName pkg == "claude-code";
+          };
         in
-        {
+        rec {
           default = pkgs.mkShell {
             packages = [
               pkgs.bun
@@ -81,6 +86,21 @@
             PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
             PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
           };
+          # The default shell with the agents the window runs, at the versions
+          # nixpkgs carries, to try them with `just run`. Kept out of the
+          # default shell: CI never runs an agent, and these are large. Each
+          # agent still needs the user's own sign-in.
+          agents = default.overrideAttrs (old: {
+            nativeBuildInputs = old.nativeBuildInputs ++ [
+              agentPkgs.claude-code
+              agentPkgs.codex
+              agentPkgs.gemini-cli
+              agentPkgs.opencode
+              agentPkgs.goose-cli
+              agentPkgs.qwen-code
+              agentPkgs.pi-coding-agent
+            ];
+          });
         }
       );
 
