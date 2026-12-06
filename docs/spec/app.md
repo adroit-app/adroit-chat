@@ -139,6 +139,7 @@ always named by its `id`, a kind by itself by its kind's name.
 | `find_programs` | `{ agents }`, each `{ kind, program?, command? }` as `agents.toml` sets it, a draft too | For each, the program it runs and where it is on the `PATH`: `[{ program, path }]`, `path` `null` when it is not found, both when it names no program |
 | `agent_sign_in_state` | `{ agent }`, as `agents.toml` sets it, a draft too | Whether it is signed in, in its own account, as its program says: `"signedIn"`, `"signedOut"` or `"unknown"`; `null` for a kind whose sign-in is not read (all but Claude Code and Codex) |
 | `agent_sign_in` | `{ id }`, an agent added in `agents.toml` | Opens a terminal window running its login in its own account, as the Chat's terminal sign-in does: the app started again for the agent by its `id`, which reads how it is set up, so nothing it is set up with is on the command line or in a file; refused with why, as a string, with the command to run when no terminal can be opened |
+| `open_start_form` | `{ agent }`, an agent's `id` | Opens a window with the start form, that agent chosen, in the folder sessions last started in |
 
 In a group, `source` is `{ "kind": "recent" }`, `{ "kind": "pinned" }`,
 `{ "kind": "patterns" }` or `{ "kind": "command", "name" }`; each folder
@@ -207,7 +208,10 @@ editor, which says where the program the agent runs is found, or that it is
 not and that its program can be set. For Claude Code and Codex the
 editor says whether the agent's account, the kind's own or a folder of its
 own, is signed in, and Sign in… runs its login in a terminal window in that
-account; a draft is signed in once it is added. Its Folders section sets the folder sources. The agents are written
+account; a draft is signed in once it is added. Start a session, in the
+editor of an agent added, opens a window with the start form, that agent
+chosen; `<adroit-preferences>` asks for it by a `start-session` event,
+`{ agent }`. Its Folders section sets the folder sources. The agents are written
 to `agents.toml`, which Adroit shares, and the default agent and the folder
 sources to the settings; what they change applies from the next session
 started.

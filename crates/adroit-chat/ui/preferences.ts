@@ -75,6 +75,10 @@ async function main(): Promise<void> {
   page.addEventListener("reveal-folder", (event) => {
     void opener.openFile((event as CustomEvent<{ path: string }>).detail.path);
   });
+  page.addEventListener("start-session", (event) => {
+    const { agent } = (event as CustomEvent<{ agent: string }>).detail;
+    void invoke("open_start_form", { agent });
+  });
   page.addEventListener("settings-change", (event) => {
     const { settings } = (event as CustomEvent<{ settings: Settings }>).detail;
     invoke<Loaded>("preferences_save", { settings }).then(show, (problems: Problem[]) => {

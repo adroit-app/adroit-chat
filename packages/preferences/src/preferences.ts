@@ -144,6 +144,20 @@ export class AdroitPreferences extends LitElement {
     );
   }
 
+  /**
+   * Has the host start a session with the agent `agent` (its id), by a
+   * `start-session` event: the start form, that agent chosen.
+   */
+  startSession(agent: string): void {
+    this.dispatchEvent(
+      new CustomEvent<{ agent: string }>("start-session", {
+        detail: { agent },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   protected override render(): TemplateResult {
     const about = this._section === ABOUT ? this.about : null;
     const starts = this.agents ? START_SECTIONS : [];

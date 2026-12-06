@@ -53,6 +53,8 @@ export interface StartHost {
   readonly readable: boolean;
   /** Has the host save `settings`, the whole settings. */
   changeSettings(settings: Settings): void;
+  /** Has the host start a session with the agent `agent` (its id), from its start form. */
+  startSession(agent: string): void;
   pickFolder: ((from: string) => Promise<string | null>) | null;
   /** Where the program each of `agents` runs is found; without it the page says nothing of it. */
   findPrograms: ((agents: Runs[]) => Promise<FoundProgram[]>) | null;
@@ -610,6 +612,21 @@ export class StartSections {
       </p>`;
   }
 
+  /** Start a session, with the agent at `at` as it is saved. */
+  #startButton(at: number, label: string): TemplateResult {
+    return html`<button
+      type="button"
+      aria-label="Start a session with ${label}"
+      @click=${async () => {
+        await this.#flush();
+        const agent = agentList(this.#file)[at];
+        if (isAgent(agent) && typeof agent.id === "string") this.#host.startSession(agent.id);
+      }}
+    >
+      Start a session
+    </button>`;
+  }
+
   #removeButton(at: number, label: string): TemplateResult {
     return html`<button
       type="button"
@@ -701,7 +718,7 @@ export class StartSections {
         ${
           at === null
             ? html`<span class="badge">Not added yet</span>`
-            : this.#removeButton(at, this.#title(open))
+            : html`${this.#startButton(at, this.#title(open))}${this.#removeButton(at, this.#title(open))}`
         }
       </div>
       ${elsewhere.map((p) => html`<p class="problem">${p.message}</p>`)}

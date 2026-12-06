@@ -6,9 +6,12 @@ use std::path::Path;
 
 use adroit_chat::{Agent, AgentSpec, SignIn};
 use serde_json::{Value, json};
+use tauri::{AppHandle, Runtime};
 
+use crate::cli::Defaults;
 use crate::set_up::agents;
-use crate::shared;
+use crate::set_up::recent::Recent;
+use crate::{shared, windows};
 
 /// The agent the page describes, as `agents.toml` would set it up. A draft
 /// may still lack a value its kind needs, which says nothing of what it
@@ -103,6 +106,28 @@ fn sign_in(
     }
 }
 
+/// What the start form opened for a session with the agent `agent` (its
+/// id) starts with: that agent, in the folder sessions last started in.
+fn start_form_for(agent: String, recent: &[Recent]) -> Defaults {
+    Defaults {
+        agent: Some(agent),
+        cwd: recent.first().map(|folder| folder.cwd.clone()),
+        resume: None,
+    }
+}
+
+/// Opens a window with the start form, the agent `agent` (its id) chosen,
+/// for Preferences' Start a session.
+///
+/// Async, as a window made in a synchronous command deadlocks on Windows.
+#[tauri::command]
+pub async fn open_start_form<R: Runtime>(app: AppHandle<R>, agent: String) -> Result<(), String> {
+    let defaults = start_form_for(agent, &shared::recent_folders());
+    windows::open_form(&app, defaults)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +164,19 @@ mod tests {
 
     fn set_up(agents: Value) -> Vec<Agent> {
         serde_json::from_value(agents).unwrap()
+    }
+
+    #[test]
+    fn a_session_with_an_agent_starts_from_the_form_in_the_folder_last_used() {
+        let recent = [
+            Recent::new("/work/site", "codex", 2),
+            Recent::new("/notes", "claude", 1),
+        ];
+        let form = start_form_for("pi-gpt".into(), &recent);
+        assert_eq!(form.agent.as_deref(), Some("pi-gpt"));
+        assert_eq!(form.cwd, Some(PathBuf::from("/work/site")));
+        assert_eq!(form.resume, None);
+        assert_eq!(start_form_for("pi-gpt".into(), &[]).cwd, None);
     }
 
     #[test]

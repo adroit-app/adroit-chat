@@ -571,6 +571,28 @@ export const SignInFailed: Story = {
   },
 };
 
+/** An agent added starts a session from its editor, by the start form with it chosen; a draft does not. */
+export const StartingASession: Story = {
+  render: (_, { globals }) => startPreferences(theme(globals), "agents"),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await shadow(canvasElement);
+    const asked: string[] = [];
+    page.addEventListener("start-session", (e) => {
+      asked.push((e as CustomEvent<{ agent: string }>).detail.agent);
+    });
+    await userEvent.click(pick(root, "Pi with GPT"));
+    await waitFor(() => expect(root.querySelector(".editor h2")?.textContent).toBe("Pi with GPT"));
+    await userEvent.click(button(root, "Start a session with Pi with GPT"));
+    await waitFor(() => expect(asked).toEqual(["pi-gpt"]));
+    await userEvent.click(button(root, "Add an agent"));
+    await userEvent.click(kindChoice(root, "Goose"));
+    await waitFor(() => expect(root.querySelector(".editor .badge")).not.toBeNull());
+    expect(root.querySelector(".pane-head")?.textContent).not.toContain("Start a session");
+    await userEvent.click(button(root, "Discard"));
+    await waitFor(() => expect(button(root, "Start a session with Pi with GPT")).toBeDefined());
+  },
+};
+
 /** Nothing set up yet: the start form offers what it finds on the PATH. */
 export const NoAgents: Story = {
   render: (_, { globals }) => startPreferences(theme(globals), "agents", {}),
