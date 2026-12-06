@@ -95,7 +95,7 @@
     },
     "defaultAgent": {
       "description": "The agent `adroit-chat` runs when started from a terminal with none named.",
-      "enum": ["claude", "codex"]
+      "enum": ["claude", "codex", "gemini", "opencode", "goose", "qwen", "pi"]
     },
     "claude": {
       "description": "How Claude Code is run when the command line does not say.",

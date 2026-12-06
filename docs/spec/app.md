@@ -9,6 +9,8 @@ nothing else needs to be installed but the agent itself.
 ```sh
 adroit-chat claude [--model <model>] [--resume <session>]
 adroit-chat codex [--model <model>] [--resume <thread>]
+adroit-chat gemini|qwen|pi [--model <model>] [--resume <session>]
+adroit-chat opencode|goose [--resume <session>]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
@@ -17,6 +19,10 @@ adroit-chat --acp -- <agent that speaks ACP>…
   withdrawn or sent at once, and its permission asks come to the window.
 - `codex` runs the user's own Codex the same way, with the user's Codex
   configuration; its approvals come to the window as permission asks.
+- `gemini`, `opencode`, `goose`, `qwen` and `pi` run the user's own Gemini
+  CLI, OpenCode, Goose, Qwen Code and Pi the same way, with their own
+  settings; OpenCode's and Goose's models are their own configuration's, or
+  chosen in the session.
 - `--acp -- <command>…` runs any agent that speaks ACP, as it is.
 - The agent works in the current folder, or in the one `--cwd <dir>` names.
 - The window's title is the session's, as the Chat shows it, then the
@@ -25,8 +31,8 @@ adroit-chat --acp -- <agent that speaks ACP>…
 - The Chat's header names the agent, with the model and permission mode
   it was started with (from the command line or the settings) until the
   agent reports its own.
-- `--resume <session>` continues one of Claude Code's sessions in the
-  folder, and `codex --resume <thread>` one of Codex's threads: the window
+- `--resume <session>` continues one of the agent's sessions in the
+  folder (`codex --resume <thread>` one of Codex's threads): the window
   shows what was said in it before it takes a prompt.
 - Closing a window ends its session: the agent is told, and stops. The
   other windows' sessions go on.
@@ -70,6 +76,12 @@ Codex asks the same way when it has no account it needs: with a ChatGPT
 account in the browser, or by a code entered on another device. Either
 runs Codex's own login (`codex login`) in a terminal window.
 
+Gemini CLI asks with its own ways to sign in, such as a Google login,
+which it carries out itself when one is chosen. Qwen Code asks the same
+way with its sign-ins that run in a terminal window. Goose has no account:
+without a provider it asks to be set up, which runs `goose configure` in a
+terminal window. OpenCode and Pi are used as they are already signed in.
+
 Sign Out, in the app's menu, signs the agent out (ACP's `auth/logout`); the
 next prompt then asks for a sign-in. An agent that cannot sign out leaves
 the menu item doing nothing.
@@ -111,7 +123,7 @@ and ignored.
 | `completion` | `@` completes paths in the session's folder, leaving out what Git ignores, and names starting with a dot until a dot is typed: `{ "paths": false }` leaves `@` uncompleted, `{ "hiddenFiles": "always" }` offers those names with the rest |
 | `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid`, `svg` and `htmlEmbed`; local images are shown unless `localImages` is `block`, served from disk by the plugin |
 | `images` | `{ "maxDimension": 1568 }`: the longest side, in pixels, an attached image is sent at |
-| `defaultAgent` | `"claude"` or `"codex"`: started from a terminal with no agent named, `adroit-chat` runs that agent in the current folder |
+| `defaultAgent` | The name of an agent the command line takes, such as `"claude"` or `"gemini"`: started from a terminal with no agent named, `adroit-chat` runs that agent in the current folder |
 | `claude` | How Claude Code runs when the command line does not say: `model`, and `permissionMode` (`default`, `acceptEdits`, `plan` or `bypassPermissions`); they apply from the next window |
 | `codex` | How Codex runs when the command line does not say: `model`; it applies from the next window |
 

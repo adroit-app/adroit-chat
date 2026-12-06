@@ -67,7 +67,7 @@ describe("the sections", () => {
       (f) => f.path.join(".") === "defaultAgent",
     );
     const values = field?.kind === "choice" ? field.options.map((o) => o.value) : [];
-    expect(values).toEqual(["", "claude", "codex"]);
+    expect(values).toEqual(["", "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi"]);
   });
 
   test("cover what the settings file holds", () => {

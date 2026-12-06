@@ -13,7 +13,7 @@ use crate::cli;
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Choice {
-    /// `claude`, `codex` or `acp`.
+    /// The agent's name on the command line, or `acp`.
     pub agent: String,
     pub cwd: PathBuf,
     /// A session or thread to continue.
@@ -36,8 +36,6 @@ pub fn chosen(
     }
     let resume = choice.resume.filter(|resume| !resume.trim().is_empty());
     let agent = match choice.agent.as_str() {
-        "claude" => cli::claude(settings, None, None, resume, helper),
-        "codex" => cli::codex(settings, None, resume),
         "acp" => {
             let command = choice.command.unwrap_or_default();
             let mut words = command.split_whitespace().map(str::to_string);
@@ -49,7 +47,7 @@ pub fn chosen(
                 args: words.collect(),
             }
         }
-        other => return Err(format!("no agent {other}")),
+        other => cli::named(other, settings, resume, helper).ok_or(format!("no agent {other}"))?,
     };
     Ok((agent, choice.cwd))
 }
@@ -100,6 +98,25 @@ mod tests {
                 model: None,
                 resume: None
             }
+        );
+    }
+
+    #[test]
+    fn an_agent_acp_adapter_runs_starts_by_its_name_continuing_the_session_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut chose = choice("qwen", dir.path().into());
+        chose.resume = Some("s1".into());
+        let (agent, _) = chosen(chose, &Value::Null, Vec::new()).unwrap();
+        assert_eq!(
+            agent,
+            AgentSpec::Qwen {
+                model: None,
+                resume: Some("s1".into())
+            }
+        );
+        assert_eq!(
+            chosen(choice("aider", dir.path().into()), &Value::Null, Vec::new()).unwrap_err(),
+            "no agent aider"
         );
     }
 

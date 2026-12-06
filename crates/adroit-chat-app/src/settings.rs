@@ -287,10 +287,24 @@ mod tests {
     fn codex_can_be_the_default_agent_with_its_model() {
         let settings = json!({ "defaultAgent": "codex", "codex": { "model": "gpt-5.5" } });
         assert_eq!(check(&settings), Vec::new());
-        let unknown = check(&json!({ "defaultAgent": "gemini", "codex": { "effort": "high" } }));
+        let unknown = check(&json!({ "defaultAgent": "aider", "codex": { "effort": "high" } }));
         let mut paths: Vec<_> = unknown.iter().map(|p| p.path.as_str()).collect();
         paths.sort();
         assert_eq!(paths, ["/codex", "/defaultAgent"]);
+    }
+
+    #[test]
+    fn every_agent_named_on_the_command_line_can_be_the_default_agent_but_acp() {
+        for name in [
+            "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi",
+        ] {
+            assert_eq!(
+                check(&json!({ "defaultAgent": name })),
+                Vec::new(),
+                "{name}"
+            );
+        }
+        assert_eq!(check(&json!({ "defaultAgent": "acp" })).len(), 1);
     }
 
     #[test]

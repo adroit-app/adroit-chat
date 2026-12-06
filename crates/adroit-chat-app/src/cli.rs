@@ -50,6 +50,46 @@ pub enum Agent {
         #[arg(long)]
         resume: Option<String>,
     },
+    /// The user's own Gemini CLI, signed in as it is or signing in in the window.
+    Gemini {
+        /// The model Gemini CLI uses; its settings decide when left out.
+        #[arg(long)]
+        model: Option<String>,
+        /// A Gemini CLI session to continue.
+        #[arg(long)]
+        resume: Option<String>,
+    },
+    /// The user's own OpenCode, with its configuration; its model is chosen in the session.
+    #[command(name = "opencode")]
+    OpenCode {
+        /// An OpenCode session to continue.
+        #[arg(long)]
+        resume: Option<String>,
+    },
+    /// The user's own Goose, with the provider it is configured with.
+    Goose {
+        /// A Goose session to continue.
+        #[arg(long)]
+        resume: Option<String>,
+    },
+    /// The user's own Qwen Code, signed in as it is.
+    Qwen {
+        /// The model Qwen Code uses; its settings decide when left out.
+        #[arg(long)]
+        model: Option<String>,
+        /// A Qwen Code session to continue.
+        #[arg(long)]
+        resume: Option<String>,
+    },
+    /// The user's own Pi, signed in to its providers as it is.
+    Pi {
+        /// The model Pi uses, as `pi --model` takes it; its settings decide when left out.
+        #[arg(long)]
+        model: Option<String>,
+        /// A Pi session to continue.
+        #[arg(long)]
+        resume: Option<String>,
+    },
 }
 
 /// What the program does when started.
@@ -71,7 +111,8 @@ pub enum Launch {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Defaults {
-    /// `claude`, `codex` or `acp`.
+    /// The agent's name on the command line (`claude`, `gemini` and the
+    /// rest), or `acp`.
     pub agent: Option<String>,
     pub cwd: Option<PathBuf>,
     pub command: Option<String>,
@@ -124,12 +165,23 @@ pub fn launch(
             }),
         ) => claude(settings, model, permission_mode, resume, helper),
         (false, Some(Agent::Codex { model, resume })) => codex(settings, model, resume),
+        (false, Some(Agent::Gemini { model, resume })) => AgentSpec::Gemini { model, resume },
+        (false, Some(Agent::OpenCode { resume })) => AgentSpec::OpenCode { resume },
+        (false, Some(Agent::Goose { resume })) => AgentSpec::Goose { resume },
+        (false, Some(Agent::Qwen { model, resume })) => AgentSpec::Qwen { model, resume },
+        (false, Some(Agent::Pi { model, resume })) => AgentSpec::Pi { model, resume },
         (false, None) if cwd.is_none() => return form(settings["defaultAgent"].as_str()),
-        (false, None) if settings["defaultAgent"] == "claude" => {
-            claude(settings, None, None, None, helper)
+        (false, None) => {
+            match named(
+                settings["defaultAgent"].as_str().unwrap_or_default(),
+                settings,
+                None,
+                helper,
+            ) {
+                Some(agent) => agent,
+                None => return form(None),
+            }
         }
-        (false, None) if settings["defaultAgent"] == "codex" => codex(settings, None, None),
-        (false, None) => return form(None),
     };
     let cwd = cwd.unwrap_or_else(|| here.to_path_buf());
     let title = title(&cwd, &agent);
@@ -151,6 +203,35 @@ pub fn claude(
         resume,
         permission_helper: helper,
     }
+}
+
+/// The agent the command line names `name` (`acp` aside), as it runs
+/// with no options but `resume`; none for a name it does not take.
+pub fn named(
+    name: &str,
+    settings: &Value,
+    resume: Option<String>,
+    helper: Vec<OsString>,
+) -> Option<AgentSpec> {
+    Some(match name {
+        "claude" => claude(settings, None, None, resume, helper),
+        "codex" => codex(settings, None, resume),
+        "gemini" => AgentSpec::Gemini {
+            model: None,
+            resume,
+        },
+        "opencode" => AgentSpec::OpenCode { resume },
+        "goose" => AgentSpec::Goose { resume },
+        "qwen" => AgentSpec::Qwen {
+            model: None,
+            resume,
+        },
+        "pi" => AgentSpec::Pi {
+            model: None,
+            resume,
+        },
+        _ => return None,
+    })
 }
 
 /// Codex, with what the command line leaves out from `settings`.
@@ -274,6 +355,78 @@ mod tests {
             }
         );
         assert_eq!(title, "app — Codex");
+    }
+
+    #[test]
+    fn the_agents_acp_adapter_runs_are_named_on_the_command_line_with_their_options() {
+        let chat = |args: &[&str]| match run(args).unwrap() {
+            Launch::Chat { agent, title, .. } => (agent, title),
+            Launch::Form(_) => panic!("a chat"),
+        };
+        assert_eq!(
+            chat(&[
+                "adroit-chat",
+                "gemini",
+                "--model",
+                "gemini-2.5-pro",
+                "--resume",
+                "s1"
+            ]),
+            (
+                AgentSpec::Gemini {
+                    model: Some("gemini-2.5-pro".into()),
+                    resume: Some("s1".into()),
+                },
+                "app — Gemini CLI".into()
+            )
+        );
+        assert_eq!(
+            chat(&["adroit-chat", "opencode", "--resume", "ses_1"]).0,
+            AgentSpec::OpenCode {
+                resume: Some("ses_1".into())
+            }
+        );
+        assert_eq!(
+            chat(&["adroit-chat", "goose"]).0,
+            AgentSpec::Goose { resume: None }
+        );
+        assert_eq!(
+            chat(&["adroit-chat", "qwen", "--model", "qwen3-coder-plus"]).0,
+            AgentSpec::Qwen {
+                model: Some("qwen3-coder-plus".into()),
+                resume: None,
+            }
+        );
+        assert_eq!(
+            chat(&["adroit-chat", "pi", "--model", "sonnet:high"]).0,
+            AgentSpec::Pi {
+                model: Some("sonnet:high".into()),
+                resume: None,
+            }
+        );
+        assert!(run(&["adroit-chat", "goose", "--model", "x"]).is_err());
+    }
+
+    #[test]
+    fn any_agent_the_window_runs_by_name_can_be_the_default() {
+        for (name, label) in [
+            ("gemini", "Gemini CLI"),
+            ("opencode", "OpenCode"),
+            ("goose", "Goose"),
+            ("qwen", "Qwen Code"),
+            ("pi", "Pi"),
+        ] {
+            let settings = serde_json::json!({ "defaultAgent": name });
+            let Launch::Chat { title, .. } = run_with(&["adroit-chat"], &settings).unwrap() else {
+                panic!("a chat")
+            };
+            assert_eq!(title, format!("app — {label}"));
+        }
+        let unknown = serde_json::json!({ "defaultAgent": "acp" });
+        assert!(matches!(
+            run_with(&["adroit-chat"], &unknown).unwrap(),
+            Launch::Form(_)
+        ));
     }
 
     #[test]
