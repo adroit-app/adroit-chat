@@ -31,6 +31,13 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+      # The cache the flake names, so the development shell is fetched rather
+      # than built. Main pushes what it builds of the shell; pull requests
+      # read the cache but do not push into it.
+      - uses: cachix/cachix-action@v18
+        with:
+          name: adroit-chat
+          authToken: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
       # The store the development shell comes from. Only an exact match is
       # restored, and only main saves, so pull requests cannot evict the
       # caches each other start from.
@@ -57,6 +64,9 @@ jobs:
   # their first run.
   bundle:
     uses: ./.github/workflows/bundle.yml # zizmor: ignore[self-repository] actionlint rejects `$/`
+    secrets:
+      # Pull requests read the cache but do not push into it.
+      CACHIX_AUTH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
 
   # Publishes the Storybook of each commit on main that passed CI. Only this
   # job may write to Pages; the checks above keep read-only permissions.

@@ -19,8 +19,9 @@ name: "Release"
 # failed is re-run on its own without trying the other registry again.
 #
 # Both build in the development shell (flake.nix), as CI does, and restore no
-# cache a pull request could have written. The bundles are built outside it
-# (bundle.yml).
+# cache a pull request could have written: the shell comes from Cachix, which
+# only main pushes to, and these jobs only read it. The bundles are built
+# outside it (bundle.yml).
 
 on:
   release:
@@ -45,6 +46,9 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v18
+        with:
+          name: adroit-chat
       - uses: nicknovitski/nix-develop@v1
       - run: just install
       - name: Stamp the version
@@ -80,6 +84,9 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v18
+        with:
+          name: adroit-chat
       - uses: nicknovitski/nix-develop@v1
       - run: just install
       - name: Stamp the version

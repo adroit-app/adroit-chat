@@ -1,6 +1,13 @@
 {
   description = "A chat window for any coding agent that speaks the Agent Client Protocol";
 
+  nixConfig = {
+    extra-substituters = [ "https://adroit-chat.cachix.org" ];
+    extra-trusted-public-keys = [
+      "adroit-chat.cachix.org-1:lDwXTqEolkrrwFF3iPc7oqxXb/iASN9R8LBGqN5K00s="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
     rust-overlay = {
