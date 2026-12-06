@@ -46,29 +46,50 @@ impl From<SessionInfo> for PastSession {
     }
 }
 
-/// The first page of the sessions `backend` lists in `cwd`; none when it
-/// keeps none.
+/// A folder an agent has sessions in.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionFolder {
+    pub cwd: PathBuf,
+    /// When its most recent session last changed, in RFC 3339.
+    pub updated_at: Option<String>,
+}
+
+/// The folders `sessions` ran in, each once, in the order their first
+/// session comes: sessions are listed most recent first.
+fn folders_of(sessions: Vec<SessionInfo>) -> Vec<SessionFolder> {
+    let mut folders: Vec<SessionFolder> = Vec::new();
+    for session in sessions {
+        if !folders.iter().any(|folder| folder.cwd == session.cwd) {
+            folders.push(SessionFolder {
+                cwd: session.cwd,
+                updated_at: session.updated_at,
+            });
+        }
+    }
+    folders
+}
+
+/// The first page of the sessions `backend` lists in `cwd`, or in every
+/// folder without one; none when it keeps none.
 async fn listed_by(
     backend: &impl Backend,
-    cwd: PathBuf,
-) -> Result<Vec<PastSession>, acp_adapter::acp::Error> {
+    cwd: Option<PathBuf>,
+) -> Result<Vec<SessionInfo>, acp_adapter::acp::Error> {
     if !backend.info().list_sessions {
         return Ok(Vec::new());
     }
-    let query = ListQuery {
-        cwd: Some(cwd),
-        cursor: None,
-    };
+    let query = ListQuery { cwd, cursor: None };
     let page = backend.list_sessions(query).await?;
-    Ok(page.sessions.into_iter().map(PastSession::from).collect())
+    Ok(page.sessions)
 }
 
-/// The first page of the sessions `agent` lists in `cwd` over ACP; none
-/// when it does not advertise `session/list`.
+/// The first page of the sessions `agent` lists over ACP in `cwd`, or in
+/// every folder without one; none when it does not advertise `session/list`.
 async fn listed_over_acp(
     agent: impl ConnectTo<Client> + 'static,
-    cwd: PathBuf,
-) -> Result<Vec<PastSession>, acp_adapter::acp::Error> {
+    cwd: Option<PathBuf>,
+) -> Result<Vec<SessionInfo>, acp_adapter::acp::Error> {
     let listing = Client.v1().connect_with(agent, async move |cx| {
         let init = cx
             .send_request(InitializeRequest::new(ProtocolVersion::V1))
@@ -77,11 +98,12 @@ async fn listed_over_acp(
         if init.agent_capabilities.session_capabilities.list.is_none() {
             return Ok(Vec::new());
         }
-        let listed = cx
-            .send_request(ListSessionsRequest::new().cwd(cwd))
-            .block_task()
-            .await?;
-        Ok(listed.sessions.into_iter().map(PastSession::from).collect())
+        let mut request = ListSessionsRequest::new();
+        if let Some(cwd) = cwd {
+            request = request.cwd(cwd);
+        }
+        let listed = cx.send_request(request).block_task().await?;
+        Ok(listed.sessions)
     });
     tokio::time::timeout(LISTING, listing).await.map_err(|_| {
         acp_adapter::acp::Error::internal_error().data("the agent did not list its sessions")
@@ -263,7 +285,20 @@ impl AgentSpec {
         &self,
         cwd: impl Into<PathBuf>,
     ) -> Result<Vec<PastSession>, acp_adapter::acp::Error> {
-        let cwd = cwd.into();
+        let listed = self.listed(Some(cwd.into())).await?;
+        Ok(listed.into_iter().map(PastSession::from).collect())
+    }
+
+    /// The folders the agent has sessions in, most recently used first;
+    /// none for an agent that does not list its sessions without a folder.
+    pub async fn session_folders(&self) -> Result<Vec<SessionFolder>, acp_adapter::acp::Error> {
+        Ok(folders_of(self.listed(None).await?))
+    }
+
+    async fn listed(
+        &self,
+        cwd: Option<PathBuf>,
+    ) -> Result<Vec<SessionInfo>, acp_adapter::acp::Error> {
         match self {
             Self::Claude { .. } => {
                 // The permission tool serves sessions; a listing starts none.
@@ -644,7 +679,11 @@ mod tests {
             'static,
             Result<acp_adapter::adapter::SessionPage, acp_adapter::acp::Error>,
         > {
-            let sessions = if query.cwd.as_deref() == Some(std::path::Path::new("/work")) {
+            let sessions = if query
+                .cwd
+                .as_deref()
+                .is_none_or(|cwd| cwd == std::path::Path::new("/work"))
+            {
                 vec![
                     acp_adapter::acp::v1::schema::SessionInfo::new("s1", "/work")
                         .title("Release prep".to_string())
@@ -672,6 +711,10 @@ mod tests {
         }
     }
 
+    fn past(infos: Vec<SessionInfo>) -> Vec<PastSession> {
+        infos.into_iter().map(PastSession::from).collect()
+    }
+
     fn release_prep() -> PastSession {
         PastSession {
             id: "s1".into(),
@@ -684,23 +727,61 @@ mod tests {
     async fn an_agent_run_in_process_lists_its_sessions_in_the_folder() {
         let listing = Listing { lists: true };
         assert_eq!(
-            listed_by(&listing, "/work".into()).await.unwrap(),
+            past(listed_by(&listing, Some("/work".into())).await.unwrap()),
             [release_prep()]
         );
-        assert_eq!(listed_by(&listing, "/other".into()).await.unwrap(), []);
+        assert_eq!(
+            past(listed_by(&listing, Some("/other".into())).await.unwrap()),
+            []
+        );
+    }
+
+    #[tokio::test]
+    async fn an_agent_run_in_process_asked_for_no_folder_lists_every_folder_its_sessions_ran_in() {
+        let listing = Listing { lists: true };
+        assert_eq!(
+            folders_of(listed_by(&listing, None).await.unwrap()),
+            [SessionFolder {
+                cwd: "/work".into(),
+                updated_at: Some("2026-12-05T16:53:49Z".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn each_folder_is_named_once_at_its_most_recent_session() {
+        let info = |id: &str, cwd: &str, at: &str| {
+            SessionInfo::new(id.to_string(), cwd).updated_at(at.to_string())
+        };
+        let folders = folders_of(vec![
+            info("s3", "/b", "2026-12-06T00:00:00Z"),
+            info("s2", "/a", "2026-12-05T00:00:00Z"),
+            info("s1", "/b", "2026-12-04T00:00:00Z"),
+        ]);
+        assert_eq!(
+            folders.iter().map(|f| f.cwd.clone()).collect::<Vec<_>>(),
+            [PathBuf::from("/b"), PathBuf::from("/a")]
+        );
+        assert_eq!(
+            folders[0].updated_at.as_deref(),
+            Some("2026-12-06T00:00:00Z")
+        );
     }
 
     #[tokio::test]
     async fn an_agent_run_in_process_that_keeps_no_sessions_lists_none() {
         let listing = Listing { lists: false };
-        assert_eq!(listed_by(&listing, "/work".into()).await.unwrap(), []);
+        assert_eq!(
+            past(listed_by(&listing, Some("/work".into())).await.unwrap()),
+            []
+        );
     }
 
     #[tokio::test]
     async fn an_acp_agent_that_lists_its_sessions_is_asked_for_them() {
         let agent = acp_adapter::Adapter::new(Listing { lists: true });
         assert_eq!(
-            listed_over_acp(agent, "/work".into()).await.unwrap(),
+            past(listed_over_acp(agent, Some("/work".into())).await.unwrap()),
             [release_prep()]
         );
     }
@@ -708,7 +789,10 @@ mod tests {
     #[tokio::test]
     async fn an_acp_agent_that_does_not_list_its_sessions_has_none() {
         let agent = acp_adapter::Adapter::new(Listing { lists: false });
-        assert_eq!(listed_over_acp(agent, "/work".into()).await.unwrap(), []);
+        assert_eq!(
+            past(listed_over_acp(agent, Some("/work".into())).await.unwrap()),
+            []
+        );
     }
 
     #[tokio::test]
@@ -724,7 +808,7 @@ mod tests {
         let mut claude = ClaudeConfig::new(Vec::new());
         claude.config_dir = Some(config.path().into());
         let backend = claude::ClaudeBackend::new(claude);
-        let listed = listed_by(&backend, "/work".into()).await.unwrap();
+        let listed = past(listed_by(&backend, Some("/work".into())).await.unwrap());
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, "s1");
         assert_eq!(listed[0].title, None);
@@ -858,7 +942,7 @@ mod tests {
     async fn an_agent_acp_adapter_starts_first_lists_its_sessions_once_started() {
         let agent = Launching(async { Ok(acp_adapter::Adapter::new(Listing { lists: true })) });
         assert_eq!(
-            listed_over_acp(agent, "/work".into()).await.unwrap(),
+            past(listed_over_acp(agent, Some("/work".into())).await.unwrap()),
             [release_prep()]
         );
     }
