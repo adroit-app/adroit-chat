@@ -175,6 +175,7 @@ just check    # format check, lint, types, unit tests (TS and Rust), Storybook b
               # the packages as a release publishes them, the version stamp, the workflows
 just ci       # all of the above, and every story played in Chromium
 just ci-vm    # the web half of `just ci` and the screenshot comparison, in a vitro VM
+just ci-vm-baselines  # write every story's screenshot baseline anew, in a vitro VM
 just ui       # build the Chat's page the adroit-chat crate embeds
 just package  # the npm packages staged into dist/npm, and the crate's package, checked
 just build    # the bundled app, into target/release/bundle
@@ -189,9 +190,14 @@ versions nixpkgs carries, to try them with `just run`. Each still needs your
 own sign-in; CI never runs them.
 
 The stories run in Chromium through a local port, so on a workstation they
-run in a throwaway vitro VM (`just ci-vm`). The screenshots they are
-compared with are taken there, in vitro's `linux` image, and only compare in
-that image.
+run in a throwaway vitro VM (`just ci-vm`). There each story is also
+compared, in both themes, with its baseline in `stories/__screenshots__`; the
+screenshots and diffs of those that differ come back into
+`.vitest/attachments`. The baselines are taken in vitro's `linux` image and
+only compare in that image, so GitHub CI plays the stories without comparing
+them. A story with no baseline fails the comparison. When a change means to
+alter how stories look, or adds one, `just ci-vm-baselines` takes every
+baseline anew in that image; look the changed PNGs over before keeping them.
 
 ### Releasing
 

@@ -18,8 +18,9 @@ permissions:
 jobs:
   ci:
     # The component runs in a browser, so there is no Windows build to check.
-    # Every story is played in Chromium here; screenshots are compared only in
-    # the vitro image they were taken in (`just ci-vm`).
+    # Every story is played in Chromium here, but not compared with its
+    # screenshot: the baselines compare only in the vitro image they were
+    # taken in (`just ci-vm`).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

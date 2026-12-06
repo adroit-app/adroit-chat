@@ -37,8 +37,9 @@ A chat window for any coding agent that speaks the Agent Client Protocol.
   `agent-client-protocol` is pinned exactly, with the same pin as the
   acp-adapter release it takes, since it serves ACP v2 behind an unstable feature: bumping it
   moves acp-adapter, adroit-chat and the Adroit session host together.
-- **No local ports on a workstation.** `just storybook`, `just stories` and
-  `just visual` open one; run them through `just ci-vm`, in a vitro VM.
+- **No local ports on a workstation.** `just storybook`, `just stories`,
+  `just visual` and `just visual-baselines` open one; run them through
+  `just ci-vm` and `just ci-vm-baselines`, in a vitro VM.
   `just shots` takes screenshots from the static build without one.
 
 ## Quality gate
