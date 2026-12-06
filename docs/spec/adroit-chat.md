@@ -184,7 +184,8 @@ same providers for a host's own input.
 
 A path taken from a completion whose item names a `uri` is sent as written,
 `@path` in the text, and, while it is still written there, as a
-`resource_link` after it.
+`resource_link` after it; a link to a PNG, JPEG, GIF or WebP file, by its
+extension, carries that image type.
 
 ## Opening files and links
 

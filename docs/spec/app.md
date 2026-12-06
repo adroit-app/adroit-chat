@@ -159,7 +159,8 @@ a web or mail link in the browser; the window itself never navigates.
 ## Images
 
 The attach button opens the system's file dialog; images can be dropped on
-the window and pasted too. An image clicked in the Chat opens over it, in
+the window and pasted too. An image file named with `@` reaches the agent
+as the picture, when its bytes are one. An image clicked in the Chat opens over it, in
 `<adroit-image-viewer>`, with a button to move it to a window of its own:
 zoomed, panned and copied to the
 system's clipboard, and from its More menu opened in the system's app

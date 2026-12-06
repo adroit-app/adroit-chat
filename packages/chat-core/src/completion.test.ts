@@ -216,6 +216,32 @@ describe("resourceLinks", () => {
       { type: "resource_link", uri: "file:///w/src/main.ts", name: "src/main.ts" },
     ]);
   });
+
+  test.each([
+    ["shot.png", "image/png"],
+    ["photo.jpg", "image/jpeg"],
+    ["photo.JPEG", "image/jpeg"],
+    ["spin.gif", "image/gif"],
+    ["Pic.WebP", "image/webp"],
+  ])("a path to an image file, %s, is linked with its image type", (file, mimeType) => {
+    const accepted = [
+      { label: file, insertText: `@${file}`, kind: "file" as const, uri: `file:///w/${file}` },
+    ];
+    expect(resourceLinks(`see @${file}`, accepted)).toEqual([
+      { type: "resource_link", uri: `file:///w/${file}`, name: file, mimeType },
+    ]);
+  });
+
+  test("a path to any other file, or one only named like an image, has no type", () => {
+    const accepted = ["icon.svg", "notes.png.md", "png", "a.png/b"].map((file) => ({
+      label: file,
+      insertText: `@${file}`,
+      kind: "file" as const,
+      uri: `file:///w/${file}`,
+    }));
+    const links = resourceLinks(accepted.map((a) => a.insertText).join(" "), accepted);
+    expect(links.map((l) => "mimeType" in l)).toEqual([false, false, false, false]);
+  });
 });
 
 describe("argumentHint", () => {

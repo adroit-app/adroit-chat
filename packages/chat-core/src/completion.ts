@@ -1,4 +1,5 @@
 import type { AvailableCommand, ContentBlock } from "./acp.ts";
+import type { IMAGE_TYPES } from "./images.ts";
 
 /** What a completion offers. */
 export interface CompletionItem {
@@ -176,7 +177,8 @@ export class Completer {
 
 /**
  * The accepted paths still written in `text`, as ACP `resource_link` blocks
- * to send beside it.
+ * to send beside it, each to an image file with its image type, so that the
+ * agent side can give the agent the picture.
  */
 export function resourceLinks(text: string, accepted: CompletionItem[]): ContentBlock[] {
   const seen = new Set<string>();
@@ -188,9 +190,26 @@ export function resourceLinks(text: string, accepted: CompletionItem[]): Content
         type: "resource_link",
         uri: item.uri,
         name: item.insertText.replace(/^@/, ""),
+        ...imageTypeOf(item.uri),
       } as ContentBlock,
     ];
   });
+}
+
+const IMAGE_EXTENSIONS: Record<string, (typeof IMAGE_TYPES)[number]> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+
+/** The image type the file `uri` names by its extension, as a link's `mimeType`. */
+function imageTypeOf(uri: string): { mimeType?: string } {
+  const name = uri.split(/[?#]/, 1)[0]?.split("/").pop() ?? "";
+  const extension = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase();
+  const mimeType = extension === undefined ? undefined : IMAGE_EXTENSIONS[extension];
+  return mimeType ? { mimeType } : {};
 }
 
 function hintOf(command: AvailableCommand): string | undefined {
