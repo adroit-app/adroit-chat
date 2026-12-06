@@ -1,86 +1,85 @@
 import {
   type AnsweredField,
   type AnsweredForm,
-  answeredForm,
-  type AskedQuestions,
   type AskEntry,
+  type AskedQuestions,
   type AttachedImage,
-  displayTitle,
-  formatBytes,
-  IMAGE_MAX_DIMENSION,
-  imageRefusal,
-  imagesOf,
-  type OpenImage,
+  type AvailableCommand,
+  accept,
+  answeredForm,
+  argumentHint,
+  askedQuestions,
+  askFor,
+  askRecord,
+  askSubject,
+  askTool,
+  attachmentsOf,
   type ChatConnection,
   ChatController,
   type ChatState,
+  type CompactionEntry,
   Completer,
   type CompletionItem,
   type CompletionProvider,
   type CompletionRange,
-  collect,
-  argumentHint,
-  commandProvider,
-  type CompactionEntry,
   type ContentBlock,
-  type ElicitationPropertySchema,
-  type AvailableCommand,
-  type InputState,
-  type SendOptions,
-  type Entry,
-  type MessageEntry,
-  type NoticeEntry,
-  type PermissionOption,
-  type PlanUpdateContent,
-  type RequestPermissionRequest,
-  type Row,
-  type SessionMessageEntry,
-  type SignInMethod,
-  type Submission,
-  type Subagent,
-  type ToolEntry,
-  type Transcript,
-  type TurnEntry,
-  accept,
-  askedQuestions,
-  askRecord,
-  askSubject,
-  askFor,
-  askTool,
-  attachmentsOf,
+  collect,
+  commandProvider,
   contextShare,
+  displayTitle,
+  type ElicitationPropertySchema,
+  type Entry,
   findTrigger,
   firstLine,
+  formatBytes,
   formatDuration,
+  IMAGE_MAX_DIMENSION,
+  type InputState,
+  imageRefusal,
+  imagesOf,
   inputStateOf,
   isWorking,
+  type Location,
   lastTurn,
   layOut,
   linkTarget,
-  type Location,
   looksLikePath,
+  type MessageEntry,
   money,
+  type NoticeEntry,
+  type OpenImage,
   openAsks,
+  type PermissionOption,
+  type PlanUpdateContent,
   parseLocation,
   promptOf,
   questionsLine,
+  type RequestPermissionRequest,
+  type Row,
   resourceLinks,
-  sameInputState,
+  type SendOptions,
+  type SessionMessageEntry,
+  type SignInMethod,
   type StartedWith,
+  type Subagent,
+  type Submission,
+  sameInputState,
   sessionSettings,
+  type ToolEntry,
+  type Transcript,
+  type TurnEntry,
   textOf,
-  toolDiffs,
+  tokens,
   toolDetail,
+  toolDiffs,
   toolDuration,
   toolTerminals,
   waitingTools,
-  tokens,
 } from "@adroit-app/chat-core";
 import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
-import { Follower } from "./follow.ts";
 import {
   type Delivery,
   deliveryOf,
@@ -88,6 +87,8 @@ import {
   movedSelection,
   placeholderOf,
 } from "./composer.ts";
+import { Follower } from "./follow.ts";
+import { numberInput } from "./form.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
@@ -2505,10 +2506,14 @@ function formField(
     </select>`;
   }
   const numeric = field.type === "number" || field.type === "integer";
+  const bounds = numeric ? numberInput(field) : null;
   return html`<input
     type=${numeric ? "number" : "text"}
     name=${name}
     id=${name}
+    step=${bounds?.step ?? nothing}
+    min=${bounds?.min ?? nothing}
+    max=${bounds?.max ?? nothing}
     ?required=${required}
     .value=${field.default === undefined || field.default === null ? "" : String(field.default)}
   />`;

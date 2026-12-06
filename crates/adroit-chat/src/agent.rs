@@ -7,6 +7,7 @@ use acp_adapter::claude::{self, ClaudeConfig};
 use acp_adapter::codex::{self, CodexConfig};
 
 use crate::chat::Chat;
+use crate::terminal::Invocation;
 
 /// The argument after which a program embedding the Chat serves Claude
 /// Code's permission prompt tool; see [`serve_permission_tool`].
@@ -57,9 +58,26 @@ impl AgentSpec {
         }
     }
 
+    /// The command the agent's terminal sign-in methods run again: a program
+    /// with the arguments it was started with, or this program for an agent
+    /// run in-process, whose methods' arguments say what to run.
+    pub fn terminal_invocation(&self) -> std::io::Result<Invocation> {
+        Ok(match self {
+            Self::Claude { .. } | Self::Codex { .. } => Invocation {
+                program: std::env::current_exe()?,
+                args: Vec::new(),
+            },
+            Self::Acp { program, args } => Invocation {
+                program: program.into(),
+                args: args.clone(),
+            },
+        })
+    }
+
     /// Starts the agent with a session in `cwd`.
     pub fn start(self, cwd: PathBuf) -> std::io::Result<Chat> {
-        match self {
+        let invocation = self.terminal_invocation()?;
+        let chat = match self {
             Self::Claude {
                 model,
                 permission_mode,
@@ -70,39 +88,34 @@ impl AgentSpec {
                 config.model = model;
                 config.permission_mode = permission_mode;
                 config.login_methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
-                let program = std::env::current_exe()?;
                 let make = move || claude::adapter(config.clone());
                 // A session continued is resumed, so its history is in the transcript.
-                let chat = match resume {
+                match resume {
                     Some(id) => Chat::resume_v2(make, cwd, id)?,
                     None => Chat::start_v2(make, cwd)?,
-                };
-                Ok(chat.with_terminal_program(program))
+                }
             }
             Self::Codex { model, resume } => {
                 let mut config = CodexConfig::new();
                 config.model = model;
                 config.login_methods = codex::auth::login_methods(&[CODEX_LOGIN.into()]);
-                let program = std::env::current_exe()?;
                 let make = move || codex::adapter(config.clone());
                 // A thread continued is resumed, so its history is in the transcript.
-                let chat = match resume {
+                match resume {
                     Some(id) => Chat::resume_v2(make, cwd, id)?,
                     None => Chat::start_v2(make, cwd)?,
-                };
-                Ok(chat.with_terminal_program(program))
+                }
             }
             Self::Acp { program, args } => {
                 // A wrapped agent is passed through as it is: v2 when it speaks it,
                 // otherwise v1 without acp-adapter's queue.
-                let path = std::path::PathBuf::from(&program);
-                Ok(Chat::start_v2(
+                Chat::start_v2(
                     move || acp_adapter::wrap::wrap(program.clone(), args.clone()),
                     cwd,
                 )?
-                .with_terminal_program(path))
             }
-        }
+        };
+        Ok(chat.with_terminal_invocation(invocation))
     }
 }
 
@@ -189,6 +202,36 @@ mod tests {
             args: vec!["--acp".into()],
         };
         assert_eq!(spec.label(), "gemini");
+    }
+
+    #[test]
+    fn a_program_s_sign_in_runs_it_again_with_the_arguments_it_was_started_with() {
+        let spec = AgentSpec::Acp {
+            program: "/usr/bin/node".into(),
+            args: vec!["/opt/agent.js".into(), "--acp".into()],
+        };
+        assert_eq!(
+            spec.terminal_invocation().unwrap(),
+            Invocation {
+                program: "/usr/bin/node".into(),
+                args: vec!["/opt/agent.js".into(), "--acp".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn an_in_process_agent_s_sign_in_runs_this_program_with_the_method_s_arguments_alone() {
+        let spec = AgentSpec::Codex {
+            model: None,
+            resume: None,
+        };
+        assert_eq!(
+            spec.terminal_invocation().unwrap(),
+            Invocation {
+                program: std::env::current_exe().unwrap(),
+                args: vec![],
+            }
+        );
     }
 
     #[test]

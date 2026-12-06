@@ -4,8 +4,8 @@ import type {
   RequestPermissionOutcome,
   RequestPermissionResponse,
 } from "./acp.ts";
-import type { Abilities, AuthHandle, ChatConnection } from "./connection.ts";
 import { openAsks } from "./asks.ts";
+import type { Abilities, AuthHandle, ChatConnection } from "./connection.ts";
 import { type ChatEvent, isWorking, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
 
@@ -123,8 +123,17 @@ export class ChatController {
     this.#apply({ type: "prompt-dismissed", id });
   }
 
+  /**
+   * Stops the session's work. ACP has the session's own permission requests
+   * answered as cancelled, and leaves those of the sessions it started to them.
+   */
   cancel(): void {
     this.#apply({ type: "cancel-requested" });
+    for (const ask of openAsks(this.#state)) {
+      if (ask.ask.type === "permission" && ask.ask.request.sessionId === this.#state.sessionId) {
+        this.answerPermission(ask.id, null);
+      }
+    }
     void this.#connection.cancel();
   }
 
@@ -181,9 +190,18 @@ export class ChatController {
     this.#apply({ type: "retry-done" });
   }
 
+  /** Stops listening, and lets go of what the agent asked, so it waits on nothing. */
   dispose(): void {
     this.#disconnect();
     this.#listeners.clear();
+    this.#letGoOfAsks();
+  }
+
+  #letGoOfAsks(): void {
+    for (const ask of openAsks(this.#state)) {
+      if (ask.ask.type === "permission") this.answerPermission(ask.id, null);
+      else this.answerElicitation(ask.id, { action: "cancel" });
+    }
   }
 
   /**
@@ -191,10 +209,7 @@ export class ChatController {
    * cancelled, and the work it was running ends as failed with why.
    */
   #closed(error: string | null): void {
-    for (const ask of openAsks(this.#state)) {
-      if (ask.ask.type === "permission") this.answerPermission(ask.id, null);
-      else this.answerElicitation(ask.id, { action: "cancel" });
-    }
+    this.#letGoOfAsks();
     const working = [this.#state, ...Object.values(this.#state.subagents)].filter(isWorking);
     for (const { sessionId } of working) {
       this.#apply({

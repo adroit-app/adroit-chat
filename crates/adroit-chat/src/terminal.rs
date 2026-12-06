@@ -1,15 +1,54 @@
 //! Running a terminal sign-in method for the user: in a terminal window of
 //! their own when one can be opened, otherwise as a command line to copy.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// `program` with `args` as one line a POSIX shell runs as written.
-pub fn command_line(program: &Path, args: &[String]) -> String {
-    std::iter::once(program.to_string_lossy().into_owned())
-        .chain(args.iter().cloned())
-        .map(|word| quote(&word))
-        .collect::<Vec<_>>()
-        .join(" ")
+use crate::bridge::TerminalMethod;
+
+/// The command the agent was started as, which its terminal sign-in methods
+/// run again with what they add.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Invocation {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+}
+
+impl Invocation {
+    /// The command `method` runs, as one line a POSIX shell runs as written:
+    /// its variables assigned before the command, its arguments after the
+    /// agent's own.
+    pub fn line(&self, method: &TerminalMethod) -> String {
+        // A shell takes `NAME=value` before a command as an assignment only
+        // for a name it could declare; `env` sets any other.
+        let via_env = method.env.keys().any(|name| !is_shell_name(name));
+        let assignments = method.env.iter().map(|(name, value)| {
+            if via_env {
+                quote(&format!("{name}={value}"))
+            } else {
+                format!("{name}={}", quote(value))
+            }
+        });
+        via_env
+            .then(|| "env".to_string())
+            .into_iter()
+            .chain(assignments)
+            .chain(
+                std::iter::once(self.program.to_string_lossy().into_owned())
+                    .chain(self.args.iter().cloned())
+                    .chain(method.args.iter().cloned())
+                    .map(|word| quote(&word)),
+            )
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+fn is_shell_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn quote(word: &str) -> String {
@@ -66,12 +105,30 @@ pub fn open(line: &str, cwd: &Path) -> std::io::Result<bool> {
 mod tests {
     use super::*;
 
+    fn invocation(program: &str, args: &[&str]) -> Invocation {
+        Invocation {
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+        }
+    }
+
+    fn method(args: &[&str], env: &[(&str, &str)]) -> TerminalMethod {
+        TerminalMethod {
+            args: args.iter().map(|a| a.to_string()).collect(),
+            env: env
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }
+    }
+
     #[test]
     fn plain_words_are_left_as_they_are() {
-        let line = command_line(
-            Path::new("/Applications/adroit-chat.app/Contents/MacOS/adroit-chat"),
-            &["--acp-claude-login".into(), "--login".into()],
-        );
+        let line = invocation(
+            "/Applications/adroit-chat.app/Contents/MacOS/adroit-chat",
+            &[],
+        )
+        .line(&method(&["--acp-claude-login", "--login"], &[]));
         assert_eq!(
             line,
             "/Applications/adroit-chat.app/Contents/MacOS/adroit-chat --acp-claude-login --login"
@@ -80,7 +137,26 @@ mod tests {
 
     #[test]
     fn words_a_shell_would_split_or_read_are_quoted() {
-        let line = command_line(Path::new("/My Apps/agent"), &["it's".into(), "".into()]);
+        let line = invocation("/My Apps/agent", &[]).line(&method(&["it's", ""], &[]));
         assert_eq!(line, r"'/My Apps/agent' 'it'\''s' ''");
+    }
+
+    #[test]
+    fn a_method_s_arguments_follow_those_the_agent_was_started_with() {
+        let line = invocation("node", &["/opt/agent.js"]).line(&method(&["login"], &[]));
+        assert_eq!(line, "node /opt/agent.js login");
+    }
+
+    #[test]
+    fn a_method_s_environment_is_assigned_before_the_command() {
+        let line = invocation("agent", &[])
+            .line(&method(&["login"], &[("MODE", "a b"), ("HOME_DIR", "/h")]));
+        assert_eq!(line, "HOME_DIR=/h MODE='a b' agent login");
+    }
+
+    #[test]
+    fn a_variable_a_shell_cannot_assign_is_set_through_env() {
+        let line = invocation("agent", &[]).line(&method(&[], &[("A-B", "1"), ("C", "2")]));
+        assert_eq!(line, "env A-B=1 C=2 agent");
     }
 }

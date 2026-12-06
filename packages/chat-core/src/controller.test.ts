@@ -126,6 +126,37 @@ describe("the controller", () => {
     expect(chat.state.cancelling).toBe(true);
   });
 
+  test("cancel answers the session's open permission requests as cancelled", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const answered = wire.client?.requestPermission({
+      sessionId: "s1",
+      title: "Run it?",
+      options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+    }) as Promise<RequestPermissionResponse>;
+
+    chat.cancel();
+
+    expect(await answered).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(chat.state.entries[0]).toMatchObject({
+      answer: { type: "permission", outcome: { outcome: "cancelled" } },
+    });
+  });
+
+  test("cancel leaves a subagent's permission requests to it", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    void wire.client?.requestPermission({
+      sessionId: "s2",
+      title: "Run it?",
+      options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+    });
+
+    chat.cancel();
+
+    expect(chat.state.entries.find((e) => e.kind === "ask")).toMatchObject({ answer: null });
+  });
+
   test("a permission request is answered with the option the user chose", async () => {
     const wire = new Wire();
     const chat = new ChatController(wire);
@@ -186,6 +217,27 @@ describe("the controller", () => {
     chat.dispose();
 
     expect(wire.client).toBeNull();
+  });
+
+  test("disposing it leaves the agent waiting on no ask", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const permitted = wire.client?.requestPermission({
+      sessionId: "s1",
+      title: "Run it?",
+      options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+    }) as Promise<RequestPermissionResponse>;
+    const elicited = wire.client?.createElicitation({
+      mode: "form",
+      sessionId: "s1",
+      message: "Branch?",
+      requestedSchema: { type: "object", properties: {} },
+    }) as Promise<CreateElicitationResponse>;
+
+    chat.dispose();
+
+    expect(await permitted).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(await elicited).toEqual({ action: "cancel" });
   });
 });
 

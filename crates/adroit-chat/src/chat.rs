@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::bridge::{self, Asks, ToUi, UiError};
+use crate::terminal::Invocation;
 
 /// What the Chat shows of the session before it is sent anything.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -131,8 +132,8 @@ pub struct Chat {
     commands: mpsc::UnboundedSender<Command>,
     shared: Arc<Shared>,
     info: watch::Receiver<Option<Result<SessionInfo, UiError>>>,
-    /// The program a terminal sign-in method runs, with the method's arguments.
-    terminal_program: Option<PathBuf>,
+    /// The command a terminal sign-in method runs again, with what it adds.
+    terminal_invocation: Option<Invocation>,
 }
 
 impl Chat {
@@ -247,14 +248,14 @@ impl Chat {
             commands,
             shared,
             info,
-            terminal_program: None,
+            terminal_invocation: None,
         })
     }
 
-    /// The agent's program, which its terminal sign-in methods run with their
-    /// arguments.
-    pub fn with_terminal_program(mut self, program: PathBuf) -> Self {
-        self.terminal_program = Some(program);
+    /// The command the agent was started as, which its terminal sign-in
+    /// methods run again with what they add.
+    pub fn with_terminal_invocation(mut self, invocation: Invocation) -> Self {
+        self.terminal_invocation = Some(invocation);
         self
     }
 
@@ -262,9 +263,8 @@ impl Chat {
     /// another method, or before the agent has said its methods.
     pub fn terminal_command(&self, method_id: &str) -> Option<String> {
         let info = self.info.borrow().clone()?.ok()?;
-        let args = crate::bridge::terminal_args(&info.auth_methods, method_id)?;
-        let program = self.terminal_program.as_ref()?;
-        Some(crate::terminal::command_line(program, &args))
+        let method = crate::bridge::terminal_method(&info.auth_methods, method_id)?;
+        Some(self.terminal_invocation.as_ref()?.line(&method))
     }
 
     /// The session, once it is open; the error when it could not be.

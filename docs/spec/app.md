@@ -168,4 +168,6 @@ start the program again; one that runs Codex calls
 A page of the host's own builds its connection with
 `@adroit-app/chat-tauri`'s `tauriChat()`: ACP v2 with acp-adapter, an agent
 that speaks only v1 through `fromV1`. Its `terminalSignIn` runs terminal sign-in methods through the
-plugin.
+plugin, as ACP has them: the command the agent was started as, with the
+method's arguments after its own and the method's `env` set over the
+environment.

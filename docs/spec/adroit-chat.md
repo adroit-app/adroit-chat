@@ -29,7 +29,9 @@ the element, gives it a connection, and may set how it renders.
 `send(text, { delivery, images })` sends a prompt, with any images, as the
 composer does: `after` (the default) lets the agent take it in when it can,
 `steer` stops the work running and runs it first when the agent side can.
-`stop()` stops the work running, as the stop key does.
+`stop()` stops the work running, as the stop key does, and answers the
+session's own open permission asks as cancelled; a subagent's are left to
+it.
 
 ```ts
 interface ChatConnection {
@@ -231,8 +233,9 @@ place, the host's own input included, until it is answered: the question,
 what it is about, and its options numbered, answered by their buttons or
 their numbers, Enter taking the first. A permission that can be rejected
 takes a reason too, which goes with the answer in `_meta.reason` and to the
-agent as the next prompt. A form scrolls when it is taller than the space
-it has. Several open asks are shown one at a time, with a way between them.
+agent as the next prompt. A form's number field takes what its schema
+allows: fractions unless it asks for an integer, within its bounds. A form
+scrolls when it is taller than the space it has. Several open asks are shown one at a time, with a way between them.
 
 The composer's draft is kept while an ask is shown, and "Write a message
 instead" shows the composer without answering. The transcript keeps a

@@ -2,7 +2,7 @@
 //! Chat is sent, and the calls it makes turned into ACP requests. Pure, so
 //! that the shape the webview relies on is pinned by tests here.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use acp_adapter::acp::v1::schema::{
     CreateElicitationResponse, PromptRequest, RequestPermissionOutcome, RequestPermissionResponse,
@@ -112,21 +112,34 @@ pub fn is_agent_method(methods: &Value, method_id: &str) -> bool {
         .is_some_and(|m| m["type"].is_null() || m["type"] == "agent")
 }
 
-/// The arguments a terminal method `method_id` is run with, after the
-/// program the agent was started as; none for any other method.
-pub fn terminal_args(methods: &Value, method_id: &str) -> Option<Vec<String>> {
+/// What a terminal sign-in method adds to the command the agent was started
+/// as: arguments after its own, and variables set over its environment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerminalMethod {
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+/// The terminal method `method_id`; none for any other method.
+pub fn terminal_method(methods: &Value, method_id: &str) -> Option<TerminalMethod> {
     let method = methods
         .as_array()?
         .iter()
         .find(|m| m["id"] == method_id && m["type"] == "terminal")?;
-    Some(
-        method["args"]
+    Some(TerminalMethod {
+        args: method["args"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|a| a.as_str().map(str::to_string))
             .collect(),
-    )
+        env: method["env"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+            .collect(),
+    })
 }
 
 /// `session/prompt` for `session` from the Chat's prompt and `_meta`, which
@@ -235,12 +248,25 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_method_is_run_with_its_arguments() {
+    fn a_terminal_method_is_run_with_its_arguments_and_environment() {
         assert_eq!(
-            terminal_args(&methods(), "claude-login"),
-            Some(vec!["--login".to_string()])
+            terminal_method(&methods(), "claude-login"),
+            Some(TerminalMethod {
+                args: vec!["--login".to_string()],
+                env: BTreeMap::new(),
+            })
         );
-        assert_eq!(terminal_args(&methods(), "key"), None);
+        let with_env = json!([
+            { "id": "t", "name": "T", "type": "terminal", "env": { "MODE": "setup" } }
+        ]);
+        assert_eq!(
+            terminal_method(&with_env, "t"),
+            Some(TerminalMethod {
+                args: vec![],
+                env: BTreeMap::from([("MODE".to_string(), "setup".to_string())]),
+            })
+        );
+        assert_eq!(terminal_method(&methods(), "key"), None);
     }
 
     #[test]
