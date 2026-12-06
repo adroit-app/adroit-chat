@@ -49,6 +49,28 @@ describe("the fake agent", () => {
     expect(chat.state.entries.some((e) => e.kind === "user")).toBe(true);
   });
 
+  test("a slow agent takes a prompt sent while idle in only after a while", async () => {
+    const { agent, chat } = setup({ pace: "live", takeIn: 20 });
+
+    await agent.play([{ type: "send", text: "hello" }]);
+    const before = chat.state.pending.map((p) => p.sending);
+    await new Promise((r) => setTimeout(r, 40));
+
+    expect(before).toEqual([true]);
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.filter((e) => e.kind === "user")).toHaveLength(1);
+  });
+
+  test("played at once, a slow agent leaves the prompt not yet taken in", async () => {
+    const { agent, chat } = setup({ takeIn: 20 });
+
+    await agent.play([{ type: "send", text: "hello" }]);
+    await new Promise((r) => setTimeout(r, 40));
+
+    expect(chat.state.pending.map((p) => p.sending)).toEqual([true]);
+    expect(chat.state.entries).toEqual([]);
+  });
+
   test("inserts a prompt at once when it steers the work running", async () => {
     const { agent, chat } = setup({ whileWorking: "steer" });
 

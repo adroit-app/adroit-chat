@@ -290,9 +290,13 @@ call is drawn by its kind and what its input carries:
 - The newest output stays in view while the user reads there; output that
   comes while they read further up is marked, with a way back down. Opening
   a part does not move the view.
-- A prompt is sent when it is written, even while the agent works. Prompts
-  the agent holds are listed until it takes them in; when the agent side
-  can, each can be withdrawn or sent at once, stopping the work running.
+- A prompt is sent when it is written, even while the agent works. One
+  sent while nothing runs or waits is shown at once as the user's message,
+  marked as being sent until the agent takes it in. Prompts sent while the
+  agent works, or behind one not yet taken in, are listed until it takes
+  them in; when the agent side can, each can be withdrawn or sent at once,
+  stopping the work running. A prompt the agent did not take in is listed
+  with why, to send again or dismiss.
 - The stop key, Ctrl+C by default, stops the work running.
 - A prompt is shown as it was written, every line break kept, its Markdown
   drawn.

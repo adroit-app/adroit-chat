@@ -200,8 +200,44 @@ describe("prompts", () => {
   test("a prompt sent waits until the agent inserts it", () => {
     const state = play(sent);
 
-    expect(state.pending).toEqual([{ id: "p1", prompt, idempotencyKey: "k1", error: null }]);
+    expect(state.pending).toEqual([
+      { id: "p1", prompt, idempotencyKey: "k1", error: null, sending: true },
+    ]);
     expect(state.entries).toEqual([]);
+  });
+
+  test("a prompt sent while nothing runs or waits reads as being sent", () => {
+    expect(play(sent).pending[0]?.sending).toBe(true);
+  });
+
+  test("a prompt sent while a turn runs is queued", () => {
+    expect(play(running, sent).pending[0]?.sending).toBe(false);
+  });
+
+  test("a prompt sent while the agent waits on the user is queued", () => {
+    const blocked = update({ sessionUpdate: "state_update", state: "requires_action" });
+
+    expect(play(running, blocked, sent).pending[0]?.sending).toBe(false);
+  });
+
+  test("a prompt sent behind one not yet taken in is queued", () => {
+    const state = play(sent, { type: "prompt-sent", id: "p2", prompt, idempotencyKey: "k2" });
+
+    expect(state.pending.map((p) => p.sending)).toEqual([true, false]);
+  });
+
+  test("a prompt that was not taken in does not hold back the next", () => {
+    const state = play(
+      sent,
+      { type: "prompt-failed", id: "p1", error: "boom" },
+      { type: "prompt-sent", id: "p2", prompt, idempotencyKey: "k2" },
+    );
+
+    expect(state.pending.map((p) => p.sending)).toEqual([false, true]);
+  });
+
+  test("a prompt being sent stays as being sent once the turn it starts runs", () => {
+    expect(play(sent, running).pending[0]?.sending).toBe(true);
   });
 
   test("an inserted prompt leaves the waiting list and is shown as sent", () => {
@@ -225,7 +261,7 @@ describe("prompts", () => {
     const state = play(sent, { type: "prompt-failed", id: "p1", error: "Request cancelled" });
 
     expect(state.pending).toEqual([
-      { id: "p1", prompt, idempotencyKey: "k1", error: "Request cancelled" },
+      { id: "p1", prompt, idempotencyKey: "k1", error: "Request cancelled", sending: false },
     ]);
   });
 
@@ -236,7 +272,20 @@ describe("prompts", () => {
       { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1" },
     );
 
-    expect(state.pending).toEqual([{ id: "p1", prompt, idempotencyKey: "k1", error: null }]);
+    expect(state.pending).toEqual([
+      { id: "p1", prompt, idempotencyKey: "k1", error: null, sending: true },
+    ]);
+  });
+
+  test("sending it again while a turn runs queues it", () => {
+    const state = play(sent, { type: "prompt-failed", id: "p1", error: "boom" }, running, {
+      type: "prompt-sent",
+      id: "p1",
+      prompt,
+      idempotencyKey: "k1",
+    });
+
+    expect(state.pending[0]?.sending).toBe(false);
   });
 
   test("a failed prompt can be dismissed", () => {

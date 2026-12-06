@@ -52,11 +52,13 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
     case "update":
       return applyNotification(state, event.notification, event.at);
     case "prompt-sent": {
+      const ahead = state.pending.some((p) => p.id !== event.id && p.error === null);
       const submission = {
         id: event.id,
         prompt: event.prompt,
         idempotencyKey: event.idempotencyKey,
         error: null,
+        sending: !isWorking(state) && !ahead,
       };
       const known = state.pending.some((p) => p.id === event.id);
       return {
@@ -95,7 +97,9 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       }
       return {
         ...state,
-        pending: state.pending.map((p) => (p.id === event.id ? { ...p, error: event.error } : p)),
+        pending: state.pending.map((p) =>
+          p.id === event.id ? { ...p, error: event.error, sending: false } : p,
+        ),
       };
     }
     case "sign-in-required":

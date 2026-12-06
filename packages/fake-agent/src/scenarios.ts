@@ -8,6 +8,8 @@ export interface Scenario {
   description: string;
   steps: Step[];
   whileWorking?: WhileWorking;
+  /** How long the agent takes to take in a prompt sent while idle. */
+  takeIn?: number;
   /** Sign-in the agent offers, and whether the session waits for one. */
   signIn?: FakeAgentOptions["signIn"];
 }
@@ -525,6 +527,19 @@ export const SCENARIOS: Scenario[] = [
         input: { command: "npm install react@19" },
         open: true,
       },
+    ],
+  },
+  {
+    id: "sending",
+    title: "A prompt on its way",
+    description:
+      "A prompt sent while nothing runs reads as sent at once, marked until the agent takes it in.",
+    takeIn: 2500,
+    steps: [
+      ...turn("Where is the session's title kept?", [
+        { type: "say", text: "In `ChatState.title`, set from the agent's `session_info_update`." },
+      ]),
+      { type: "send", text: "Show it in the window's title bar too." },
     ],
   },
   {

@@ -71,6 +71,21 @@ describe("the controller", () => {
     expect(chat.state.pending.map((p) => p.error)).toEqual([null, null]);
   });
 
+  test("a prompt sent while idle reads as being sent until the agent takes it in", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+
+    chat.send("hello");
+    const before = chat.state.pending.map((p) => p.sending);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+    wire.prompts[0]?.resolve({ messageId: "u1" });
+    await settle();
+
+    expect(before).toEqual([true]);
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.filter((e) => e.kind === "user")).toHaveLength(1);
+  });
+
   test("a prompt the agent inserted leaves the waiting list", async () => {
     const wire = new Wire();
     const chat = new ChatController(wire);

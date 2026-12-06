@@ -502,6 +502,11 @@ export const chatStyles = css`
   .message.user .markdown-body :is(p, li, td, th) {
     white-space: pre-line;
   }
+  .message.user .sending-mark {
+    margin-left: calc(8 * var(--px));
+    color: var(--text-3);
+    font-weight: normal;
+  }
   .message.from-parent {
     border-left-color: var(--coord);
     background: transparent;

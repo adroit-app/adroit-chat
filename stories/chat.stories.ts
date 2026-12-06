@@ -76,6 +76,16 @@ export const Elicitation = story("elicitation");
 export const ParallelAsks = story("parallel-asks");
 export const NotSignedIn = story("not-signed-in");
 export const SignedOut = story("signed-out");
+export const Sending: Story = {
+  ...story("sending"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot;
+    await waitFor(() => expect(root()?.querySelector(".message.user.sending")).toBeTruthy());
+    // On its way, it is the user's message, not a queued one.
+    expect(root()?.querySelector(".queued-list")).toBeNull();
+  },
+};
 export const Queued = story("queued");
 export const Steer = story("steer");
 export const Interrupted = story("interrupted");

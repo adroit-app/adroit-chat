@@ -84,6 +84,12 @@ export interface FakeAgentOptions {
   /** `live` waits as a real agent would; `instant` plays at once, stopping at the first ask. */
   pace?: "live" | "instant";
   whileWorking?: WhileWorking;
+  /**
+   * How long, in ms, it takes to take in a prompt sent while idle, as Claude
+   * does with a session's first; at once by default. Played at once, such a
+   * prompt is left not taken in.
+   */
+  takeIn?: number;
   /** What it does with a prompt the user sends; by default, it says it got it. */
   reply?: (text: string) => Step[];
   /** Sign-in: the ways it offers, and whether the session waits for one when it opens. */
@@ -107,6 +113,7 @@ export class FakeAgent implements ChatConnection {
   }> = [];
   #serial = 0;
   readonly #whileWorking: WhileWorking;
+  readonly #takeIn: number | undefined;
   readonly #reply: (text: string) => Step[];
   readonly signInRequired: boolean;
   readonly auth?: AuthHandle;
@@ -116,6 +123,7 @@ export class FakeAgent implements ChatConnection {
     this.sessionId = options.sessionId ?? "fake-session";
     this.pace = options.pace ?? "live";
     this.#whileWorking = options.whileWorking ?? "hold";
+    this.#takeIn = options.takeIn;
     this.signInRequired = options.signIn?.required === true;
     this.#signedOut = this.signInRequired;
     if (options.signIn) {
@@ -151,6 +159,17 @@ export class FakeAgent implements ChatConnection {
       return new Promise((resolve, reject) =>
         this.#held.push({ prompt: request.prompt, resolve, reject }),
       );
+    }
+    const takeIn = this.#takeIn;
+    if (takeIn !== undefined) {
+      return new Promise((resolve, reject) => {
+        this.#held.push({ prompt: request.prompt, resolve, reject });
+        if (this.pace === "instant") return;
+        setTimeout(() => {
+          // A prompt held behind one already answering waits for that turn's end.
+          if (!this.#working) this.#release();
+        }, takeIn);
+      });
     }
     const messageId = this.#insert(request.prompt);
     if (!this.#working) void this.#answer(request.prompt);

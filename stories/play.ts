@@ -30,6 +30,7 @@ export function mount(
   const agent = new FakeAgent({
     pace: pace === "live" ? "live" : "instant",
     whileWorking: scenario.whileWorking ?? "hold",
+    ...(scenario.takeIn !== undefined ? { takeIn: scenario.takeIn } : {}),
     ...(scenario.signIn ? { signIn: scenario.signIn } : {}),
   });
   agent.driver = {

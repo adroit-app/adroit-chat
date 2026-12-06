@@ -263,7 +263,7 @@ describe("prompts during a turn, with a plain v1 agent", () => {
     await settle();
 
     expect(wire.sent).toHaveLength(1);
-    expect(chat.state.pending).toHaveLength(1);
+    expect(chat.state.pending.map((p) => p.sending)).toEqual([false]);
 
     wire.sent[0]?.resolve({ stopReason: "end_turn" });
     await settle();

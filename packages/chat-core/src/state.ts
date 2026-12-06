@@ -152,6 +152,12 @@ export interface Submission {
   idempotencyKey: string;
   /** Why the last attempt to send it did not reach the transcript. */
   error: string | null;
+  /**
+   * Sent while nothing ran, waited on the user, or waited to be taken in:
+   * the agent takes it next, so it reads as the user's message on its way,
+   * not as queued. Fixed when sent, so the turn it starts does not queue it.
+   */
+  sending: boolean;
 }
 
 /** JSON-RPC's `auth_required`: the agent needs the user to sign in. */

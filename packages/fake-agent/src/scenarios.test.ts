@@ -11,7 +11,11 @@ test("every scenario has an id of its own", () => {
 
 describe.each(all)("the $id scenario", (scenario) => {
   test("plays to its end at once", async () => {
-    const agent = new FakeAgent({ pace: "instant", whileWorking: scenario.whileWorking ?? "hold" });
+    const agent = new FakeAgent({
+      pace: "instant",
+      whileWorking: scenario.whileWorking ?? "hold",
+      ...(scenario.takeIn !== undefined ? { takeIn: scenario.takeIn } : {}),
+    });
     const chat = new ChatController(agent);
     agent.driver = { send: (text) => chat.send(text), scrollUp: () => {} };
 

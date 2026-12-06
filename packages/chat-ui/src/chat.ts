@@ -786,7 +786,11 @@ export class AdroitChat extends LitElement {
           @pointerover=${this.#onTranscriptOver}
         >
           <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
-          ${!state || state.entries.length === 0 ? this.#empty(state) : nothing}
+          ${
+            !state || (state.entries.length === 0 && !state.pending.some((p) => p.sending))
+              ? this.#empty(state)
+              : nothing
+          }
         </div>
         <button class="jump-latest" tabindex="-1" title="Go to the newest output">
           ${icon("arrowBarToDown", 14)} New output
@@ -1000,6 +1004,9 @@ export class AdroitChat extends LitElement {
       items.push({ key: keyOf(row, state.entries), draw: () => this.#row(row, state, last) });
     }
     ended();
+    for (const p of state.pending) {
+      if (p.sending) items.push({ key: `sending:${p.id}`, draw: () => this.#user(p.prompt, true) });
+    }
     return html`${repeat(
       items,
       (item) => item.key,
@@ -1039,7 +1046,7 @@ export class AdroitChat extends LitElement {
   #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Transcript): unknown {
     switch (entry.kind) {
       case "user":
-        return this.#user(entry);
+        return this.#user(entry.content);
       case "agent":
         return this.#agent(entry, isWorking(transcript) && entry === last);
       case "thought":
@@ -1061,10 +1068,12 @@ export class AdroitChat extends LitElement {
     }
   }
 
-  #user(entry: MessageEntry): TemplateResult {
-    return html`<div class="part message user">
-      <div class="who">${icon("messageUp", 13)} You</div>
-      ${this.#markdown(this.#mentions(textOf(entry.content)))} ${this.#attachments(entry.content)}
+  #user(content: ContentBlock[], sending = false): TemplateResult {
+    return html`<div class="part message user ${sending ? "sending" : ""}">
+      <div class="who">
+        ${icon("messageUp", 13)} You${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}
+      </div>
+      ${this.#markdown(this.#mentions(textOf(content)))} ${this.#attachments(content)}
     </div>`;
   }
 
@@ -1653,9 +1662,10 @@ export class AdroitChat extends LitElement {
   #foot(state: ChatState): unknown {
     const plans = Object.values(state.plans);
     const plan = plans[plans.length - 1];
-    if (!plan && state.pending.length === 0) return nothing;
+    const listed = state.pending.some((p) => !p.sending);
+    if (!plan && !listed) return nothing;
     return html`<div class="foot">
-      ${plan ? this.#plan(plan) : nothing} ${state.pending.length > 0 ? this.#pending(state) : nothing}
+      ${plan ? this.#plan(plan) : nothing} ${listed ? this.#pending(state) : nothing}
     </div>`;
   }
 
@@ -1682,7 +1692,7 @@ export class AdroitChat extends LitElement {
   }
 
   #pending(state: ChatState): TemplateResult {
-    const waiting = state.pending.filter((p) => p.error === null);
+    const waiting = state.pending.filter((p) => p.error === null && !p.sending);
     const failed = state.pending.filter((p) => p.error !== null);
     return html`<div class="queued-list">
       ${
