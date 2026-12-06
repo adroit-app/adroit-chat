@@ -9,6 +9,11 @@
 A chat window for any coding agent that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/conversation-dark.png">
+  <img alt="The Chat answering a question with a Mermaid diagram and a code block" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/conversation-light.png">
+</picture>
+
 ```ts
 import "@adroit-app/chat-ui";
 import { fromV1 } from "@adroit-app/chat-core";
@@ -26,6 +31,62 @@ to prompt it. Its only input is a connection to the session. What it takes
 and promises is in [docs/spec/adroit-chat.md](docs/spec/adroit-chat.md).
 
 The repository is <https://github.com/adroit-app/adroit-chat>.
+
+## What it does
+
+- Draws the agent's replies as Markdown: code coloured, tables, and Mermaid
+  diagrams. Raw HTML, images and math follow a policy the host sets.
+- Shows each tool call as a row by its kind, opened to what it did: an
+  edit as a diff, a command with its output, a subagent as a card of its
+  latest steps.
+- Puts what the agent asks in the composer's place, a permission or a form,
+  answered by its buttons or their numbers; a rejection can say why.
+- Keeps the plan and the prompts sent while the agent works below the
+  transcript, and lets a prompt steer the work running when the agent can.
+- Attaches images to a prompt, and comes in light and dark.
+
+<table>
+<tr>
+  <td width="50%">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/edits-dark.png">
+      <img alt="Two edits drawn as diffs" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/edits-light.png">
+    </picture><br>
+    Edits as diffs
+  </td>
+  <td width="50%">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/tool-output-dark.png">
+      <img alt="A subagent's review and a test run with its output" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/tool-output-light.png">
+    </picture><br>
+    Commands with their output
+  </td>
+</tr>
+<tr>
+  <td width="50%">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/permission-dark.png">
+      <img alt="A permission ask in the composer's place, with numbered options" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/permission-light.png">
+    </picture><br>
+    An ask in the composer's place
+  </td>
+  <td width="50%">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/plan-dark.png">
+      <img alt="The agent's plan under the transcript while it works" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/plan-light.png">
+    </picture><br>
+    The plan, kept up to date
+  </td>
+</tr>
+</table>
+
+The window, started without an agent, opens a form to choose the agent, the
+folder and a session to continue:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-dark.png">
+  <img alt="The start form: the agent, the folder and a session to continue" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-light.png" width="480">
+</picture>
 
 ## The window
 
