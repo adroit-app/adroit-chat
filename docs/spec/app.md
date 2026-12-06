@@ -189,8 +189,11 @@ Qwen Code `adroit_chat::run_qwen_login`, since their terminal sign-ins do.
 
 A page of the host's own builds its connection with
 `@adroit-app/chat-tauri`'s `tauriChat()`: ACP v2 with acp-adapter, an agent
-that speaks only v1 through `fromV1`. Its `terminalSignIn` runs terminal sign-in methods through the
-plugin, as ACP has them: the command the agent was started as, with the
+that speaks only v1 through `fromV1`. An ask the agent withdraws with
+`$/cancel_request` is answered as ACP has a client answer a cancelled
+request, and its signal is aborted, so the Chat shows it as no longer
+asked and an answer given after it goes nowhere. Its `terminalSignIn`
+runs terminal sign-in methods through the plugin, as ACP has them: the command the agent was started as, with the
 method's arguments after its own and the method's `env` set over the
 environment.
 

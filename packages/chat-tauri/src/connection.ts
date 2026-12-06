@@ -49,6 +49,7 @@ export type ToUi =
   | { type: "sessionUpdate"; notification: V1.SessionNotification }
   | { type: "requestPermission"; id: number; request: V1.RequestPermissionRequest }
   | { type: "createElicitation"; id: number; request: V1.CreateElicitationRequest }
+  | { type: "withdrawn"; id: number }
   | { type: "queueChanged"; sessionId: string; prompts: HeldPrompt[] }
   | { type: "authStatus"; status: AuthStatus }
   | { type: "closed"; error: string | null };
@@ -63,6 +64,7 @@ function sessionOf(message: ToUi): string | undefined {
       return (message.request as { sessionId?: string }).sessionId;
     case "queueChanged":
       return message.sessionId;
+    case "withdrawn":
     case "authStatus":
     case "closed":
       return undefined;
@@ -116,6 +118,38 @@ export class Reopening {
   }
 }
 
+/**
+ * The asks open in the Chat, each with the signal the Chat is given with
+ * it, aborted once the agent withdraws the ask.
+ */
+export class OpenAsks {
+  #open = new Map<number, AbortController>();
+  #answer: (id: number, response: unknown) => void;
+
+  constructor(answer: (id: number, response: unknown) => void) {
+    this.#answer = answer;
+  }
+
+  /** Opens ask `id`: the signal to pass with it. */
+  open(id: number): AbortSignal {
+    const controller = new AbortController();
+    this.#open.set(id, controller);
+    return controller.signal;
+  }
+
+  /** Answers ask `id` with the Chat's `response`. */
+  settle(id: number, response: unknown): void {
+    this.#open.delete(id);
+    this.#answer(id, response);
+  }
+
+  /** Closes ask `id` the agent withdrew; an ask already answered is left alone. */
+  withdraw(id: number): void {
+    this.#open.get(id)?.abort();
+    this.#open.delete(id);
+  }
+}
+
 /** How the page reaches the Rust side: its commands, and the messages it sends. */
 export interface Transport {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -152,6 +186,7 @@ export async function tauriConnection(
   let listening = false;
   const answer = (id: number, response: unknown) =>
     void transport.invoke("answer", { id, response });
+  const asks = new OpenAsks(answer);
   const reopening = new Reopening();
   /** The session signing in opened has a Chat to give what it said to, once one connects. */
   let handOver = false;
@@ -165,16 +200,19 @@ export async function tauriConnection(
         to.sessionUpdate(message.notification);
         return;
       case "requestPermission":
-        void to.requestPermission(message.request).then(
-          (response) => answer(message.id, response),
-          () => answer(message.id, { outcome: { outcome: "cancelled" } }),
+        void to.requestPermission(message.request, asks.open(message.id)).then(
+          (response) => asks.settle(message.id, response),
+          () => asks.settle(message.id, { outcome: { outcome: "cancelled" } }),
         );
         return;
       case "createElicitation":
-        void to.createElicitation(message.request).then(
-          (response) => answer(message.id, response),
-          () => answer(message.id, { action: "cancel" }),
+        void to.createElicitation(message.request, asks.open(message.id)).then(
+          (response) => asks.settle(message.id, response),
+          () => asks.settle(message.id, { action: "cancel" }),
         );
+        return;
+      case "withdrawn":
+        asks.withdraw(message.id);
         return;
       case "queueChanged":
         to.queueChanged(message.prompts);

@@ -9,7 +9,7 @@ use acp_adapter::acp::v1::schema::{
     CreateElicitationRequest, InitializeRequest, NewSessionRequest, RequestPermissionRequest,
     SessionId, SessionNotification, SetSessionConfigOptionRequest,
 };
-use acp_adapter::acp::{Client, ConnectTo};
+use acp_adapter::acp::{Client, ConnectTo, RequestCancellation};
 use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -132,6 +132,28 @@ impl Shared {
 
     pub(crate) fn ask(&self) -> (u64, oneshot::Receiver<Option<Value>>) {
         self.asks.lock().expect("the asks").ask()
+    }
+
+    /// The page's answer to ask `id`, or none once the agent withdraws the
+    /// ask: the page is then told, and its answer is no longer taken.
+    pub(crate) async fn answer_of(
+        &self,
+        id: u64,
+        mut answered: oneshot::Receiver<Option<Value>>,
+        withdrawn: RequestCancellation,
+    ) -> Option<Value> {
+        tokio::select! {
+            biased;
+            answer = &mut answered => answer.ok().flatten(),
+            () = withdrawn.cancelled() => {
+                if self.asks.lock().expect("the asks").withdraw(id) {
+                    self.emit(ToUi::Withdrawn { id });
+                    None
+                } else {
+                    answered.await.ok().flatten()
+                }
+            }
+        }
     }
 }
 
@@ -503,6 +525,8 @@ where
         .on_receive_request(
             async move |request: RequestPermissionRequest, responder, cx| {
                 let (id, answered) = permissions.ask();
+                let withdrawn = responder.cancellation();
+                let asks = permissions.clone();
                 permissions.emit(ToUi::RequestPermission {
                     id,
                     request: ToUi::json(&request),
@@ -510,7 +534,7 @@ where
                 // Answered apart from the dispatch loop, so the session's
                 // updates keep flowing while the question waits.
                 cx.spawn(async move {
-                    let answer = answered.await.ok().flatten();
+                    let answer = asks.answer_of(id, answered, withdrawn).await;
                     responder.respond(bridge::permission_response(answer))
                 })
             },
@@ -519,12 +543,14 @@ where
         .on_receive_request(
             async move |request: CreateElicitationRequest, responder, cx| {
                 let (id, answered) = elicitations.ask();
+                let withdrawn = responder.cancellation();
+                let asks = elicitations.clone();
                 elicitations.emit(ToUi::CreateElicitation {
                     id,
                     request: ToUi::json(&request),
                 });
                 cx.spawn(async move {
-                    let answer = answered.await.ok().flatten();
+                    let answer = asks.answer_of(id, answered, withdrawn).await;
                     responder.respond(bridge::elicitation_response(answer))
                 })
             },

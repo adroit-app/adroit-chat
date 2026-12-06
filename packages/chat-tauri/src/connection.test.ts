@@ -164,6 +164,55 @@ describe("tauriConnection", () => {
     });
   });
 
+  test("an ask the agent withdraws has its signal aborted, and only that ask", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    const signals = new Map<string, AbortSignal | undefined>();
+    connection.connect(
+      client({
+        requestPermission: (_, signal) => {
+          signals.set("permission", signal);
+          return new Promise(() => {});
+        },
+        createElicitation: (_, signal) => {
+          signals.set("elicitation", signal);
+          return new Promise(() => {});
+        },
+      }),
+    );
+    await tick();
+    host.send({ type: "requestPermission", id: 7, request: {} as never });
+    host.send({ type: "createElicitation", id: 8, request: {} as never });
+
+    host.send({ type: "withdrawn", id: 7 });
+
+    expect(signals.get("permission")?.aborted).toBe(true);
+    expect(signals.get("elicitation")?.aborted).toBe(false);
+    host.send({ type: "withdrawn", id: 8 });
+    expect(signals.get("elicitation")?.aborted).toBe(true);
+  });
+
+  test("an ask answered before it is withdrawn is left alone", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    let signal: AbortSignal | undefined;
+    connection.connect(
+      client({
+        requestPermission: (_, given) => {
+          signal = given;
+          return Promise.resolve({ outcome: { outcome: "selected", optionId: "allow" } });
+        },
+      }),
+    );
+    await tick();
+    host.send({ type: "requestPermission", id: 7, request: {} as never });
+    await tick();
+
+    host.send({ type: "withdrawn", id: 7 });
+
+    expect(signal?.aborted).toBe(false);
+  });
+
   test("the agent's sign-in status reaches the Chat", async () => {
     const host = new Host();
     const { connection } = await tauriConnection(host);

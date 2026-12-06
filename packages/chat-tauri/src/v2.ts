@@ -7,6 +7,7 @@ import {
   type SessionConfigOption,
 } from "@adroit-app/chat-core";
 import {
+  OpenAsks,
   pluginTransport,
   Reopening,
   type SessionInfo,
@@ -38,6 +39,7 @@ export async function tauriChat(
   let sent: Array<{ key: string; prompt: string; promptId?: string }> = [];
   const answer = (id: number, response: unknown) =>
     void transport.invoke("answer", { id, response });
+  const asks = new OpenAsks(answer);
   const reopening = new Reopening();
   /** The session signing in opened has a Chat to give what it said to, once one connects. */
   let handOver = false;
@@ -65,16 +67,19 @@ export async function tauriChat(
         to.sessionUpdate(message.notification as never);
         return;
       case "requestPermission":
-        void to.requestPermission(message.request as never).then(
-          (response) => answer(message.id, response),
-          () => answer(message.id, { outcome: { outcome: "cancelled" } }),
+        void to.requestPermission(message.request as never, asks.open(message.id)).then(
+          (response) => asks.settle(message.id, response),
+          () => asks.settle(message.id, { outcome: { outcome: "cancelled" } }),
         );
         return;
       case "createElicitation":
-        void to.createElicitation(message.request as never).then(
-          (response) => answer(message.id, response),
-          () => answer(message.id, { action: "cancel" }),
+        void to.createElicitation(message.request as never, asks.open(message.id)).then(
+          (response) => asks.settle(message.id, response),
+          () => asks.settle(message.id, { action: "cancel" }),
         );
+        return;
+      case "withdrawn":
+        asks.withdraw(message.id);
         return;
       case "authStatus":
         to.authStatus?.(message.status);

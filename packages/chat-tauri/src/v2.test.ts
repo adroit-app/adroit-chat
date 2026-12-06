@@ -288,6 +288,31 @@ describe("tauriChat over ACP v2", () => {
     });
   });
 
+  test("an ask the agent withdraws has its signal aborted, and only that ask", async () => {
+    const host = new Host();
+    const { connection } = await tauriChat(host);
+    const signals = new Map<string, AbortSignal | undefined>();
+    connection.connect({
+      ...client([]),
+      requestPermission: (_, signal) => {
+        signals.set("permission", signal);
+        return new Promise(() => {});
+      },
+      createElicitation: (_, signal) => {
+        signals.set("elicitation", signal);
+        return new Promise(() => {});
+      },
+    });
+    await tick();
+    host.send({ type: "requestPermission", id: 4, request: {} as never });
+    host.send({ type: "createElicitation", id: 5, request: {} as never });
+
+    host.send({ type: "withdrawn", id: 4 });
+
+    expect(signals.get("permission")?.aborted).toBe(true);
+    expect(signals.get("elicitation")?.aborted).toBe(false);
+  });
+
   test("an agent that speaks only v1 is reached through fromV1", async () => {
     const host = new Host();
     host.replies.set("session", { ...INFO, protocol: 1, extensions: false });

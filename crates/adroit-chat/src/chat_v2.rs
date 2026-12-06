@@ -110,6 +110,8 @@ where
         .on_receive_request(
             async move |request: v2::RequestPermissionRequest, responder, cx| {
                 let (id, answered) = permissions.ask();
+                let withdrawn = responder.cancellation();
+                let asks = permissions.clone();
                 permissions.emit(ToUi::RequestPermission {
                     id,
                     request: ToUi::json(&request),
@@ -117,7 +119,7 @@ where
                 // Answered apart from the dispatch loop, so the session's
                 // updates keep flowing while the question waits.
                 cx.spawn(async move {
-                    let answer = answered.await.ok().flatten();
+                    let answer = asks.answer_of(id, answered, withdrawn).await;
                     responder.respond(bridge::answer_or(
                         answer,
                         json!({ "outcome": { "outcome": "cancelled" } }),
@@ -129,12 +131,14 @@ where
         .on_receive_request(
             async move |request: v2::CreateElicitationRequest, responder, cx| {
                 let (id, answered) = elicitations.ask();
+                let withdrawn = responder.cancellation();
+                let asks = elicitations.clone();
                 elicitations.emit(ToUi::CreateElicitation {
                     id,
                     request: ToUi::json(&request),
                 });
                 cx.spawn(async move {
-                    let answer = answered.await.ok().flatten();
+                    let answer = asks.answer_of(id, answered, withdrawn).await;
                     responder.respond(bridge::answer_or(answer, json!({ "action": "cancel" })))
                 })
             },

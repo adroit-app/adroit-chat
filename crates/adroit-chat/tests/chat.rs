@@ -4,11 +4,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use acp_adapter::acp::BoxFuture;
+use acp_adapter::acp::schema::ProtocolVersion;
+use acp_adapter::acp::v1::schema as v1;
 use acp_adapter::acp::v1::schema::{
     ContentBlock, ContentChunk, MessageId, PermissionOption, PermissionOptionKind, SessionUpdate,
     StopReason, ToolCallUpdate, ToolCallUpdateFields,
 };
+use acp_adapter::acp::v2::schema as v2;
+use acp_adapter::acp::{Agent, BoxFuture, Client, ConnectTo, on_receive_request};
 use acp_adapter::adapter::{
     Adapter, AgentCommand, AgentEvent, AgentInfo, AgentLink, Answer, AskId, Backend, Open, Opened,
     Question,
@@ -16,7 +19,7 @@ use acp_adapter::adapter::{
 use adroit_chat::Chat;
 use adroit_chat::bridge::ToUi;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -1033,4 +1036,167 @@ async fn a_v2_agent_s_terminal_method_runs_the_agent_again_with_what_it_adds() {
         .unwrap_err();
     assert_eq!(refused.code, -32000);
     assert!(agent.signed_in.lock().unwrap().is_empty());
+}
+
+/// An ACP agent spoken to directly, without acp-adapter, that asks
+/// permission when prompted and withdraws the ask with `$/cancel_request`
+/// once `withdraw` is notified; the answer it then gets lands in `answered`.
+struct Withdrawing {
+    withdraw: Arc<Notify>,
+    answered: Arc<Mutex<Option<Value>>>,
+}
+
+impl Withdrawing {
+    fn new() -> Self {
+        Self {
+            withdraw: Arc::new(Notify::new()),
+            answered: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn v1(&self) -> impl ConnectTo<Client> + use<> {
+        let withdraw = self.withdraw.clone();
+        let answered = self.answered.clone();
+        Agent
+            .v1()
+            .on_receive_request(
+                async |_: v1::InitializeRequest, responder, _cx| {
+                    responder.respond(v1::InitializeResponse::new(ProtocolVersion::V1))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async |_: v1::NewSessionRequest, responder, _cx| {
+                    responder.respond(v1::NewSessionResponse::new("s1"))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |prompt: v1::PromptRequest, responder, cx| {
+                    let asked = cx.send_request(v1::RequestPermissionRequest::new(
+                        prompt.session_id,
+                        ToolCallUpdate::new("t1", ToolCallUpdateFields::new()),
+                        vec![PermissionOption::new(
+                            "allow",
+                            "Allow",
+                            PermissionOptionKind::AllowOnce,
+                        )],
+                    ));
+                    let withdraw = withdraw.clone();
+                    let answered = answered.clone();
+                    cx.spawn(async move {
+                        withdraw.notified().await;
+                        asked.cancel()?;
+                        let answer = asked.block_task().await?;
+                        *answered.lock().unwrap() = Some(serde_json::to_value(answer).unwrap());
+                        responder.respond(v1::PromptResponse::new(StopReason::Cancelled))
+                    })
+                },
+                on_receive_request!(),
+            )
+    }
+
+    fn v2(&self) -> impl ConnectTo<Client> + use<> {
+        let withdraw = self.withdraw.clone();
+        let answered = self.answered.clone();
+        Agent
+            .v2()
+            .on_receive_request(
+                async |_: v2::InitializeRequest, responder, _cx| {
+                    responder.respond(from(json!({
+                        "protocolVersion": 2,
+                        "info": { "name": "withdrawing", "version": "0" },
+                    })))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async |_: v2::NewSessionRequest, responder, _cx| {
+                    responder.respond(from::<v2::NewSessionResponse>(json!({ "sessionId": "s1" })))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |prompt: v2::PromptRequest, responder, cx| {
+                    let asked = cx.send_request(from::<v2::RequestPermissionRequest>(json!({
+                        "sessionId": prompt.session_id.0,
+                        "title": "Run ls",
+                        "subject": { "type": "tool_call", "toolCall": { "toolCallId": "t1" } },
+                        "options": [{ "optionId": "allow", "name": "Allow", "kind": "allow_once" }],
+                    })));
+                    let withdraw = withdraw.clone();
+                    let answered = answered.clone();
+                    cx.spawn(async move {
+                        withdraw.notified().await;
+                        asked.cancel()?;
+                        let answer = asked.block_task().await?;
+                        *answered.lock().unwrap() = Some(serde_json::to_value(answer).unwrap());
+                        Ok(())
+                    })?;
+                    responder.respond(from::<v2::PromptResponse>(json!({ "messageId": "m1" })))
+                },
+                on_receive_request!(),
+            )
+    }
+}
+
+fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {
+    serde_json::from_value(value).unwrap()
+}
+
+/// The page's ask is closed when its request is withdrawn, the agent is
+/// answered as a cancelled request is, and the page's late answer is not taken.
+async fn an_ask_withdrawn(chat: Chat, agent: &Withdrawing) {
+    let seen = attach(&chat);
+    let prompting = chat.clone();
+    tokio::spawn(async move { prompting.prompt(text("go"), None, None).await });
+    let of_type = |kind: &str| {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .find(|m| m["type"] == kind)
+            .cloned()
+    };
+    until(|| of_type("requestPermission").is_some()).await;
+    let id = of_type("requestPermission").unwrap()["id"].clone();
+
+    agent.withdraw.notify_one();
+
+    until(|| of_type("withdrawn").is_some()).await;
+    assert_eq!(
+        of_type("withdrawn").unwrap(),
+        json!({ "type": "withdrawn", "id": id })
+    );
+    until(|| agent.answered.lock().unwrap().is_some()).await;
+    assert_eq!(
+        agent.answered.lock().unwrap().clone().unwrap()["outcome"],
+        json!({ "outcome": "cancelled" })
+    );
+    assert!(!chat.answer(
+        id.as_u64().unwrap(),
+        json!({ "outcome": { "outcome": "selected", "optionId": "allow" } })
+    ));
+}
+
+#[tokio::test]
+async fn an_ask_a_v2_agent_withdraws_is_closed_in_the_page() {
+    let agent = Withdrawing::new();
+    let make = {
+        let agent = Withdrawing {
+            withdraw: agent.withdraw.clone(),
+            answered: agent.answered.clone(),
+        };
+        move || agent.v2()
+    };
+    an_ask_withdrawn(Chat::start_v2(make, std::env::temp_dir()).unwrap(), &agent).await;
+}
+
+#[tokio::test]
+async fn an_ask_a_v1_agent_withdraws_is_closed_in_the_page() {
+    let agent = Withdrawing::new();
+    an_ask_withdrawn(
+        Chat::start(agent.v1(), std::env::temp_dir(), false).unwrap(),
+        &agent,
+    )
+    .await;
 }

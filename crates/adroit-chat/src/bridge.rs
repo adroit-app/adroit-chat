@@ -23,6 +23,9 @@ pub enum ToUi {
     RequestPermission { id: u64, request: Value },
     /// `elicitation/create`, answered by `answer` with `id`.
     CreateElicitation { id: u64, request: Value },
+    /// The agent withdrew the ask `id` (`$/cancel_request`): it no longer
+    /// waits on it, and an answer to it is not taken.
+    Withdrawn { id: u64 },
     /// `_acp-adapter/queue/changed`: the prompts the session holds.
     #[serde(rename_all = "camelCase")]
     QueueChanged { session_id: String, prompts: Value },
@@ -310,6 +313,12 @@ impl Asks {
             Some(tx) => tx.send(Some(answer)).is_ok(),
             None => false,
         }
+    }
+
+    /// Takes question `id` off the waiting ones without an answer; false when
+    /// none is waiting under it.
+    pub fn withdraw(&mut self, id: u64) -> bool {
+        self.waiting.remove(&id).is_some()
     }
 
     /// Drops every question unanswered, as when the Chat goes away.
@@ -642,6 +651,15 @@ mod tests {
         let (id, _rx) = asks.ask();
         assert!(asks.answer(id, json!(1)));
         assert!(!asks.answer(id, json!(2)));
+    }
+
+    #[test]
+    fn a_withdrawn_question_takes_no_answer() {
+        let mut asks = Asks::default();
+        let (id, _rx) = asks.ask();
+        assert!(asks.withdraw(id));
+        assert!(!asks.withdraw(id));
+        assert!(!asks.answer(id, json!(1)));
     }
 
     #[tokio::test]
