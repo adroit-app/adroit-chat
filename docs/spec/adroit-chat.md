@@ -57,8 +57,8 @@ now, stopping the work running, and Ctrl+C stops it unless text is selected,
 which it then copies; on macOS Cmd sends as Ctrl does. Escape only closes
 and leaves: a completion list, an ask's text field. `keymap` changes any of these for the built-in composer, as
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
-elsewhere); `effectiveKeymap` is the keymap in effect, and the composer's tooltips
-spell it out.
+elsewhere); `effectiveKeymap` is the keymap in effect, and the composer spells out
+the keys that apply under its text, unless it is too narrow.
 
 ## The session's title
 

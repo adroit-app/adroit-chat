@@ -1800,7 +1800,6 @@ export class AdroitChat extends LitElement {
         aria-activedescendant=${
           completion && completion.items.length > 0 ? `completion-${completion.selected}` : nothing
         }
-        title=${this.#keysTitle()}
         @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
         @keydown=${(e: KeyboardEvent) => this.#composerKey(e)}
         @paste=${(e: ClipboardEvent) => {
@@ -1838,6 +1837,7 @@ export class AdroitChat extends LitElement {
             : nothing
         }
         <span class="spacer"></span>
+        <span class="keys-hint" aria-hidden="true">${this.#keysHint(working, steerable)}</span>
         ${
           working
             ? html`<button
@@ -1950,17 +1950,17 @@ export class AdroitChat extends LitElement {
     return chord ? ` (${chord})` : "";
   }
 
-  /** The composer's keys, spelled out, for the text area's tooltip. */
-  #keysTitle(): string {
+  /** The composer's keys that apply now, spelled out: steer and stop only while work runs. */
+  #keysHint(working: boolean, steerable: boolean): string {
     const part = (action: "send" | "newline" | "steer" | "stop", what: string) => {
       const chord = this.#chord(action);
       return chord ? `${chord} ${what}` : null;
     };
     return [
       part("send", "sends"),
-      part("steer", "sends now"),
-      part("newline", "writes a new line"),
-      part("stop", "stops"),
+      steerable ? part("steer", "sends now") : null,
+      part("newline", "new line"),
+      working ? part("stop", "stops") : null,
     ]
       .filter((p) => p !== null)
       .join(" · ");

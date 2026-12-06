@@ -1782,6 +1782,23 @@ export const chatStyles = css`
   .composer-foot .spacer {
     flex: 1;
   }
+  /* The keys that apply now, faint beside Send; a narrow composer keeps its room for the buttons. */
+  .composer {
+    container: composer / inline-size;
+  }
+  .keys-hint {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: calc(10.5 * var(--px));
+    color: var(--text-4);
+  }
+  @container composer (width < 36em) {
+    .keys-hint {
+      display: none;
+    }
+  }
   .composer-tool {
     display: inline-flex;
     align-items: center;

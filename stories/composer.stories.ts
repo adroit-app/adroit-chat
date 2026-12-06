@@ -137,6 +137,25 @@ export const ComposerKeys: Story = {
   },
 };
 
+/** The composer's keys are spelled out under it, faintly, and left out where it is narrow. */
+export const ComposerKeysShown: Story = {
+  name: "Composer keys, shown",
+  render: (args, { globals }) =>
+    frame(mount(scenario("empty"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const root = chat.shadowRoot as ShadowRoot;
+    const hint = () => root.querySelector<HTMLElement>(".keys-hint");
+    await waitFor(() => expect(hint()?.textContent).toMatch(/(Cmd|Ctrl)\+Enter sends/));
+    expect(hint()?.textContent).toContain("Enter new line");
+    expect(root.querySelector("textarea")?.title).toBe("");
+    expect(hint()?.getClientRects().length).toBeGreaterThan(0);
+    chat.style.width = "360px";
+    await waitFor(() => expect(hint()?.getClientRects().length).toBe(0));
+  },
+};
+
 /** A host that chose Enter to send and Shift+Enter for a new line. */
 export const EnterSends: Story = {
   name: "Composer keys: Enter sends",
@@ -225,7 +244,7 @@ export const ComposerIdle: Story = {
   },
 };
 
-/** Text written: Send is ready, and the keys are spelled out in its tooltip. */
+/** Text written: Send is ready, and its key is spelled out in its tooltip. */
 export const ComposerTyping: Story = {
   name: "Composer: typing",
   render: (args, { globals }) =>
