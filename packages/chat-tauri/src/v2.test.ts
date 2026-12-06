@@ -203,6 +203,33 @@ describe("tauriChat over ACP v2", () => {
     expect(before).toEqual(["status", "update", "closed"]);
   });
 
+  test("a sign-in that fails after the connection closed still leaves the Chat closed", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
+    let failed: (error: Error) => void = () => {};
+    host.replies.set("authenticate", () => new Promise((_, reject) => (failed = reject)));
+    const { connection } = await tauriChat(host);
+    const said: string[] = [];
+    connection.connect({
+      ...client([]),
+      sessionUpdate: (n) =>
+        said.push((n as { update: { sessionUpdate: string } }).update.sessionUpdate),
+      closed: () => said.push("closed"),
+    });
+    await tick();
+    const signingIn = connection.auth?.authenticate("claude-login");
+    await tick();
+    const running = {
+      sessionId: "s2",
+      update: { sessionUpdate: "state_update", state: "running" },
+    };
+    host.send({ type: "sessionUpdate", notification: running as never });
+    host.send({ type: "closed", error: "exited" });
+    failed(new Error("sign-in failed"));
+    await expect(signingIn).rejects.toThrow("sign-in failed");
+    expect(said).toEqual(["notice", "closed", "state_update", "closed"]);
+  });
+
   test("the agent's sign-in status reaches the Chat", async () => {
     const host = new Host();
     const { connection } = await tauriChat(host);

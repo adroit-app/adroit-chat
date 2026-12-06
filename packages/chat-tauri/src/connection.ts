@@ -93,15 +93,26 @@ export class Reopening {
     return id !== undefined;
   }
 
-  /**
-   * Stops holding; what was kept, in the order it came: all of it for the
-   * opening session's Chat, or only what was not given for the Chat
-   * connected now.
-   */
-  release(to: "opened" | "current"): ToUi[] {
+  /** Stops holding; all that was kept, in the order it came, for the opening session's Chat. */
+  release(): ToUi[] {
     const messages = this.#held?.messages ?? [];
     this.#held = null;
-    return messages.filter((m) => to === "opened" || !m.given).map((m) => m.message);
+    return messages.map((m) => m.message);
+  }
+
+  /**
+   * Stops holding; what the Chat connected now was not given, in the order
+   * it came, and the connection's end it was already told of, to be told
+   * again after them: they came before the end, and would otherwise leave
+   * the Chat looking open.
+   */
+  giveBack(): { messages: ToUi[]; closed: { error: string | null } | null } {
+    const held = this.#held?.messages ?? [];
+    this.#held = null;
+    const messages = held.filter((m) => !m.given).map((m) => m.message);
+    const end = held.find((m) => m.message.type === "closed")?.message;
+    const closed = end?.type === "closed" && messages.length > 0 ? { error: end.error } : null;
+    return { messages, closed };
   }
 }
 
@@ -185,6 +196,11 @@ export async function tauriConnection(
         return;
     }
   };
+  const giveBack = () => {
+    const { messages, closed } = reopening.giveBack();
+    for (const message of messages) receive(message);
+    if (closed) client?.closed?.(closed.error);
+  };
 
   const build = (opened: SessionInfo): V1Connection => ({
     sessionId: opened.sessionId,
@@ -202,17 +218,17 @@ export async function tauriConnection(
         try {
           next = await transport.invoke<SessionInfo>("authenticate", { methodId });
         } catch (error) {
-          for (const message of reopening.release("current")) receive(message);
+          giveBack();
           throw error;
         }
         if (next.sessionId === info.sessionId) {
-          for (const message of reopening.release("current")) receive(message);
+          giveBack();
           return;
         }
         info = next;
         handOver = options.onReopen !== undefined;
         options.onReopen?.(build(next), next);
-        if (!handOver) reopening.release("opened");
+        if (!handOver) reopening.release();
       },
     },
     prompt: ({ prompt, _meta }) =>
@@ -226,7 +242,7 @@ export async function tauriConnection(
       }
       if (handOver && opened.sessionId === info.sessionId) {
         handOver = false;
-        for (const message of reopening.release("opened")) receive(message);
+        for (const message of reopening.release()) receive(message);
       }
       return () => {
         if (client === next) client = null;

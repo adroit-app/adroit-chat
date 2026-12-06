@@ -53,7 +53,9 @@ interface ChatClient {
 
 A connection calls `closed` when the agent side has gone and nothing more
 will come: the Chat cancels what the agent asked and ends the work running
-as failed, with the error when there is one.
+as failed, with the error when there is one. A connection may call it
+again, after updates it held back while signing in, so that a Chat whose
+sign-in failed is still left closed.
 
 The types are those of `@agentclientprotocol/sdk/experimental/v2/unstable`.
 For v1, `V1Connection` takes the v1 SDK's types and, when the agent side is

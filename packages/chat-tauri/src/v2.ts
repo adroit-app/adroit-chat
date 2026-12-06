@@ -93,6 +93,11 @@ export async function tauriChat(
         return;
     }
   };
+  const giveBack = () => {
+    const { messages, closed } = reopening.giveBack();
+    for (const message of messages) receive(message);
+    if (closed) client?.closed?.(closed.error);
+  };
 
   const build = (opened: SessionInfo): ChatConnection => ({
     sessionId: opened.sessionId,
@@ -113,17 +118,17 @@ export async function tauriChat(
         try {
           next = await transport.invoke<SessionInfo>("authenticate", { methodId });
         } catch (error) {
-          for (const message of reopening.release("current")) receive(message);
+          giveBack();
           throw error;
         }
         if (next.sessionId === current.sessionId) {
-          for (const message of reopening.release("current")) receive(message);
+          giveBack();
           return;
         }
         current = next;
         handOver = options.onReopen !== undefined;
         options.onReopen?.(build(next), next);
-        if (!handOver) reopening.release("opened");
+        if (!handOver) reopening.release();
       },
     },
     async prompt({ prompt, idempotencyKey, steer }) {
@@ -160,7 +165,7 @@ export async function tauriChat(
       }
       if (handOver && opened.sessionId === current.sessionId) {
         handOver = false;
-        for (const message of reopening.release("opened")) receive(message);
+        for (const message of reopening.release()) receive(message);
       }
       return () => {
         if (client === next) client = null;
