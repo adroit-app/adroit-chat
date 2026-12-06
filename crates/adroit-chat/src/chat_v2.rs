@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::bridge::{self, ToUi, UiError};
-use crate::chat::{Command, SessionInfo, Shared};
+use crate::chat::{Command, Opening, SessionInfo, Shared};
 
 /// How a v2 connection ended.
 pub(crate) enum Ran {
@@ -49,7 +49,7 @@ fn request<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, UiError> {
 pub(crate) async fn run<A>(
     agent: A,
     cwd: PathBuf,
-    resume: Option<String>,
+    opening: Opening,
     shared: Arc<Shared>,
     commanded: &mut mpsc::UnboundedReceiver<Command>,
     opened: &watch::Sender<Option<Result<SessionInfo, UiError>>>,
@@ -152,6 +152,7 @@ where
             let methods = bridge::methods_from_v2(&ToUi::json(&init.auth_methods));
             let images = !ToUi::json(&init.capabilities)["session"]["prompt"]["image"].is_null();
             let can_set_title = !ToUi::json(&init.capabilities)["session"]["title"].is_null();
+            let forks = !ToUi::json(&init.capabilities)["session"]["fork"].is_null();
             let ours = adapter_meta(&ToUi::json(&init.meta));
             let extensions = ours.is_some();
             let revision = ours
@@ -177,8 +178,8 @@ where
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open =
                 async || -> Result<Option<(v2::SessionId, Value)>, acp_adapter::acp::Error> {
-                    let opening = match &resume {
-                        None => {
+                    let opening = match &opening {
+                        Opening::New => {
                             let new = request::<v2::NewSessionRequest>(json!({ "cwd": cwd }))
                                 .map_err(invalid)?;
                             cx.send_request(new).block_task().await.map(|opened| {
@@ -186,7 +187,7 @@ where
                                 (opened.session_id, given)
                             })
                         }
-                        Some(id) => {
+                        Opening::Resume(id) => {
                             let resume = request::<v2::ResumeSessionRequest>(json!({
                                 "sessionId": id,
                                 "cwd": cwd,
@@ -203,6 +204,26 @@ where
                             }
                             resumed.map(|resumed| {
                                 (v2::SessionId::new(id.clone()), ToUi::json(&resumed))
+                            })
+                        }
+                        Opening::Fork(_) if !forks => Err(crate::chat::cannot_fork()),
+                        Opening::Fork(id) => {
+                            let fork = request::<v2::ForkSessionRequest>(json!({
+                                "sessionId": id,
+                                "cwd": cwd,
+                            }))
+                            .map_err(invalid)?;
+                            in_replay.store(true, Ordering::SeqCst);
+                            // The copy's history follows the answer that names it.
+                            let forked = cx.send_request(fork).block_task().await;
+                            if forked.is_ok() {
+                                replayed.notified().await;
+                            } else {
+                                in_replay.store(false, Ordering::SeqCst);
+                            }
+                            forked.map(|forked| {
+                                let given = ToUi::json(&forked);
+                                (forked.session_id, given)
                             })
                         }
                     };

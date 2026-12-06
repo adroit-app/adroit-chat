@@ -70,18 +70,39 @@ fn folders_of(sessions: Vec<SessionInfo>) -> Vec<SessionFolder> {
     folders
 }
 
+/// The sessions an agent offers to continue in a folder, most recent first.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionList {
+    pub sessions: Vec<PastSession>,
+    /// The agent forks a session (`session/fork`): [`AgentSpec::fork`] can
+    /// continue a copy of one, leaving it as it is.
+    pub forks: bool,
+}
+
+/// What an agent listed of its sessions, and whether it forks them.
+struct Listed {
+    sessions: Vec<SessionInfo>,
+    forks: bool,
+}
+
 /// The first page of the sessions `backend` lists in `cwd`, or in every
 /// folder without one; none when it keeps none.
 async fn listed_by(
     backend: &impl Backend,
     cwd: Option<PathBuf>,
-) -> Result<Vec<SessionInfo>, acp_adapter::acp::Error> {
-    if !backend.info().list_sessions {
-        return Ok(Vec::new());
-    }
-    let query = ListQuery { cwd, cursor: None };
-    let page = backend.list_sessions(query).await?;
-    Ok(page.sessions)
+) -> Result<Listed, acp_adapter::acp::Error> {
+    let info = backend.info();
+    let sessions = if info.list_sessions {
+        let query = ListQuery { cwd, cursor: None };
+        backend.list_sessions(query).await?.sessions
+    } else {
+        Vec::new()
+    };
+    Ok(Listed {
+        sessions,
+        forks: info.fork_session,
+    })
 }
 
 /// The first page of the sessions `agent` lists over ACP in `cwd`, or in
@@ -89,21 +110,29 @@ async fn listed_by(
 async fn listed_over_acp(
     agent: impl ConnectTo<Client> + 'static,
     cwd: Option<PathBuf>,
-) -> Result<Vec<SessionInfo>, acp_adapter::acp::Error> {
+) -> Result<Listed, acp_adapter::acp::Error> {
     let listing = Client.v1().connect_with(agent, async move |cx| {
         let init = cx
             .send_request(InitializeRequest::new(ProtocolVersion::V1))
             .block_task()
             .await?;
-        if init.agent_capabilities.session_capabilities.list.is_none() {
-            return Ok(Vec::new());
+        let capabilities = &init.agent_capabilities.session_capabilities;
+        let forks = capabilities.fork.is_some();
+        if capabilities.list.is_none() {
+            return Ok(Listed {
+                sessions: Vec::new(),
+                forks,
+            });
         }
         let mut request = ListSessionsRequest::new();
         if let Some(cwd) = cwd {
             request = request.cwd(cwd);
         }
         let listed = cx.send_request(request).block_task().await?;
-        Ok(listed.sessions)
+        Ok(Listed {
+            sessions: listed.sessions,
+            forks,
+        })
     });
     tokio::time::timeout(LISTING, listing).await.map_err(|_| {
         acp_adapter::acp::Error::internal_error().data("the agent did not list its sessions")
@@ -128,13 +157,15 @@ where
 }
 
 /// Opens a session in `cwd` with the agent `make` gives, continuing `resume`
-/// when given, so its history is in the transcript.
-fn open<A, F>(make: F, cwd: PathBuf, resume: Option<String>) -> std::io::Result<Chat>
+/// when given, so its history is in the transcript: a copy of it, with
+/// `fork`.
+fn open<A, F>(make: F, cwd: PathBuf, resume: Option<String>, fork: bool) -> std::io::Result<Chat>
 where
     A: ConnectTo<Client> + Send + 'static,
     F: Fn() -> A + Send + 'static,
 {
     match resume {
+        Some(id) if fork => Chat::fork_v2(make, cwd, id),
         Some(id) => Chat::resume_v2(make, cwd, id),
         None => Chat::start_v2(make, cwd),
     }
@@ -285,20 +316,28 @@ impl AgentSpec {
         &self,
         cwd: impl Into<PathBuf>,
     ) -> Result<Vec<PastSession>, acp_adapter::acp::Error> {
+        Ok(self.session_list(cwd).await?.sessions)
+    }
+
+    /// As [`AgentSpec::sessions`], with whether the agent forks them.
+    pub async fn session_list(
+        &self,
+        cwd: impl Into<PathBuf>,
+    ) -> Result<SessionList, acp_adapter::acp::Error> {
         let listed = self.listed(Some(cwd.into())).await?;
-        Ok(listed.into_iter().map(PastSession::from).collect())
+        Ok(SessionList {
+            sessions: listed.sessions.into_iter().map(PastSession::from).collect(),
+            forks: listed.forks,
+        })
     }
 
     /// The folders the agent has sessions in, most recently used first;
     /// none for an agent that does not list its sessions without a folder.
     pub async fn session_folders(&self) -> Result<Vec<SessionFolder>, acp_adapter::acp::Error> {
-        Ok(folders_of(self.listed(None).await?))
+        Ok(folders_of(self.listed(None).await?.sessions))
     }
 
-    async fn listed(
-        &self,
-        cwd: Option<PathBuf>,
-    ) -> Result<Vec<SessionInfo>, acp_adapter::acp::Error> {
+    async fn listed(&self, cwd: Option<PathBuf>) -> Result<Listed, acp_adapter::acp::Error> {
         match self {
             Self::Claude { .. } => {
                 // The permission tool serves sessions; a listing starts none.
@@ -312,7 +351,10 @@ impl AgentSpec {
                 listed_by(&codex::CodexBackend::new(CodexConfig::new()), cwd).await
             }
             // Gemini CLI keeps no list of its sessions, so it is not started to say so.
-            Self::Gemini { .. } => Ok(Vec::new()),
+            Self::Gemini { .. } => Ok(Listed {
+                sessions: Vec::new(),
+                forks: false,
+            }),
             Self::OpenCode { .. } => {
                 listed_over_acp(Launching(opencode::adapter(OpenCodeConfig::default())), cwd).await
             }
@@ -331,6 +373,17 @@ impl AgentSpec {
 
     /// Starts the agent with a session in `cwd`.
     pub fn start(self, cwd: PathBuf) -> std::io::Result<Chat> {
+        self.launch(cwd, false)
+    }
+
+    /// As [`AgentSpec::start`], continuing a copy of the session the agent
+    /// is to continue (`session/fork`), which is left as it is; a new
+    /// session for an agent that continues none.
+    pub fn fork(self, cwd: PathBuf) -> std::io::Result<Chat> {
+        self.launch(cwd, true)
+    }
+
+    fn launch(self, cwd: PathBuf, fork: bool) -> std::io::Result<Chat> {
         let invocation = self.terminal_invocation()?;
         let chat = match self {
             Self::Claude {
@@ -343,23 +396,13 @@ impl AgentSpec {
                 config.model = model;
                 config.permission_mode = permission_mode;
                 config.login_methods = claude::auth::login_methods(&[CLAUDE_LOGIN.into()]);
-                let make = move || claude::adapter(config.clone());
-                // A session continued is resumed, so its history is in the transcript.
-                match resume {
-                    Some(id) => Chat::resume_v2(make, cwd, id)?,
-                    None => Chat::start_v2(make, cwd)?,
-                }
+                open(move || claude::adapter(config.clone()), cwd, resume, fork)?
             }
             Self::Codex { model, resume } => {
                 let mut config = CodexConfig::new();
                 config.model = model;
                 config.login_methods = codex::auth::login_methods(&[CODEX_LOGIN.into()]);
-                let make = move || codex::adapter(config.clone());
-                // A thread continued is resumed, so its history is in the transcript.
-                match resume {
-                    Some(id) => Chat::resume_v2(make, cwd, id)?,
-                    None => Chat::start_v2(make, cwd)?,
-                }
+                open(move || codex::adapter(config.clone()), cwd, resume, fork)?
             }
             Self::Gemini { model, resume } => {
                 let config = gemini_config(model);
@@ -367,6 +410,7 @@ impl AgentSpec {
                     move || Launching(gemini::adapter(config.clone())),
                     cwd,
                     resume,
+                    fork,
                 )?
             }
             Self::OpenCode { resume } => {
@@ -375,6 +419,7 @@ impl AgentSpec {
                     move || Launching(opencode::adapter(config.clone())),
                     cwd,
                     resume,
+                    fork,
                 )?
             }
             Self::Goose { resume } => {
@@ -383,6 +428,7 @@ impl AgentSpec {
                     move || Launching(goose::adapter(config.clone())),
                     cwd,
                     resume,
+                    fork,
                 )?
             }
             Self::Qwen { model, resume } => {
@@ -391,11 +437,12 @@ impl AgentSpec {
                     move || Launching(qwen::adapter(config.clone())),
                     cwd,
                     resume,
+                    fork,
                 )?
             }
             Self::Pi { model, resume } => {
                 let config = pi_config(model);
-                open(move || pi::adapter(config.clone()), cwd, resume)?
+                open(move || pi::adapter(config.clone()), cwd, resume, fork)?
             }
             Self::Acp { program, args } => {
                 // A wrapped agent is passed through as it is: v2 when it speaks it,
@@ -651,9 +698,10 @@ mod tests {
     }
 
     /// An ACP agent that has one session in `/work`, and lists it when
-    /// `lists` says it can.
+    /// `lists` says it can, and forks sessions when `forks` says it does.
     struct Listing {
         lists: bool,
+        forks: bool,
     }
 
     impl acp_adapter::Backend for Listing {
@@ -669,7 +717,7 @@ mod tests {
                 logout: false,
                 list_sessions: self.lists,
                 set_title: false,
-                fork_session: false,
+                fork_session: self.forks,
             }
         }
 
@@ -726,22 +774,38 @@ mod tests {
 
     #[tokio::test]
     async fn an_agent_run_in_process_lists_its_sessions_in_the_folder() {
-        let listing = Listing { lists: true };
+        let listing = Listing {
+            lists: true,
+            forks: false,
+        };
         assert_eq!(
-            past(listed_by(&listing, Some("/work".into())).await.unwrap()),
+            past(
+                listed_by(&listing, Some("/work".into()))
+                    .await
+                    .unwrap()
+                    .sessions
+            ),
             [release_prep()]
         );
         assert_eq!(
-            past(listed_by(&listing, Some("/other".into())).await.unwrap()),
+            past(
+                listed_by(&listing, Some("/other".into()))
+                    .await
+                    .unwrap()
+                    .sessions
+            ),
             []
         );
     }
 
     #[tokio::test]
     async fn an_agent_run_in_process_asked_for_no_folder_lists_every_folder_its_sessions_ran_in() {
-        let listing = Listing { lists: true };
+        let listing = Listing {
+            lists: true,
+            forks: false,
+        };
         assert_eq!(
-            folders_of(listed_by(&listing, None).await.unwrap()),
+            folders_of(listed_by(&listing, None).await.unwrap().sessions),
             [SessionFolder {
                 cwd: "/work".into(),
                 updated_at: Some("2026-12-05T16:53:49Z".into()),
@@ -771,29 +835,77 @@ mod tests {
 
     #[tokio::test]
     async fn an_agent_run_in_process_that_keeps_no_sessions_lists_none() {
-        let listing = Listing { lists: false };
+        let listing = Listing {
+            lists: false,
+            forks: false,
+        };
         assert_eq!(
-            past(listed_by(&listing, Some("/work".into())).await.unwrap()),
+            past(
+                listed_by(&listing, Some("/work".into()))
+                    .await
+                    .unwrap()
+                    .sessions
+            ),
             []
         );
     }
 
     #[tokio::test]
     async fn an_acp_agent_that_lists_its_sessions_is_asked_for_them() {
-        let agent = acp_adapter::Adapter::new(Listing { lists: true });
+        let agent = acp_adapter::Adapter::new(Listing {
+            lists: true,
+            forks: false,
+        });
         assert_eq!(
-            past(listed_over_acp(agent, Some("/work".into())).await.unwrap()),
+            past(
+                listed_over_acp(agent, Some("/work".into()))
+                    .await
+                    .unwrap()
+                    .sessions
+            ),
             [release_prep()]
         );
     }
 
     #[tokio::test]
     async fn an_acp_agent_that_does_not_list_its_sessions_has_none() {
-        let agent = acp_adapter::Adapter::new(Listing { lists: false });
+        let agent = acp_adapter::Adapter::new(Listing {
+            lists: false,
+            forks: false,
+        });
         assert_eq!(
-            past(listed_over_acp(agent, Some("/work".into())).await.unwrap()),
+            past(
+                listed_over_acp(agent, Some("/work".into()))
+                    .await
+                    .unwrap()
+                    .sessions
+            ),
             []
         );
+    }
+
+    #[tokio::test]
+    async fn an_agent_run_in_process_says_whether_it_forks_the_sessions_it_lists() {
+        for forks in [true, false] {
+            let listing = Listing { lists: true, forks };
+            let listed = listed_by(&listing, Some("/work".into())).await.unwrap();
+            assert_eq!(listed.forks, forks);
+        }
+        // An agent that lists none may still fork a session named to it.
+        let listing = Listing {
+            lists: false,
+            forks: true,
+        };
+        assert!(listed_by(&listing, None).await.unwrap().forks);
+    }
+
+    #[tokio::test]
+    async fn an_acp_agent_says_whether_it_forks_as_it_is_asked_for_its_sessions() {
+        for (lists, forks) in [(true, true), (true, false), (false, true)] {
+            let agent = acp_adapter::Adapter::new(Listing { lists, forks });
+            let listed = listed_over_acp(agent, Some("/work".into())).await.unwrap();
+            assert_eq!(listed.forks, forks, "lists: {lists}");
+        }
     }
 
     #[tokio::test]
@@ -809,7 +921,12 @@ mod tests {
         let mut claude = ClaudeConfig::new(Vec::new());
         claude.config_dir = Some(config.path().into());
         let backend = claude::ClaudeBackend::new(claude);
-        let listed = past(listed_by(&backend, Some("/work".into())).await.unwrap());
+        let listed = past(
+            listed_by(&backend, Some("/work".into()))
+                .await
+                .unwrap()
+                .sessions,
+        );
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, "s1");
         assert_eq!(listed[0].title, None);
@@ -937,13 +1054,30 @@ mod tests {
             resume: None,
         };
         assert_eq!(spec.sessions("/work").await.unwrap(), []);
+        assert_eq!(
+            spec.session_list("/work").await.unwrap(),
+            SessionList {
+                sessions: Vec::new(),
+                forks: false
+            }
+        );
     }
 
     #[tokio::test]
     async fn an_agent_acp_adapter_starts_first_lists_its_sessions_once_started() {
-        let agent = Launching(async { Ok(acp_adapter::Adapter::new(Listing { lists: true })) });
+        let agent = Launching(async {
+            Ok(acp_adapter::Adapter::new(Listing {
+                lists: true,
+                forks: false,
+            }))
+        });
         assert_eq!(
-            past(listed_over_acp(agent, Some("/work".into())).await.unwrap()),
+            past(
+                listed_over_acp(agent, Some("/work".into()))
+                    .await
+                    .unwrap()
+                    .sessions
+            ),
             [release_prep()]
         );
     }

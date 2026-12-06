@@ -492,10 +492,12 @@ struct Seen {
     logged_out: bool,
     /// The titles the user gave the session, as the agent was asked to keep them.
     titled: Vec<String>,
+    /// The sessions the agent was asked to fork.
+    forked: Vec<String>,
 }
 
 /// The scripted agent, keeping a session's history to replay when it is
-/// resumed, and saying what it was asked.
+/// resumed and to copy when it is forked, and saying what it was asked.
 #[derive(Clone)]
 struct Kept {
     seen: Arc<Mutex<Seen>>,
@@ -516,6 +518,7 @@ impl Backend for Kept {
             logout: true,
             image: true,
             set_title: true,
+            fork_session: true,
             ..Scripted.info()
         }
     }
@@ -541,7 +544,11 @@ impl Backend for Kept {
             .unwrap()
             .opened
             .push((open.session_id.0.to_string(), open.load));
-        let load = open.load;
+        if let Some(from) = &open.fork {
+            self.seen.lock().unwrap().forked.push(from.0.to_string());
+        }
+        // A fork starts with a copy of the history, as a session loaded does.
+        let load = open.load || open.fork.is_some();
         let session = open.session_id.clone();
         let opening = Scripted.open(open);
         Box::pin(async move {
@@ -652,6 +659,92 @@ async fn a_resumed_session_replays_its_history_before_it_takes_a_prompt() {
         .rposition(|k| k == "agent_message_chunk")
         .unwrap();
     assert!(replayed < echoed, "{kinds:?}");
+}
+
+#[tokio::test]
+async fn a_forked_session_replays_the_copy_under_its_own_id_before_it_takes_a_prompt() {
+    let agent = Kept::new();
+    let opening = agent.clone();
+    let chat = Chat::fork_v2(
+        move || Adapter::new(opening.clone()),
+        std::env::temp_dir(),
+        "s-earlier".into(),
+    )
+    .unwrap();
+    let watched = attach(&chat);
+    // Sent at once, before the copy has opened.
+    let response = tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None, None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(response["messageId"].is_string());
+    let info = chat.info().await.unwrap();
+    assert!(!info.session_id.is_empty());
+    assert_ne!(info.session_id, "s-earlier");
+    {
+        let seen = agent.seen.lock().unwrap();
+        assert_eq!(seen.forked, ["s-earlier"]);
+        // The session forked is never opened itself.
+        assert_eq!(seen.opened, [(info.session_id.clone(), false)]);
+    }
+    until(|| said(&watched).len() == 2).await;
+    assert_eq!(said(&watched), ["said before", "echo: hello"]);
+    let kinds = updates(&watched);
+    let replayed = kinds
+        .iter()
+        .position(|k| k == "replay_complete")
+        .expect("replay_complete");
+    let echoed = kinds
+        .iter()
+        .rposition(|k| k == "agent_message_chunk")
+        .unwrap();
+    assert!(replayed < echoed, "{kinds:?}");
+}
+
+#[tokio::test]
+async fn a_v1_agent_s_forked_session_opens_under_the_copy_s_id_with_its_history() {
+    let agent = Kept::new();
+    let chat = Chat::fork(
+        Adapter::new(agent.clone()),
+        std::env::temp_dir(),
+        true,
+        "s-earlier".into(),
+    )
+    .unwrap();
+    let watched = attach(&chat);
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.protocol, 1);
+    assert!(!info.session_id.is_empty());
+    assert_ne!(info.session_id, "s-earlier");
+    assert_eq!(agent.seen.lock().unwrap().forked, ["s-earlier"]);
+    until(|| said(&watched) == ["said before"]).await;
+}
+
+#[tokio::test]
+async fn an_agent_that_does_not_fork_says_so_and_opens_nothing() {
+    let v2 = Chat::fork_v2(
+        || Adapter::new(Scripted),
+        std::env::temp_dir(),
+        "s-earlier".into(),
+    )
+    .unwrap();
+    let v1 = Chat::fork(
+        Adapter::new(Scripted),
+        std::env::temp_dir(),
+        true,
+        "s-earlier".into(),
+    )
+    .unwrap();
+    for chat in [v2, v1] {
+        let error = tokio::time::timeout(TIMEOUT, chat.info())
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.message, "the agent does not fork sessions");
+    }
 }
 
 #[tokio::test]

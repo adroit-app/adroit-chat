@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use acp_adapter::acp::v1::schema::{
     AuthStatusUpdateNotification, AuthenticateRequest, CancelNotification,
-    CreateElicitationRequest, InitializeRequest, NewSessionRequest, RequestPermissionRequest,
-    SessionId, SessionNotification, SetSessionConfigOptionRequest,
+    CreateElicitationRequest, ForkSessionRequest, InitializeRequest, NewSessionRequest,
+    RequestPermissionRequest, SessionId, SessionNotification, SetSessionConfigOptionRequest,
 };
 use acp_adapter::acp::{Client, ConnectTo, RequestCancellation};
 use acp_adapter::adapter::ext::{
@@ -159,6 +159,21 @@ impl Shared {
     }
 }
 
+/// How the Chat's session opens.
+#[derive(Clone, Debug)]
+pub(crate) enum Opening {
+    New,
+    /// Continues the agent's session of this id (`session/resume`).
+    Resume(String),
+    /// Opens a copy of the agent's session of this id (`session/fork`).
+    Fork(String),
+}
+
+/// What an agent that does not advertise `session/fork` is refused.
+pub(crate) fn cannot_fork() -> acp_adapter::acp::Error {
+    acp_adapter::acp::Error::new(-32601, "the agent does not fork sessions")
+}
+
 /// One agent's session, run in-process, as the webview reaches it. Cheap to
 /// clone; the agent stops when the last clone is dropped.
 #[derive(Clone)]
@@ -179,10 +194,46 @@ impl Chat {
     where
         A: ConnectTo<Client> + Send + 'static,
     {
+        Self::run_v1(agent, cwd, extensions, None)
+    }
+
+    /// As [`Chat::start`], opening a copy of the agent's session
+    /// `session_id` (`session/fork`) instead of a new session: the copy has
+    /// an id of its own, and the session forked is left as it is.
+    pub fn fork<A>(
+        agent: A,
+        cwd: PathBuf,
+        extensions: bool,
+        session_id: String,
+    ) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+    {
+        Self::run_v1(agent, cwd, extensions, Some(session_id))
+    }
+
+    fn run_v1<A>(
+        agent: A,
+        cwd: PathBuf,
+        extensions: bool,
+        fork: Option<String>,
+    ) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+    {
         Self::launch(move |shared, mut commanded, opened| {
-            Box::pin(
-                async move { run(agent, cwd, extensions, shared, &mut commanded, &opened).await },
-            )
+            Box::pin(async move {
+                run(
+                    agent,
+                    cwd,
+                    extensions,
+                    fork,
+                    shared,
+                    &mut commanded,
+                    &opened,
+                )
+                .await
+            })
         })
     }
 
@@ -194,7 +245,7 @@ impl Chat {
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
     {
-        Self::run_v2(make, cwd, None)
+        Self::run_v2(make, cwd, Opening::New)
     }
 
     /// As [`Chat::start_v2`], continuing the agent's session `session_id`
@@ -205,10 +256,22 @@ impl Chat {
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
     {
-        Self::run_v2(make, cwd, Some(session_id))
+        Self::run_v2(make, cwd, Opening::Resume(session_id))
     }
 
-    fn run_v2<A, F>(make: F, cwd: PathBuf, resume: Option<String>) -> std::io::Result<Self>
+    /// As [`Chat::start_v2`], opening a copy of the agent's session
+    /// `session_id` (`session/fork`): the copy has an id of its own, its
+    /// history is replayed to the webview before it takes a prompt, and the
+    /// session forked is left as it is.
+    pub fn fork_v2<A, F>(make: F, cwd: PathBuf, session_id: String) -> std::io::Result<Self>
+    where
+        A: ConnectTo<Client> + Send + 'static,
+        F: Fn() -> A + Send + 'static,
+    {
+        Self::run_v2(make, cwd, Opening::Fork(session_id))
+    }
+
+    fn run_v2<A, F>(make: F, cwd: PathBuf, opening: Opening) -> std::io::Result<Self>
     where
         A: ConnectTo<Client> + Send + 'static,
         F: Fn() -> A + Send + 'static,
@@ -218,7 +281,7 @@ impl Chat {
                 match crate::chat_v2::run(
                     make(),
                     cwd.clone(),
-                    resume,
+                    opening.clone(),
                     shared.clone(),
                     &mut commanded,
                     &opened,
@@ -228,7 +291,13 @@ impl Chat {
                     crate::chat_v2::Ran::Served => Ok(()),
                     crate::chat_v2::Ran::Lower => {
                         tracing::info!("the agent speaks only ACP v1; speaking v1 to it");
-                        run(make(), cwd, false, shared, &mut commanded, &opened).await
+                        // v1 forks as v2 does; a session to resume opens new,
+                        // as the v1 client resumes none.
+                        let fork = match opening {
+                            Opening::Fork(id) => Some(id),
+                            Opening::New | Opening::Resume(_) => None,
+                        };
+                        run(make(), cwd, false, fork, shared, &mut commanded, &opened).await
                     }
                 }
             })
@@ -482,6 +551,7 @@ async fn run<A>(
     agent: A,
     cwd: PathBuf,
     extensions: bool,
+    fork: Option<String>,
     shared: Arc<Shared>,
     commanded: &mut mpsc::UnboundedReceiver<Command>,
     opened: &watch::Sender<Option<Result<SessionInfo, UiError>>>,
@@ -587,14 +657,26 @@ where
             // then the Chat asks for a sign-in.
             let mut session: Option<SessionId> = None;
             let mut given = Value::Null;
-            match cx
-                .send_request(NewSessionRequest::new(cwd.clone()))
-                .block_task()
-                .await
-            {
-                Ok(opened) => {
-                    given = ToUi::json(&opened);
-                    session = Some(opened.session_id);
+            let forks = init.agent_capabilities.session_capabilities.fork.is_some();
+            let open = async || -> Result<(SessionId, Value), acp_adapter::acp::Error> {
+                match &fork {
+                    None => {
+                        let new = NewSessionRequest::new(cwd.clone());
+                        let opened = cx.send_request(new).block_task().await?;
+                        Ok((opened.session_id.clone(), ToUi::json(&opened)))
+                    }
+                    Some(_) if !forks => Err(crate::chat::cannot_fork()),
+                    Some(id) => {
+                        let fork = ForkSessionRequest::new(SessionId::new(id.clone()), cwd.clone());
+                        let opened = cx.send_request(fork).block_task().await?;
+                        Ok((opened.session_id.clone(), ToUi::json(&opened)))
+                    }
+                }
+            };
+            match open().await {
+                Ok((id, opened)) => {
+                    given = opened;
+                    session = Some(id);
                 }
                 Err(error) if bridge::is_auth_required(&error) => {}
                 Err(error) => return Err(error),
@@ -627,14 +709,10 @@ where
                             }
                         }
                         if session.is_none() {
-                            match cx
-                                .send_request(NewSessionRequest::new(cwd.clone()))
-                                .block_task()
-                                .await
-                            {
-                                Ok(opened) => {
-                                    given = ToUi::json(&opened);
-                                    session = Some(opened.session_id);
+                            match open().await {
+                                Ok((id, opened)) => {
+                                    given = opened;
+                                    session = Some(id);
                                 }
                                 Err(error) => {
                                     let _ = reply.send(Err(UiError::from_acp(&error)));
