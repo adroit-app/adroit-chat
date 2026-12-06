@@ -1,6 +1,7 @@
 # Keep settings in one JSON file the Preferences window writes
 
-Status: Accepted
+Status: Superseded by
+20261207-keep-the-shared-agents-and-the-app-s-settings-in-toml-files-of-their-own.md.
 
 ## Context
 
