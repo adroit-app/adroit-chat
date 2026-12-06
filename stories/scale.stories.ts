@@ -2,7 +2,7 @@ import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { SCENARIOS } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
-import { type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
 
 interface ScaleArgs extends ChatArgs {
   fontScale: number;
@@ -12,6 +12,7 @@ const meta: Meta<ScaleArgs> = {
   title: "Chat/Font scale",
   args: { pace: "end", openTools: true, ...SAFE_MARKDOWN, fontScale: 1 },
   argTypes: {
+    ...CHAT_ARG_TYPES,
     fontScale: { control: { type: "range", min: 0.5, max: 2, step: 0.1 } },
   },
 };

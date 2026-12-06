@@ -2,6 +2,7 @@ import "@adroit-app/chat-ui";
 import type { AdroitChat, MarkdownPolicy, ToolRenderer } from "@adroit-app/chat-ui";
 import { fromV1 } from "@adroit-app/chat-core";
 import { FakeAgent, FakeV1Agent, type Scenario, type V1Scenario } from "@adroit-app/fake-agent";
+import type { InputType } from "storybook/internal/types";
 
 /** What every story can be played with: its pace and the Markdown policy. */
 export interface ChatArgs extends MarkdownPolicy {
@@ -53,17 +54,26 @@ export function mount(
 /** A frame as tall as the story's canvas, holding what is rendered in it. */
 /** The controls of every Chat story: each policy's values offered as choices. */
 export const CHAT_ARG_TYPES = {
-  pace: { control: "inline-radio", options: ["end", "live"] },
+  pace: choice<ChatArgs["pace"]>()(["end", "live"]),
   openTools: { control: "boolean" },
-  rawHtml: { control: "inline-radio", options: ["escape", "filter", "allow"] },
-  remoteImages: { control: "inline-radio", options: ["block", "load"] },
-  localImages: { control: "inline-radio", options: ["block", "defer", "inline"] },
-  highlight: { control: "inline-radio", options: ["off", "common", "all"] },
+  rawHtml: choice<MarkdownPolicy["rawHtml"]>()(["escape", "filter", "allow"]),
+  remoteImages: choice<MarkdownPolicy["remoteImages"]>()(["block", "load"]),
+  localImages: choice<MarkdownPolicy["localImages"]>()(["block", "defer", "inline"]),
+  highlight: choice<MarkdownPolicy["highlight"]>()(["off", "common", "all"]),
   math: { control: "boolean" },
   mermaid: { control: "boolean" },
   svg: { control: "boolean" },
   htmlEmbed: { control: "boolean" },
-} as const;
+} as const satisfies Record<keyof ChatArgs, InputType>;
+
+/**
+ * A radio of every value of `T`. The union lives only in the types, so the
+ * values are written out, and the compiler refuses a list that misses one.
+ */
+function choice<T extends string>() {
+  return <const A extends readonly T[]>(options: A & ([T] extends [A[number]] ? unknown : never)) =>
+    ({ control: "inline-radio", options }) as const;
+}
 
 /** `child` under a caption saying what sets it apart from the Chat beside it. */
 export function labelled(caption: string, child: HTMLElement): HTMLElement {
