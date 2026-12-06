@@ -62,6 +62,7 @@ dependencies = [
  "clap",
  "dirs",
  "include_dir",
+ "jiff 1.1.0",
  "jsonschema",
  "objc2-app-kit",
  "pretty_assertions",

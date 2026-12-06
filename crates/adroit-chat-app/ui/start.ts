@@ -4,7 +4,7 @@
 import "@adroit-app/session-start";
 import type {
   FolderChoice,
-  SessionChoice,
+  SessionList,
   StartAgent,
   StartChoice,
   StartFields,
@@ -66,6 +66,8 @@ interface Defaults {
   agent: string | null;
   cwd: string | null;
   command: string | null;
+  /** A session to continue, as the command line named it. */
+  resume: string | null;
   home: string | null;
   /** Why what the window was opened for did not start. */
   problem: string | null;
@@ -102,6 +104,7 @@ async function main(): Promise<void> {
   if (defaults.agent) fields.agent = defaults.agent;
   if (defaults.cwd) fields.cwd = defaults.cwd;
   if (defaults.command) fields.command = defaults.command;
+  if (defaults.resume) fields.resume = defaults.resume;
   if (defaults.problem) page.problem = defaults.problem;
   page.defaults = fields;
   page.home = defaults.home;
@@ -117,7 +120,7 @@ async function main(): Promise<void> {
   page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
   page.showSession = (choice) => void invoke("show_session", { choice });
   page.listSessions = (agent, cwd, command) =>
-    invoke<SessionChoice[]>("list_sessions", { choice: { agent, cwd, command } });
+    invoke<SessionList>("list_sessions", { choice: { agent, cwd, command } });
   page.addEventListener("start", (event) => {
     const choice = (event as CustomEvent<StartChoice>).detail;
     page.starting = true;

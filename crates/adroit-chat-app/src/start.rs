@@ -22,6 +22,9 @@ pub struct Choice {
     /// The command of an ACP agent, its words split on spaces.
     #[serde(default)]
     pub command: Option<String>,
+    /// Continue a copy of the session `resume` names, leaving it as it is.
+    #[serde(default)]
+    pub fork: bool,
 }
 
 /// The agent `choice` starts and where, with what the form leaves out from
@@ -74,6 +77,7 @@ mod tests {
             cwd,
             resume: None,
             command: None,
+            fork: false,
         }
     }
 

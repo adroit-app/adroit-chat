@@ -9,12 +9,20 @@ export interface StartAgent {
   command?: boolean;
 }
 
+/**
+ * How a session that may still run elsewhere is continued: a copy of it,
+ * which leaves it as it is, or the session itself.
+ */
+export type Takeover = "fork" | "resume";
+
 /** What the form holds, as the user left it. */
 export interface StartFields {
   agent: string | null;
   cwd: string;
   resume: string;
   command: string;
+  /** How a session that may still run elsewhere is continued; a copy when left out. */
+  takeover?: Takeover;
 }
 
 /** What the user chose: the `start` event's detail. */
@@ -25,12 +33,19 @@ export interface StartChoice {
   resume: string | null;
   /** The command of an agent that is one. */
   command: string | null;
+  /** Continue a copy of the session `resume` names, leaving it as it is (ACP's `session/fork`). */
+  fork: boolean;
 }
 
-/** The choice `fields` make among `agents`, or what is missing for one. */
+/**
+ * The choice `fields` make among `agents`, or what is missing for one.
+ * `forkOffered` says the form offers to continue a copy of the session to
+ * continue, which it is unless the user chose to continue the session itself.
+ */
 export function startChoice(
   agents: readonly StartAgent[],
   fields: StartFields,
+  forkOffered = false,
 ): { choice: StartChoice; problem: null } | { choice: null; problem: string } {
   const agent = agents.find((a) => a.id === fields.agent);
   if (!agent) return { choice: null, problem: "Choose an agent" };
@@ -41,8 +56,9 @@ export function startChoice(
     return { choice: null, problem: "Write the command that starts the agent" };
   }
   const resume = agent.resume ? fields.resume.trim() : "";
+  const fork = Boolean(resume) && forkOffered && (fields.takeover ?? "fork") === "fork";
   return {
-    choice: { agent: agent.id, cwd, resume: resume || null, command: command || null },
+    choice: { agent: agent.id, cwd, resume: resume || null, command: command || null, fork },
     problem: null,
   };
 }
@@ -55,6 +71,36 @@ export interface SessionChoice {
   updatedAt?: string | null;
   /** Another window of the host holds it. */
   open?: boolean;
+  /**
+   * It changed so recently that it may still be running elsewhere, as in a
+   * terminal, where continuing it here too would corrupt it.
+   */
+  live?: boolean;
+}
+
+/** The sessions an agent has in a folder, and whether it can continue a copy of one. */
+export interface SessionList {
+  sessions: SessionChoice[];
+  /** The agent forks sessions (ACP's `session/fork`). */
+  forks: boolean;
+}
+
+/** What a host listed: a bare list is the sessions of an agent that does not fork them. */
+export function sessionList(listed: SessionChoice[] | SessionList): SessionList {
+  return Array.isArray(listed) ? { sessions: listed, forks: false } : listed;
+}
+
+/**
+ * The listed session `resume` names, when it may still be running elsewhere
+ * and no window of the host holds it; none otherwise.
+ */
+export function liveSession(
+  sessions: readonly SessionChoice[],
+  resume: string,
+): SessionChoice | null {
+  const id = resume.trim();
+  const session = sessions.find((s) => s.id === id);
+  return session?.live && !session.open ? session : null;
 }
 
 /**

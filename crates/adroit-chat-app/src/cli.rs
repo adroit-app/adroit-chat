@@ -42,6 +42,9 @@ pub enum Agent {
         /// A Claude Code session to continue.
         #[arg(long)]
         resume: Option<String>,
+        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+        #[arg(long, requires = "resume")]
+        fork: bool,
     },
     /// The user's own Codex, signed in as it is.
     Codex {
@@ -51,6 +54,9 @@ pub enum Agent {
         /// A Codex thread to continue.
         #[arg(long)]
         resume: Option<String>,
+        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+        #[arg(long, requires = "resume")]
+        fork: bool,
     },
     /// The user's own Gemini CLI, signed in as it is or signing in in the window.
     Gemini {
@@ -60,6 +66,9 @@ pub enum Agent {
         /// A Gemini CLI session to continue.
         #[arg(long)]
         resume: Option<String>,
+        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+        #[arg(long, requires = "resume")]
+        fork: bool,
     },
     /// The user's own OpenCode, with its configuration; its model is chosen in the session.
     #[command(name = "opencode")]
@@ -67,12 +76,18 @@ pub enum Agent {
         /// An OpenCode session to continue.
         #[arg(long)]
         resume: Option<String>,
+        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+        #[arg(long, requires = "resume")]
+        fork: bool,
     },
     /// The user's own Goose, with the provider it is configured with.
     Goose {
         /// A Goose session to continue.
         #[arg(long)]
         resume: Option<String>,
+        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+        #[arg(long, requires = "resume")]
+        fork: bool,
     },
     /// The user's own Qwen Code, signed in as it is.
     Qwen {
@@ -82,6 +97,9 @@ pub enum Agent {
         /// A Qwen Code session to continue.
         #[arg(long)]
         resume: Option<String>,
+        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+        #[arg(long, requires = "resume")]
+        fork: bool,
     },
     /// The user's own Pi, signed in to its providers as it is.
     Pi {
@@ -91,6 +109,9 @@ pub enum Agent {
         /// A Pi session to continue.
         #[arg(long)]
         resume: Option<String>,
+        /// Continue a copy of the `--resume` session, leaving the session itself as it is.
+        #[arg(long, requires = "resume")]
+        fork: bool,
     },
 }
 
@@ -102,6 +123,8 @@ pub enum Launch {
         agent: AgentSpec,
         cwd: PathBuf,
         title: String,
+        /// Continue a copy of the session `agent` continues, leaving it as it is.
+        fork: bool,
     },
     /// Started with no agent, as from Finder: a window with the start form,
     /// these its defaults.
@@ -120,6 +143,9 @@ pub struct Defaults {
     pub agent: Option<String>,
     pub cwd: Option<PathBuf>,
     pub command: Option<String>,
+    /// A session to continue, which the form starts with when continuing it
+    /// needs the user's word.
+    pub resume: Option<String>,
 }
 
 /// What to do for `args` (the program's name first), run from `here`, with
@@ -151,7 +177,20 @@ pub fn launch(
             agent: agent.map(str::to_string),
             cwd: cwd.clone(),
             command: None,
+            resume: None,
         }))
+    };
+    let fork = match &cli.agent {
+        Some(
+            Agent::Claude { fork, .. }
+            | Agent::Codex { fork, .. }
+            | Agent::Gemini { fork, .. }
+            | Agent::OpenCode { fork, .. }
+            | Agent::Goose { fork, .. }
+            | Agent::Qwen { fork, .. }
+            | Agent::Pi { fork, .. },
+        ) => *fork,
+        None => false,
     };
     let agent = match (cli.acp, cli.agent) {
         (true, Some(_)) => {
@@ -173,14 +212,15 @@ pub fn launch(
                 model,
                 permission_mode,
                 resume,
+                ..
             }),
         ) => claude(settings, model, permission_mode, resume, helper),
-        (false, Some(Agent::Codex { model, resume })) => codex(settings, model, resume),
-        (false, Some(Agent::Gemini { model, resume })) => AgentSpec::Gemini { model, resume },
-        (false, Some(Agent::OpenCode { resume })) => AgentSpec::OpenCode { resume },
-        (false, Some(Agent::Goose { resume })) => AgentSpec::Goose { resume },
-        (false, Some(Agent::Qwen { model, resume })) => AgentSpec::Qwen { model, resume },
-        (false, Some(Agent::Pi { model, resume })) => AgentSpec::Pi { model, resume },
+        (false, Some(Agent::Codex { model, resume, .. })) => codex(settings, model, resume),
+        (false, Some(Agent::Gemini { model, resume, .. })) => AgentSpec::Gemini { model, resume },
+        (false, Some(Agent::OpenCode { resume, .. })) => AgentSpec::OpenCode { resume },
+        (false, Some(Agent::Goose { resume, .. })) => AgentSpec::Goose { resume },
+        (false, Some(Agent::Qwen { model, resume, .. })) => AgentSpec::Qwen { model, resume },
+        (false, Some(Agent::Pi { model, resume, .. })) => AgentSpec::Pi { model, resume },
         (false, None) if cwd.is_none() => return form(settings["defaultAgent"].as_str()),
         (false, None) => {
             match named(
@@ -196,7 +236,12 @@ pub fn launch(
     };
     let cwd = cwd.unwrap_or_else(|| here.to_path_buf());
     let title = title(&cwd, &agent);
-    Ok(Launch::Chat { agent, cwd, title })
+    Ok(Launch::Chat {
+        agent,
+        cwd,
+        title,
+        fork,
+    })
 }
 
 /// Claude Code, with what the command line leaves out from `settings`.
@@ -301,6 +346,7 @@ mod tests {
                 },
                 cwd: "/work/app".into(),
                 title: "app — Claude Code".into(),
+                fork: false,
             }
         );
     }
@@ -324,6 +370,7 @@ mod tests {
                 },
                 cwd: "/work/app".into(),
                 title: "app — Codex".into(),
+                fork: false,
             }
         );
     }
@@ -509,6 +556,7 @@ mod tests {
                 agent: None,
                 cwd: Some("/work/app/../lib".into()),
                 command: None,
+                resume: None,
             })
         );
     }
@@ -558,8 +606,38 @@ mod tests {
                 agent: Some("claude".into()),
                 cwd: None,
                 command: None,
+                resume: None,
             })
         );
+    }
+
+    #[test]
+    fn fork_continues_a_copy_of_the_session_resume_names() {
+        for name in AGENTS {
+            let Launch::Chat { agent, fork, .. } =
+                run(&["adroit-chat", name, "--resume", "s1", "--fork"]).unwrap()
+            else {
+                panic!("a chat")
+            };
+            assert!(fork, "{name}");
+            assert_eq!(
+                agent,
+                named(
+                    name,
+                    &Value::Null,
+                    Some("s1".into()),
+                    vec!["/bin/adroit-chat".into(), "--acp-permission-tool".into()]
+                )
+                .unwrap(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn fork_without_a_session_to_continue_is_refused() {
+        assert!(run(&["adroit-chat", "claude", "--fork"]).is_err());
+        assert!(run(&["adroit-chat", "--acp", "--fork", "--", "agent"]).is_err());
     }
 
     #[test]

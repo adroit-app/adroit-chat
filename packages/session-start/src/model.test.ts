@@ -4,9 +4,11 @@ import {
   type FolderChoice,
   folderSuggestions,
   homePath,
+  liveSession,
   nextSuggestion,
   type SessionChoice,
   type StartAgent,
+  sessionList,
   sessionSuggestions,
   shortId,
   startChoice,
@@ -22,7 +24,7 @@ describe("startChoice", () => {
     expect(
       startChoice(AGENTS, { agent: "claude", cwd: " /work/app ", resume: " s1 ", command: "x" }),
     ).toEqual({
-      choice: { agent: "claude", cwd: "/work/app", resume: "s1", command: null },
+      choice: { agent: "claude", cwd: "/work/app", resume: "s1", command: null, fork: false },
       problem: null,
     });
   });
@@ -30,14 +32,14 @@ describe("startChoice", () => {
   test("leaves out a session to continue that is empty", () => {
     expect(
       startChoice(AGENTS, { agent: "claude", cwd: "/w", resume: "  ", command: "" }).choice,
-    ).toEqual({ agent: "claude", cwd: "/w", resume: null, command: null });
+    ).toEqual({ agent: "claude", cwd: "/w", resume: null, command: null, fork: false });
   });
 
   test("takes the command of an agent that needs one, and says when it is missing", () => {
     expect(
       startChoice(AGENTS, { agent: "acp", cwd: "/w", resume: "", command: " gemini --acp " })
         .choice,
-    ).toEqual({ agent: "acp", cwd: "/w", resume: null, command: "gemini --acp" });
+    ).toEqual({ agent: "acp", cwd: "/w", resume: null, command: "gemini --acp", fork: false });
     expect(startChoice(AGENTS, { agent: "acp", cwd: "/w", resume: "", command: " " })).toEqual({
       choice: null,
       problem: "Write the command that starts the agent",
@@ -54,6 +56,57 @@ describe("startChoice", () => {
     expect(
       startChoice(AGENTS, { agent: "claude", cwd: " ", resume: "", command: "" }).problem,
     ).toBe("Choose the folder the agent works in");
+  });
+
+  const continuing = { agent: "claude", cwd: "/w", resume: "s1", command: "" };
+
+  test("continues a copy of the session when a fork is offered and the user keeps it", () => {
+    expect(startChoice(AGENTS, continuing, true).choice?.fork).toBe(true);
+    expect(startChoice(AGENTS, { ...continuing, takeover: "fork" }, true).choice?.fork).toBe(true);
+  });
+
+  test("continues the session itself once the user chooses to", () => {
+    expect(startChoice(AGENTS, { ...continuing, takeover: "resume" }, true).choice).toEqual({
+      agent: "claude",
+      cwd: "/w",
+      resume: "s1",
+      command: null,
+      fork: false,
+    });
+  });
+
+  test("never forks without a fork offered or a session to continue", () => {
+    expect(startChoice(AGENTS, continuing).choice?.fork).toBe(false);
+    expect(startChoice(AGENTS, { ...continuing, resume: " " }, true).choice?.fork).toBe(false);
+  });
+});
+
+describe("liveSession", () => {
+  const listed: SessionChoice[] = [
+    { id: "s1", title: "Running in a terminal", live: true },
+    { id: "s2", title: "Done yesterday" },
+    { id: "s3", title: "Open in another window", live: true, open: true },
+  ];
+
+  test("is the listed session the field names, when it may still be running elsewhere", () => {
+    expect(liveSession(listed, " s1 ")?.title).toBe("Running in a terminal");
+  });
+
+  test("is none for a session that has rested, or that is not listed", () => {
+    expect(liveSession(listed, "s2")).toBeNull();
+    expect(liveSession(listed, "s9")).toBeNull();
+    expect(liveSession(listed, "")).toBeNull();
+  });
+
+  test("is none for a session another window of the host holds, which that window shows", () => {
+    expect(liveSession(listed, "s3")).toBeNull();
+  });
+});
+
+describe("sessionList", () => {
+  test("takes a bare list as the sessions of an agent that does not fork them", () => {
+    expect(sessionList([{ id: "s1" }])).toEqual({ sessions: [{ id: "s1" }], forks: false });
+    expect(sessionList({ sessions: [], forks: true })).toEqual({ sessions: [], forks: true });
   });
 });
 

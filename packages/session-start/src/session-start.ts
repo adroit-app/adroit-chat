@@ -6,14 +6,18 @@ import {
   type FolderSuggestion,
   folderSuggestions,
   homePath,
+  liveSession,
   nextSuggestion,
   type SessionChoice,
+  type SessionList,
   type StartAgent,
   type StartChoice,
   type StartFields,
+  sessionList,
   sessionSuggestions,
   shortId,
   startChoice,
+  type Takeover,
 } from "./model.ts";
 
 /** How long the folder or command rests before the sessions there are asked for. */
@@ -47,6 +51,7 @@ export class AdroitSessionStart extends LitElement {
     _fields: { state: true },
     _shown: { state: true },
     _sessions: { state: true },
+    _forks: { state: true },
     _open: { state: true },
     _active: { state: true },
     _agentFolders: { state: true },
@@ -61,11 +66,16 @@ export class AdroitSessionStart extends LitElement {
   /** The system's folder chooser, from the folder written; without one the folder is written. */
   declare pickFolder: ((from: string) => Promise<string | null>) | null;
   /**
-   * The sessions `agent` has in `cwd`, offered as the session to continue;
-   * without one the session is written.
+   * The sessions `agent` has in `cwd`, offered as the session to continue,
+   * and whether the agent can continue a copy of one; a bare list is of an
+   * agent that cannot. Without one the session is written.
    */
   declare listSessions:
-    | ((agent: string, cwd: string, command: string | null) => Promise<SessionChoice[]>)
+    | ((
+        agent: string,
+        cwd: string,
+        command: string | null,
+      ) => Promise<SessionChoice[] | SessionList>)
     | null;
   /**
    * Brings forward the window that holds the session `choice` continues,
@@ -93,6 +103,8 @@ export class AdroitSessionStart extends LitElement {
   declare _shown: string | null;
   /** The sessions the agent has in the folder, as last listed. */
   declare _sessions: SessionChoice[];
+  /** The agent can continue a copy of a session, as last listed. */
+  declare _forks: boolean;
   /** The field whose suggestions are shown, if any. */
   declare _open: Suggesting | null;
   /** The folders the agent has sessions in, as last listed. */
@@ -124,6 +136,7 @@ export class AdroitSessionStart extends LitElement {
     this.pickFolder = null;
     this.listSessions = null;
     this._sessions = [];
+    this._forks = false;
     this.showSession = null;
     this.recentFolders = [];
     this.listFolders = null;
@@ -137,7 +150,7 @@ export class AdroitSessionStart extends LitElement {
     this.problem = null;
     this.starting = false;
     this.theme = undefined;
-    this._fields = { agent: null, cwd: "", resume: "", command: "" };
+    this._fields = { agent: null, cwd: "", resume: "", command: "", takeover: "fork" };
     this._shown = null;
   }
 
@@ -149,6 +162,7 @@ export class AdroitSessionStart extends LitElement {
         cwd: d.cwd ?? this._fields.cwd,
         resume: d.resume ?? this._fields.resume,
         command: d.command ?? this._fields.command,
+        takeover: d.takeover ?? this._fields.takeover,
       };
     }
     if (changed.has("listSessions")) this.#asked = null;
@@ -245,13 +259,17 @@ export class AdroitSessionStart extends LitElement {
     this.#asking += 1;
     clearTimeout(this.#settle);
     this._sessions = [];
+    this._forks = false;
     this._active = -1;
     if (!list || !agent || wanted === null) return;
     const asking = this.#asking;
     this.#settle = setTimeout(() => {
       list(agent.id, cwd, command).then(
-        (sessions) => {
-          if (asking === this.#asking) this._sessions = sessions;
+        (listed) => {
+          if (asking !== this.#asking) return;
+          const { sessions, forks } = sessionList(listed);
+          this._sessions = sessions;
+          this._forks = forks;
         },
         () => {
           if (asking === this.#asking) this._sessions = [];
@@ -268,7 +286,7 @@ export class AdroitSessionStart extends LitElement {
       this.showSession(choice);
       return;
     }
-    this.#set({ resume: session.id });
+    this.#set({ resume: session.id, takeover: "fork" });
   }
 
   /**
@@ -327,7 +345,7 @@ export class AdroitSessionStart extends LitElement {
           aria-activedescendant=${open && this._active >= 0 ? `session-${this._active}` : nothing}
           .value=${this._fields.resume}
           @input=${(e: Event) => {
-            this.#set({ resume: (e.target as HTMLInputElement).value });
+            this.#set({ resume: (e.target as HTMLInputElement).value, takeover: "fork" });
             this._open = "session";
             this._active = -1;
           }}
@@ -363,6 +381,52 @@ export class AdroitSessionStart extends LitElement {
             : nothing
         }
       </div>
+    </div>`;
+  }
+
+  /**
+   * The warning for a session that may still run elsewhere, and, for an
+   * agent that forks, the choice between a copy of it and the session itself.
+   */
+  #takeover(session: SessionChoice): TemplateResult {
+    const when = ago(session.updatedAt, Date.now()) || "moments ago";
+    const choose = (takeover: Takeover) => () => this.#set({ takeover });
+    const chosen = this._fields.takeover ?? "fork";
+    return html`<div class="takeover" role="group" aria-labelledby="takeover-note">
+      <p id="takeover-note" class="note">
+        This session changed ${when} and may still be running elsewhere, as in a terminal.
+        Continuing it in two places at once corrupts it.
+      </p>
+      ${
+        this._forks
+          ? html`<label class="way">
+                <input
+                  type="radio"
+                  name="takeover"
+                  value="fork"
+                  .checked=${chosen === "fork"}
+                  @change=${choose("fork")}
+                />
+                <span class="what">
+                  <span class="name">Fork and continue</span>
+                  <span class="hint">Continue a copy here; the session stays as it is</span>
+                </span>
+              </label>
+              <label class="way">
+                <input
+                  type="radio"
+                  name="takeover"
+                  value="resume"
+                  .checked=${chosen === "resume"}
+                  @change=${choose("resume")}
+                />
+                <span class="what">
+                  <span class="name">Continue anyway</span>
+                  <span class="hint">Only once it has stopped where it was running</span>
+                </span>
+              </label>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -453,7 +517,12 @@ export class AdroitSessionStart extends LitElement {
   /** Starts the session the form is filled in for, or says what is missing. */
   submit(): void {
     if (this.starting) return;
-    const { choice, problem } = startChoice(this.agents, this._fields);
+    const live = liveSession(this._sessions, this._fields.resume);
+    const { choice, problem } = startChoice(
+      this.agents,
+      this._fields,
+      this._forks && live !== null,
+    );
     this._shown = problem;
     if (!choice) return;
     this.dispatchEvent(
@@ -469,6 +538,7 @@ export class AdroitSessionStart extends LitElement {
   protected override render(): TemplateResult {
     const agent = this.agents.find((a) => a.id === this._fields.agent);
     const said = this._shown ?? this.problem;
+    const live = agent?.resume ? liveSession(this._sessions, this._fields.resume) : null;
     return html`<form
       @submit=${(e: Event) => {
         e.preventDefault();
@@ -506,6 +576,7 @@ export class AdroitSessionStart extends LitElement {
       }
       ${this.#folderField()}
       ${agent?.resume ? this.#resumeField(agent.resume) : nothing}
+      ${live ? this.#takeover(live) : nothing}
       <div class="foot">
         ${said ? html`<p class="problem" role="alert">${said}</p>` : html`<span></span>`}
         <button type="submit" class="start" ?disabled=${this.starting}>
@@ -704,6 +775,44 @@ export class AdroitSessionStart extends LitElement {
       .problem {
         margin: 0;
         color: var(--fail);
+      }
+      .takeover {
+        display: flex;
+        flex-direction: column;
+        gap: calc(6 * var(--px));
+        padding: calc(10 * var(--px)) calc(12 * var(--px));
+        border: 1px solid var(--wait);
+        border-radius: calc(8 * var(--px));
+        background: var(--wait-tint-soft);
+      }
+      .takeover .note {
+        margin: 0;
+        color: var(--text);
+      }
+      .way {
+        display: flex;
+        align-items: flex-start;
+        gap: calc(8 * var(--px));
+        cursor: pointer;
+      }
+      .way input {
+        height: auto;
+        padding: 0;
+        border: none;
+        background: none;
+        margin: calc(3 * var(--px)) 0 0;
+        accent-color: var(--run);
+      }
+      .way .what {
+        display: flex;
+        flex-direction: column;
+      }
+      .way .name {
+        font-weight: 600;
+      }
+      .way .hint {
+        color: var(--text-3);
+        font-size: calc(12 * var(--px));
       }
       .start {
         padding: calc(6 * var(--px)) calc(20 * var(--px));

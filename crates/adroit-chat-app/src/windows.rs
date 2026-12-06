@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindo
 use crate::cli::{self, Defaults};
 use crate::held::{Held, Key};
 use crate::start::{self, Choice};
-use crate::{folders, link, menu, recent, settings, settings_file};
+use crate::{elsewhere, folders, link, menu, recent, settings, settings_file};
 
 /// The scheme the app's own pages, the start form's, are served under.
 pub const SCHEME: &str = "adroit-chat-app";
@@ -163,6 +163,7 @@ fn defaults_of(agent: &AgentSpec, cwd: PathBuf) -> Defaults {
         agent: Some(kind.into()),
         cwd: Some(cwd),
         command,
+        resume: None,
     }
 }
 
@@ -306,23 +307,72 @@ fn remember_folder<R: Runtime>(app: &AppHandle<R>, defaults: &Defaults) {
 }
 
 /// Opens a window with `agent`'s session in `cwd`; brings forward the
-/// window that holds it instead, when another does.
+/// window that holds it instead, when another does. With `fork`, the window
+/// continues a copy of the session `agent` continues, which another window
+/// may go on holding.
 pub fn open_chat<R: Runtime>(
     app: &AppHandle<R>,
     agent: AgentSpec,
     cwd: PathBuf,
+    fork: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let label = app.state::<Windows>().label();
-    if let Err(holder) = claim(app, &label, &agent) {
+    if !fork && let Err(holder) = claim(app, &label, &agent) {
         bring_forward(app, &holder)?;
         return Ok(());
     }
     let session = Session::of(&agent, &cwd);
-    let chat = agent
-        .start(cwd)
-        .inspect_err(|_| app.state::<Held>().release(&label))?;
+    let started = if fork {
+        agent.fork(cwd)
+    } else {
+        agent.start(cwd)
+    };
+    let chat = started.inspect_err(|_| app.state::<Held>().release(&label))?;
     let title = bind(app, &label, chat, session);
     window(app, &label, adroit_chat::plugin::page_url(), &title)?;
+    Ok(())
+}
+
+/// Opens what the command line asks for, `agent`'s session in `cwd`, as
+/// [`open_chat`] does. A session to continue that may still be running
+/// elsewhere opens the start form instead, filled in with it, for the user
+/// to say how to continue it; until the agent has listed its sessions to
+/// tell, no window opens.
+pub fn open_from_command_line<R: Runtime>(
+    app: &AppHandle<R>,
+    agent: AgentSpec,
+    cwd: PathBuf,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(session) = resumed(&agent).map(str::to_string) else {
+        return open_chat(app, agent, cwd, false);
+    };
+    let key = key_of(&defaults_of(&agent, PathBuf::new()), &session);
+    if let Some(holder) = app.state::<Held>().holder(&key) {
+        bring_forward(app, &holder)?;
+        return Ok(());
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let running = match agent.session_list(cwd.clone()).await {
+            Ok(list) => {
+                elsewhere::listed_may_be_running(&list.sessions, &session, jiff::Timestamp::now())
+            }
+            Err(error) => {
+                tracing::warn!(error = %error.message, "could not list the sessions to continue");
+                false
+            }
+        };
+        let opened = if running {
+            let mut defaults = defaults_of(&agent, cwd);
+            defaults.resume = Some(session);
+            open_form(&app, defaults).map(|_| ()).map_err(Into::into)
+        } else {
+            open_chat(&app, agent, cwd, false)
+        };
+        if let Err(error) = opened {
+            tracing::warn!(%error, "could not open a window");
+        }
+    });
     Ok(())
 }
 
@@ -364,7 +414,7 @@ pub fn open_link<R: Runtime>(
     let helper = app.state::<Windows>().helper();
     let agent = cli::named(&resume.agent, &settings, Some(resume.session), helper)
         .ok_or("the link names no agent the app runs")?;
-    open_chat(app, agent, resume.cwd)
+    open_chat(app, agent, resume.cwd, false)
 }
 
 /// What the start form in `window` starts with; the home folder when no
@@ -390,6 +440,7 @@ pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -
         "agent": defaults.agent,
         "cwd": cwd,
         "command": defaults.command,
+        "resume": defaults.resume,
         "home": dirs::home_dir(),
     })
 }
@@ -413,37 +464,58 @@ pub async fn pick_folder<R: Runtime>(app: AppHandle<R>, from: Option<PathBuf>) -
 }
 
 /// The sessions the agent chosen in the start form has in the chosen folder,
-/// most recent first, for the user to continue one; why not, said to the
-/// user.
+/// most recent first, for the user to continue one, and whether the agent
+/// can continue a copy of one; why not, said to the user.
 #[tauri::command]
 pub async fn list_sessions<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     choice: Choice,
-) -> Result<Vec<ListedSession>, String> {
+) -> Result<ListedSessions, String> {
     let settings = settings::read(&settings_file(&app));
     let (name, command) = (choice.agent.clone(), choice.command.clone());
     let (agent, cwd) = start::chosen(choice, &settings, Vec::new())?;
-    let sessions = agent.sessions(cwd).await.map_err(|error| error.message)?;
+    let list = agent
+        .session_list(cwd)
+        .await
+        .map_err(|error| error.message)?;
     let held = app.state::<Held>();
-    Ok(sessions
+    let now = jiff::Timestamp::now();
+    let sessions = list
+        .sessions
         .into_iter()
         .map(|session| {
             let key = Key::of(&name, command.as_deref(), &session.id);
+            let open = held.held_elsewhere(&key, window.label()).is_some();
             ListedSession {
-                open: held.held_elsewhere(&key, window.label()).is_some(),
+                open,
+                // A session a window of the app holds runs there, not elsewhere.
+                live: !open && elsewhere::may_be_running(session.updated_at.as_deref(), now),
                 session,
             }
         })
-        .collect())
+        .collect();
+    Ok(ListedSessions {
+        sessions,
+        forks: list.forks,
+    })
 }
 
-/// A session the start form offers, and whether another window holds it.
+/// The sessions the start form offers, and whether the agent forks them.
+#[derive(serde::Serialize)]
+pub struct ListedSessions {
+    sessions: Vec<ListedSession>,
+    forks: bool,
+}
+
+/// A session the start form offers, whether another window holds it, and
+/// whether it may still be running outside the app.
 #[derive(serde::Serialize)]
 pub struct ListedSession {
     #[serde(flatten)]
     session: PastSession,
     open: bool,
+    live: bool,
 }
 
 /// Brings forward the window that holds the session `choice` names; false
@@ -471,15 +543,22 @@ pub async fn start_session<R: Runtime>(
 ) -> Result<(), String> {
     let settings = settings::read(&settings_file(&app));
     let helper = app.state::<Windows>().helper.clone();
+    let fork = choice.fork;
     let (agent, cwd) = start::chosen(choice, &settings, helper)?;
     let label = window.label().to_string();
-    if let Err(holder) = claim(&app, &label, &agent) {
+    // A copy is a session of its own, claimed by its id once it opens.
+    if !fork && let Err(holder) = claim(&app, &label, &agent) {
         bring_forward(&app, &holder).map_err(|error| error.to_string())?;
         return Err(HELD_ELSEWHERE.into());
     }
     let session = Session::of(&agent, &cwd);
     let release = || app.state::<Held>().release(&label);
-    let chat = agent.start(cwd).map_err(|error| {
+    let started = if fork {
+        agent.fork(cwd)
+    } else {
+        agent.start(cwd)
+    };
+    let chat = started.map_err(|error| {
         release();
         error.to_string()
     })?;

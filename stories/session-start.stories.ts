@@ -120,7 +120,13 @@ export const Choosing: Story = {
     await userEvent.type(root.querySelector("input[name=command]") as HTMLElement, "gemini --acp");
     await userEvent.keyboard("{Enter}");
     expect(page.started).toEqual([
-      { agent: "acp", cwd: "/Users/me/work/acp-adapter", resume: null, command: "gemini --acp" },
+      {
+        agent: "acp",
+        cwd: "/Users/me/work/acp-adapter",
+        resume: null,
+        command: "gemini --acp",
+        fork: false,
+      },
     ]);
   },
 };
@@ -220,6 +226,7 @@ export const ContinuingASession: Story = {
         cwd: "/Users/me/work/adroit-chat",
         resume: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
         command: null,
+        fork: false,
       },
     ]);
   },
@@ -302,7 +309,7 @@ export const CompletingAFolder: Story = {
     await waitFor(() => expect(root.querySelector(".suggestions")).toBeNull());
     await userEvent.keyboard("{Enter}");
     expect(page.started).toEqual([
-      { agent: "claude", cwd: "~/work/archive/2026/", resume: null, command: null },
+      { agent: "claude", cwd: "~/work/archive/2026/", resume: null, command: null, fork: false },
     ]);
   },
 };
@@ -338,9 +345,105 @@ export const OpenInAnotherWindow: Story = {
         cwd: "/Users/me/work/adroit-chat",
         resume: "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57",
         command: null,
+        fork: false,
       },
     ]);
     expect(field.value).toBe("");
     await waitFor(() => expect(root.querySelector("#sessions")).toBeNull());
+  },
+};
+
+const MINUTE = 60_000;
+
+/**
+ * The sessions as the host lists them, the first changed moments ago in a
+ * terminal: by the clock the story runs under, which a screenshot fixes.
+ */
+const stillRunningSessions = (): SessionChoice[] => [
+  {
+    id: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+    title: "Port the parser to the new grammar",
+    updatedAt: new Date(Date.now() - 2 * MINUTE).toISOString(),
+    live: true,
+  },
+  ...SESSIONS,
+];
+
+function stillRunning(
+  t: "light" | "dark",
+  started: StartChoice[],
+  forks: boolean,
+): AdroitSessionStart {
+  const page = form(t, started);
+  page.defaults = {
+    agent: "claude",
+    cwd: "/Users/me/work/adroit-chat",
+    resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+  };
+  const sessions = stillRunningSessions();
+  page.listSessions = async () => ({ sessions, forks });
+  Object.assign(page, { started });
+  return page;
+}
+
+/**
+ * A session that changed moments ago may still run in a terminal: the form
+ * warns, and continues a copy of it unless the user says it has stopped.
+ */
+export const StillRunningElsewhere: Story = {
+  render: (_, { globals }) => stillRunning(theme(globals), [], true),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
+      started: StartChoice[];
+    };
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root.querySelector(".takeover")).not.toBeNull());
+    expect(root.querySelector(".takeover .note")?.textContent).toContain("2 minutes ago");
+    const ways = [...root.querySelectorAll<HTMLInputElement>("input[name=takeover]")];
+    expect(ways.map((w) => [w.value, w.checked])).toEqual([
+      ["fork", true],
+      ["resume", false],
+    ]);
+    const choice = {
+      agent: "claude",
+      cwd: "/Users/me/work/adroit-chat",
+      resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+      command: null,
+    };
+    await userEvent.click(root.querySelector(".start") as HTMLElement);
+    expect(page.started).toEqual([{ ...choice, fork: true }]);
+    // Native radios, so the keyboard moves between them as in any form.
+    await userEvent.click(ways[1] as HTMLElement);
+    await waitFor(() => expect((ways[1] as HTMLInputElement).checked).toBe(true));
+    await userEvent.click(root.querySelector(".start") as HTMLElement);
+    expect(page.started).toEqual([
+      { ...choice, fork: true },
+      { ...choice, fork: false },
+    ]);
+  },
+};
+
+/** An agent that cannot fork: the form only warns, and Start continues the session itself. */
+export const StillRunningWithoutFork: Story = {
+  render: (_, { globals }) => stillRunning(theme(globals), [], false),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
+      started: StartChoice[];
+    };
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root.querySelector(".takeover")).not.toBeNull());
+    expect(root.querySelectorAll("input[name=takeover]")).toHaveLength(0);
+    await userEvent.click(root.querySelector(".start") as HTMLElement);
+    expect(page.started).toEqual([
+      {
+        agent: "claude",
+        cwd: "/Users/me/work/adroit-chat",
+        resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+        command: null,
+        fork: false,
+      },
+    ]);
   },
 };

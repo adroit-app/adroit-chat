@@ -7,10 +7,10 @@ nothing else needs to be installed but the agent itself.
 ## Starting it
 
 ```sh
-adroit-chat claude [--model <model>] [--resume <session>]
-adroit-chat codex [--model <model>] [--resume <thread>]
-adroit-chat gemini|qwen|pi [--model <model>] [--resume <session>]
-adroit-chat opencode|goose [--resume <session>]
+adroit-chat claude [--model <model>] [--resume <session> [--fork]]
+adroit-chat codex [--model <model>] [--resume <thread> [--fork]]
+adroit-chat gemini|qwen|pi [--model <model>] [--resume <session> [--fork]]
+adroit-chat opencode|goose [--resume <session> [--fork]]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
@@ -33,7 +33,13 @@ adroit-chat --acp -- <agent that speaks ACP>…
   agent reports its own.
 - `--resume <session>` continues one of the agent's sessions in the
   folder (`codex --resume <thread>` one of Codex's threads): the window
-  shows what was said in it before it takes a prompt.
+  shows what was said in it before it takes a prompt. A session whose
+  history changed in the last few minutes may still be running elsewhere,
+  as in a terminal, and two programs continuing it corrupt it: such a
+  session opens the start form filled in with it instead, which says so.
+- `--fork` with `--resume` continues a copy of the session, under an id
+  of its own, and leaves the session itself as it is, for an agent that
+  forks its sessions; one that does not says so in the window.
 - Closing a window ends its session: the agent is told, and stops. The
   other windows' sessions go on.
 - Started while it already runs, the program opens the window in the
@@ -80,7 +86,11 @@ typed, each with its title and how long ago it was used; picking one fills
 in its id, and an agent that lists none leaves the id to be written. A
 session another window holds is marked as open there, and picking it
 brings that window to the front; started anyway, the form says it is
-open there and brings that window forward. What
+open there and brings that window forward. A session that may still be
+running elsewhere, as `--resume` above tells it, is marked with a warning
+when it is the one to continue; for an agent that forks its sessions the
+form then continues a copy of it, unless the user chooses to continue it
+anyway, having stopped it where it ran. What
 the command line gave
 is filled in: `--cwd`, or the current folder from a terminal; `defaultAgent`
 picks the agent when started from Finder. Start runs the agent in that

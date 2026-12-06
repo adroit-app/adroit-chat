@@ -1,6 +1,7 @@
 //! `adroit-chat`: a window with a coding agent's session in the Chat.
 
 mod cli;
+mod elsewhere;
 mod folders;
 mod held;
 mod link;
@@ -112,6 +113,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                         agent: Some(folder.agent),
                         cwd: Some(folder.cwd),
                         command: folder.command,
+                        resume: None,
                     };
                     if let Err(error) = windows::open_form(app, defaults) {
                         tracing::warn!(%error, "could not open a window");
@@ -186,7 +188,15 @@ fn open<R: Runtime>(
     launch: Launch,
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
     match launch {
-        Launch::Chat { agent, cwd, .. } => windows::open_chat(app, agent, cwd).map(|()| None),
+        Launch::Chat {
+            agent,
+            cwd,
+            fork: true,
+            ..
+        } => windows::open_chat(app, agent, cwd, true).map(|()| None),
+        Launch::Chat { agent, cwd, .. } => {
+            windows::open_from_command_line(app, agent, cwd).map(|()| None)
+        }
         Launch::Form(defaults) => Ok(Some(windows::open_form(app, defaults)?)),
         Launch::Link(link) => windows::open_link(app, &link).map(|()| None),
     }
