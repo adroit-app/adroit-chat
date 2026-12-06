@@ -8,12 +8,15 @@ export interface Location {
   column?: number;
 }
 
-/** The root a Windows path starts at: its drive (`C:`) or its share (`\\server\share`). */
-function windowsRoot(path: string): string | null {
+/**
+ * The root a Windows path starts at: its drive (`C:`) or its share
+ * (`\\server\share`), as written out, and the length it takes in `path`.
+ */
+function windowsRoot(path: string): { name: string; length: number } | null {
   const drive = /^[A-Za-z]:(?=[\\/]|$)/.exec(path);
-  if (drive) return drive[0].toUpperCase();
+  if (drive) return { name: drive[0].toUpperCase(), length: drive[0].length };
   const share = /^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)/.exec(path);
-  return share ? `\\\\${share[1]}\\${share[2]}` : null;
+  return share ? { name: `\\\\${share[1]}\\${share[2]}`, length: share[0].length } : null;
 }
 
 /** Whether `path` is absolute, on POSIX or on Windows. */
@@ -33,7 +36,7 @@ function normalize(path: string): string {
     if (part === "..") parts.pop();
     else parts.push(part);
   }
-  return root ? `${root}\\${parts.join("\\")}` : `/${parts.join("/")}`;
+  return root ? `${root.name}\\${parts.join("\\")}` : `/${parts.join("/")}`;
 }
 
 /**

@@ -115,6 +115,15 @@ describe("Windows paths", () => {
     );
   });
 
+  test("a share written with doubled separators keeps the rest of its path", () => {
+    expect(parseLocation("//server//share/a.ts", null)?.absolutePath).toBe(
+      "\\\\server\\share\\a.ts",
+    );
+    expect(parseLocation("\\\\server\\\\share\\\\dir\\a.ts", null)?.absolutePath).toBe(
+      "\\\\server\\share\\dir\\a.ts",
+    );
+  });
+
   test("a file URL names the file on its drive", () => {
     expect(parseLocation("file:///C:/work/a.rs", null)?.absolutePath).toBe("C:\\work\\a.rs");
     expect(parseLocation("file://server/share/a.ts", null)?.absolutePath).toBe(
