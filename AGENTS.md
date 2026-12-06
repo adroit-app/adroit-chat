@@ -60,12 +60,12 @@ a workstation, `just check` runs all of it but the visual tests, and
 | `packages/chat-ui/` | `<adroit-chat>`, the Lit web component, and its Markdown rendering |
 | `packages/chat-tauri/` | the Chat's connection to the `adroit-chat` Tauri plugin: an ACP v1 connection for `fromV1` |
 | `packages/fake-agent/` | a scripted ACP agent, v2 and v1 with or without acp-adapter's extensions, that plays scenarios with realistic timing |
-| `packages/preferences/` | `<adroit-preferences>`, the adroit-chat window's Preferences page over its `settings.json`: the sections, their fields and how a change is written |
+| `packages/preferences/` | `<adroit-preferences>`, the adroit-chat window's Preferences page over its `settings.toml` and the `agents.toml` it shares with Adroit: the sections, their fields and how a change is written |
 | `packages/session-start/` | `<adroit-session-start>`, the form a session starts from: the agent, the folder and a session to continue, for the host to start |
 | `stories/`, `.storybook/` | Storybook: one story per scenario, and the visual tests run from them |
 | `scripts/` | scripts the justfile runs |
 | `crates/adroit-chat/` | the Rust library: runs an agent through acp-adapter in-process as its ACP client, and the Tauri plugin that bridges it to the Chat's page and serves that page (`ui/`), so another Tauri app (Adroit) can embed the Chat with it |
-| `crates/adroit-chat-app/` | the Tauri application: window, bundle, icons, settings and command-line arguments; its binary is `adroit-chat` (`adroit-chat claude`, `adroit-chat codex`), and started without an agent it opens a start form; each window holds one session |
+| `crates/adroit-chat-app/` | the Tauri application: window, bundle, icons, settings (`settings.toml`, the folder sources and the default agent among them), the `agents.toml` it shares with Adroit, the folders used lately and command-line arguments; its binary is `adroit-chat` (`adroit-chat claude`, `adroit-chat codex`), and started without an agent it opens a start form; each window holds one session |
 | `docs/` | concept, ADRs, specs |
 | `docs/images/` | the README's screenshots, light and dark, from `just shots`; the README links them by absolute URL, since crates.io and npm show it too, and no package ships them |
 

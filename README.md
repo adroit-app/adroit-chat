@@ -4,7 +4,6 @@
 [![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core)
 [![npm](https://img.shields.io/npm/v/@adroit-app/chat-ui.svg?label=chat-ui)](https://www.npmjs.com/package/@adroit-app/chat-ui)
 [![npm](https://img.shields.io/npm/v/@adroit-app/chat-tauri.svg?label=chat-tauri)](https://www.npmjs.com/package/@adroit-app/chat-tauri)
-[![npm](https://img.shields.io/npm/v/@adroit-app/session-start.svg?label=session-start)](https://www.npmjs.com/package/@adroit-app/session-start)
 
 A chat window for any coding agent that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com).
@@ -80,12 +79,12 @@ The repository is <https://github.com/adroit-app/adroit-chat>.
 </tr>
 </table>
 
-The window, started without an agent, opens a form to choose the agent, the
-folder and a session to continue:
+The window, started without an agent, opens a form to choose the folder,
+then the agent for a new session or one of the sessions already there:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-dark.png">
-  <img alt="The start form: the agent, the folder and a session to continue" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-light.png" width="480">
+  <img alt="The start form: the folders by source, and for the chosen one the agents and the sessions there" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-light.png" width="480">
 </picture>
 
 ## The window
@@ -107,9 +106,11 @@ up as you use them, through
 `--acp` runs any agent that speaks ACP. Started with no agent, as from Finder,
 it opens a start form to choose the agent and the folder; File › New Window
 opens another window, each with its own session. The composer's keys can be set in a
-settings file; where it lives and what it holds is in
-[docs/spec/app.md](docs/spec/app.md). Settings… opens a Preferences window over that
-file.
+settings file, `settings.toml`; where it lives and what it holds is in
+[docs/spec/app.md](docs/spec/app.md). The agents you set up are kept in
+`agents.toml`, which Adroit shares
+([docs/spec/agents-and-folders.md](docs/spec/agents-and-folders.md)).
+Settings… opens a Preferences window over both files.
 
 ## Install
 
@@ -135,10 +136,10 @@ What a host embeds the Chat with is published at each release:
 | `@adroit-app/chat-core` | the view model of a session, its controller, and the ACP v1 adapter | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core) |
 | `@adroit-app/chat-ui` | the `<adroit-chat>` element | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-ui.svg?label=chat-ui)](https://www.npmjs.com/package/@adroit-app/chat-ui) |
 | `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-tauri.svg?label=chat-tauri)](https://www.npmjs.com/package/@adroit-app/chat-tauri) |
-| `@adroit-app/session-start` | the `<adroit-session-start>` form a session starts from | [![npm](https://img.shields.io/npm/v/@adroit-app/session-start.svg?label=session-start)](https://www.npmjs.com/package/@adroit-app/session-start) |
 | `adroit-chat` | the library and Tauri plugin another Tauri app embeds the Chat with, its page built in | [![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat) |
 | `@adroit-app/fake-agent` | a scripted agent for the design and the tests | no |
 | `@adroit-app/preferences` | the window's Preferences page | no |
+| `@adroit-app/session-start` | the window's start form | no |
 | `adroit-chat-app` | the window | the release's assets, and the Homebrew cask |
 
 The npm packages are JavaScript with declarations, and keep the Vite asset
