@@ -1,7 +1,8 @@
 {
   "name": "@adroit-app/session-start",
   "version": "0.0.0",
-  "private": true,
+  "description": "<adroit-session-start>, the form a session starts from: the agent, the folder and a session to continue",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/adroit-app/adroit-chat.git",
@@ -10,6 +11,18 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   },
   "dependencies": {
     "@adroit-app/chat-ui": "workspace:*",

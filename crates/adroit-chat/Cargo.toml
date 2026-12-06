@@ -6,6 +6,16 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 links = "adroit-chat"
+# The Chat's built page is build output git does not track (`just ui`), and
+# the crate embeds it; list it so a package without it cannot be published.
+# `ui/missing` is left out, so a package that lost the page fails to build
+# rather than shipping the page that says to build it.
+include = [
+  "src/**",
+  "build.rs",
+  "permissions/**",
+  "ui/dist/**",
+]
 
 [dependencies]
 acp-adapter.workspace = true

@@ -79,10 +79,10 @@ visual *args: playwright-pin
     SCREENSHOTS=1 bunx vitest run --project 'storybook-*' {{ args }}
 
 # Everything CI runs that opens no port.
-check: fmt-check lint typecheck test storybook-build
+check: fmt-check lint typecheck test storybook-build package stamp-check workflows
 
 # `just check` without the Rust crates, which need the acp-adapter checkout.
-check-web: fmt-check-web lint-web typecheck test-web storybook-build
+check-web: fmt-check-web lint-web typecheck test-web storybook-build npm-package stamp-check
 
 # Everything CI runs: every story is played, but compared with its screenshot
 # only in the VM (`just ci-vm`), where the baselines were taken.
@@ -103,6 +103,40 @@ shots *stories: storybook-build
 ui:
     bunx vite build --config crates/adroit-chat/ui/vite.config.ts --logLevel warn
     bunx vite build --config crates/adroit-chat-app/ui/vite.config.ts --logLevel warn
+
+# The npm packages, in dependency order: each one's build reads the
+# declarations of those before it.
+npm_packages := "chat-core chat-ui chat-tauri session-start"
+
+# Build the npm packages: JavaScript and declarations into each one's dist/.
+packages:
+    for p in {{ npm_packages }}; do rm -rf "packages/$p/dist" && bunx tsc -p "packages/$p/tsconfig.build.json"; done
+
+# The packages and the crate as the release publishes them, checked before a
+# release depends on them.
+package: npm-package crate-package
+
+# The npm packages staged into dist/npm as `npm publish` would pack them:
+# every export packed, JavaScript and declarations and no source, and no
+# `workspace:` dependency left.
+npm-package: packages
+    node scripts/npm-packages.mjs dist/npm
+
+# The crate's package must carry the Chat's built page, and build from its
+# package alone as `cargo publish` verifies it. The build is skipped, saying
+# so, while acp-adapter is taken by path.
+crate-package: acp-adapter ui
+    perl scripts/check-crate-package.pl
+
+# Stamp a copy of the manifests the way a release does, so a placeholder the
+# release workflow would no longer find fails here.
+stamp-check:
+    tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && for p in packages/*/; do mkdir -p "$tmp/$p" && cp "$p/package.json" "$tmp/$p"; done && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
+
+# Workflow files: syntax and expression errors, then security smells.
+workflows:
+    actionlint
+    zizmor --min-severity low --config .github/zizmor.yml .
 
 # Build the app, bundled for this platform, into target/release/bundle.
 build: acp-adapter ui

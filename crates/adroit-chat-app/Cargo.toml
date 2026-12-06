@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+# Not on crates.io: the app is built from this repository, and trusted
+# publishing cannot create a crate.
+publish = false
 
 [[bin]]
 name = "adroit-chat"

@@ -46,18 +46,25 @@ source.
 
 ## Install
 
-Not published yet. Inside this repository the packages are Bun workspaces:
+What a host embeds the Chat with is published at each release:
 
-| Package | What it is |
-| --- | --- |
-| `@adroit-app/chat-core` | the view model of a session, its controller, and the ACP v1 adapter |
-| `@adroit-app/chat-ui` | the `<adroit-chat>` element |
-| `@adroit-app/fake-agent` | a scripted agent for the design and the tests |
-| `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin |
+| Package | What it is | Published to |
+| --- | --- | --- |
+| `@adroit-app/chat-core` | the view model of a session, its controller, and the ACP v1 adapter | npm |
+| `@adroit-app/chat-ui` | the `<adroit-chat>` element | npm |
+| `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin | npm |
+| `@adroit-app/session-start` | the `<adroit-session-start>` form a session starts from | npm |
+| `adroit-chat` | the library and Tauri plugin another Tauri app embeds the Chat with, its page built in | crates.io |
+| `@adroit-app/fake-agent` | a scripted agent for the design and the tests | no |
+| `@adroit-app/preferences` | the window's Preferences page | no |
+| `adroit-chat-app` | the window | no |
 
-The Rust crates are a Cargo workspace: `adroit-chat`, the library and Tauri
-plugin another Tauri app embeds the Chat with, and `adroit-chat-app`, the
-window.
+The npm packages are JavaScript with declarations, and keep the Vite asset
+imports of their sources (`?raw`, `?url`, `?inline`), as `@arto-app/markdown`,
+which they render with, does: a host builds them with Vite.
+
+Inside this repository the packages are Bun workspaces whose exports name
+their TypeScript sources, and the crates are a Cargo workspace.
 
 ## Usage
 
@@ -82,10 +89,12 @@ Node, Rust and, on Linux, the libraries Tauri builds against, and:
 ```sh
 just install  # the dependencies bun.lock pins
 just fmt      # format every source
-just check    # format check, lint, types, unit tests (TS and Rust), Storybook build
+just check    # format check, lint, types, unit tests (TS and Rust), Storybook build,
+              # the packages as a release publishes them, the version stamp, the workflows
 just ci       # all of the above, and every story played in Chromium
 just ci-vm    # the web half of `just ci` and the screenshot comparison, in a vitro VM
 just ui       # build the Chat's page the adroit-chat crate embeds
+just package  # the npm packages staged into dist/npm, and the crate's package, checked
 just build    # the bundled app, into target/release/bundle
 just run -- claude  # the app from source
 just run -- codex   # the same with Codex
@@ -95,6 +104,22 @@ The stories run in Chromium through a local port, so on a workstation they
 run in a throwaway vitro VM (`just ci-vm`). The screenshots they are
 compared with are taken there, in vitro's `linux` image, and only compare in
 that image.
+
+### Releasing
+
+Write the notes and publish a GitHub release with a new tag `vX.Y.Z` on
+main. The release workflow stamps that version over the manifests' `0.0.0`,
+then publishes the `adroit-chat` crate, with the Chat's page built in, to
+crates.io, and the npm packages to npm, their `workspace:` dependencies
+pinned to the same version. Both go through trusted publishing; no token is
+stored. Nothing is committed for a release: the tag is the only record of
+the version. The crate can be released once it takes acp-adapter from
+crates.io; until then `just package` skips its verification build, saying
+so.
+
+Dependabot keeps the crates, the Bun packages and the actions current,
+except `agent-client-protocol` and `playwright`, which move by hand; a weekly
+workflow does the same for `flake.lock`.
 
 The design lives in [docs/concept.md](docs/concept.md), the decisions behind it
 in [docs/adr/](docs/adr/), and the behaviour it promises in

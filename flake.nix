@@ -49,6 +49,9 @@
               pkgs.nodejs
               pkgs.just
               pkgs.nixfmt
+              # `just workflows`: the workflow files' lint and audit.
+              pkgs.actionlint
+              pkgs.zizmor
               # The Tauri app and the library it embeds the Chat with.
               rust
             ]

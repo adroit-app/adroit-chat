@@ -1,0 +1,93 @@
+name: "Release"
+
+# Publishing a GitHub release (tag `vX.Y.Z`, notes written by hand) publishes
+# what a host embeds the Chat with at that version: the `adroit-chat` crate to
+# crates.io, and the packages under packages/ that have `publishConfig` to
+# npm. Git holds `0.0.0` in the manifests; the tag is stamped over it here, by
+# the script `just stamp-check` runs on every pull request. The app,
+# `adroit-chat-app`, is not published.
+#
+# No registry token lives in this repository. Both registries trust this
+# file, in the environment "release", as a trusted publisher, and exchange
+# GitHub's OIDC claim for a token that expires with the job — which is why
+# `id-token: write` is granted to these jobs alone.
+#
+# One job per registry: a version can only be published once, so a job that
+# failed is re-run on its own without trying the other registry again.
+#
+# Both build in the development shell (flake.nix), as CI does, and restore no
+# cache a pull request could have written.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: nicknovitski/nix-develop@v1
+      - run: just install
+      - name: Stamp the version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: perl scripts/stamp-version.pl "${TAG#v}"
+      # The crate embeds the Chat's built page, which git does not track; its
+      # `include` list names it, and leaves out the page that says to build it.
+      - run: just ui
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+      # Verified as `just crate-package` verifies it on every pull request;
+      # this run matters for the stamped version. `--allow-dirty` because the
+      # stamp and the page deliberately leave the tree modified.
+      - name: Publish to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish -p adroit-chat --locked --allow-dirty
+
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: nicknovitski/nix-develop@v1
+      - run: just install
+      - name: Stamp the version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: perl scripts/stamp-version.pl "${TAG#v}"
+      # Builds the packages, stages them into dist/npm and fails before
+      # publishing if one would pack a source, a test or a `workspace:`
+      # dependency, or miss a file its exports name.
+      - run: just npm-package
+      # In dependency order, skipping a version the registry already has, so
+      # a re-run finishes what a failed run started. npm exchanges the OIDC
+      # claim itself (trusted publishing) and records the provenance.
+      - name: Publish to npm
+        run: node scripts/npm-packages.mjs dist/npm --publish
