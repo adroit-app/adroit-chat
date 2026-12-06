@@ -200,6 +200,11 @@ names a `uri`, a `resource_link`; a link to a PNG, JPEG, GIF or WebP
 file, by its extension, carries that image type. `resolve` is called when
 the prompt is sent, never while completing.
 
+An accepted item still written in the composer is drawn as a token, and
+Backspace or Delete that reaches into it takes the whole token out. An
+accepted item edited inside, or run into the text around it, is plain text
+again and is not sent as a mention.
+
 While mentions are being read the composer says so, keeps the text as it
 is, and Stop, or the stop key, stops the reading. A read that fails, takes
 longer than `RESOLVE_TIMEOUT_MS`, or brings more in all than

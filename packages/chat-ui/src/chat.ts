@@ -73,6 +73,7 @@ import {
   sessionSettings,
   takesApiKey,
   type ToolEntry,
+  tokenEdit,
   type Transcript,
   type TurnEntry,
   textOf,
@@ -359,8 +360,8 @@ export class AdroitChat extends LitElement {
   #commandProvider = commandProvider(() => this._state?.commands ?? []);
 
   /**
-   * What the provider for `trigger` completes `query` with: the same
-   * providers the composer uses, for a host's own input to show its own way.
+   * What the providers of `trigger` complete `query` with, merged: the same
+   * providers the composer asks, for a host's own input to show its own way.
    */
   async complete(trigger: string, query: string, signal?: AbortSignal): Promise<CompletionItem[]> {
     const asks = completionAsks(this.#providers, trigger, query);
@@ -2117,6 +2118,7 @@ export class AdroitChat extends LitElement {
       ${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
       <div class="draft">
+      ${this.#tokenLayer()}
       <textarea
         rows="1"
         .value=${this._draft}
@@ -2129,6 +2131,7 @@ export class AdroitChat extends LitElement {
           completion && completion.items.length > 0 ? `completion-${completion.selected}` : nothing
         }
         @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
+        @scroll=${(e: Event) => this.#followScroll(e.target as HTMLTextAreaElement)}
         @keydown=${(e: KeyboardEvent) => this.#composerKey(e)}
         @paste=${(e: ClipboardEvent) => {
           const files = filesOf(e.clipboardData).filter((f) => f.type.startsWith("image/"));
@@ -2196,6 +2199,30 @@ export class AdroitChat extends LitElement {
         </button>
       </div>
     </form>`;
+  }
+
+  /**
+   * The accepted mentions drawn as tokens under the text area: the draft
+   * laid out in its metrics, the text itself left to the text area.
+   */
+  #tokenLayer(): unknown {
+    const tokens = this.#accepted.tokens(this._draft);
+    if (tokens.length === 0) return nothing;
+    const parts: unknown[] = [];
+    let at = 0;
+    for (const { start, end } of tokens) {
+      parts.push(this._draft.slice(at, start));
+      parts.push(html`<span class="token">${this._draft.slice(start, end)}</span>`);
+      at = end;
+    }
+    parts.push(this._draft.slice(at));
+    return html`<div class="tokens" aria-hidden="true">${parts}</div>`;
+  }
+
+  /** Keeps the tokens under the text they mark as the text area scrolls. */
+  #followScroll(area: HTMLTextAreaElement): void {
+    const layer = this.renderRoot.querySelector<HTMLElement>(".tokens");
+    if (layer) layer.scrollTop = area.scrollTop;
   }
 
   /** What sits above the text area: nothing yet; attachments when there are. */
@@ -2407,6 +2434,25 @@ export class AdroitChat extends LitElement {
     else this.#closeCompletion();
   }
 
+  /** Backspace or Delete that reaches into a token takes the whole token out. */
+  #tokenKey(e: KeyboardEvent, area: HTMLTextAreaElement): boolean {
+    if (e.key !== "Backspace" && e.key !== "Delete") return false;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+    const edit = tokenEdit(
+      area.value,
+      area.selectionStart,
+      area.selectionEnd,
+      e.key,
+      this.#accepted.tokens(area.value),
+    );
+    if (!edit) return false;
+    e.preventDefault();
+    area.value = edit.text;
+    area.setSelectionRange(edit.caret, edit.caret);
+    this.#input(area);
+    return true;
+  }
+
   /** The keys of an open completion list: moving, accepting, closing. */
   #completionKey(e: KeyboardEvent): boolean {
     const completion = this._completion;
@@ -2445,6 +2491,7 @@ export class AdroitChat extends LitElement {
       return;
     }
     if (e.isComposing) return;
+    if (this.#tokenKey(e, area)) return;
     if (this.#completionKey(e)) return;
     switch (actionOf(e, this.effectiveKeymap)) {
       case "send":

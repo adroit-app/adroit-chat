@@ -2124,6 +2124,7 @@ export const chatStyles = css`
   }
   .composer textarea {
     display: block;
+    position: relative;
     /*
      * Inset from the card's top right, so a scrollbar keeps clear of its
      * rounded corner instead of being cut by it.
@@ -2167,6 +2168,32 @@ export const chatStyles = css`
     font-family: var(--sans);
     font-size: calc(13.5 * var(--px));
     line-height: 1.5;
+  }
+  /*
+   * Accepted mentions as tokens: the draft laid out again under the text
+   * area in its metrics, transparent but for each token's mark. The text
+   * area, positioned to stay over it, is the one typed in and drawn.
+   */
+  .tokens {
+    position: absolute;
+    top: calc(4 * var(--px));
+    left: 0;
+    bottom: 0;
+    width: calc(100% - 6 * var(--px));
+    padding: calc(8 * var(--px)) calc(8 * var(--px)) calc(4 * var(--px)) calc(14 * var(--px));
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+    color: transparent;
+    font-family: var(--sans);
+    font-size: calc(13.5 * var(--px));
+    line-height: 1.5;
+  }
+  .tokens .token {
+    border-radius: calc(4 * var(--px));
+    background: var(--run-tint);
+    box-shadow: 0 0 0 calc(1 * var(--px)) var(--run-tint);
   }
   .ghost .typed {
     color: transparent;

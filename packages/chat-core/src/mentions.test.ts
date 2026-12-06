@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ContentBlock } from "./acp.ts";
 import type { CompletionItem, CompletionProvider } from "./completion.ts";
-import { Mentions, RESOLVE_TIMEOUT_MS, RESOLVED_MAX_BYTES } from "./mentions.ts";
+import { Mentions, RESOLVE_TIMEOUT_MS, RESOLVED_MAX_BYTES, tokenEdit } from "./mentions.ts";
 
 const file: CompletionItem = {
   label: "main.ts",
@@ -235,5 +235,54 @@ describe("the bounds", () => {
   test("are a few seconds and comfortably under what a host takes for one message", () => {
     expect(RESOLVE_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
     expect(RESOLVED_MAX_BYTES).toBeLessThan(32 * 1024 * 1024);
+  });
+});
+
+describe("Mentions as tokens", () => {
+  test("each accepted item written in the text is a token, wherever it is written", () => {
+    const mentions = new Mentions();
+    mentions.accept(file, files);
+    mentions.accept(session, sessions);
+    expect(mentions.tokens("#s:fix-login and @src/main.ts, #s:fix-login")).toEqual([
+      { start: 0, end: 12 },
+      { start: 17, end: 29 },
+      { start: 31, end: 43 },
+    ]);
+  });
+
+  test("text that only begins like an accepted item is no token", () => {
+    const mentions = new Mentions();
+    mentions.accept(session, sessions);
+    expect(mentions.tokens("#s:fix-login2 x#s:fix-login")).toEqual([]);
+  });
+});
+
+describe("tokenEdit", () => {
+  const text = "see #s:fix-login now";
+  const tokens = [{ start: 4, end: 16 }];
+
+  test("Backspace at a token's end takes the whole token out", () => {
+    expect(tokenEdit(text, 16, 16, "Backspace", tokens)).toEqual({
+      text: "see  now",
+      caret: 4,
+    });
+  });
+
+  test("Backspace inside a token takes it out too", () => {
+    expect(tokenEdit(text, 9, 9, "Backspace", tokens)).toEqual({ text: "see  now", caret: 4 });
+  });
+
+  test("Delete at a token's start takes it out", () => {
+    expect(tokenEdit(text, 4, 4, "Delete", tokens)).toEqual({ text: "see  now", caret: 4 });
+  });
+
+  test("next to a token but not into it, the key does what it always does", () => {
+    expect(tokenEdit(text, 4, 4, "Backspace", tokens)).toBeNull();
+    expect(tokenEdit(text, 16, 16, "Delete", tokens)).toBeNull();
+    expect(tokenEdit(text, 18, 18, "Backspace", tokens)).toBeNull();
+  });
+
+  test("a selection is deleted as selected", () => {
+    expect(tokenEdit(text, 2, 10, "Backspace", tokens)).toBeNull();
   });
 });

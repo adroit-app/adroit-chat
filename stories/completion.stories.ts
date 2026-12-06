@@ -362,3 +362,50 @@ export const StopReadingMentions: Story = {
     expect(sent).toHaveLength(0);
   },
 };
+
+/**
+ * Accepted mentions are drawn as tokens in the composer, so what goes with
+ * the prompt shows; Backspace at a token's end takes the whole token out,
+ * and text that only looks like one is no token.
+ */
+export const MentionTokens: Story = {
+  name: "Mention tokens",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider(), ...heldProviders()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "Compare #s:fix");
+    await waitFor(() => expect(labels()).toEqual(["fix-login"]));
+    await userEvent.keyboard("{Enter}");
+    type(area, "with @src/ma");
+    await waitFor(() => expect(labels()).toEqual(["main.ts"]));
+    await userEvent.keyboard("{Enter}");
+    type(area, "and #t:tests");
+    const root = chat.shadowRoot as ShadowRoot;
+    const tokens = () => [...root.querySelectorAll(".tokens .token")].map((t) => t.textContent);
+    await waitFor(() => expect(tokens()).toEqual(["#s:fix-login", "@src/main.ts"]));
+    // The token's mark sits under the text it marks.
+    const mark = root.querySelector(".tokens .token") as HTMLElement;
+    const box = area.getBoundingClientRect();
+    const markBox = mark.getBoundingClientRect();
+    expect(markBox.top).toBeGreaterThanOrEqual(box.top);
+    expect(markBox.bottom).toBeLessThanOrEqual(box.bottom);
+
+    const end = "Compare #s:fix-login".length;
+    area.setSelectionRange(end, end);
+    area.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Backspace",
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await waitFor(() => expect(area.value).toBe("Compare  with @src/main.ts and #t:tests"));
+    expect(area.selectionStart).toBe("Compare ".length);
+    await waitFor(() => expect(tokens()).toEqual(["@src/main.ts"]));
+  },
+};

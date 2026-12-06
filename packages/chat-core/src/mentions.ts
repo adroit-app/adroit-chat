@@ -18,6 +18,48 @@ export type ResolvedMentions =
   | { type: "refused"; reasons: string[] }
   | { type: "stopped" };
 
+/** Where an accepted item is written in the text: from `start` up to `end`. */
+export interface TokenRange {
+  start: number;
+  end: number;
+}
+
+/**
+ * Where `written` stands in `text` as a mention of its own: after the start
+ * or whitespace, and before the end, whitespace or punctuation.
+ */
+function occurrences(text: string, written: string): TokenRange[] {
+  const found: TokenRange[] = [];
+  if (written === "") return found;
+  for (let at = text.indexOf(written); at !== -1; at = text.indexOf(written, at + 1)) {
+    const end = at + written.length;
+    const before = at === 0 || /\s/.test(text[at - 1] as string);
+    const after = end === text.length || /[\s.,;:!?)\]}'"]/.test(text[end] as string);
+    if (before && after) found.push({ start: at, end });
+  }
+  return found;
+}
+
+/**
+ * What Backspace or Delete does at `start`..`end` when it reaches into a
+ * token: the whole token taken out, the caret where it began. Null when the
+ * key does what it always does: a selection, or no token in reach.
+ */
+export function tokenEdit(
+  text: string,
+  start: number,
+  end: number,
+  key: "Backspace" | "Delete",
+  tokens: TokenRange[],
+): { text: string; caret: number } | null {
+  if (start !== end) return null;
+  const token = tokens.find((t) =>
+    key === "Backspace" ? t.start < start && start <= t.end : t.start <= start && start < t.end,
+  );
+  if (!token) return null;
+  return { text: text.slice(0, token.start) + text.slice(token.end), caret: token.start };
+}
+
 interface Mention {
   item: CompletionItem;
   provider: CompletionProvider | null;
@@ -57,6 +99,19 @@ export class Mentions {
   /** Some item written in `text` is read by its provider before it is sent. */
   needsResolving(text: string): boolean {
     return this.#written(text).some((m) => m.provider?.resolve);
+  }
+
+  /** Where the accepted items are written in `text`, in order, each a token of its own. */
+  tokens(text: string): TokenRange[] {
+    const seen = new Set<string>();
+    const all: TokenRange[] = [];
+    for (const { item } of this.#accepted) {
+      if (seen.has(item.insertText)) continue;
+      seen.add(item.insertText);
+      all.push(...occurrences(text, item.insertText));
+    }
+    all.sort((a, b) => a.start - b.start || b.end - a.end);
+    return all.filter((t, n) => n === 0 || t.start >= (all[n - 1] as TokenRange).end);
   }
 
   /** The items written in `text` with a `uri`, as `resource_link`s: what is sent when none needs resolving. */
@@ -114,7 +169,7 @@ export class Mentions {
     const seen = new Set<string>();
     return this.#accepted.filter(({ item }) => {
       const key = item.uri ?? item.insertText;
-      if (seen.has(key) || !text.includes(item.insertText)) return false;
+      if (seen.has(key) || occurrences(text, item.insertText).length === 0) return false;
       seen.add(key);
       return true;
     });
