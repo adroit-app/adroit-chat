@@ -15,6 +15,7 @@ export interface SettingsTarget {
   linkifyPaths: boolean;
   completionProviders: CompletionProvider[];
   imageMaxDimension: number;
+  imageBaseUrl?: string | null;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -23,12 +24,13 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /**
  * Sets the Chat as `settings` (the host's `settings.json`) say: every
  * setting, so one taken out of the file goes back to its default. `paths`
- * completes `@` unless the settings turn it off.
+ * completes `@` unless the settings turn it off. Where `imageBaseUrl` serves local images,
+ * they show unless the settings say otherwise.
  */
 export function applySettings(
   chat: SettingsTarget,
   settings: Record<string, unknown>,
-  { paths }: { paths?: CompletionProvider } = {},
+  { paths, imageBaseUrl }: { paths?: CompletionProvider; imageBaseUrl?: string } = {},
 ): void {
   const {
     keymap,
@@ -46,7 +48,9 @@ export function applySettings(
   chat.toolWrap = toolWrap === "scroll" ? "scroll" : "wrap";
   chat.fontScale = typeof fontScale === "number" && fontScale > 0 ? fontScale : null;
   chat.theme = theme === "light" || theme === "dark" ? theme : undefined;
-  chat.markdown = isObject(markdown) ? markdown : {};
+  const policy = isObject(markdown) ? markdown : {};
+  chat.markdown = imageBaseUrl ? { localImages: "defer", ...policy } : policy;
+  if (imageBaseUrl) chat.imageBaseUrl = imageBaseUrl;
   chat.linkifyPaths = linkifyPaths !== false;
   const completePaths = !(isObject(completion) && completion.paths === false);
   chat.completionProviders = paths && completePaths ? [paths] : [];

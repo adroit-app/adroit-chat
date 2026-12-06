@@ -75,6 +75,17 @@ pub fn page_file(path: &str) -> Option<(&'static [u8], &'static str)> {
 }
 
 fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
+    if path.starts_with(crate::images::LOCAL_IMAGE_PATH) {
+        return match crate::images::local_image(path) {
+            Ok((body, kind)) => tauri::http::Response::builder()
+                .header("Content-Type", kind)
+                .body(Cow::Owned(body)),
+            Err(status) => tauri::http::Response::builder()
+                .status(status)
+                .body(Cow::Borrowed(&b""[..])),
+        }
+        .expect("a response");
+    }
     match page_file(path) {
         Some((body, kind)) => tauri::http::Response::builder()
             .header("Content-Type", kind)

@@ -72,6 +72,16 @@ describe("applySettings", () => {
     expect(target.theme).toBeUndefined();
   });
 
+  test("local images show from where the host serves them, unless the file says otherwise", () => {
+    const target = { ...chat(), imageBaseUrl: null as string | null };
+    const imageBaseUrl = "adroit-chat://localhost/local-image";
+    applySettings(target, { markdown: { math: true } }, { paths, imageBaseUrl });
+    expect(target.markdown).toEqual({ localImages: "defer", math: true });
+    expect(target.imageBaseUrl).toBe(imageBaseUrl);
+    applySettings(target, { markdown: { localImages: "block" } }, { paths, imageBaseUrl });
+    expect(target.markdown).toEqual({ localImages: "block" });
+  });
+
   test("a value of the wrong kind is the default", () => {
     const target = chat();
     applySettings(

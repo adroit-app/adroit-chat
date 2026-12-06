@@ -182,10 +182,9 @@ export const SECTIONS: Section[] = [
         "Local images",
         [
           ["block", "Don't show"],
-          ["defer", "Show from the host"],
-          ["inline", "Show"],
+          ["defer", "Show"],
         ],
-        "block",
+        "defer",
       ),
       choice(
         ["markdown", "highlight"],

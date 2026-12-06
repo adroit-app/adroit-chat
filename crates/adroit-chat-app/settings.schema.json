@@ -65,7 +65,7 @@
       "properties": {
         "rawHtml": { "enum": ["escape", "filter", "allow"], "default": "escape" },
         "remoteImages": { "enum": ["block", "load"], "default": "block" },
-        "localImages": { "enum": ["block", "defer", "inline"], "default": "block" },
+        "localImages": { "enum": ["block", "defer", "inline"], "default": "defer" },
         "highlight": { "enum": ["off", "common", "all"], "default": "common" },
         "math": { "type": "boolean", "default": false },
         "mermaid": { "type": "boolean", "default": true },

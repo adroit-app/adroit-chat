@@ -52,9 +52,11 @@ async function main(): Promise<void> {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });
   const paths = pathProvider();
-  applySettings(chat, info.settings ?? {}, { paths });
+  // The plugin serves the images the agent's Markdown names on disk beside the page.
+  const imageBaseUrl = new URL("/local-image", location.href).href;
+  applySettings(chat, info.settings ?? {}, { paths, imageBaseUrl });
   // The host sends the settings again whenever they change: from its menu, or its settings window.
-  await listenSettings((settings) => applySettings(chat, settings, { paths }));
+  await listenSettings((settings) => applySettings(chat, settings, { paths, imageBaseUrl }));
   chat.connection = connection;
   document.body.append(chat);
   await chat.updateComplete;

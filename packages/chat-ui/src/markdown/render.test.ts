@@ -185,10 +185,35 @@ describe("an svg block", () => {
   });
 });
 
-test("an image left out keeps its alt text, escaped", () => {
-  expect(withoutImages('<img src="x" alt="<b>">', () => true)).toBe(
-    '<span class="image-left-out" title="Image not loaded">&lt;b&gt;</span>',
-  );
+test("an image left out keeps its alt text, escaped, and says why and what would show it", () => {
+  const left = withoutImages('<img src="x.png" alt="<b>">', () => "local");
+  expect(left).toContain('<span class="alt">&lt;b&gt;</span>');
+  expect(left).toContain("local images");
+  expect(left).toContain("Markdown settings");
+  expect(withoutImages('<img src="https://a/b.png">', () => "remote")).toContain("web images");
+  expect(withoutImages('<img src="x.png">', () => null)).toBe('<img src="x.png">');
+});
+
+describe("local images the host serves", () => {
+  const serving = { ...host, deferredImageBaseUrl: "adroit-image://localhost" };
+  const at = (src: string) => `adroit-image://localhost/${encodeURIComponent(src)}`;
+
+  test("are asked for at the host's base by their absolute path, without the host's files", () => {
+    const { html } = renderMarkdown(
+      arto,
+      "![a](</abs/shot one.png>) ![b](img/x.png)",
+      { ...SAFE_MARKDOWN, localImages: "defer" },
+      serving,
+    );
+    expect(html).toContain(`src="${at("/abs/shot one.png")}"`);
+    expect(html).toContain(`src="${at("/work/app/img/x.png")}"`);
+  });
+
+  test("are left out, saying why, while the policy blocks them", () => {
+    const { html } = renderMarkdown(arto, "![a](/abs/shot.png)", SAFE_MARKDOWN, serving);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("local images");
+  });
 });
 
 test("code is fenced longer than any backticks it holds", () => {

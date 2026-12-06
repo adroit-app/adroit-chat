@@ -197,15 +197,30 @@ export const documentTokens = css`
     border-collapse: collapse;
     border-spacing: 0;
   }
+  /* An image the policy left out: where it would be, why it is not, and what would show it. */
   .chat .markdown-body .image-left-out {
-    color: var(--text-3);
+    display: inline-flex;
+    flex-direction: column;
+    gap: calc(2 * var(--px));
+    max-width: 100%;
+    padding: calc(6 * var(--px)) calc(10 * var(--px));
+    border: 1px dashed var(--line-strong);
+    border-radius: calc(6 * var(--px));
+    vertical-align: middle;
+  }
+  .chat .markdown-body .image-left-out .alt {
+    color: var(--text-2);
     font-style: italic;
   }
-  .chat .markdown-body .image-left-out::before {
+  .chat .markdown-body .image-left-out .alt::before {
     content: "[image: ";
   }
-  .chat .markdown-body .image-left-out::after {
+  .chat .markdown-body .image-left-out .alt::after {
     content: "]";
+  }
+  .chat .markdown-body .image-left-out .why {
+    color: var(--text-4);
+    font-size: calc(11 * var(--px));
   }
 `;
 

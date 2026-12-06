@@ -72,9 +72,10 @@ export function callFor(
   policy: MarkdownPolicy,
   host: MarkdownHost,
 ): { detached: boolean; options: RenderOptions; files: Files | null } {
-  const files = policy.localImages === "block" ? null : (host.files ?? null);
   const deferred =
     policy.localImages === "defer" && host.deferredImageBaseUrl ? host.deferredImageBaseUrl : null;
+  const files =
+    policy.localImages === "block" ? null : (host.files ?? (deferred ? EVERY_FILE : null));
   return {
     detached: policy.remoteImages === "block",
     options: {
@@ -101,18 +102,56 @@ export function renderMarkdown(
     call.options,
     call.files,
   );
-  const allowed = (src: string) =>
-    src.startsWith("data:") ||
-    (call.options.deferredImageBaseUrl !== undefined &&
-      src.startsWith(call.options.deferredImageBaseUrl)) ||
-    (policy.remoteImages === "load" && /^https?:\/\//i.test(src));
+  const base = call.options.deferredImageBaseUrl;
+  const served = new Map(result.images.map((image) => [image.id, image.path]));
+  const html = base ? servedByPath(result.html, base, served) : result.html;
+  const leftOut = (src: string): LeftOut | null => {
+    if (src.startsWith("data:") || (base && src.startsWith(`${base}/`))) return null;
+    if (/^https?:\/\//i.test(src)) return policy.remoteImages === "load" ? null : "remote";
+    return "local";
+  };
   return {
-    html: withoutImages(
-      policy.svg ? withSvgImages(result.html) : result.html,
-      (src) => !allowed(src),
-    ),
+    html: withoutImages(policy.svg ? withSvgImages(html) : html, leftOut),
     libraries: librariesFor(result.libraries, policy),
   };
+}
+
+/**
+ * Files as a host that serves them sees them: every path names one. Whether
+ * it exists is the host's to answer when the image is asked for.
+ */
+const EVERY_FILE: Files = { stat: (path) => ({ path, len: 1 }), read: () => null };
+
+/** Why an image is left out: the policy blocks local images, or web images. */
+export type LeftOut = "local" | "remote";
+
+const LEFT_OUT: Record<LeftOut, string> = {
+  local: "Local images are not shown: allow local images in the Markdown settings to show it",
+  remote:
+    "Web images are not loaded, as loading one tells its server you read it: allow web images in the Markdown settings to load it",
+};
+
+/**
+ * `html` with each image arto deferred, written as `base/<id>` and an
+ * extension, asked for at `base/<its absolute path>` instead, so a host
+ * serves it from the path without keeping each rendering's ids.
+ */
+/** A path as arto lists it, still escaped as the Markdown's URL was, as the file system spells it. */
+function fromUrl(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+function servedByPath(html: string, base: string, served: Map<string, string>): string {
+  const prefix = `${base}/`;
+  return html.replace(/(<img\b[^>]*?\ssrc=")([^"]*)"/gi, (whole, head: string, src: string) => {
+    if (!src.startsWith(prefix)) return whole;
+    const path = served.get(src.slice(prefix.length).replace(/\.[^./]*$/, ""));
+    return path === undefined ? whole : `${head}${prefix}${encodeURIComponent(fromUrl(path))}"`;
+  });
 }
 
 /** The bundles `needed` that `policy` lets load. */
@@ -127,15 +166,17 @@ export function librariesFor(needed: readonly Library[], policy: MarkdownPolicy)
 }
 
 /**
- * `html` with every image whose source `drop` picks replaced by its alt text.
- * A relative source would be fetched from wherever the Chat is served.
+ * `html` with each image `leftOut` gives a reason for drawn as its alt text,
+ * saying why and what would show it. A relative source would be fetched from
+ * wherever the Chat is served.
  */
-export function withoutImages(html: string, drop: (src: string) => boolean): string {
+export function withoutImages(html: string, leftOut: (src: string) => LeftOut | null): string {
   return html.replace(/<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => {
-    const src = attribute(tag, "src") ?? "";
-    if (!drop(src)) return tag;
+    const why = leftOut(attribute(tag, "src") ?? "");
+    if (why === null) return tag;
     const alt = (attribute(tag, "alt") ?? "").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    return alt ? `<span class="image-left-out" title="Image not loaded">${alt}</span>` : "";
+    const reason = LEFT_OUT[why];
+    return `<span class="image-left-out ${why}" title="${reason}"><span class="alt">${alt || "image"}</span><span class="why">${reason}</span></span>`;
   });
 }
 

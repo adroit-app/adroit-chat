@@ -58,6 +58,59 @@ pub fn read(path: &Path) -> Result<ImageFile, String> {
     })
 }
 
+/// Where under the page's origin the images the agent's Markdown names on
+/// disk are served, each at its absolute path, percent-encoded.
+pub const LOCAL_IMAGE_PATH: &str = "/local-image/";
+
+/// The bytes and media type of the image `url_path` names under
+/// [`LOCAL_IMAGE_PATH`]; the HTTP status to answer with when there is none:
+/// 403 for anything but an image file at an absolute path, 404 for one
+/// that cannot be read.
+pub fn local_image(url_path: &str) -> Result<(Vec<u8>, &'static str), u16> {
+    let encoded = url_path.strip_prefix(LOCAL_IMAGE_PATH).ok_or(404u16)?;
+    let path = percent_decoded(encoded).ok_or(403u16)?;
+    let path = Path::new(&path);
+    if !path.is_absolute() {
+        return Err(403);
+    }
+    let mime_type = shown_mime_type(path).ok_or(403u16)?;
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_BYTES => {}
+        _ => return Err(404),
+    }
+    let bytes = std::fs::read(path).map_err(|_| 404u16)?;
+    Ok((bytes, mime_type))
+}
+
+/// The media type of an image the page shows, by its extension: those the
+/// agent takes, and SVG.
+fn shown_mime_type(path: &Path) -> Option<&'static str> {
+    mime_type(path).or_else(|| {
+        let ext = path.extension()?.to_str()?;
+        ext.eq_ignore_ascii_case("svg").then_some("image/svg+xml")
+    })
+}
+
+/// `text` with each `%XX` read as the byte it names; none when that is no UTF-8.
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        match (byte, tail) {
+            (b'%', [high, low, tail @ ..]) => {
+                let hex = std::str::from_utf8(&[*high, *low]).ok()?.to_owned();
+                bytes.push(u8::from_str_radix(&hex, 16).ok()?);
+                rest = tail;
+            }
+            _ => {
+                bytes.push(byte);
+                rest = tail;
+            }
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +139,32 @@ mod tests {
             read(&path).unwrap_err(),
             "notes.pdf is not an image the agent can take: PNG, JPEG, GIF or WebP"
         );
+    }
+
+    #[test]
+    fn a_local_image_is_served_by_its_percent_encoded_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a shot.svg");
+        std::fs::write(&path, b"<svg/>").unwrap();
+        let url = format!(
+            "{LOCAL_IMAGE_PATH}{}",
+            path.display()
+                .to_string()
+                .replace('/', "%2F")
+                .replace(' ', "%20")
+        );
+        assert_eq!(local_image(&url), Ok((b"<svg/>".to_vec(), "image/svg+xml")));
+    }
+
+    #[test]
+    fn only_an_image_file_at_an_absolute_path_is_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = dir.path().join("notes.txt");
+        std::fs::write(&notes, b"secret").unwrap();
+        let served = |path: &str| local_image(&format!("{LOCAL_IMAGE_PATH}{path}"));
+        assert_eq!(served(&notes.display().to_string()), Err(403));
+        assert_eq!(served("relative.png"), Err(403));
+        assert_eq!(served("%2Fno%2Fsuch.png"), Err(404));
     }
 
     #[test]

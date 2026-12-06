@@ -343,3 +343,32 @@ export const SvgBlock: Story = {
     expect(seen[0]?.source).toBe("markdown");
   },
 };
+
+const leftOut: Scenario = {
+  id: "left-out-images",
+  title: "Images the policy leaves out",
+  description: "A local image under the safe policy: it says why it is not shown.",
+  steps: [
+    { type: "user", text: "Paste the screenshots here." },
+    { type: "start" },
+    {
+      type: "say",
+      text: ["The light theme:", "", "![questions light](/tmp/shots/questions-light.png)"].join(
+        "\n",
+      ),
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
+};
+
+/** An image the policy leaves out says why, and which setting would show it. */
+export const LeftOut: Story = {
+  name: "Left out",
+  render: (args, { globals }) => frame(seeing(leftOut, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root.querySelectorAll(".image-left-out")).toHaveLength(1));
+    expect(root.querySelector(".image-left-out .why")?.textContent).toContain("allow local images");
+  },
+};
