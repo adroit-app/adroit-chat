@@ -35,7 +35,7 @@ fn initialize() -> v2::InitializeRequest {
         },
         "capabilities": {
             "elicitation": { "form": {} },
-            "auth": { "terminal": true },
+            "auth": { "terminal": {} },
         },
     }))
     .expect("a v2 initialize request")
@@ -135,7 +135,7 @@ where
                 InitializeOutcome::Initialized(init) => init,
                 _ => return Ok(Ran::Lower),
             };
-            let methods = ToUi::json(&init.auth_methods);
+            let methods = bridge::methods_from_v2(&ToUi::json(&init.auth_methods));
             let images = !ToUi::json(&init.capabilities)["session"]["prompt"]["image"].is_null();
             let can_set_title = !ToUi::json(&init.capabilities)["session"]["title"].is_null();
             let ours = adapter_meta(&ToUi::json(&init.meta));
@@ -254,9 +254,26 @@ where
                             let _ = reply.send(signed_out);
                         });
                     }
-                    Command::Authenticate { reply, .. } => {
-                        // v2 has no `authenticate`: the user signed in elsewhere,
-                        // as in a terminal, so the session is opened again.
+                    Command::Authenticate { method_id, reply } => {
+                        // A method the user ran elsewhere, as in a terminal, is
+                        // not the agent's to handle: the session is only opened again.
+                        if bridge::is_agent_method(&methods, &method_id) {
+                            let signed = match request::<v2::LoginAuthRequest>(
+                                json!({ "methodId": method_id }),
+                            ) {
+                                Ok(login) => cx
+                                    .send_request(login)
+                                    .block_task()
+                                    .await
+                                    .map(|_| ())
+                                    .map_err(|e| UiError::from_acp(&e)),
+                                Err(error) => Err(error),
+                            };
+                            if let Err(error) = signed {
+                                let _ = reply.send(Err(error));
+                                continue;
+                            }
+                        }
                         if session.is_none() {
                             match open().await {
                                 Ok(Some((id, reopened))) => {

@@ -737,3 +737,119 @@ async fn a_session_renamed_keeps_its_title_with_the_agent_and_the_page_hears_it(
     until(|| titled().is_some()).await;
     assert_eq!(titled().unwrap()["title"], "Login");
 }
+
+/// An agent that refuses to open a session until it is signed in with its
+/// own method `key`, and offers a terminal method `login` beside it, as
+/// Gemini CLI and Claude Code do through acp-adapter.
+#[derive(Clone)]
+struct SignsIn {
+    signed_in: Arc<Mutex<Vec<String>>>,
+}
+
+impl Backend for SignsIn {
+    fn info(&self) -> AgentInfo {
+        use acp_adapter::acp::v1::schema::{AuthMethod, AuthMethodAgent, AuthMethodTerminal};
+        AgentInfo {
+            auth_methods: vec![
+                AuthMethod::Terminal(
+                    AuthMethodTerminal::new("login", "Log in").args(vec!["--login".to_string()]),
+                ),
+                AuthMethod::Agent(AuthMethodAgent::new("key", "API key")),
+            ],
+            ..Scripted.info()
+        }
+    }
+
+    fn authenticate(
+        &self,
+        method: acp_adapter::acp::v1::schema::AuthMethodId,
+        _meta: Option<acp_adapter::acp::v1::schema::Meta>,
+    ) -> BoxFuture<'static, Result<(), acp_adapter::acp::Error>> {
+        self.signed_in.lock().unwrap().push(method.0.to_string());
+        Box::pin(async { Ok(()) })
+    }
+
+    fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
+        if self.signed_in.lock().unwrap().is_empty() {
+            return Box::pin(async { Err(acp_adapter::acp::Error::auth_required()) });
+        }
+        Scripted.open(open)
+    }
+}
+
+fn start_signing_in(agent: &SignsIn) -> Chat {
+    let agent = agent.clone();
+    Chat::start_v2(move || Adapter::new(agent.clone()), std::env::temp_dir())
+        .unwrap()
+        .with_terminal_invocation(adroit_chat::terminal::Invocation {
+            program: "/opt/agent".into(),
+            args: Vec::new(),
+        })
+}
+
+#[tokio::test]
+async fn a_v2_agent_s_sign_in_methods_reach_the_page_by_their_ids() {
+    let agent = SignsIn {
+        signed_in: Arc::default(),
+    };
+    let info = tokio::time::timeout(TIMEOUT, start_signing_in(&agent).info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(info.sign_in_required);
+    assert_eq!(
+        info.auth_methods,
+        json!([
+            {
+                "id": "login",
+                "name": "Log in",
+                "type": "terminal",
+                "args": ["--login"],
+            },
+            { "id": "key", "name": "API key", "type": "agent" },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn signing_in_with_a_v2_agent_s_own_method_asks_the_agent_and_opens_the_session() {
+    let agent = SignsIn {
+        signed_in: Arc::default(),
+    };
+    let chat = start_signing_in(&agent);
+    let info = tokio::time::timeout(TIMEOUT, chat.authenticate("key".into()))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(*agent.signed_in.lock().unwrap(), ["key"]);
+    assert!(!info.sign_in_required);
+    let response = tokio::time::timeout(TIMEOUT, chat.prompt(text("hi"), None, None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(response["messageId"].is_string());
+}
+
+#[tokio::test]
+async fn a_v2_agent_s_terminal_method_runs_the_agent_again_with_what_it_adds() {
+    let agent = SignsIn {
+        signed_in: Arc::default(),
+    };
+    let chat = start_signing_in(&agent);
+    tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        chat.terminal_command("login").as_deref(),
+        Some("/opt/agent --login")
+    );
+    // Run in a terminal, the method is not the agent's to handle: the
+    // session is only opened again.
+    let refused = tokio::time::timeout(TIMEOUT, chat.authenticate("login".into()))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(refused.code, -32000);
+    assert!(agent.signed_in.lock().unwrap().is_empty());
+}

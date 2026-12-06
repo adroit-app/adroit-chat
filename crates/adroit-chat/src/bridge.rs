@@ -112,6 +112,37 @@ pub fn is_agent_method(methods: &Value, method_id: &str) -> bool {
         .is_some_and(|m| m["type"].is_null() || m["type"] == "agent")
 }
 
+/// A v2 agent's `authMethods` in the shape the page and [`terminal_method`]
+/// read, which is v1's: each method's id as `id`, and a terminal method's
+/// `env` as an object of names to values.
+pub fn methods_from_v2(methods: &Value) -> Value {
+    let Some(methods) = methods.as_array() else {
+        return Value::Array(Vec::new());
+    };
+    methods
+        .iter()
+        .map(|method| {
+            let mut method = method.clone();
+            let Some(fields) = method.as_object_mut() else {
+                return method;
+            };
+            if let Some(id) = fields.remove("methodId") {
+                fields.insert("id".into(), id);
+            }
+            if let Some(Value::Array(env)) = fields.get("env") {
+                let env = env
+                    .iter()
+                    .filter_map(|var| {
+                        Some((var["name"].as_str()?.to_string(), var["value"].clone()))
+                    })
+                    .collect();
+                fields.insert("env".into(), Value::Object(env));
+            }
+            method
+        })
+        .collect()
+}
+
 /// What a terminal sign-in method adds to the command the agent was started
 /// as: arguments after its own, and variables set over its environment.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -245,6 +276,34 @@ mod tests {
         assert!(is_agent_method(&methods(), "agent"));
         assert!(!is_agent_method(&methods(), "claude-login"));
         assert!(!is_agent_method(&methods(), "nothing"));
+    }
+
+    #[test]
+    fn a_v2_agent_s_methods_are_read_by_their_ids_and_their_environment_by_name() {
+        let v2 = json!([
+            {
+                "methodId": "login",
+                "name": "Log in",
+                "type": "terminal",
+                "args": ["--login"],
+                "env": [{ "name": "MODE", "value": "setup" }],
+            },
+            { "methodId": "key", "name": "API key", "type": "agent", "_meta": { "x": 1 } },
+        ]);
+        assert_eq!(
+            methods_from_v2(&v2),
+            json!([
+                {
+                    "id": "login",
+                    "name": "Log in",
+                    "type": "terminal",
+                    "args": ["--login"],
+                    "env": { "MODE": "setup" },
+                },
+                { "id": "key", "name": "API key", "type": "agent", "_meta": { "x": 1 } },
+            ])
+        );
+        assert_eq!(methods_from_v2(&Value::Null), json!([]));
     }
 
     #[test]
