@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use adroit_chat::AgentSpec;
 use clap::{CommandFactory, Parser, Subcommand};
+
+use crate::link;
 use serde_json::Value;
 
 #[derive(Debug, Parser)]
@@ -104,6 +106,8 @@ pub enum Launch {
     /// Started with no agent, as from Finder: a window with the start form,
     /// these its defaults.
     Form(Defaults),
+    /// Started with one of the app's links alone, as the system opens one.
+    Link(String),
 }
 
 /// What the start form starts with: the agent, the folder and the command of
@@ -127,6 +131,13 @@ pub fn launch(
     helper: Vec<OsString>,
     settings: &Value,
 ) -> Result<Launch, clap::Error> {
+    let args: Vec<OsString> = args.into_iter().collect();
+    if let [_, arg] = args.as_slice()
+        && let Some(arg) = arg.to_str()
+        && link::is_link(arg)
+    {
+        return Ok(Launch::Link(arg.to_string()));
+    }
     let cli = Cli::try_parse_from(args)?;
     let cwd = match &cli.cwd {
         Some(cwd) if cwd.is_absolute() => Some(cwd.clone()),
@@ -204,6 +215,11 @@ pub fn claude(
         permission_helper: helper,
     }
 }
+
+/// The agents the command line names by themselves, `acp` aside.
+pub const AGENTS: &[&str] = &[
+    "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi",
+];
 
 /// The agent the command line names `name` (`acp` aside), as it runs
 /// with no options but `resume`; none for a name it does not take.
@@ -361,7 +377,7 @@ mod tests {
     fn the_agents_acp_adapter_runs_are_named_on_the_command_line_with_their_options() {
         let chat = |args: &[&str]| match run(args).unwrap() {
             Launch::Chat { agent, title, .. } => (agent, title),
-            Launch::Form(_) => panic!("a chat"),
+            other => panic!("a chat, not {other:?}"),
         };
         assert_eq!(
             chat(&[
@@ -427,6 +443,26 @@ mod tests {
             run_with(&["adroit-chat"], &unknown).unwrap(),
             Launch::Form(_)
         ));
+    }
+
+    #[test]
+    fn every_agent_the_command_line_names_by_itself_is_one_it_runs() {
+        for name in AGENTS {
+            assert!(
+                named(name, &Value::Null, None, Vec::new()).is_some(),
+                "{name}"
+            );
+        }
+        assert!(named("acp", &Value::Null, None, Vec::new()).is_none());
+    }
+
+    #[test]
+    fn a_link_alone_on_the_command_line_is_opened_as_one() {
+        assert_eq!(
+            run(&["adroit-chat", "adroit-chat://resume?agent=claude"]).unwrap(),
+            Launch::Link("adroit-chat://resume?agent=claude".into())
+        );
+        assert!(run(&["adroit-chat", "claude", "adroit-chat://resume"]).is_err());
     }
 
     #[test]

@@ -3,6 +3,11 @@
   "productName": "Adroit Chat",
   "mainBinaryName": "adroit-chat",
   "identifier": "app.adroit.chat",
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["adroit-chat"] }
+    }
+  },
   "app": {
     "windows": [],
     "security": {

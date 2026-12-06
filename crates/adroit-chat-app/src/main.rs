@@ -3,6 +3,7 @@
 mod cli;
 mod folders;
 mod held;
+mod link;
 mod menu;
 mod recent;
 mod settings;
@@ -74,6 +75,9 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             again(app, args, cwd)
         }))
+        // adroit-chat:// links: macOS hands them to the running app, the
+        // other systems start the program with the link alone.
+        .plugin(tauri_plugin_deep_link::init())
         // The Chat attaches images, and the start form picks a folder, from the system's dialogs.
         .plugin(tauri_plugin_dialog::init())
         .plugin(adroit_chat::plugin::init(
@@ -165,17 +169,74 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             windows::complete_folder,
             windows::show_session
         ])
-        .setup(move |app| open(app.handle(), launch))
+        .setup(move |app| {
+            let app = app.handle();
+            let form = open(app, launch)?;
+            follow_links(app, form);
+            Ok(())
+        })
         .run(context)?;
     Ok(())
 }
 
-/// Opens what `launch` asks for: a session's window, or the form's.
-fn open<R: Runtime>(app: &AppHandle<R>, launch: Launch) -> Result<(), Box<dyn std::error::Error>> {
+/// Opens what `launch` asks for: a session's window, or the form's, whose
+/// label it returns.
+fn open<R: Runtime>(
+    app: &AppHandle<R>,
+    launch: Launch,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
     match launch {
-        Launch::Chat { agent, cwd, .. } => windows::open_chat(app, agent, cwd),
-        Launch::Form(defaults) => Ok(windows::open_form(app, defaults)?),
+        Launch::Chat { agent, cwd, .. } => windows::open_chat(app, agent, cwd).map(|()| None),
+        Launch::Form(defaults) => Ok(Some(windows::open_form(app, defaults)?)),
+        Launch::Link(link) => windows::open_link(app, &link).map(|()| None),
     }
+}
+
+/// How soon after the app starts a link still takes the place of the form
+/// it opened with.
+#[cfg(target_os = "macos")]
+const LINK_AT_START: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Opens the links macOS hands to the app. Started for a link, the app is
+/// started with no arguments and opens the form first, and the link comes
+/// after: the form, still empty, gives way to it.
+#[cfg(target_os = "macos")]
+fn follow_links<R: Runtime>(app: &AppHandle<R>, form: Option<String>) {
+    use tauri_plugin_deep_link::DeepLinkExt;
+    let first = std::sync::Mutex::new(form.map(|label| (label, std::time::Instant::now())));
+    let handle = app.clone();
+    app.deep_link().on_open_url(move |event| {
+        for url in event.urls() {
+            if let Err(error) = windows::open_link(&handle, url.as_str()) {
+                tracing::warn!(%error, "could not open the link");
+            }
+        }
+        let Some((label, at)) = first.lock().ok().and_then(|mut first| first.take()) else {
+            return;
+        };
+        if at.elapsed() < LINK_AT_START
+            && adroit_chat::plugin::session_of(&handle, &label).is_none()
+            && let Some(window) = handle.get_webview_window(&label)
+        {
+            let _ = window.close();
+        }
+    });
+}
+
+/// The other systems start the program with the link, which the command
+/// line takes; an AppImage, which no installer registered, registers the
+/// scheme itself.
+#[cfg(not(target_os = "macos"))]
+fn follow_links<R: Runtime>(app: &AppHandle<R>, _form: Option<String>) {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        if let Err(error) = app.deep_link().register_all() {
+            tracing::warn!(%error, "could not register the app's links");
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
 }
 
 /// Opens what the program started again with `args` in `cwd` asks for, as
@@ -185,7 +246,7 @@ fn again<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
     let helper = app.state::<windows::Windows>().helper();
     let args = args.into_iter().map(OsString::from);
     let launched = match cli::launch(args, std::path::Path::new(&cwd), helper, &settings) {
-        Ok(launch) => open(app, launch),
+        Ok(launch) => open(app, launch).map(|_| ()),
         // The second start already said what was wrong with its command line.
         Err(error) => Err(error.into()),
     };

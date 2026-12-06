@@ -67,6 +67,8 @@ interface Defaults {
   cwd: string | null;
   command: string | null;
   home: string | null;
+  /** Why what the window was opened for did not start. */
+  problem: string | null;
 }
 
 /** A folder the app started a session in, as it keeps it. */
@@ -100,6 +102,7 @@ async function main(): Promise<void> {
   if (defaults.agent) fields.agent = defaults.agent;
   if (defaults.cwd) fields.cwd = defaults.cwd;
   if (defaults.command) fields.command = defaults.command;
+  if (defaults.problem) page.problem = defaults.problem;
   page.defaults = fields;
   page.home = defaults.home;
   page.recentFolders = folders.map(recent);

@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindo
 use crate::cli::{self, Defaults};
 use crate::held::{Held, Key};
 use crate::start::{self, Choice};
-use crate::{folders, menu, recent, settings, settings_file};
+use crate::{folders, link, menu, recent, settings, settings_file};
 
 /// The scheme the app's own pages, the start form's, are served under.
 pub const SCHEME: &str = "adroit-chat-app";
@@ -70,6 +70,8 @@ pub struct Windows {
     about: Mutex<HashMap<String, String>>,
     /// The session window last in front.
     focused: Mutex<Option<String>>,
+    /// What a window's form says first, why what it was opened for did not start.
+    problems: Mutex<HashMap<String, String>>,
 }
 
 impl Windows {
@@ -80,6 +82,7 @@ impl Windows {
             defaults: Mutex::new(HashMap::new()),
             about: Mutex::new(HashMap::new()),
             focused: Mutex::new(None),
+            problems: Mutex::new(HashMap::new()),
         }
     }
 
@@ -324,12 +327,44 @@ pub fn open_chat<R: Runtime>(
 }
 
 /// Opens a window with the start form, starting from `defaults`.
-pub fn open_form<R: Runtime>(app: &AppHandle<R>, defaults: Defaults) -> tauri::Result<()> {
+pub fn open_form<R: Runtime>(app: &AppHandle<R>, defaults: Defaults) -> tauri::Result<String> {
     let windows = app.state::<Windows>();
     let label = windows.label();
     windows.remember(&label, defaults);
     window(app, &label, page_url("start.html"), "New Session")?;
-    Ok(())
+    Ok(label)
+}
+
+/// Opens a window with the start form saying `problem`.
+pub fn open_form_saying<R: Runtime>(app: &AppHandle<R>, problem: String) -> tauri::Result<String> {
+    let windows = app.state::<Windows>();
+    let label = windows.label();
+    if let Ok(mut problems) = windows.problems.lock() {
+        problems.insert(label.clone(), problem);
+    }
+    window(app, &label, page_url("start.html"), "New Session")?;
+    Ok(label)
+}
+
+/// Opens a window continuing the session `link` hands over, or brings
+/// forward the window that holds it; a form saying why not, when the link
+/// is not one the app takes.
+pub fn open_link<R: Runtime>(
+    app: &AppHandle<R>,
+    link: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let resume = match link::parse(link) {
+        Ok(resume) => resume,
+        Err(problem) => {
+            open_form_saying(app, format!("The link could not be opened: {problem}"))?;
+            return Ok(());
+        }
+    };
+    let settings = settings::read(&settings_file(app));
+    let helper = app.state::<Windows>().helper();
+    let agent = cli::named(&resume.agent, &settings, Some(resume.session), helper)
+        .ok_or("the link names no agent the app runs")?;
+    open_chat(app, agent, resume.cwd)
 }
 
 /// What the start form in `window` starts with; the home folder when no
@@ -344,7 +379,14 @@ pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -
         .and_then(|all| all.get(window.label()).cloned())
         .unwrap_or_default();
     let cwd = defaults.cwd.clone().or_else(dirs::home_dir);
+    let problem = app
+        .state::<Windows>()
+        .problems
+        .lock()
+        .ok()
+        .and_then(|mut problems| problems.remove(window.label()));
     json!({
+        "problem": problem,
         "agent": defaults.agent,
         "cwd": cwd,
         "command": defaults.command,

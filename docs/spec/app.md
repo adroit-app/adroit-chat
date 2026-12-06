@@ -47,6 +47,23 @@ adroit-chat --acp -- <agent that speaks ACP>…
   with acp-adapter, the revision and the SDK), and the folder the settings
   are kept in.
 
+## Resuming a session from a link
+
+```text
+adroit-chat://resume?agent=<agent>&cwd=<folder>&session=<session id>
+```
+
+Opening this link, as another program hands a session over, opens a
+window continuing that session, as `adroit-chat <agent> --cwd <folder>
+--resume <session id>` would, or brings forward the window that already
+holds it. Each value is percent-encoded. `agent` is one the command line
+names by itself (`claude`, `codex`, `gemini`, `opencode`, `goose`, `qwen`
+or `pi`), `cwd` an absolute path to a folder that exists, and `session`
+a session id of letters, digits, `-`, `_`, `.` and `:`. A link that holds
+anything else, or leaves one out, starts nothing: it opens a window with
+the start form saying why. The installed app is registered for these
+links on macOS, Windows and Linux.
+
 ## Starting a session from a window
 
 Started with no agent named, it opens a window with a start form instead
