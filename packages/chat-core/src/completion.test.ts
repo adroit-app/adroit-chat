@@ -7,6 +7,7 @@ import {
   commandProvider,
   collect,
   findTrigger,
+  argumentHint,
   resourceLinks,
 } from "./completion.ts";
 
@@ -85,7 +86,7 @@ describe("commandProvider", () => {
     expect(items).toEqual([
       {
         label: "/review",
-        insertText: "/review <pr>",
+        insertText: "/review",
         detail: "Review a PR",
         kind: "command",
         hint: "<pr>",
@@ -106,7 +107,7 @@ describe("commandProvider", () => {
     const provider = commandProvider(() => v2 as never);
     const items = await collect(provider.complete("", { signal: new AbortController().signal }));
     expect(items.map((i) => [i.label, i.insertText])).toEqual([
-      ["/review", "/review <pr>"],
+      ["/review", "/review"],
       ["/pdf", "/pdf"],
     ]);
   });
@@ -116,7 +117,7 @@ describe("commandProvider", () => {
     const items = await collect(provider.complete("p", { signal: new AbortController().signal }));
     expect(items[0]).toEqual({
       label: "/pdf",
-      insertText: "/pdf <file>",
+      insertText: "/pdf",
       detail: "Read and fill PDF forms",
       kind: "command",
       hint: "<file>",
@@ -214,5 +215,24 @@ describe("resourceLinks", () => {
     expect(resourceLinks("look at @src/main.ts please", accepted)).toEqual([
       { type: "resource_link", uri: "file:///w/src/main.ts", name: "src/main.ts" },
     ]);
+  });
+});
+
+describe("argumentHint", () => {
+  const commands = [
+    { name: "review", description: "Review a PR", input: { hint: "<pr>" } },
+    { name: "compact", description: "Compact the context" },
+  ];
+
+  test("a command written with nothing after it yet shows what it takes", () => {
+    expect(argumentHint("/review ", commands as never)).toBe("<pr>");
+  });
+
+  test("the hint goes once the argument is begun, or for a command that takes none", () => {
+    expect(argumentHint("/review 12", commands as never)).toBeNull();
+    expect(argumentHint("/review", commands as never)).toBeNull();
+    expect(argumentHint("/compact ", commands as never)).toBeNull();
+    expect(argumentHint("/unknown ", commands as never)).toBeNull();
+    expect(argumentHint("see /review ", commands as never)).toBeNull();
   });
 });

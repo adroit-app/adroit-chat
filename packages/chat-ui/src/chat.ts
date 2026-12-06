@@ -19,6 +19,7 @@ import {
   type CompletionProvider,
   type CompletionRange,
   collect,
+  argumentHint,
   commandProvider,
   type CompactionEntry,
   type ContentBlock,
@@ -1863,12 +1864,14 @@ export class AdroitChat extends LitElement {
     const steerable = working && this.canSteer;
     const delivery = deliveryOf(this._delivery, { working, canSteer: this.canSteer });
     const triggers = this.#providers.map((p) => p.trigger);
+    const hint = argumentHint(this._draft, this._state?.commands ?? []);
     return html`<form class="composer" @submit=${(e: Event) => {
       e.preventDefault();
       this.#submit();
     }}>
       ${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
+      <div class="draft">
       <textarea
         rows="1"
         .value=${this._draft}
@@ -1889,6 +1892,12 @@ export class AdroitChat extends LitElement {
         }}
         @click=${(e: Event) => this.#complete(e.target as HTMLTextAreaElement)}
       ></textarea>
+      ${
+        hint
+          ? html`<div class="ghost" aria-hidden="true"><span class="typed">${this._draft}</span><span class="hint">${hint}</span></div>`
+          : nothing
+      }
+      </div>
       <div class="composer-foot">
         <span class="tools">${this.#composerTools(state)}</span>
         ${

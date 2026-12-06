@@ -70,12 +70,16 @@ async function composer(canvasElement: HTMLElement) {
   return { chat, area, labels };
 }
 
-/** `/` lists the agent's commands, filtered as the user types; Enter takes the chosen one. */
+/**
+ * `/` lists the agent's commands, filtered as the user types; Enter takes the
+ * chosen one, its name alone: what it takes shows faint after it until the
+ * argument is begun.
+ */
 export const Commands: Story = {
   name: "Commands",
   render: (args, { globals }) => chatWith(args, globals),
   play: async ({ canvasElement }) => {
-    const { area, labels } = await composer(canvasElement);
+    const { chat, area, labels } = await composer(canvasElement);
     await waitFor(() => expect(area.disabled).toBe(false));
     type(area, "/re");
     await waitFor(() => expect(labels()).toEqual(["/review", "/release"]));
@@ -87,7 +91,14 @@ export const Commands: Story = {
     type(area, "/rev");
     await waitFor(() => expect(labels()).toEqual(["/review"]));
     await userEvent.keyboard("{Tab}");
-    expect(area.value).toBe("/review <pr> ");
+    expect(area.value).toBe("/review ");
+    const ghost = () => chat.shadowRoot?.querySelector(".ghost .hint")?.textContent ?? null;
+    await waitFor(() => expect(ghost()).toBe("<pr>"));
+    type(area, "12");
+    await waitFor(() => expect(ghost()).toBeNull());
+    area.value = "/review ";
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await waitFor(() => expect(ghost()).toBe("<pr>"));
   },
 };
 

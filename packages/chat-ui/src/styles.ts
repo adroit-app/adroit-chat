@@ -1873,6 +1873,34 @@ export const chatStyles = css`
   .composer textarea::placeholder {
     color: var(--text-4);
   }
+  /*
+   * What an accepted command takes, drawn faint after it while nothing is
+   * written there: laid over the text area in its own metrics, so the hint
+   * sits where the argument will start and is never part of the draft.
+   */
+  .draft {
+    position: relative;
+  }
+  .ghost {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(100% - 6 * var(--px));
+    padding: calc(8 * var(--px)) calc(8 * var(--px)) calc(4 * var(--px)) calc(14 * var(--px));
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+    font-family: var(--sans);
+    font-size: calc(13.5 * var(--px));
+    line-height: 1.5;
+  }
+  .ghost .typed {
+    color: transparent;
+  }
+  .ghost .hint {
+    color: var(--text-4);
+  }
   /* The toolbar: its tools and the delivery on the left, stop and send on the right. */
   .composer-foot {
     display: flex;

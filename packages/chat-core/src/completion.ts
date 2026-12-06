@@ -110,10 +110,10 @@ export function commandProvider(commands: () => AvailableCommand[]): CompletionP
       return commands()
         .filter((c) => c.name.toLowerCase().startsWith(typed))
         .map((c) => {
-          const hint = (c as { input?: { hint?: string } | null }).input?.hint;
+          const hint = hintOf(c);
           return {
             label: `/${c.name}`,
-            insertText: hint ? `/${c.name} ${hint}` : `/${c.name}`,
+            insertText: `/${c.name}`,
             ...(c.description ? { detail: c.description } : {}),
             kind: "command",
             ...(hint ? { hint } : {}),
@@ -191,4 +191,20 @@ export function resourceLinks(text: string, accepted: CompletionItem[]): Content
       } as ContentBlock,
     ];
   });
+}
+
+function hintOf(command: AvailableCommand): string | undefined {
+  return (command as { input?: { hint?: string } | null }).input?.hint;
+}
+
+/**
+ * What the command `draft` begins with takes, while nothing is written after
+ * it yet: shown faint after the caret, never written into the draft, so
+ * sending what was accepted does not send the placeholder too.
+ */
+export function argumentHint(draft: string, commands: AvailableCommand[]): string | null {
+  const name = /^\/(\S+) $/.exec(draft)?.[1];
+  if (name === undefined) return null;
+  const command = commands.find((c) => c.name === name);
+  return (command && hintOf(command)) || null;
 }
