@@ -141,7 +141,17 @@ export const Steer = story("steer");
 export const Interrupted = story("interrupted");
 export const Failed = story("failed");
 export const Usage = story("usage");
-export const LongConversation = story("long-conversation");
+export const LongConversation: Story = {
+  ...story("long-conversation"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const last = () => [...root().querySelectorAll(".part.tool .title")].at(-1)?.textContent;
+    await waitFor(() => expect(last()).toContain("src/index.ts"), { timeout: 5000 });
+    // Output came while the user was reading further up: a way down to it is offered.
+    await waitFor(() => expect(root().querySelector(".jump-latest.on")).not.toBeNull());
+  },
+};
 export const ToolKinds = story("tool-kinds", { openTools: true });
 export const MixedTurn = story("mixed-turn");
 /** Reads drawn by their file's type, a part saying which lines it holds. */
