@@ -65,6 +65,60 @@ export const DiagramAndCode: Story = {
   },
 };
 
+const labelledEdges: Scenario = {
+  id: "labelled-edges",
+  title: "A diagram with labelled edges",
+  description: "A Mermaid flowchart whose edges carry labels.",
+  steps: [
+    { type: "user", text: "How do the parts talk to each other?" },
+    { type: "start" },
+    {
+      type: "say",
+      text: [
+        "```mermaid",
+        "flowchart LR",
+        '  A["contribution registry"]',
+        '  B["extension host"]',
+        '  C["adroit.git"]',
+        '  A <-->|"Adroit Link: work stream"| B',
+        '  B <-->|"JSON-RPC over stdio"| C',
+        "```",
+      ].join("\n"),
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
+};
+
+/**
+ * An edge label sits on a box of the code block's colour, so the edge stops at its text;
+ * the diagram's surface, border and accent are the Chat's.
+ */
+export const DiagramEdgeLabels: Story = {
+  name: "Markdown: a diagram's edge labels",
+  render: (args, { globals }) => frame(mount(labelledEdges, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const boxes = () => [
+      ...root().querySelectorAll("pre.preprocessed-mermaid .pele-edge-label > rect"),
+    ];
+    await waitFor(() => expect(boxes()).toHaveLength(2), { timeout: 5000 });
+    const block = root().querySelector("pre.preprocessed-mermaid") as Element;
+    const panel = getComputedStyle(block).backgroundColor;
+    expect(panel).not.toBe("rgba(0, 0, 0, 0)");
+    for (const box of boxes()) {
+      expect(getComputedStyle(box).fill).toBe(panel);
+    }
+    const svg = getComputedStyle(root().querySelector("svg.pele") as Element);
+    const value = (name: string) => svg.getPropertyValue(name).trim();
+    expect({
+      surface: value("--pele-surface"),
+      border: value("--pele-border"),
+      accent: value("--pele-accent"),
+    }).toEqual({ surface: value("--panel"), border: value("--text-3"), accent: value("--run") });
+  },
+};
+
 /** Tool calls drawn the default way: input by its kind, output plain or JSON. */
 export const ToolsByDefault: Story = {
   name: "Tools: default",

@@ -142,6 +142,14 @@ export const documentTokens = css`
     --prettylights-syntax-markup-deleted-bg: var(--tint-fail);
     --prettylights-syntax-markup-changed-text: var(--wait);
     --prettylights-syntax-markup-changed-bg: var(--tint-wait);
+  }
+  /*
+   * On the diagram itself, not the viewer: Arto declares these on .pele, which an
+   * inherited value loses to. A label's box is the code block's colour, not
+   * --bgColor-default, which stays transparent for the rest of the document.
+   */
+  .chat .markdown-viewer .pele {
+    --pele-bg: var(--panel);
     --pele-surface: var(--panel);
     --pele-border: var(--text-3);
     --pele-accent: var(--run);
