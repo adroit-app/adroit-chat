@@ -1,4 +1,4 @@
-//! The window's menu bar: the app's menu, Edit, View and Window.
+//! The menu bar: the app's menu, File, Edit, View and Window.
 
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -12,6 +12,8 @@ pub enum Action {
     Zoom(Zoom),
     /// Signs the agent out (`auth/logout`).
     SignOut,
+    /// Opens a window with the start form.
+    NewWindow,
     /// Opens the Preferences window.
     Preferences,
     /// Opens the Preferences window on About.
@@ -19,6 +21,12 @@ pub enum Action {
 }
 
 const ITEMS: &[(Action, &str, &str, &str)] = &[
+    (
+        Action::NewWindow,
+        "file.new-window",
+        "New Window",
+        "CmdOrCtrl+N",
+    ),
     (Action::About, "app.about", "About Adroit Chat", ""),
     (
         Action::Preferences,
@@ -96,6 +104,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         ],
     )?;
     // The webview's text fields take their clipboard keys from these.
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item(app, Action::NewWindow)?,
+            &separator()?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
     let edit = Submenu::with_items(
         app,
         "Edit",
@@ -124,12 +142,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         app,
         "Window",
         true,
-        &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::close_window(app, None)?,
-        ],
+        &[&PredefinedMenuItem::minimize(app, None)?],
     )?;
-    Menu::with_items(app, &[&app_menu, &edit, &view, &window])
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
 }
 
 /// What About in Settings says of the agent: its name (`AgentSpec::label`), and the ACP
@@ -190,6 +205,13 @@ mod tests {
         let (id, title, keys) = Action::About.item();
         assert_eq!(Action::from_id(id), Some(Action::About));
         assert_eq!((title, keys), ("About Adroit Chat", ""));
+    }
+
+    #[test]
+    fn a_new_window_opens_on_cmd_n() {
+        let (id, title, keys) = Action::NewWindow.item();
+        assert_eq!(Action::from_id(id), Some(Action::NewWindow));
+        assert_eq!((title, keys), ("New Window", "CmdOrCtrl+N"));
     }
 
     #[test]

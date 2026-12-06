@@ -1,7 +1,7 @@
 # Adroit Chat
 
-Adroit Chat, started as `adroit-chat`, opens a window with one coding agent's session in the Chat,
-working in a folder. The agent runs inside the program through acp-adapter;
+Adroit Chat, started as `adroit-chat`, opens windows that each hold one
+coding agent's session in the Chat, working in a folder. The agent runs inside the program through acp-adapter;
 nothing else needs to be installed but the agent itself.
 
 ## Starting it
@@ -25,14 +25,28 @@ adroit-chat --acp -- <agent that speaks ACP>…
 - `--resume <session>` continues one of Claude Code's sessions in the
   folder, and `codex --resume <thread>` one of Codex's threads: the window
   shows what was said in it before it takes a prompt.
-- Closing the window ends the session: the agent is told, and stops.
+- Closing a window ends its session: the agent is told, and stops. The
+  other windows' sessions go on.
 - About Adroit Chat, in the app's menu, opens Settings on About: the
-  app's version, which agent runs and which ACP it speaks (its version and,
+  app's version, which agent the window in front runs and which ACP it speaks (its version and,
   with acp-adapter, the revision and the SDK), and the folder the settings
   are kept in.
 
-Started with no agent, as from Finder, it opens a window that says how to
-start it, and prints the same.
+## Starting a session from a window
+
+Started with no agent named, it opens a window with a start form instead
+of a session: the agent (Claude Code, Codex, or another ACP agent's
+command), the folder it works in, chosen in the system's dialog or
+written, and a session or thread to continue. What the command line gave
+is filled in: `--cwd`, or the current folder from a terminal; `defaultAgent`
+picks the agent when started from Finder. Start runs the agent in that
+window; one that cannot start says why in the form, which can be sent
+again. Model and permission mode come from the settings, and are changed
+in the session.
+
+File › New Window (Cmd+N) opens another window with the form, filled in
+with what the window in front was started with. Each window is its own
+session; Sign Out signs out the agent of the window in front.
 
 ## Signing in
 
@@ -133,10 +147,12 @@ folder first.
 ## Embedding the Chat in another Tauri app
 
 The `adroit-chat` crate is a Tauri plugin. A host starts an agent with
-`AgentSpec::start`, registers `adroit_chat::plugin::init` with the session,
-grants its window `adroit-chat:default`, and opens `plugin::page_url()` in a
-webview. The plugin closes the session as the app exits; a host that
-closes the Chat earlier calls `Chat::close`. It registers `tauri_plugin_dialog`
+`AgentSpec::start`, registers `adroit_chat::plugin::init`, binds the session
+to a window with `plugin::bind`, grants that window `adroit-chat:default`,
+and opens `plugin::page_url()` in it. Each window shows the session bound
+to it. The plugin closes a window's session as the window closes, and every
+session as the app exits; a host that closes one earlier calls
+`Chat::close`. It registers `tauri_plugin_dialog`
 for the file dialog, disables the window's own drop handling so dropped
 files reach the page, and grants `adroit-chat:default` to the `image-*`
 windows images open in. A program that runs Claude

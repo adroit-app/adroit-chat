@@ -1,0 +1,298 @@
+import { chatTokens } from "@adroit-app/chat-ui";
+import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+import { type StartAgent, type StartChoice, type StartFields, startChoice } from "./model.ts";
+
+/**
+ * The form a session starts from: which agent, in which folder, continuing
+ * which session. It starts nothing itself: Start is a `start` event carrying
+ * the choice, for the host to start the session and say why when it cannot.
+ */
+export class AdroitSessionStart extends LitElement {
+  static override properties = {
+    agents: { attribute: false },
+    defaults: { attribute: false },
+    pickFolder: { attribute: false },
+    problem: {},
+    starting: { type: Boolean },
+    theme: { reflect: true },
+    _fields: { state: true },
+    _shown: { state: true },
+  };
+
+  /** The agents the host can start, in the order offered. */
+  declare agents: StartAgent[];
+  /** What the form starts with. */
+  declare defaults: Partial<StartFields> | null;
+  /** The system's folder chooser, from the folder written; without one the folder is written. */
+  declare pickFolder: ((from: string) => Promise<string | null>) | null;
+  /** Why the session the host was asked for did not start. */
+  declare problem: string | null;
+  /** The host is starting the session. */
+  declare starting: boolean;
+  declare theme: "light" | "dark" | undefined;
+  declare _fields: StartFields;
+  /** What is missing, once Start was pressed without it. */
+  declare _shown: string | null;
+
+  constructor() {
+    super();
+    this.agents = [];
+    this.defaults = null;
+    this.pickFolder = null;
+    this.problem = null;
+    this.starting = false;
+    this.theme = undefined;
+    this._fields = { agent: null, cwd: "", resume: "", command: "" };
+    this._shown = null;
+  }
+
+  protected override willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("defaults") || changed.has("agents")) {
+      const d = this.defaults ?? {};
+      this._fields = {
+        agent: d.agent ?? this._fields.agent ?? this.agents[0]?.id ?? null,
+        cwd: d.cwd ?? this._fields.cwd,
+        resume: d.resume ?? this._fields.resume,
+        command: d.command ?? this._fields.command,
+      };
+    }
+  }
+
+  #set(fields: Partial<StartFields>): void {
+    this._fields = { ...this._fields, ...fields };
+    this._shown = null;
+  }
+
+  /** Starts the session the form is filled in for, or says what is missing. */
+  submit(): void {
+    if (this.starting) return;
+    const { choice, problem } = startChoice(this.agents, this._fields);
+    this._shown = problem;
+    if (!choice) return;
+    this.dispatchEvent(
+      new CustomEvent<StartChoice>("start", { detail: choice, bubbles: true, composed: true }),
+    );
+  }
+
+  async #choose(): Promise<void> {
+    const folder = await this.pickFolder?.(this._fields.cwd);
+    if (folder) this.#set({ cwd: folder });
+  }
+
+  protected override render(): TemplateResult {
+    const agent = this.agents.find((a) => a.id === this._fields.agent);
+    const said = this._shown ?? this.problem;
+    return html`<form
+      @submit=${(e: Event) => {
+        e.preventDefault();
+        this.submit();
+      }}
+    >
+      <h1>New session</h1>
+      <fieldset class="agents" role="radiogroup" aria-label="Agent">
+        ${this.agents.map(
+          (a) => html`<button
+            type="button"
+            role="radio"
+            class="agent ${a.id === agent?.id ? "chosen" : ""}"
+            aria-checked=${a.id === agent?.id ? "true" : "false"}
+            @click=${() => this.#set({ agent: a.id })}
+          >
+            <span class="name">${a.label}</span>
+            ${a.description ? html`<span class="description">${a.description}</span>` : nothing}
+          </button>`,
+        )}
+      </fieldset>
+      ${
+        agent?.command
+          ? html`<label class="field">
+              <span>Command</span>
+              <input
+                name="command"
+                placeholder="gemini --experimental-acp"
+                spellcheck="false"
+                .value=${this._fields.command}
+                @input=${(e: Event) => this.#set({ command: (e.target as HTMLInputElement).value })}
+              />
+            </label>`
+          : nothing
+      }
+      <label class="field">
+        <span>Folder</span>
+        <div class="row">
+          <input
+            name="cwd"
+            spellcheck="false"
+            .value=${this._fields.cwd}
+            @input=${(e: Event) => this.#set({ cwd: (e.target as HTMLInputElement).value })}
+          />
+          ${
+            this.pickFolder
+              ? html`<button type="button" class="choose" @click=${() => void this.#choose()}>Choose…</button>`
+              : nothing
+          }
+        </div>
+      </label>
+      ${
+        agent?.resume
+          ? html`<label class="field">
+              <span>${agent.resume}</span>
+              <input
+                name="resume"
+                placeholder="Leave empty to start a new one"
+                spellcheck="false"
+                .value=${this._fields.resume}
+                @input=${(e: Event) => this.#set({ resume: (e.target as HTMLInputElement).value })}
+              />
+            </label>`
+          : nothing
+      }
+      <div class="foot">
+        ${said ? html`<p class="problem" role="alert">${said}</p>` : html`<span></span>`}
+        <button type="submit" class="start" ?disabled=${this.starting}>
+          ${this.starting ? "Starting…" : "Start"}
+        </button>
+      </div>
+    </form>`;
+  }
+
+  static override styles = [
+    chatTokens,
+    css`
+      :host {
+        display: grid;
+        place-items: center;
+        min-height: 100%;
+        background: var(--ground);
+        color: var(--text);
+        font: calc(13 * var(--px)) / 1.5 var(--sans);
+      }
+      form {
+        display: flex;
+        flex-direction: column;
+        gap: calc(14 * var(--px));
+        width: min(calc(520 * var(--px)), calc(100% - 48 * var(--px)));
+        padding: calc(24 * var(--px)) 0;
+      }
+      h1 {
+        margin: 0;
+        font-size: calc(20 * var(--px));
+        font-weight: 600;
+      }
+      .agents {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(calc(150 * var(--px)), 1fr));
+        gap: calc(8 * var(--px));
+        margin: 0;
+        padding: 0;
+        border: none;
+      }
+      .agent {
+        display: flex;
+        flex-direction: column;
+        gap: calc(2 * var(--px));
+        padding: calc(10 * var(--px)) calc(12 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(8 * var(--px));
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .agent:hover {
+        background: var(--raised);
+      }
+      .agent.chosen {
+        border-color: var(--run);
+        background: var(--run-tint);
+      }
+      .agent .name {
+        font-weight: 600;
+      }
+      .agent .description {
+        color: var(--text-3);
+        font-size: calc(12 * var(--px));
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: calc(4 * var(--px));
+      }
+      .field > span {
+        color: var(--text-2);
+        font-size: calc(12 * var(--px));
+      }
+      .row {
+        display: flex;
+        gap: calc(6 * var(--px));
+      }
+      .row input {
+        flex: 1;
+      }
+      input {
+        min-width: 0;
+        height: calc(30 * var(--px));
+        padding: 0 calc(8 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(6 * var(--px));
+        background: var(--panel);
+        color: var(--text);
+        font: calc(12.5 * var(--px)) var(--mono);
+      }
+      input::placeholder {
+        color: var(--text-4);
+        font-family: var(--sans);
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--run);
+        outline-offset: 1px;
+      }
+      .choose {
+        padding: 0 calc(12 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(6 * var(--px));
+        background: var(--raised);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+      }
+      .foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: calc(12 * var(--px));
+        margin-top: calc(4 * var(--px));
+      }
+      .problem {
+        margin: 0;
+        color: var(--fail);
+      }
+      .start {
+        padding: calc(6 * var(--px)) calc(20 * var(--px));
+        border: none;
+        border-radius: calc(6 * var(--px));
+        background: var(--run);
+        color: white;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .start:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+    `,
+  ];
+}
+
+if (!customElements.get("adroit-session-start")) {
+  customElements.define("adroit-session-start", AdroitSessionStart);
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "adroit-session-start": AdroitSessionStart;
+  }
+}

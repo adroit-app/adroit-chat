@@ -24,7 +24,9 @@ for (const id of ids) {
   for (const theme of ["light", "dark"]) {
     const url = `${pathToFileURL(`${build}/iframe.html`)}?id=${id}&viewMode=story&globals=theme:${theme}`;
     await page.goto(url);
-    await page.waitForSelector("adroit-chat, adroit-preferences, adroit-image-viewer");
+    await page.waitForSelector(
+      "adroit-chat, adroit-preferences, adroit-image-viewer, adroit-session-start",
+    );
     // Lets the fake agent finish, the libraries load and the code be coloured.
     await page.waitForTimeout(id.includes("rendering") ? 4000 : 1500);
     const file = `${out}/${id}-${theme}.png`;

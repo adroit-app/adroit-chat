@@ -1,0 +1,272 @@
+//! The app's windows: each holds one session, or the start form that starts
+//! one in it.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use adroit_chat::{AgentSpec, Chat};
+use include_dir::{Dir, include_dir};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::cli::{self, Defaults};
+use crate::start::{self, Choice};
+use crate::{menu, settings, settings_file};
+
+/// The scheme the app's own pages, the start form's, are served under.
+pub const SCHEME: &str = "adroit-chat-app";
+
+static PAGES: Dir<'static> = include_dir!("$ADROIT_CHAT_APP_UI");
+
+/// The app's page at `path`, as the scheme serves it.
+pub fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
+    let path = path.trim_start_matches('/');
+    let found = PAGES.get_file(path).map(|file| {
+        let kind = match path.rsplit_once('.').map(|(_, ext)| ext) {
+            Some("html") => "text/html; charset=utf-8",
+            Some("js") => "text/javascript; charset=utf-8",
+            Some("css") => "text/css; charset=utf-8",
+            Some("wasm") => "application/wasm",
+            _ => "application/octet-stream",
+        };
+        (file.contents(), kind)
+    });
+    match found {
+        Some((body, kind)) => tauri::http::Response::builder()
+            .header("Content-Type", kind)
+            .body(Cow::Borrowed(body)),
+        None => tauri::http::Response::builder()
+            .status(404)
+            .body(Cow::Borrowed(&b"not found"[..])),
+    }
+    .expect("a response")
+}
+
+/// Where a webview opens the app's page `path`.
+fn page_url(path: &str) -> WebviewUrl {
+    // Custom schemes are served as `http://<scheme>.localhost` on Windows and
+    // Android, and as `<scheme>://localhost` elsewhere.
+    let url = if cfg!(any(windows, target_os = "android")) {
+        format!("http://{SCHEME}.localhost/{path}")
+    } else {
+        format!("{SCHEME}://localhost/{path}")
+    };
+    WebviewUrl::CustomProtocol(url.parse().expect("a valid URL"))
+}
+
+/// What the app keeps of its windows.
+pub struct Windows {
+    next: AtomicU64,
+    /// Claude Code's permission prompt tool, as every Claude session serves it.
+    helper: Vec<OsString>,
+    /// What a window's form starts with, or what its session was started with.
+    defaults: Mutex<HashMap<String, Defaults>>,
+    /// What About says of the agent each window runs, once its session says.
+    about: Mutex<HashMap<String, String>>,
+    /// The session window last in front.
+    focused: Mutex<Option<String>>,
+}
+
+impl Windows {
+    pub fn new(helper: Vec<OsString>) -> Self {
+        Self {
+            next: AtomicU64::new(1),
+            helper,
+            defaults: Mutex::new(HashMap::new()),
+            about: Mutex::new(HashMap::new()),
+            focused: Mutex::new(None),
+        }
+    }
+
+    fn label(&self) -> String {
+        format!("window-{}", self.next.fetch_add(1, Ordering::Relaxed))
+    }
+
+    fn remember(&self, label: &str, defaults: Defaults) {
+        if let Ok(mut all) = self.defaults.lock() {
+            all.insert(label.to_string(), defaults);
+        }
+    }
+
+    /// Marks `label` as the window in front, when it is one of the app's.
+    pub fn focused(&self, label: &str) {
+        if label.starts_with("window-")
+            && let Ok(mut focused) = self.focused.lock()
+        {
+            *focused = Some(label.to_string());
+        }
+    }
+
+    fn focused_label(&self) -> Option<String> {
+        self.focused.lock().ok()?.clone()
+    }
+
+    /// What a new window's form starts with: what the window in front was
+    /// started with, if any.
+    pub fn defaults_for_new(&self) -> Defaults {
+        let Some(label) = self.focused_label() else {
+            return Defaults::default();
+        };
+        self.defaults
+            .lock()
+            .ok()
+            .and_then(|all| all.get(&label).cloned())
+            .unwrap_or_default()
+    }
+
+    /// The session of the window in front.
+    pub fn focused_session<R: Runtime>(&self, app: &AppHandle<R>) -> Option<Chat> {
+        adroit_chat::plugin::session_of(app, &self.focused_label()?)
+    }
+
+    /// What About says of the agent the window in front runs.
+    pub fn focused_about(&self) -> Option<String> {
+        let label = self.focused_label()?;
+        self.about.lock().ok()?.get(&label).cloned()
+    }
+}
+
+/// The form's defaults for a session of `agent` in `cwd`.
+fn defaults_of(agent: &AgentSpec, cwd: PathBuf) -> Defaults {
+    let (kind, command) = match agent {
+        AgentSpec::Claude { .. } => ("claude", None),
+        AgentSpec::Codex { .. } => ("codex", None),
+        AgentSpec::Acp { program, args } => (
+            "acp",
+            Some(
+                std::iter::once(program.clone())
+                    .chain(args.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+        ),
+    };
+    Defaults {
+        agent: Some(kind.into()),
+        cwd: Some(cwd),
+        command,
+    }
+}
+
+fn window<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    url: WebviewUrl,
+    title: &str,
+) -> tauri::Result<WebviewWindow<R>> {
+    WebviewWindowBuilder::new(app, label, url)
+        .initialization_script(menu::ZOOM_IN_SCRIPT)
+        // Files dropped on the window reach the page, which attaches images.
+        .disable_drag_drop_handler()
+        .title(title)
+        .inner_size(880.0, 820.0)
+        .min_inner_size(420.0, 360.0)
+        .build()
+}
+
+/// Starts `agent` in `cwd` and binds the session to the window `label`.
+fn start<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    agent: AgentSpec,
+    cwd: PathBuf,
+) -> std::io::Result<String> {
+    let windows = app.state::<Windows>();
+    windows.remember(label, defaults_of(&agent, cwd.clone()));
+    let title = cli::title(&cwd, &agent);
+    let name = agent.label();
+    let chat = agent.start(cwd)?;
+    adroit_chat::plugin::bind(app, label, chat.clone(), json!({ "label": name }));
+    // About names the agent, and the ACP it speaks, once the session says.
+    let handle = app.clone();
+    let label = label.to_string();
+    tauri::async_runtime::spawn(async move {
+        let Ok(info) = chat.info().await else {
+            return;
+        };
+        let line = menu::about_line(&name, info.protocol, &info.acp);
+        if let Ok(mut about) = handle.state::<Windows>().about.lock() {
+            about.insert(label, line);
+        }
+    });
+    Ok(title)
+}
+
+/// Opens a window with `agent`'s session in `cwd`.
+pub fn open_chat<R: Runtime>(
+    app: &AppHandle<R>,
+    agent: AgentSpec,
+    cwd: PathBuf,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let label = app.state::<Windows>().label();
+    let title = start(app, &label, agent, cwd)?;
+    window(app, &label, adroit_chat::plugin::page_url(), &title)?;
+    Ok(())
+}
+
+/// Opens a window with the start form, starting from `defaults`.
+pub fn open_form<R: Runtime>(app: &AppHandle<R>, defaults: Defaults) -> tauri::Result<()> {
+    let windows = app.state::<Windows>();
+    let label = windows.label();
+    windows.remember(&label, defaults);
+    window(app, &label, page_url("start.html"), "New Session")?;
+    Ok(())
+}
+
+/// What the start form in `window` starts with; the home folder when no
+/// folder was given.
+#[tauri::command]
+pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -> Value {
+    let defaults = app
+        .state::<Windows>()
+        .defaults
+        .lock()
+        .ok()
+        .and_then(|all| all.get(window.label()).cloned())
+        .unwrap_or_default();
+    let cwd = defaults.cwd.clone().or_else(dirs::home_dir);
+    json!({ "agent": defaults.agent, "cwd": cwd, "command": defaults.command })
+}
+
+/// Lets the user choose the folder the agent works in.
+#[tauri::command]
+pub async fn pick_folder<R: Runtime>(app: AppHandle<R>, from: Option<PathBuf>) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    let (chosen, picked) = tokio::sync::oneshot::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose the folder the agent works in");
+    if let Some(from) = from {
+        dialog = dialog.set_directory(from);
+    }
+    dialog.pick_folder(move |folder| {
+        let _ = chosen.send(folder);
+    });
+    picked.await.ok().flatten()?.into_path().ok()
+}
+
+/// Starts the session the form in `window` was filled in for, in that
+/// window, and shows it there; why not, when it cannot start.
+#[tauri::command]
+pub fn start_session<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    choice: Choice,
+) -> Result<(), String> {
+    let settings = settings::read(&settings_file(&app));
+    let helper = app.state::<Windows>().helper.clone();
+    let (agent, cwd) = start::chosen(choice, &settings, helper)?;
+    let title = start(&app, window.label(), agent, cwd).map_err(|error| error.to_string())?;
+    window
+        .set_title(&title)
+        .map_err(|error| error.to_string())?;
+    let WebviewUrl::CustomProtocol(url) = adroit_chat::plugin::page_url() else {
+        unreachable!("the Chat's page is served under the plugin's scheme");
+    };
+    window.navigate(url).map_err(|error| error.to_string())
+}

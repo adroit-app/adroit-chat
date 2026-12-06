@@ -99,9 +99,10 @@ ci-vm image="linux":
 shots *stories: storybook-build
     node scripts/shots.mjs {{ stories }}
 
-# Build the Chat's page the adroit-chat crate embeds.
+# Build the pages the crates embed: the Chat's, and the app's start form.
 ui:
     bunx vite build --config crates/adroit-chat/ui/vite.config.ts --logLevel warn
+    bunx vite build --config crates/adroit-chat-app/ui/vite.config.ts --logLevel warn
 
 # Build the app, bundled for this platform, into target/release/bundle.
 build: acp-adapter ui

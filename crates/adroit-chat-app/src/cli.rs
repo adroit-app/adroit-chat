@@ -61,8 +61,20 @@ pub enum Launch {
         cwd: PathBuf,
         title: String,
     },
-    /// Started with no agent, as from Finder: a window saying how to start it.
-    Usage,
+    /// Started with no agent, as from Finder: a window with the start form,
+    /// these its defaults.
+    Form(Defaults),
+}
+
+/// What the start form starts with: the agent, the folder and the command of
+/// an ACP agent, as far as the command line or the window it opens from says.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Defaults {
+    /// `claude`, `codex` or `acp`.
+    pub agent: Option<String>,
+    pub cwd: Option<PathBuf>,
+    pub command: Option<String>,
 }
 
 /// What to do for `args` (the program's name first), run from `here`, with
@@ -75,6 +87,20 @@ pub fn launch(
     settings: &Value,
 ) -> Result<Launch, clap::Error> {
     let cli = Cli::try_parse_from(args)?;
+    let cwd = match &cli.cwd {
+        Some(cwd) if cwd.is_absolute() => Some(cwd.clone()),
+        Some(cwd) => Some(here.join(cwd)),
+        // Started from Finder the folder is the root, where no one works.
+        None if here == Path::new("/") => None,
+        None => Some(here.to_path_buf()),
+    };
+    let form = |agent: Option<&str>| {
+        Ok(Launch::Form(Defaults {
+            agent: agent.map(str::to_string),
+            cwd: cwd.clone(),
+            command: None,
+        }))
+    };
     let agent = match (cli.acp, cli.agent) {
         (true, Some(_)) => {
             return Err(Cli::command().error(
@@ -98,25 +124,20 @@ pub fn launch(
             }),
         ) => claude(settings, model, permission_mode, resume, helper),
         (false, Some(Agent::Codex { model, resume })) => codex(settings, model, resume),
-        // Started from Finder the folder is the root, where no one works.
-        (false, None) if here == Path::new("/") => return Ok(Launch::Usage),
+        (false, None) if cwd.is_none() => return form(settings["defaultAgent"].as_str()),
         (false, None) if settings["defaultAgent"] == "claude" => {
             claude(settings, None, None, None, helper)
         }
         (false, None) if settings["defaultAgent"] == "codex" => codex(settings, None, None),
-        (false, None) => return Ok(Launch::Usage),
+        (false, None) => return form(None),
     };
-    let cwd = match cli.cwd {
-        Some(cwd) if cwd.is_absolute() => cwd,
-        Some(cwd) => here.join(cwd),
-        None => here.to_path_buf(),
-    };
+    let cwd = cwd.unwrap_or_else(|| here.to_path_buf());
     let title = title(&cwd, &agent);
     Ok(Launch::Chat { agent, cwd, title })
 }
 
 /// Claude Code, with what the command line leaves out from `settings`.
-fn claude(
+pub fn claude(
     settings: &Value,
     model: Option<String>,
     permission_mode: Option<String>,
@@ -133,7 +154,7 @@ fn claude(
 }
 
 /// Codex, with what the command line leaves out from `settings`.
-fn codex(settings: &Value, model: Option<String>, resume: Option<String>) -> AgentSpec {
+pub fn codex(settings: &Value, model: Option<String>, resume: Option<String>) -> AgentSpec {
     AgentSpec::Codex {
         model: model.or_else(|| settings["codex"]["model"].as_str().map(str::to_string)),
         resume,
@@ -148,16 +169,6 @@ pub fn title(cwd: &Path, agent: &AgentSpec) -> String {
         .unwrap_or_else(|| cwd.display().to_string());
     format!("{folder} — {}", agent.label())
 }
-
-/// How to start the program, for a window or a terminal.
-pub const USAGE: &str = "\
-adroit-chat opens a chat with a coding agent in a folder. Start it from a terminal, in the folder:
-
-  adroit-chat claude [--model <model>] [--resume <session>]
-  adroit-chat codex [--model <model>] [--resume <thread>]
-  adroit-chat --acp -- <agent that speaks ACP>…
-
---cwd <dir> works in another folder.";
 
 #[cfg(test)]
 mod tests {
@@ -271,12 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn the_usage_says_how_to_start_each_agent() {
-        assert!(USAGE.contains("adroit-chat claude"));
-        assert!(USAGE.contains("adroit-chat codex"));
-    }
-
-    #[test]
     fn an_acp_agent_is_the_command_after_a_double_dash() {
         let Launch::Chat { agent, title, .. } =
             run(&["adroit-chat", "--acp", "--", "gemini", "--experimental-acp"]).unwrap()
@@ -308,8 +313,15 @@ mod tests {
     }
 
     #[test]
-    fn started_without_an_agent_it_says_how_to_start_it() {
-        assert_eq!(run(&["adroit-chat"]).unwrap(), Launch::Usage);
+    fn started_without_an_agent_it_opens_the_form_in_the_current_folder() {
+        assert_eq!(
+            run(&["adroit-chat", "--cwd", "../lib"]).unwrap(),
+            Launch::Form(Defaults {
+                agent: None,
+                cwd: Some("/work/app/../lib".into()),
+                command: None,
+            })
+        );
     }
 
     #[test]
@@ -343,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn started_from_finder_the_default_agent_waits_to_be_started_in_a_folder() {
+    fn started_from_finder_the_form_opens_on_the_default_agent_with_no_folder() {
         let settings = serde_json::json!({ "defaultAgent": "claude" });
         let launched = launch(
             [OsString::from("adroit-chat")],
@@ -351,7 +363,14 @@ mod tests {
             Vec::new(),
             &settings,
         );
-        assert_eq!(launched.unwrap(), Launch::Usage);
+        assert_eq!(
+            launched.unwrap(),
+            Launch::Form(Defaults {
+                agent: Some("claude".into()),
+                cwd: None,
+                command: None,
+            })
+        );
     }
 
     #[test]

@@ -15,6 +15,7 @@
     "@adroit-app/chat-ui": "workspace:*",
     "@adroit-app/fake-agent": "workspace:*",
     "@adroit-app/preferences": "workspace:*",
+    "@adroit-app/session-start": "workspace:*",
     "@biomejs/biome": "^2.6.10",
     "@storybook/addon-vitest": "^11.0.2",
     "@storybook/web-components-vite": "^11.0.2",

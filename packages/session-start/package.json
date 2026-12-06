@@ -1,0 +1,18 @@
+{
+  "name": "@adroit-app/session-start",
+  "version": "0.0.0",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adroit-app/adroit-chat.git",
+    "directory": "packages/session-start"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@adroit-app/chat-ui": "workspace:*",
+    "lit": "^3.3.3"
+  }
+}

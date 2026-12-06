@@ -1,0 +1,64 @@
+// The start form a window opens on: the agents the app starts, what the
+// command line or the window it was opened from chose, and the session
+// started in this window when the user presses Start.
+import "@adroit-app/session-start";
+import type { StartAgent, StartChoice, StartFields } from "@adroit-app/session-start";
+import { invoke } from "@tauri-apps/api/core";
+
+const AGENTS: StartAgent[] = [
+  {
+    id: "claude",
+    label: "Claude Code",
+    description: "Your own Claude Code, signed in as it is",
+    resume: "Session to continue",
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    description: "Your own Codex, with your configuration",
+    resume: "Thread to continue",
+  },
+  {
+    id: "acp",
+    label: "Another ACP agent",
+    description: "Any program that speaks ACP",
+    command: true,
+  },
+];
+
+interface Defaults {
+  agent: string | null;
+  cwd: string | null;
+  command: string | null;
+}
+
+async function main(): Promise<void> {
+  const page = document.createElement("adroit-session-start");
+  page.style.height = "100%";
+  page.agents = AGENTS;
+  const [defaults, loaded] = await Promise.all([
+    invoke<Defaults>("start_defaults"),
+    invoke<{ file: { theme?: unknown } }>("preferences_load").catch(() => null),
+  ]);
+  const theme = loaded?.file.theme;
+  page.theme = theme === "light" || theme === "dark" ? theme : undefined;
+  const fields: Partial<StartFields> = {};
+  if (defaults.agent) fields.agent = defaults.agent;
+  if (defaults.cwd) fields.cwd = defaults.cwd;
+  if (defaults.command) fields.command = defaults.command;
+  page.defaults = fields;
+  page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
+  page.addEventListener("start", (event) => {
+    const choice = (event as CustomEvent<StartChoice>).detail;
+    page.starting = true;
+    page.problem = null;
+    // Started, the window leaves this page for the Chat's.
+    invoke("start_session", { choice }).catch((problem: unknown) => {
+      page.starting = false;
+      page.problem = String(problem);
+    });
+  });
+  document.body.append(page);
+}
+
+void main();

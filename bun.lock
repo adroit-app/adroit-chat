@@ -10,6 +10,7 @@
         "@adroit-app/chat-ui": "workspace:*",
         "@adroit-app/fake-agent": "workspace:*",
         "@adroit-app/preferences": "workspace:*",
+        "@adroit-app/session-start": "workspace:*",
         "@biomejs/biome": "^2.6.10",
         "@storybook/addon-vitest": "^11.0.2",
         "@storybook/web-components-vite": "^11.0.2",
@@ -68,6 +69,14 @@
         "lit": "^3.3.3",
       },
     },
+    "packages/session-start": {
+      "name": "@adroit-app/session-start",
+      "version": "0.0.0",
+      "dependencies": {
+        "@adroit-app/chat-ui": "workspace:*",
+        "lit": "^3.3.3",
+      },
+    },
   },
   "packages": {
     "@adroit-app/chat-core": ["@adroit-app/chat-core@workspace:packages/chat-core"],
@@ -79,6 +88,8 @@
     "@adroit-app/fake-agent": ["@adroit-app/fake-agent@workspace:packages/fake-agent"],
 
     "@adroit-app/preferences": ["@adroit-app/preferences@workspace:packages/preferences"],
+
+    "@adroit-app/session-start": ["@adroit-app/session-start@workspace:packages/session-start"],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.12.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="],
 

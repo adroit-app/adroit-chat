@@ -16,12 +16,13 @@ acp-adapter.workspace = true
 clap.workspace = true
 base64.workspace = true
 dirs.workspace = true
+include_dir.workspace = true
 jsonschema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
 tauri-plugin-dialog.workspace = true
-tokio = { workspace = true, features = ["io-std", "macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-std", "macros", "rt-multi-thread", "sync"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 

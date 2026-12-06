@@ -5,8 +5,9 @@
 //! ```no_run
 //! # fn run(chat: adroit_chat::Chat, context: tauri::Context) -> tauri::Result<()> {
 //! tauri::Builder::default()
-//!     .plugin(adroit_chat::plugin::init(chat, |_app| serde_json::json!({})))
-//!     .setup(|app| {
+//!     .plugin(adroit_chat::plugin::init(|_app| serde_json::json!({})))
+//!     .setup(move |app| {
+//!         adroit_chat::plugin::bind(app.handle(), "chat", chat, serde_json::json!({}));
 //!         tauri::WebviewWindowBuilder::new(app, "chat", adroit_chat::plugin::page_url()).build()?;
 //!         Ok(())
 //!     })
@@ -14,7 +15,9 @@
 //! # }
 //! ```
 //!
-//! The app's capability grants the page `adroit-chat:default`.
+//! Each window's page reaches the session the host bound to that window, and
+//! closing the window ends it. The app's capability grants the page
+//! `adroit-chat:default`.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -29,6 +32,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::bridge::{ToUi, UiError};
 use crate::chat::Chat;
+use crate::windows::Windows;
 
 /// The plugin's name, and the scheme the Chat's page is served under.
 pub const NAME: &str = "adroit-chat";
@@ -97,9 +101,16 @@ fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
     .expect("a response")
 }
 
-/// The Chat and what the page is told besides the session.
-struct Hosted {
+/// A session bound to a window, with what that window's page is told besides it.
+#[derive(Clone)]
+struct Bound {
     chat: Chat,
+    page: Value,
+}
+
+/// The sessions of the windows, and what every page is told besides them.
+struct Hosted {
+    sessions: Windows<Bound>,
     page: Mutex<Value>,
     /// The images viewer windows show, by their windows' numbers.
     images: Mutex<HashMap<u64, Value>>,
@@ -107,11 +118,54 @@ struct Hosted {
 }
 
 impl Hosted {
-    fn page(&self) -> Value {
-        self.page
-            .lock()
-            .map(|page| page.clone())
-            .unwrap_or(Value::Null)
+    /// The session bound to the window `label`, and what its page is told:
+    /// the host's for every page, under the window's own.
+    fn bound(&self, label: &str) -> Result<(Chat, Value), UiError> {
+        let bound = self
+            .sessions
+            .get(label)
+            .ok_or_else(|| UiError::invalid(format!("no session in the window {label}")))?;
+        let mut page = bound.page;
+        if let (Some(page), Ok(shared)) = (page.as_object_mut(), self.page.lock())
+            && let Some(shared) = shared.as_object()
+        {
+            for (key, field) in shared {
+                page.entry(key.clone()).or_insert_with(|| field.clone());
+            }
+        }
+        Ok((bound.chat, page))
+    }
+
+    fn chat(&self, label: &str) -> Result<Chat, UiError> {
+        Ok(self.bound(label)?.0)
+    }
+}
+
+/// Binds `chat` to the window `label`, whose page reaches it from then on;
+/// `page` is what that page is told besides the session, over what the
+/// plugin's `page` tells every page. The session ends when the window closes.
+pub fn bind<R: Runtime>(app: &AppHandle<R>, label: impl Into<String>, chat: Chat, page: Value) {
+    if let Some(hosted) = app.try_state::<Hosted>()
+        && let Some(replaced) = hosted.sessions.bind(label, Bound { chat, page })
+    {
+        close(vec![replaced.chat]);
+    }
+}
+
+/// The session bound to the window `label`, for a host acting on it, such
+/// as signing its agent out from a menu.
+pub fn session_of<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<Chat> {
+    Some(app.try_state::<Hosted>()?.sessions.get(label)?.chat)
+}
+
+/// Tells each of `chats`' agents its session ends, without waiting.
+fn close(chats: Vec<Chat>) {
+    for chat in chats {
+        tauri::async_runtime::spawn(async move {
+            if chat.close().await.is_err() {
+                tracing::debug!("a session had ended before its window closed");
+            }
+        });
     }
 }
 
@@ -131,10 +185,10 @@ pub fn send_settings<R: Runtime>(app: &AppHandle<R>, settings: &Value) -> tauri:
     app.emit(SETTINGS_EVENT, settings)
 }
 
-/// The plugin for `chat`. `page` gives what the page is told besides the
-/// session, such as the user's settings (`settings`) and the agent's name
-/// for the title (`label`); it is called once, when the app starts.
-pub fn init<R, F>(chat: Chat, page: F) -> TauriPlugin<R>
+/// The plugin, with no session yet: the host [`bind`]s one to each window.
+/// `page` gives what every page is told besides its session, such as the
+/// user's settings (`settings`); it is called once, when the app starts.
+pub fn init<R, F>(page: F) -> TauriPlugin<R>
 where
     R: Runtime,
     F: FnOnce(&AppHandle<R>) -> Value + Send + 'static,
@@ -167,7 +221,7 @@ where
         .setup(move |app, _api| {
             let page = page(app);
             app.manage(Hosted {
-                chat,
+                sessions: Windows::new(),
                 page: Mutex::new(page),
                 images: Mutex::new(HashMap::new()),
                 next_image: AtomicU64::new(1),
@@ -175,17 +229,43 @@ where
             Ok(())
         })
         .on_event(|app, event| {
-            if let tauri::RunEvent::Exit = event
-                && let Some(hosted) = app.try_state::<Hosted>()
-            {
-                // The agent is told the session ends before the program does.
-                let chat = hosted.chat.clone();
-                let closed = tauri::async_runtime::block_on(async move {
-                    tokio::time::timeout(CLOSING, chat.close()).await
-                });
-                if !matches!(closed, Ok(Ok(()))) {
-                    tracing::warn!("the session did not close in time");
+            let Some(hosted) = app.try_state::<Hosted>() else {
+                return;
+            };
+            match event {
+                // A window's session ends with it.
+                tauri::RunEvent::WindowEvent {
+                    label,
+                    event: tauri::WindowEvent::Destroyed,
+                    ..
+                } => close(
+                    hosted
+                        .sessions
+                        .take(label)
+                        .map(|b| b.chat)
+                        .into_iter()
+                        .collect(),
+                ),
+                // Every agent is told its session ends before the program does.
+                tauri::RunEvent::Exit => {
+                    let chats: Vec<Chat> = hosted
+                        .sessions
+                        .drain()
+                        .into_iter()
+                        .map(|b| b.chat)
+                        .collect();
+                    let closed = tauri::async_runtime::block_on(async move {
+                        tokio::time::timeout(
+                            CLOSING,
+                            futures::future::join_all(chats.iter().map(|chat| chat.close())),
+                        )
+                        .await
+                    });
+                    if closed.is_err() {
+                        tracing::debug!("a session did not close in time");
+                    }
                 }
+                _ => {}
             }
         })
         .build()
@@ -196,9 +276,12 @@ const CLOSING: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The session, once open, with what the host tells the page.
 #[tauri::command]
-async fn session(hosted: State<'_, Hosted>) -> Result<Value, UiError> {
-    let info = hosted.chat.info().await?;
-    Ok(with_page(info, &hosted.page()))
+async fn session<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+) -> Result<Value, UiError> {
+    let (chat, page) = hosted.bound(window.label())?;
+    Ok(with_page(chat.info().await?, &page))
 }
 
 fn with_page(info: crate::chat::SessionInfo, page: &Value) -> Value {
@@ -214,18 +297,23 @@ fn with_page(info: crate::chat::SessionInfo, page: &Value) -> Value {
 /// Signs in with `method_id` and resolves with the session, opened if it
 /// was waiting for the sign-in.
 #[tauri::command]
-async fn authenticate(hosted: State<'_, Hosted>, method_id: String) -> Result<Value, UiError> {
-    let info = hosted.chat.authenticate(method_id).await?;
-    Ok(with_page(info, &hosted.page()))
+async fn authenticate<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    method_id: String,
+) -> Result<Value, UiError> {
+    let (chat, page) = hosted.bound(window.label())?;
+    Ok(with_page(chat.authenticate(method_id).await?, &page))
 }
 
 /// The paths completing `query` in the session's folder, for the Chat's `@`.
 #[tauri::command]
-async fn complete_path(
+async fn complete_path<R: Runtime>(
+    window: tauri::Window<R>,
     hosted: State<'_, Hosted>,
     query: String,
 ) -> Result<Vec<crate::paths::PathItem>, UiError> {
-    let cwd = hosted.chat.info().await?.cwd;
+    let cwd = hosted.chat(window.label())?.info().await?.cwd;
     // Walking a folder blocks; it runs off the runtime's threads.
     tauri::async_runtime::spawn_blocking(move || crate::paths::complete(&cwd, &query, PATHS))
         .await
@@ -318,8 +406,12 @@ async fn open_image<R: Runtime>(
 
 /// Renames the session (`session/set_title`).
 #[tauri::command]
-async fn set_title(hosted: State<'_, Hosted>, title: String) -> Result<(), UiError> {
-    hosted.chat.set_title(title).await
+async fn set_title<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    title: String,
+) -> Result<(), UiError> {
+    hosted.chat(window.label())?.set_title(title).await
 }
 
 /// The image the viewer window `id` shows.
@@ -419,15 +511,16 @@ const PATHS: usize = 200;
 /// Runs terminal sign-in method `method_id` in a terminal window; resolves
 /// with the command for the user to run when no terminal could be opened.
 #[tauri::command]
-async fn sign_in_terminal(
+async fn sign_in_terminal<R: Runtime>(
+    window: tauri::Window<R>,
     hosted: State<'_, Hosted>,
     method_id: String,
 ) -> Result<Option<String>, UiError> {
-    let line = hosted
-        .chat
+    let chat = hosted.chat(window.label())?;
+    let line = chat
         .terminal_command(&method_id)
         .ok_or_else(|| UiError::invalid(format!("no terminal sign-in method {method_id}")))?;
-    let cwd = hosted.chat.info().await?.cwd;
+    let cwd = chat.info().await?.cwd;
     match crate::terminal::open(&line, &cwd) {
         Ok(true) => Ok(None),
         Ok(false) => Ok(Some(line)),
@@ -440,35 +533,59 @@ async fn sign_in_terminal(
 
 /// Starts the messages for the page on `on_message`, the held ones first.
 #[tauri::command]
-fn connect(hosted: State<'_, Hosted>, on_message: Channel<ToUi>) {
-    hosted.chat.attach(Arc::new(move |message| {
-        let _ = on_message.send(message);
-    }));
+fn connect<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    on_message: Channel<ToUi>,
+) -> Result<(), UiError> {
+    hosted
+        .chat(window.label())?
+        .attach(Arc::new(move |message| {
+            let _ = on_message.send(message);
+        }));
+    Ok(())
 }
 
 #[tauri::command]
-async fn prompt(
+async fn prompt<R: Runtime>(
+    window: tauri::Window<R>,
     hosted: State<'_, Hosted>,
     prompt: Value,
     meta: Option<Value>,
     idempotency_key: Option<String>,
 ) -> Result<Value, UiError> {
-    hosted.chat.prompt(prompt, meta, idempotency_key).await
+    hosted
+        .chat(window.label())?
+        .prompt(prompt, meta, idempotency_key)
+        .await
 }
 
 #[tauri::command]
-fn cancel(hosted: State<'_, Hosted>) {
-    hosted.chat.cancel();
+fn cancel<R: Runtime>(window: tauri::Window<R>, hosted: State<'_, Hosted>) {
+    if let Ok(chat) = hosted.chat(window.label()) {
+        chat.cancel();
+    }
 }
 
 #[tauri::command]
-async fn queue_remove(hosted: State<'_, Hosted>, prompt_id: String) -> Result<bool, UiError> {
-    hosted.chat.queue_remove(prompt_id).await
+async fn queue_remove<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    prompt_id: String,
+) -> Result<bool, UiError> {
+    hosted.chat(window.label())?.queue_remove(prompt_id).await
 }
 
 #[tauri::command]
-fn answer(hosted: State<'_, Hosted>, id: u64, response: Value) -> bool {
-    hosted.chat.answer(id, response)
+fn answer<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    id: u64,
+    response: Value,
+) -> bool {
+    hosted
+        .chat(window.label())
+        .is_ok_and(|chat| chat.answer(id, response))
 }
 
 #[cfg(test)]

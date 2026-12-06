@@ -32,7 +32,9 @@ Adroit Chat, started as `adroit-chat`, opens a window with the Chat on one agent
 current folder (or `--cwd <dir>`). `claude` runs your own Claude Code and
 `codex` your own Codex, installed and signed in, through
 [acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;
-`--acp` runs any agent that speaks ACP. The composer's keys can be set in a
+`--acp` runs any agent that speaks ACP. Started with no agent, as from Finder,
+it opens a start form to choose the agent and the folder; File › New Window
+opens another window, each with its own session. The composer's keys can be set in a
 settings file; where it lives and what it holds is in
 [docs/spec/app.md](docs/spec/app.md). Settings… opens a Preferences window over that
 file; a folder and agent picker when started without arguments is still

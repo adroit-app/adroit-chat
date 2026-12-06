@@ -18,6 +18,7 @@ pub mod paths;
 pub mod plugin;
 pub mod share;
 pub mod terminal;
+mod windows;
 
 pub use agent::{
     AgentSpec, permission_helper, run_claude_login, run_codex_login, serve_permission_tool,

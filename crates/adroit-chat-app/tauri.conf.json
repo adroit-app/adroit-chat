@@ -3,9 +3,6 @@
   "productName": "Adroit Chat",
   "mainBinaryName": "adroit-chat",
   "identifier": "app.adroit.chat",
-  "build": {
-    "frontendDist": "frontend"
-  },
   "app": {
     "windows": [],
     "security": {
