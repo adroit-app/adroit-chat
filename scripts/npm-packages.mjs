@@ -1,7 +1,7 @@
 // Stages the npm packages for publishing, checks what each would pack, and
 // with `--publish` publishes them in dependency order.
 //
-// Usage: node scripts/npm-packages.mjs <out dir> [--publish]
+// Usage: bun scripts/npm-packages.mjs <out dir> [--publish]
 //
 // A package is published when its package.json has `publishConfig`. In the
 // workspace, its `exports` name the TypeScript sources, so Storybook, Vitest
@@ -12,8 +12,8 @@
 // understand `workspace:`, so a package published from its own directory
 // would not install.
 //
-// Each staged package is checked with `npm pack --dry-run`: every export
-// target is packed, it carries JavaScript and declarations, and no source,
+// Each staged package is packed with `bun pm pack` and its tarball checked:
+// every export target is packed, it carries JavaScript and declarations, and no source,
 // test or `workspace:` dependency. Run `just packages` first to build them.
 
 import { execFileSync } from "node:child_process";
@@ -21,11 +21,13 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -33,7 +35,7 @@ const args = process.argv.slice(2);
 const publish = args.includes("--publish");
 const out = args.find((arg) => !arg.startsWith("--"));
 if (out === undefined) {
-  console.error("usage: node scripts/npm-packages.mjs <out dir> [--publish]");
+  console.error("usage: bun scripts/npm-packages.mjs <out dir> [--publish]");
   process.exit(2);
 }
 
@@ -122,15 +124,24 @@ function stage(pkg) {
   return { dir, manifest };
 }
 
-function check({ dir, manifest }) {
-  const [pack] = JSON.parse(
-    execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-      cwd: dir,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "inherit"],
-    }),
-  );
-  const packed = new Set(pack.files.map((file) => file.path));
+/** The paths in the package's tarball, relative to the package. */
+async function packedFiles(dir) {
+  const into = mkdtempSync(join(tmpdir(), "npm-pack-"));
+  try {
+    const tarball = execFileSync(
+      "bun",
+      ["pm", "pack", "--destination", into, "--quiet", "--ignore-scripts"],
+      { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+    ).trim();
+    const archive = new Bun.Archive(await Bun.file(tarball).bytes());
+    return [...(await archive.files()).keys()].map((path) => path.replace(/^package\//, ""));
+  } finally {
+    rmSync(into, { recursive: true, force: true });
+  }
+}
+
+async function check({ dir, manifest }) {
+  const packed = new Set(await packedFiles(dir));
   const failures = [];
   for (const target of exportTargets(manifest.exports)) {
     const path = target.replace(/^\.\//, "");
@@ -156,7 +167,7 @@ function check({ dir, manifest }) {
 /** Whether the registry already has this version, so a re-run skips it. */
 function isPublished({ manifest }) {
   try {
-    const found = execFileSync("npm", ["view", `${manifest.name}@${manifest.version}`, "version"], {
+    const found = execFileSync("bun", ["info", `${manifest.name}@${manifest.version}`, "version"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -168,13 +179,16 @@ function isPublished({ manifest }) {
 
 try {
   const staged = dependencyOrder(published).map(stage);
-  for (const pkg of staged) check(pkg);
+  for (const pkg of staged) await check(pkg);
   if (publish) {
     for (const pkg of staged) {
       if (isPublished(pkg)) {
         console.log(`${pkg.manifest.name}@${pkg.manifest.version} is already published`);
         continue;
       }
+      // npm, not `bun publish`: Bun cannot yet record provenance, and does not
+      // exchange the job's OIDC claim for a token (trusted publishing), so it
+      // would need a stored token and publish without provenance.
       execFileSync("npm", ["publish", "--provenance", "--access", "public"], {
         cwd: pkg.dir,
         stdio: "inherit",

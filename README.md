@@ -166,7 +166,7 @@ themes into `dist/shots/`, from the build opened from disk, without a port.
 
 Enter the development shell with `nix develop` (or
 copy `.envrc.sample` to `.envrc` and `direnv allow`), which carries Bun,
-Node, Rust and, on Linux, the libraries Tauri builds against, and:
+Rust and, on Linux, the libraries Tauri builds against, and:
 
 ```sh
 just install  # the dependencies bun.lock pins

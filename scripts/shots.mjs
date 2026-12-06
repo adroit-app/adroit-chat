@@ -1,6 +1,6 @@
 // Screenshots every story of the static Storybook build in both themes,
 // opened from disk: Playwright drives Chromium over a pipe, so no port opens.
-// Usage: node scripts/shots.mjs [story-id-substring...]
+// Usage: bun scripts/shots.mjs [story-id-substring...]
 import { readFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";

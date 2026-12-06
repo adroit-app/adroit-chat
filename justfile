@@ -1,4 +1,10 @@
 # Run `nix develop` (or use direnv) first so every tool is on PATH.
+#
+# JavaScript runs on Bun alone; the dev shell carries no Node. The CLIs'
+# shebangs name `node`, so each is run as a file, `bun --bun
+# node_modules/.bin/<cli>`, which ignores the shebang. Not `bunx --bun`: it
+# reaches Bun only through a `node` link it writes under /private/tmp, which
+# a sandbox may forbid, and then falls back to whatever `node` is on PATH.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -12,7 +18,7 @@ install:
 
 # Format every source.
 fmt:
-    bunx biome format --write .
+    bun --bun node_modules/.bin/biome format --write .
     nixfmt flake.nix
     cargo fmt --all
 
@@ -20,7 +26,7 @@ fmt:
 fmt-check: fmt-check-web fmt-check-rust
 
 fmt-check-web:
-    bunx biome format .
+    bun --bun node_modules/.bin/biome format .
     nixfmt --check flake.nix
 
 fmt-check-rust:
@@ -30,20 +36,20 @@ fmt-check-rust:
 lint: lint-web lint-rust
 
 lint-web:
-    bunx biome lint --error-on-warnings .
+    bun --bun node_modules/.bin/biome lint --error-on-warnings .
 
 lint-rust:
     cargo clippy --workspace --all-targets -- -D warnings
 
 # Type-check every package, the stories, the app's page and the configs.
 typecheck:
-    bunx tsc --noEmit -p .
+    bun --bun node_modules/.bin/tsc --noEmit -p .
 
 # Run the unit tests.
 test: test-web test-rust
 
 test-web:
-    bunx vitest run --project unit
+    bun --bun node_modules/.bin/vitest run --project unit
 
 test-rust:
     cargo test --workspace
@@ -51,20 +57,20 @@ test-rust:
 # The npm `playwright` must be the version of the browsers the dev shell
 # carries (flake.nix).
 playwright-pin:
-    test "$(node -p 'require("playwright/package.json").version')" = "$PLAYWRIGHT_DRIVER_VERSION"
+    test "$(bun -p 'require("playwright/package.json").version')" = "$PLAYWRIGHT_DRIVER_VERSION"
 
 # Start Storybook to look at every scenario (opens a local port).
 storybook:
-    bunx storybook dev --port 6006
+    bun --bun node_modules/.bin/storybook dev --port 6006
 
 # Build Storybook as static files into dist/storybook.
 storybook-build:
-    bunx storybook build --quiet --output-dir dist/storybook
+    bun --bun node_modules/.bin/storybook build --quiet --output-dir dist/storybook
 
 # Play every story in Chromium, in both themes. Opens a local port: on a
 # workstation, run it through `just ci-vm`.
 stories *args: playwright-pin
-    bunx vitest run --project 'storybook-*' {{ args }}
+    bun --bun node_modules/.bin/vitest run --project 'storybook-*' {{ args }}
 
 # `just stories`, each story compared with its screenshot in
 # stories/__screenshots__. The baselines were taken in vitro's `linux` image
@@ -72,13 +78,13 @@ stories *args: playwright-pin
 # a baseline fails; the screenshot it took goes to .vitest/attachments, never
 # into the baselines.
 visual *args: playwright-pin
-    SCREENSHOTS=1 bunx vitest run --project 'storybook-*' --update=none {{ args }}
+    SCREENSHOTS=1 bun --bun node_modules/.bin/vitest run --project 'storybook-*' --update=none {{ args }}
 
 # `just visual`, writing each story's screenshot as its baseline, whether one
 # was there or not. For the vitro image the baselines belong to
 # (`just ci-vm-baselines`); look the new ones over before keeping them.
 visual-baselines *args: playwright-pin
-    SCREENSHOTS=1 bunx vitest run --project 'storybook-*' --update=all {{ args }}
+    SCREENSHOTS=1 bun --bun node_modules/.bin/vitest run --project 'storybook-*' --update=all {{ args }}
 
 # Everything CI runs that opens no port.
 check: fmt-check lint typecheck test storybook-build package stamp-check workflows
@@ -107,12 +113,12 @@ ci-vm-baselines image="linux":
 # Screenshots of every story in both themes from the static build, opened from
 # disk (no port), into dist/shots, for a person to look at.
 shots *stories: storybook-build
-    node scripts/shots.mjs {{ stories }}
+    bun scripts/shots.mjs {{ stories }}
 
 # Build the pages the crates embed: the Chat's, and the app's start form.
 ui:
-    bunx vite build --config crates/adroit-chat/ui/vite.config.ts --logLevel warn
-    bunx vite build --config crates/adroit-chat-app/ui/vite.config.ts --logLevel warn
+    bun --bun node_modules/.bin/vite build --config crates/adroit-chat/ui/vite.config.ts --logLevel warn
+    bun --bun node_modules/.bin/vite build --config crates/adroit-chat-app/ui/vite.config.ts --logLevel warn
 
 # The npm packages, in dependency order: each one's build reads the
 # declarations of those before it.
@@ -120,7 +126,7 @@ npm_packages := "chat-core chat-ui chat-tauri session-start"
 
 # Build the npm packages: JavaScript and declarations into each one's dist/.
 packages:
-    for p in {{ npm_packages }}; do rm -rf "packages/$p/dist" && bunx tsc -p "packages/$p/tsconfig.build.json"; done
+    for p in {{ npm_packages }}; do rm -rf "packages/$p/dist" && bun --bun node_modules/.bin/tsc -p "packages/$p/tsconfig.build.json"; done
 
 # The packages and the crate as the release publishes them, checked before a
 # release depends on them.
@@ -130,7 +136,7 @@ package: npm-package crate-package
 # every export packed, JavaScript and declarations and no source, and no
 # `workspace:` dependency left.
 npm-package: packages
-    node scripts/npm-packages.mjs dist/npm
+    bun scripts/npm-packages.mjs dist/npm
 
 # The crate's package must carry the Chat's built page, and build from its
 # package alone as `cargo publish` verifies it.
@@ -149,7 +155,7 @@ workflows:
 
 # Build the app, bundled for this platform, into target/release/bundle.
 build: ui
-    cd crates/adroit-chat-app && bunx tauri build
+    cd crates/adroit-chat-app && bun --bun ../../node_modules/.bin/tauri build
 
 # Run the app from source with `args`: `just run -- claude`.
 # Bundle the app for this platform into dist/, as a release attaches it: the

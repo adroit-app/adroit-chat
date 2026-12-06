@@ -27,17 +27,18 @@ for page in crates/adroit-chat/ui/dist/index.html crates/adroit-chat-app/ui/dist
   fi
 done
 
-# The CLI the lockfile pins: from node_modules in the development shell,
-# otherwise at the same version from npm, as on a runner without Bun.
+# The CLI the lockfile pins, on Bun: from node_modules in the development
+# shell, otherwise at the same version from npm, as on a release runner, which
+# installs nothing.
 if [ -x "$root/node_modules/.bin/tauri" ]; then
-  tauri=("$root/node_modules/.bin/tauri")
+  tauri=(bun --bun "$root/node_modules/.bin/tauri")
 else
   version="$(perl -ne 'if (m{"\@tauri-apps/cli": \["\@tauri-apps/cli@([0-9][^"]*)"}) { print $1; exit }' bun.lock)"
   if [ -z "$version" ]; then
     echo "error: bun.lock pins no @tauri-apps/cli" >&2
     exit 1
   fi
-  tauri=(npx --yes "@tauri-apps/cli@$version")
+  tauri=(bunx --bun "@tauri-apps/cli@$version")
 fi
 
 # Only the formats this platform attaches. MSI is left out because WiX

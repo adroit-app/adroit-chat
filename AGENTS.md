@@ -37,6 +37,10 @@ A chat window for any coding agent that speaks the Agent Client Protocol.
   `agent-client-protocol` is pinned exactly, with the same pin as the
   acp-adapter release it takes, since it serves ACP v2 behind an unstable feature: bumping it
   moves acp-adapter, adroit-chat and the Adroit session host together.
+- **JavaScript runs on Bun alone.** Start a package's CLI with
+  `bun --bun node_modules/.bin/<cli>` and a script with `bun`; the dev shell has no Node. Only the release's npm
+  publish uses npm, from the `publish` shell, for provenance and trusted
+  publishing.
 - **No local ports on a workstation.** `just storybook`, `just stories`,
   `just visual` and `just visual-baselines` open one; run them through
   `just ci-vm` and `just ci-vm-baselines`, in a vitro VM.

@@ -104,6 +104,10 @@ jobs:
           tool: just
       - uses: dtolnay/rust-toolchain@stable
       - run: rustup toolchain install
+      # Runs the Tauri CLI (scripts/bundle.sh).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          no-cache: true
       # The webview and what the bundler needs, as flake.nix provides them.
       - name: Install the webview's libraries
         if: runner.os == 'Linux'

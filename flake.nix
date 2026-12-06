@@ -58,8 +58,6 @@
             {
               packages = [
                 pkgs.bun
-                # Storybook and Vitest run their CLIs on Node.
-                pkgs.nodejs
                 pkgs.just
                 pkgs.nixfmt
                 # `just workflows`: the workflow files' lint and audit.
@@ -94,6 +92,12 @@
               FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
             }
           );
+          # The default shell with npm, for the release to publish the npm
+          # packages: `bun publish` records no provenance and does not take a
+          # token through trusted publishing, which npm does from 11.5.1.
+          publish = default.overrideAttrs (old: {
+            nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.nodejs ];
+          });
           # The default shell with the agents the window runs, at the versions
           # nixpkgs carries, to try them with `just run`. Kept out of the
           # default shell: CI never runs an agent, and these are large. Each

@@ -87,7 +87,10 @@ jobs:
       - uses: cachix/cachix-action@v18
         with:
           name: adroit-chat
+      # The development shell with npm (flake.nix), which publishes.
       - uses: nicknovitski/nix-develop@v1
+        with:
+          arguments: .#publish
       - run: just install
       - name: Stamp the version
         env:
@@ -101,7 +104,7 @@ jobs:
       # a re-run finishes what a failed run started. npm exchanges the OIDC
       # claim itself (trusted publishing) and records the provenance.
       - name: Publish to npm
-        run: node scripts/npm-packages.mjs dist/npm --publish
+        run: bun scripts/npm-packages.mjs dist/npm --publish
 
   bundle:
     uses: ./.github/workflows/bundle.yml # zizmor: ignore[self-repository] actionlint rejects `$/`
