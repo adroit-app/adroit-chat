@@ -122,7 +122,7 @@ ui:
 
 # The npm packages, in dependency order: each one's build reads the
 # declarations of those before it.
-npm_packages := "chat-core chat-ui chat-tauri session-start"
+npm_packages := "chat-core chat-ui chat-tauri"
 
 # Build the npm packages: JavaScript and declarations into each one's dist/.
 packages:

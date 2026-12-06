@@ -1,28 +1,87 @@
-/** An agent the host can start, as the start form offers it. */
+/**
+ * An agent the host can start, as the start form offers it: one the user
+ * set up, or a kind of agent as it runs by itself.
+ */
 export interface StartAgent {
+  /** The agent's id, which the start choice carries. */
   id: string;
+  /** The user's name for it, when they gave one. */
+  name?: string | null;
+  /** Which agent it runs, by its kind's name (`claude`, `codex`, `acp`, …). */
+  kind?: string | null;
+  /** How the agent is named: its name, or its kind's. */
   label: string;
   description?: string;
-  /** What the agent calls a session to continue, when it can continue one. */
-  resume?: string;
   /** The agent is a command the user writes. */
   command?: boolean;
 }
 
+/** How each kind of agent is named. */
+export const KIND_LABELS: Readonly<Record<string, string>> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  gemini: "Gemini CLI",
+  qwen: "Qwen Code",
+  opencode: "OpenCode",
+  goose: "Goose",
+  pi: "Pi",
+  acp: "ACP agent",
+};
+
+/** The kind `agent` runs, for an agent whose label does not already say it. */
+export function agentKind(agent: StartAgent): string | null {
+  if (!agent.kind) return null;
+  const kind = KIND_LABELS[agent.kind] ?? agent.kind;
+  return kind === agent.label ? null : kind;
+}
+
 /**
- * How a session that may still run elsewhere is continued: a copy of it,
- * which leaves it as it is, or the session itself.
+ * The agent has sessions the form asks the host for: one of a kind does;
+ * a command of no kind is unknown to the host until it runs.
  */
-export type Takeover = "fork" | "resume";
+export function continuesSessions(agent: StartAgent): boolean {
+  return Boolean(agent.kind);
+}
+
+/**
+ * The agent the form starts on, among `agents`: the one the host chose, the
+ * one the last session started with, the default agent, or the first.
+ */
+export function preselectedAgent(
+  agents: readonly StartAgent[],
+  options: {
+    chosen: string | null | undefined;
+    recent: readonly FolderChoice[];
+    defaultAgent: string | null | undefined;
+  },
+): string | null {
+  const offered = (id: string | null | undefined) =>
+    id != null && agents.some((a) => a.id === id) ? id : null;
+  return (
+    offered(options.chosen) ??
+    options.recent.map((f) => offered(f.agent)).find((id) => id !== null) ??
+    offered(options.defaultAgent) ??
+    agents[0]?.id ??
+    null
+  );
+}
 
 /** What the form holds, as the user left it. */
 export interface StartFields {
+  /** The agent a new session runs. */
   agent: string | null;
   cwd: string;
+  /** The session the form was opened to continue, offered first among the sessions. */
   resume: string;
   command: string;
-  /** How a session that may still run elsewhere is continued; a copy when left out. */
-  takeover?: Takeover;
+}
+
+/** A session to continue, with the agent it belongs to. */
+export interface SessionPick {
+  agent: string;
+  id: string;
+  /** Continue a copy of it, leaving it as it is. */
+  fork: boolean;
 }
 
 /** What the user chose: the `start` event's detail. */
@@ -38,16 +97,15 @@ export interface StartChoice {
 }
 
 /**
- * The choice `fields` make among `agents`, or what is missing for one.
- * `forkOffered` says the form offers to continue a copy of the session to
- * continue, which it is unless the user chose to continue the session itself.
+ * The choice that starts a new session as `fields` say, or continues
+ * `session` with its own agent; or what is missing for one.
  */
 export function startChoice(
   agents: readonly StartAgent[],
   fields: StartFields,
-  forkOffered = false,
+  session: SessionPick | null = null,
 ): { choice: StartChoice; problem: null } | { choice: null; problem: string } {
-  const agent = agents.find((a) => a.id === fields.agent);
+  const agent = agents.find((a) => a.id === (session?.agent ?? fields.agent));
   if (!agent) return { choice: null, problem: "Choose an agent" };
   const cwd = fields.cwd.trim();
   if (!cwd) return { choice: null, problem: "Choose the folder the agent works in" };
@@ -55,15 +113,15 @@ export function startChoice(
   if (agent.command && !command) {
     return { choice: null, problem: "Write the command that starts the agent" };
   }
-  const resume = agent.resume ? fields.resume.trim() : "";
-  const fork = Boolean(resume) && forkOffered && (fields.takeover ?? "fork") === "fork";
+  const resume = session?.id.trim() ?? "";
+  const fork = Boolean(resume) && Boolean(session?.fork);
   return {
     choice: { agent: agent.id, cwd, resume: resume || null, command: command || null, fork },
     problem: null,
   };
 }
 
-/** A session the chosen agent has in the chosen folder, offered to continue. */
+/** A session an agent has in the chosen folder, offered to continue. */
 export interface SessionChoice {
   id: string;
   title?: string | null;
@@ -90,63 +148,155 @@ export function sessionList(listed: SessionChoice[] | SessionList): SessionList 
   return Array.isArray(listed) ? { sessions: listed, forks: false } : listed;
 }
 
+/** Where the listing of one agent's sessions in the chosen folder stands. */
+export type Listing =
+  | { state: "asking" }
+  | ({ state: "listed" } & SessionList)
+  | { state: "refused"; why: string };
+
 /**
- * The listed session `resume` names, when it may still be running elsewhere
- * and no window of the host holds it; none otherwise.
+ * How a session is offered: bring forward the window that holds it,
+ * continue a copy of it, or continue it.
  */
-export function liveSession(
-  sessions: readonly SessionChoice[],
-  resume: string,
-): SessionChoice | null {
-  const id = resume.trim();
-  const session = sessions.find((s) => s.id === id);
-  return session?.live && !session.open ? session : null;
+export type SessionAction = "show" | "fork" | "continue";
+
+/**
+ * The ways to continue `session`, the first the one to take: a session
+ * that may still run elsewhere is copied when its agent forks.
+ */
+export function sessionActions(
+  session: SessionChoice,
+  options: { forks: boolean; canShow: boolean },
+): SessionAction[] {
+  if (session.open && options.canShow) return ["show"];
+  if (session.live && !session.open && options.forks) return ["fork", "continue"];
+  return ["continue"];
+}
+
+/** A session offered in the chosen folder, with its agent and how it is continued. */
+export interface SessionRow {
+  agent: StartAgent;
+  session: SessionChoice;
+  /** The session the form was opened to continue. */
+  named: boolean;
+  actions: SessionAction[];
+}
+
+function newestFirst(a: SessionRow, b: SessionRow): number {
+  const at = (row: SessionRow) => {
+    const t = Date.parse(row.session.updatedAt ?? "");
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  const [x, y] = [at(a), at(b)];
+  return x === y ? 0 : y > x ? 1 : -1;
 }
 
 /**
- * The sessions to offer for what is typed in the session field: those whose
- * title or id holds it, most recent first. Once the field holds the id of
- * the one session it matches, there is nothing left to offer.
+ * Every agent's sessions in the chosen folder, newest first. The session
+ * the form was opened for is offered first once its agent's listing leaves
+ * it out.
  */
-export function sessionSuggestions(
-  sessions: readonly SessionChoice[],
-  typed: string,
-): SessionChoice[] {
-  const wanted = typed.trim().toLowerCase();
-  const matching = sessions.filter(
-    (s) => s.id.toLowerCase().includes(wanted) || (s.title ?? "").toLowerCase().includes(wanted),
-  );
-  if (matching.length === 1 && matching[0]?.id === typed.trim()) return [];
-  return matching
-    .map((session) => {
-      const at = Date.parse(session.updatedAt ?? "");
-      return { session, at: Number.isNaN(at) ? -Infinity : at };
-    })
-    .sort((a, b) => (a.at === b.at ? 0 : b.at > a.at ? 1 : -1))
-    .map(({ session }) => session);
+export function sessionRows(
+  agents: readonly StartAgent[],
+  listings: ReadonlyMap<string, Listing>,
+  named: { agent: string; id: string } | null,
+  canShow: boolean,
+): SessionRow[] {
+  const rows: SessionRow[] = [];
+  for (const agent of agents) {
+    const listing = listings.get(agent.id);
+    if (listing?.state !== "listed") continue;
+    for (const session of listing.sessions) {
+      rows.push({
+        agent,
+        session,
+        named: named?.agent === agent.id && named.id === session.id,
+        actions: sessionActions(session, { forks: listing.forks, canShow }),
+      });
+    }
+  }
+  rows.sort(newestFirst);
+  const owner = named ? agents.find((a) => a.id === named.agent) : undefined;
+  if (named && owner && listings.get(owner.id)?.state !== "asking" && !rows.some((r) => r.named)) {
+    rows.unshift({ agent: owner, session: { id: named.id }, named: true, actions: ["continue"] });
+  }
+  return rows;
+}
+
+/** How many sessions an agent listed; nothing for none, or until it has. */
+export function sessionCount(listing: Listing | undefined): number | null {
+  if (listing?.state !== "listed") return null;
+  return listing.sessions.length || null;
+}
+
+/** How many sessions every agent listed together; nothing for none, or until each has answered. */
+export function folderSessionCount(listings: ReadonlyMap<string, Listing>): number | null {
+  const all = [...listings.values()];
+  if (all.some((l) => l.state === "asking")) return null;
+  const total = all.reduce((n, l) => n + (l.state === "listed" ? l.sessions.length : 0), 0);
+  return total || null;
+}
+
+/** The agents whose listing was refused, with why. */
+export function refusals(
+  agents: readonly StartAgent[],
+  listings: ReadonlyMap<string, Listing>,
+): { agent: StartAgent; why: string }[] {
+  return agents.flatMap((agent) => {
+    const listing = listings.get(agent.id);
+    return listing?.state === "refused" ? [{ agent, why: listing.why }] : [];
+  });
 }
 
 /** A folder offered to work in. */
 export interface FolderChoice {
   path: string;
-  /** The agent that last ran there, for a folder the host started a session in. */
+  /** How the folder is shown; its last part when left out. */
+  name?: string | null;
+  /** Shown after the folder. */
+  description?: string | null;
+  /** The agent that last ran there, for a folder a session started in. */
   agent?: string | null;
   /** When it was last used, in RFC 3339. */
   usedAt?: string | null;
 }
 
 /**
- * Where a folder offered comes from: the host's recent folders, those the
- * agent has sessions in, or the folders that complete what is typed.
+ * Where a group of folders comes from: a folder source the host sets, the
+ * folders the chosen agent has sessions in, or the folders that complete
+ * what is typed.
  */
-export type FolderKind = "recent" | "sessions" | "completion";
+export type FolderSource =
+  | { kind: "recent" }
+  | { kind: "pinned" }
+  | { kind: "patterns" }
+  | { kind: "command"; name: string }
+  | { kind: "sessions" };
+
+/** The folders one source offers, or why it offers none. */
+export interface FolderGroup {
+  source: FolderSource;
+  folders: FolderChoice[];
+  /** Why the source offers nothing: the last line a failed command printed to its standard error. */
+  failure?: string | null;
+}
 
 /** A folder under the folder field. */
 export interface FolderSuggestion {
   path: string;
-  kind: FolderKind;
+  name: string;
+  description: string | null;
   agent: string | null;
   usedAt: string | null;
+  /** It completes the typed path, and picking it goes on into it. */
+  completion: boolean;
+}
+
+/** A group under the folder field. */
+export interface ShownGroup {
+  source: FolderSource | { kind: "completion" };
+  folders: FolderSuggestion[];
+  failure: string | null;
 }
 
 /** `path` written from `~` when it is in `home`. */
@@ -167,57 +317,165 @@ function samePath(path: string, home: string | null): string {
   return expanded.length > 1 ? expanded.replace(/\/+$/, "") : expanded;
 }
 
-function time(at: string | null | undefined): number {
-  const parsed = Date.parse(at ?? "");
-  return Number.isNaN(parsed) ? -Infinity : parsed;
+/** The last part of `path`, by which a folder is named unless its source names it. */
+export function folderName(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return parts.at(-1) ?? path;
 }
 
 /**
- * The folders to offer under the folder field: the host's recent folders and
- * those the agent has sessions in, each once and newest first, then the
- * folders that complete what is typed. Until the field is edited every
- * folder is offered; once it is, those whose path holds what is typed. Once
- * the field holds the one folder it matches, there is nothing left to offer.
+ * The groups the folder field offers: the host's recent folders, unless the
+ * sources hold their own, which then take when and by which agent from the
+ * host's; the sources' groups; and last the folders the agent has sessions in.
  */
-export function folderSuggestions(options: {
+export function offeredGroups(options: {
   recent: readonly FolderChoice[];
-  sessions: readonly FolderChoice[];
+  sources: readonly FolderGroup[];
+  sessions: readonly FolderChoice[] | FolderGroup;
+}): FolderGroup[] {
+  const own = options.sources.some((g) => g.source.kind === "recent");
+  const known = new Map(options.recent.map((f) => [samePath(f.path, null), f]));
+  const sources = options.sources.map((group) =>
+    group.source.kind === "recent"
+      ? {
+          ...group,
+          folders: group.folders.map((folder) => {
+            const was = known.get(samePath(folder.path, null));
+            return was
+              ? { ...folder, agent: was.agent ?? null, usedAt: was.usedAt ?? null }
+              : folder;
+          }),
+        }
+      : group,
+  );
+  const sessions: FolderGroup =
+    "source" in options.sessions
+      ? options.sessions
+      : { source: { kind: "sessions" }, folders: [...options.sessions] };
+  const recent: FolderGroup[] = own
+    ? []
+    : [{ source: { kind: "recent" }, folders: [...options.recent] }];
+  return [...recent, ...sources, sessions];
+}
+
+/**
+ * The groups to show under the folder field, each folder in the first
+ * group that offers it. Until the field is edited every group is shown,
+ * and a failed source with why; once it is, the folders whose path or name
+ * holds what is typed, then the folders that complete it.
+ */
+export function folderGroups(options: {
+  groups: readonly FolderGroup[];
   completions: readonly string[];
   typed: string;
   edited: boolean;
   home: string | null;
-}): FolderSuggestion[] {
-  const { home } = options;
-  const known = new Map<string, FolderSuggestion>();
-  const add = (folder: FolderChoice, kind: FolderKind) => {
-    const key = samePath(folder.path, home);
-    const was = known.get(key);
-    const usedAt = folder.usedAt ?? null;
-    if (!was) {
-      known.set(key, { path: folder.path, kind, agent: folder.agent ?? null, usedAt });
-    } else if (time(usedAt) > time(was.usedAt)) {
-      was.usedAt = usedAt;
-    }
-  };
-  for (const folder of options.recent) add(folder, "recent");
-  for (const folder of options.sessions) add(folder, "sessions");
+}): ShownGroup[] {
+  const { home, edited } = options;
+  const seen = new Set<string>();
   const wanted = samePath(options.typed, home).toLowerCase();
-  const folders = [...known.entries()]
-    .filter(([key]) => !options.edited || key.toLowerCase().includes(wanted))
-    .map(([, folder]) => folder)
-    .sort((a, b) => {
-      const [at, bt] = [time(a.usedAt), time(b.usedAt)];
-      return at === bt ? 0 : bt > at ? 1 : -1;
-    });
-  const completions: FolderSuggestion[] = options.edited
-    ? options.completions
-        .filter((path) => !known.has(samePath(path, home)))
-        .map((path) => ({ path, kind: "completion", agent: null, usedAt: null }))
-    : [];
-  const shown = [...folders, ...completions];
-  const only = shown.length === 1 ? shown[0] : undefined;
-  if (only && samePath(only.path, home) === samePath(options.typed, home)) return [];
+  const typedName = options.typed.trim().toLowerCase();
+  const shown: ShownGroup[] = [];
+  for (const group of options.groups) {
+    const folders: FolderSuggestion[] = [];
+    for (const folder of group.folders) {
+      const key = samePath(folder.path, home);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const name = folder.name || folderName(folder.path);
+      const matches =
+        !edited || key.toLowerCase().includes(wanted) || name.toLowerCase().includes(typedName);
+      if (!matches) continue;
+      folders.push({
+        path: folder.path,
+        name,
+        description: folder.description ?? null,
+        agent: folder.agent ?? null,
+        usedAt: folder.usedAt ?? null,
+        completion: false,
+      });
+    }
+    const failure = edited ? null : (group.failure ?? null);
+    if (folders.length > 0 || failure) shown.push({ source: group.source, folders, failure });
+  }
+  if (edited) {
+    const completions = options.completions
+      .filter((path) => !seen.has(samePath(path, home)))
+      .map((path) => ({
+        path,
+        name: folderName(path),
+        description: null,
+        agent: null,
+        usedAt: null,
+        completion: true,
+      }));
+    if (completions.length > 0) {
+      shown.push({ source: { kind: "completion" }, folders: completions, failure: null });
+    }
+  }
   return shown;
+}
+
+/** What is typed names a folder by its path rather than filtering by name. */
+export function isPath(typed: string): boolean {
+  const t = typed.trim();
+  return t.startsWith("/") || t.startsWith("~");
+}
+
+/**
+ * The folder the filter chooses: a typed path itself, as typed, or the
+ * first folder shown for a name; none for nothing typed or shown.
+ */
+export function filteredChoice(shown: readonly ShownGroup[], typed: string): string | null {
+  const t = typed.trim();
+  if (!t) return null;
+  if (isPath(t)) return t;
+  return shown.flatMap((g) => g.folders)[0]?.path ?? null;
+}
+
+/** The row among `rows` of the folder `cwd` names, written from home or not; -1 for none. */
+export function activeFolder(
+  rows: readonly { path: string }[],
+  cwd: string,
+  home: string | null,
+): number {
+  const chosen = samePath(cwd, home);
+  return chosen ? rows.findIndex((r) => samePath(r.path, home) === chosen) : -1;
+}
+
+/** The folder `path` is in, written from home. */
+export function folderParent(path: string, home: string | null): string {
+  const full = samePath(path, home);
+  const cut = full.lastIndexOf("/");
+  return homePath(cut > 0 ? full.slice(0, cut) : "/", home);
+}
+
+/** The chosen folder by its name, `name` when its source gave one, and its full path; none for no folder. */
+export function folderHeading(
+  cwd: string,
+  home: string | null,
+  name?: string | null,
+): { name: string; path: string } | null {
+  const path = samePath(cwd, home);
+  return path ? { name: name || folderName(path), path } : null;
+}
+
+/** How a group under the folder field is titled; `agent` names the chosen agent. */
+export function groupTitle(source: ShownGroup["source"], agent: string): string {
+  switch (source.kind) {
+    case "recent":
+      return "Recent";
+    case "pinned":
+      return "Pinned";
+    case "patterns":
+      return "Patterns";
+    case "command":
+      return source.name;
+    case "sessions":
+      return `Sessions of ${agent}`;
+    case "completion":
+      return "Inside the typed folder";
+  }
 }
 
 const MINUTE = 60_000;

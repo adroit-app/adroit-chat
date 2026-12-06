@@ -1,8 +1,9 @@
 import "@adroit-app/session-start";
 import type {
   AdroitSessionStart,
-  FolderChoice,
+  FolderGroup,
   SessionChoice,
+  SessionList,
   StartAgent,
   StartChoice,
 } from "@adroit-app/session-start";
@@ -14,50 +15,15 @@ export default meta;
 
 type Story = StoryObj;
 
-/** The agents the adroit-chat window starts. */
+/** The form, with what it sent and what it asked to show, for the play functions. */
+type Page = AdroitSessionStart & { started: StartChoice[]; shown: StartChoice[] };
+
+/** The agents a user set up in agents.toml, as the host offers them. */
 const AGENTS: StartAgent[] = [
-  {
-    id: "claude",
-    label: "Claude Code",
-    description: "Your own Claude Code, signed in as it is",
-    resume: "Session to continue",
-  },
-  {
-    id: "codex",
-    label: "Codex",
-    description: "Your own Codex, with your configuration",
-    resume: "Thread to continue",
-  },
-  {
-    id: "gemini",
-    label: "Gemini CLI",
-    description: "Your own Gemini CLI, signed in here if it is not",
-    resume: "Session to continue",
-  },
-  {
-    id: "opencode",
-    label: "OpenCode",
-    description: "Your own OpenCode, with your configuration",
-    resume: "Session to continue",
-  },
-  {
-    id: "goose",
-    label: "Goose",
-    description: "Your own Goose, with the provider it is set up with",
-    resume: "Session to continue",
-  },
-  {
-    id: "qwen",
-    label: "Qwen Code",
-    description: "Your own Qwen Code, signed in as it is",
-    resume: "Session to continue",
-  },
-  {
-    id: "pi",
-    label: "Pi",
-    description: "Your own Pi, signed in to its providers",
-    resume: "Session to continue",
-  },
+  { id: "claude-work", name: "Claude (work)", kind: "claude", label: "Claude (work)" },
+  { id: "claude", kind: "claude", label: "Claude Code" },
+  { id: "codex", kind: "codex", label: "Codex" },
+  { id: "pi-gpt", name: "Pi with GPT", kind: "pi", label: "Pi with GPT" },
   {
     id: "acp",
     label: "Another ACP agent",
@@ -66,50 +32,264 @@ const AGENTS: StartAgent[] = [
   },
 ];
 
+const HERE = "/Users/me/work/adroit-chat";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** A time `ago` milliseconds before the clock the story runs under, which a screenshot fixes. */
+const past = (ago: number) => new Date(Date.now() - ago).toISOString();
+
+/** What each agent has in the folder, as the host lists it. */
+const listed = (): Record<string, SessionList> => ({
+  "claude-work": {
+    forks: true,
+    sessions: [
+      {
+        id: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+        title: "Resolve bare file names in the Chat",
+        updatedAt: past(3 * MINUTE),
+        live: true,
+      },
+      {
+        id: "0b6f3c1e-8d2a-4c57-9a41-5e2f7d90c3ab",
+        title: "Stack the completion work",
+        updatedAt: past(2 * HOUR),
+      },
+    ],
+  },
+  claude: {
+    forks: true,
+    sessions: [
+      {
+        id: "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57",
+        title: "Mermaid flicker while streaming",
+        updatedAt: past(26 * HOUR),
+        open: true,
+      },
+    ],
+  },
+  codex: {
+    forks: false,
+    sessions: [
+      { id: "c2a1f0e9-1b3d-4e5f-9a8b-7c6d5e4f3a2b", title: null, updatedAt: past(5 * HOUR) },
+      {
+        id: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+        title: "Review the start form",
+        updatedAt: past(72 * HOUR),
+      },
+    ],
+  },
+});
+
+/** The folders the settings' sources offer, as the host lists them. */
+const SOURCES: FolderGroup[] = [
+  {
+    source: { kind: "recent" },
+    folders: [
+      { path: HERE, name: "adroit-chat" },
+      { path: "/Users/me/work/acp-adapter", name: "acp-adapter" },
+    ],
+  },
+  { source: { kind: "pinned" }, folders: [{ path: "/Users/me/notebook", name: "notebook" }] },
+  {
+    source: { kind: "patterns" },
+    folders: [
+      { path: "/Users/me/ghq/github.com/adroit-app/adroit", name: "adroit" },
+      { path: "/Users/me/ghq/github.com/lambdalisue/vital", name: "vital" },
+    ],
+  },
+  {
+    source: { kind: "command", name: "projects" },
+    folders: [
+      { path: "/Users/me/site", name: "Personal site", description: "Astro" },
+      { path: "/Users/me/clients/acme", name: "Acme", description: "Client work" },
+    ],
+  },
+  {
+    source: { kind: "command", name: "work-repos" },
+    folders: [],
+    failure: "ssh: connect to host git.example.com port 22: Connection refused",
+  },
+];
+
+/** The folders inside each folder, as the host completes a typed path. */
+const TREE: Record<string, string[]> = {
+  "~/": ["notes", "work"],
+  "~/work/": ["acp-adapter", "adroit-chat", "archive"],
+  "~/work/archive/": ["2025", "2026"],
+};
+
 const theme = (globals: Record<string, unknown>) => (globals.theme === "light" ? "light" : "dark");
 
-function form(t: "light" | "dark", started: StartChoice[]): AdroitSessionStart {
-  const page = document.createElement("adroit-session-start");
+/**
+ * The form as the app's window gives it: the agents, the folders of the
+ * sources, the recent folders, and every agent's sessions in the folder.
+ */
+function form(
+  t: "light" | "dark",
+  sessions: (agent: string, cwd: string) => Promise<SessionChoice[] | SessionList> = async (
+    agent,
+    cwd,
+  ) => (cwd === HERE ? (listed()[agent] ?? []) : []),
+): Page {
+  const page = document.createElement("adroit-session-start") as Page;
   page.theme = t;
   page.agents = AGENTS;
-  page.defaults = { agent: "claude", cwd: "/Users/me/work/adroit-chat" };
+  page.defaultAgent = "claude";
+  page.home = "/Users/me";
+  page.defaults = { cwd: HERE };
+  page.recentFolders = [
+    { path: HERE, agent: "claude-work", usedAt: past(30 * MINUTE) },
+    { path: "/Users/me/work/acp-adapter", agent: "codex", usedAt: past(26 * HOUR) },
+  ];
+  page.folderSources = async () => SOURCES;
+  page.listFolders = async (agent) =>
+    agent === "claude-work" ? [{ path: "/Users/me/scratch", usedAt: past(72 * HOUR) }] : [];
+  page.completeFolder = async (typed) => {
+    const cut = typed.lastIndexOf("/") + 1;
+    const [parent, segment] = [typed.slice(0, cut), typed.slice(cut).toLowerCase()];
+    return (TREE[parent] ?? [])
+      .filter((name) => name.toLowerCase().startsWith(segment))
+      .map((name) => `${parent}${name}/`);
+  };
   page.pickFolder = async () => "/Users/me/work/acp-adapter";
+  page.listSessions = sessions;
+  page.started = [];
+  page.shown = [];
+  page.showSession = (choice) => page.shown.push(choice);
   page.style.height = "100vh";
-  page.addEventListener("start", (e) => started.push((e as CustomEvent<StartChoice>).detail));
+  page.addEventListener("start", (e) => page.started.push((e as CustomEvent<StartChoice>).detail));
   return page;
 }
 
-/** As a window opens without a session: the agent, the folder, a session to continue. */
+async function drawn(canvasElement: HTMLElement): Promise<{ page: Page; root: ShadowRoot }> {
+  const page = canvasElement.querySelector("adroit-session-start") as Page;
+  await page.updateComplete;
+  return { page, root: page.shadowRoot as ShadowRoot };
+}
+
+const text = (root: ParentNode, selector: string) =>
+  [...root.querySelectorAll(selector)].map((e) => e.textContent?.trim().replace(/\s+/g, " "));
+
+/** The sessions shown, each as its title and its agent. */
+const rows = (root: ShadowRoot) =>
+  [...root.querySelectorAll(".session")].map((r) => [
+    r.querySelector(".title")?.textContent,
+    r.querySelector(".owner")?.textContent,
+  ]);
+
+/** Waits until every agent answered for the folder. */
+const listedAll = (root: ShadowRoot) =>
+  waitFor(() => expect(root.querySelector(".here")?.getAttribute("aria-busy")).toBe("false"));
+
+/**
+ * As a window opens without a session: the folders by source on the left,
+ * and the chosen folder's sessions of every agent, newest first.
+ */
 export const Form: Story = {
-  render: (_, { globals }) => form(theme(globals), []),
+  render: (_, { globals }) => form(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { root } = await drawn(canvasElement);
+    await listedAll(root);
+    expect(rows(root)).toEqual([
+      ["Resolve bare file names in the Chat", "Claude (work)"],
+      ["Stack the completion work", "Claude (work)"],
+      ["Untitled", "Codex"],
+      ["Mermaid flicker while streaming", "Claude Code"],
+      ["Review the start form", "Codex"],
+    ]);
+    expect(root.querySelector("h1")?.textContent).toBe("adroit-chat");
+    expect(root.querySelector("header .path")?.textContent).toBe(HERE);
+    expect(text(root, ".folder.active .count")).toEqual(["5"]);
+  },
 };
 
-/** Choosing an agent that is a command asks for it; Start says what is missing, then starts. */
-export const Choosing: Story = {
-  render: (_, { globals }) => {
-    const started: StartChoice[] = [];
-    const page = form(theme(globals), started);
-    Object.assign(page, { started });
-    return page;
-  },
+/**
+ * The folder list holds a group per source, a failed command saying why,
+ * and last the folders the agent chosen for a new session has sessions in.
+ */
+export const FolderSources: Story = {
+  render: (_, { globals }) => form(theme(globals)),
   play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
-      started: StartChoice[];
-    };
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    const agents = [...root.querySelectorAll<HTMLButtonElement>(".agent")];
-    expect(agents.map((a) => a.getAttribute("aria-checked"))).toEqual([
-      "true",
-      ...agents.slice(1).map(() => "false"),
-    ]);
-    await userEvent.click(root.querySelector(".choose") as HTMLElement);
+    const { root } = await drawn(canvasElement);
     await waitFor(() =>
-      expect((root.querySelector("input[name=cwd]") as HTMLInputElement).value).toBe(
-        "/Users/me/work/acp-adapter",
-      ),
+      expect(text(root, ".group .heading")).toEqual([
+        "Recent",
+        "Pinned",
+        "Patterns",
+        "projects",
+        "work-repos",
+        "Sessions of Claude (work)",
+      ]),
     );
-    await userEvent.click(agents.at(-1) as HTMLElement);
+    expect(root.querySelector(".group.failed .line")?.textContent).toContain("Connection refused");
+    expect(root.querySelector(".group.failed")?.getAttribute("aria-label")).toContain(
+      "work-repos: failed",
+    );
+    expect(
+      [...root.querySelectorAll(".group.recent .folder")].map((f) => [
+        f.querySelector(".name")?.textContent,
+        f.querySelector(".parent")?.textContent,
+        f.querySelector(".by")?.textContent,
+      ]),
+    ).toEqual([
+      ["adroit-chat", "~/work", "Claude (work)"],
+      ["acp-adapter", "~/work", "Codex"],
+    ]);
+    expect(
+      [...root.querySelectorAll(".group.command .folder")].map((f) => [
+        f.querySelector(".name")?.textContent,
+        f.querySelector(".parent")?.textContent,
+      ]),
+    ).toEqual([
+      ["Personal site", "~/site"],
+      ["Acme", "~/clients/acme"],
+    ]);
+  },
+};
+
+/**
+ * The agents are chips that choose who a new session runs, each with how
+ * many sessions it has here; choosing one leaves the sessions as they are.
+ */
+export const ChoosingAnAgent: Story = {
+  render: (_, { globals }) => form(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await listedAll(root);
+    const chips = () =>
+      [...root.querySelectorAll(".agent")].map((a) => [
+        a.querySelector(".name")?.textContent,
+        a.querySelector(".count")?.textContent ?? null,
+        a.getAttribute("aria-checked"),
+      ]);
+    // The agent the last session here started with is chosen.
+    expect(chips()).toEqual([
+      ["Claude (work)", "2", "true"],
+      ["Claude Code", "1", "false"],
+      ["Codex", "2", "false"],
+      ["Pi with GPT", null, "false"],
+      ["Another ACP agent", null, "false"],
+    ]);
+    expect(root.querySelector(".defaults")?.textContent).toBe("Claude Code");
+    (root.querySelector(".agent.chosen") as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(chips().map(([name, , checked]) => [name, checked])).toContainEqual(["Codex", "true"]);
+    expect(rows(root)).toHaveLength(5);
+    await userEvent.click(root.querySelector(".start") as HTMLElement);
+    expect(page.started).toEqual([
+      { agent: "codex", cwd: HERE, resume: null, command: null, fork: false },
+    ]);
+  },
+};
+
+/** An agent that is a command asks for it; New session says what is missing, then starts. */
+export const ACommandAgent: Story = {
+  render: (_, { globals }) => form(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await userEvent.click(root.querySelector("#agent-4") as HTMLElement);
     await userEvent.click(root.querySelector(".start") as HTMLElement);
     await waitFor(() =>
       expect(root.querySelector(".problem")?.textContent).toBe(
@@ -120,330 +300,211 @@ export const Choosing: Story = {
     await userEvent.type(root.querySelector("input[name=command]") as HTMLElement, "gemini --acp");
     await userEvent.keyboard("{Enter}");
     expect(page.started).toEqual([
+      { agent: "acp", cwd: HERE, resume: null, command: "gemini --acp", fork: false },
+    ]);
+  },
+};
+
+/**
+ * A session that changed moments ago may still run in a terminal: its row
+ * warns, and offers a copy of it before the session itself. A session
+ * another window holds brings that window forward.
+ */
+export const ContinuingASession: Story = {
+  render: (_, { globals }) => form(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await listedAll(root);
+    const [live, , untitled, open] = [...root.querySelectorAll<HTMLElement>(".session")];
+    expect(live?.querySelector(".warning")?.textContent).toContain("3 minutes ago");
+    expect(text(live as HTMLElement, ".act")).toEqual(["Fork and continue", "Continue"]);
+    expect(text(untitled as HTMLElement, ".act")).toEqual(["Continue"]);
+    expect(text(open as HTMLElement, ".act")).toEqual(["Show window"]);
+    await userEvent.click(live?.querySelector(".act.fork") as HTMLElement);
+    await userEvent.click(untitled?.querySelector(".act.continue") as HTMLElement);
+    await userEvent.click(open?.querySelector(".act.show") as HTMLElement);
+    expect(page.started).toEqual([
       {
-        agent: "acp",
-        cwd: "/Users/me/work/acp-adapter",
-        resume: null,
-        command: "gemini --acp",
+        agent: "claude-work",
+        cwd: HERE,
+        resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+        command: null,
+        fork: true,
+      },
+      {
+        agent: "codex",
+        cwd: HERE,
+        resume: "c2a1f0e9-1b3d-4e5f-9a8b-7c6d5e4f3a2b",
+        command: null,
         fork: false,
       },
     ]);
+    expect(page.shown).toEqual([
+      {
+        agent: "claude",
+        cwd: HERE,
+        resume: "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57",
+        command: null,
+        fork: false,
+      },
+    ]);
+  },
+};
+
+/** Opened for a session, as `--resume` with one that may still run: its row is marked. */
+export const OpenedForASession: Story = {
+  render: (_, { globals }) => {
+    const page = form(theme(globals));
+    page.defaults = {
+      agent: "claude-work",
+      cwd: HERE,
+      resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+    };
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { root } = await drawn(canvasElement);
+    await listedAll(root);
+    expect(text(root, ".session.named .title")).toEqual(["Resolve bare file names in the Chat"]);
+  },
+};
+
+/** No agent has a session in the folder yet. */
+export const NoSessions: Story = {
+  render: (_, { globals }) => form(theme(globals), async () => []),
+  play: async ({ canvasElement }) => {
+    const { root } = await drawn(canvasElement);
+    await listedAll(root);
+    expect(text(root, ".here .empty")).toEqual(["No sessions in this folder yet."]);
+    expect(root.querySelectorAll(".agent .count")).toHaveLength(0);
+  },
+};
+
+/** An agent that cannot list its sessions says why once, and the others' are listed. */
+export const ListingRefused: Story = {
+  render: (_, { globals }) =>
+    form(theme(globals), async (agent, cwd) => {
+      if (agent === "pi-gpt") throw "pi: no provider is signed in";
+      return cwd === HERE ? (listed()[agent] ?? []) : [];
+    }),
+  play: async ({ canvasElement }) => {
+    const { root } = await drawn(canvasElement);
+    await listedAll(root);
+    expect(text(root, ".here .failure .line")).toEqual([
+      "Pi with GPT: pi: no provider is signed in",
+    ]);
+    expect(rows(root)).toHaveLength(5);
   },
 };
 
 /** The host could not start the session: the form says why and can be sent again. */
 export const Failed: Story = {
   render: (_, { globals }) => {
-    const page = form(theme(globals), []);
+    const page = form(theme(globals));
     page.problem = "/Users/me/work/gone is no folder";
     return page;
   },
-};
-
-const HOUR = 3_600_000;
-
-/** What Claude Code has in the folder, as the host lists it. */
-function past(hoursAgo: number): string {
-  return new Date(Date.now() - hoursAgo * HOUR).toISOString();
-}
-
-const SESSIONS: SessionChoice[] = [
-  { id: "0b6f3c1e-8d2a-4c57-9a41-5e2f7d90c3ab", title: "Release prep", updatedAt: past(0.2) },
-  { id: "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57", title: null, updatedAt: past(5) },
-  {
-    id: "c2a1f0e9-1b3d-4e5f-9a8b-7c6d5e4f3a2b",
-    title: "Fix the flaky reconnect test in chat-core",
-    updatedAt: past(30),
-  },
-  {
-    id: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
-    title: "Review the parser",
-    updatedAt: past(24 * 9),
-  },
-];
-
-function continuing(t: "light" | "dark", started: StartChoice[]): AdroitSessionStart {
-  const page = form(t, started);
-  page.listSessions = async (agent, cwd) =>
-    agent === "claude" && cwd === "/Users/me/work/adroit-chat" ? SESSIONS : [];
-  return page;
-}
-
-/** The sessions the agent has in the folder are offered under the session to continue. */
-export const Suggestions: Story = {
-  render: (_, { globals }) => continuing(theme(globals), []),
   play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart;
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    // The listing is asked for once the folder rests, before the field is touched.
-    await new Promise((settled) => setTimeout(settled, 400));
-    await userEvent.click(root.querySelector("input[name=resume]") as HTMLElement);
-    await waitFor(() => expect(root.querySelectorAll(".session")).toHaveLength(4));
+    const { root } = await drawn(canvasElement);
+    await listedAll(root);
+    expect(root.querySelector(".problem")?.textContent).toBe("/Users/me/work/gone is no folder");
   },
 };
 
-/** Typing narrows the sessions; the keyboard picks one, whose id is then sent. */
-export const ContinuingASession: Story = {
-  render: (_, { globals }) => {
-    const started: StartChoice[] = [];
-    const page = continuing(theme(globals), started);
-    Object.assign(page, { started });
-    return page;
-  },
+/**
+ * Typing filters every group by path and name and chooses the first folder
+ * left; the arrow keys move the choice, and Enter starts there.
+ */
+export const FilteringFolders: Story = {
+  render: (_, { globals }) => form(theme(globals)),
   play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
-      started: StartChoice[];
-    };
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    const field = root.querySelector("input[name=resume]") as HTMLInputElement;
-    const titles = () => [...root.querySelectorAll(".session .title")].map((t) => t.textContent);
-    await new Promise((settled) => setTimeout(settled, 400));
-    await userEvent.click(field);
-    await waitFor(() =>
-      expect(titles()).toEqual([
-        "Release prep",
-        "Untitled",
-        "Fix the flaky reconnect test in chat-core",
-        "Review the parser",
-      ]),
-    );
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(root.querySelector("#sessions")).toBeNull());
-    await userEvent.type(field, "the");
-    await waitFor(() =>
-      expect(titles()).toEqual(["Fix the flaky reconnect test in chat-core", "Review the parser"]),
-    );
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    expect(field.value).toBe("9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f");
-    await waitFor(() => expect(root.querySelector("#sessions")).toBeNull());
-    expect(page.started).toEqual([]);
+    const { page, root } = await drawn(canvasElement);
+    const filter = root.querySelector("#filter") as HTMLInputElement;
+    await waitFor(() => expect(root.querySelectorAll(".group")).not.toHaveLength(0));
+    await userEvent.click(filter);
+    await userEvent.keyboard("ac");
+    await waitFor(() => expect(text(root, ".group .heading")).toEqual(["Recent", "projects"]));
+    expect(text(root, ".folder .name")).toEqual(["acp-adapter", "Acme"]);
+    expect(root.querySelector("h1")?.textContent).toBe("acp-adapter");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(filter.getAttribute("aria-activedescendant")).toBe("folder-1");
+    expect(root.querySelector("h1")?.textContent).toBe("Acme");
     await userEvent.keyboard("{Enter}");
     expect(page.started).toEqual([
       {
-        agent: "claude",
-        cwd: "/Users/me/work/adroit-chat",
-        resume: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+        agent: "claude-work",
+        cwd: "/Users/me/clients/acme",
+        resume: null,
         command: null,
         fork: false,
       },
     ]);
+    await listedAll(root);
   },
 };
 
-const RECENT: FolderChoice[] = [
-  { path: "/Users/me/work/adroit-chat", agent: "claude", usedAt: past(0.5) },
-  { path: "/Users/me/work/acp-adapter", agent: "codex", usedAt: past(26) },
-];
-
-/** The folders inside each folder, as the host completes a typed path. */
-const TREE: Record<string, string[]> = {
-  "~/": ["notes", "work"],
-  "~/work/": ["acp-adapter", "adroit-chat", "archive"],
-  "~/work/archive/": ["2025", "2026"],
-};
-
-function folders(t: "light" | "dark", started: StartChoice[]): AdroitSessionStart {
-  const page = form(t, started);
-  page.home = "/Users/me";
-  page.recentFolders = RECENT;
-  page.listFolders = async (agent) =>
-    agent === "claude" ? [{ path: "/Users/me/notes", usedAt: past(24 * 12) }] : [];
-  page.completeFolder = async (typed) => {
-    const cut = typed.lastIndexOf("/") + 1;
-    const [parent, segment] = [typed.slice(0, cut), typed.slice(cut).toLowerCase()];
-    return (TREE[parent] ?? [])
-      .filter((name) => name.toLowerCase().startsWith(segment))
-      .map((name) => `${parent}${name}/`);
-  };
-  return page;
-}
-
-/** The folder field offers the recent folders and those the agent has sessions in. */
-export const RecentFolders: Story = {
-  render: (_, { globals }) => folders(theme(globals), []),
-  play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart;
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    await new Promise((settled) => setTimeout(settled, 400));
-    await userEvent.click(root.querySelector("input[name=cwd]") as HTMLElement);
-    await waitFor(() =>
-      expect([...root.querySelectorAll(".folder .path")].map((p) => p.textContent)).toEqual([
-        "~/work/adroit-chat",
-        "~/work/acp-adapter",
-        "~/notes",
-      ]),
-    );
-  },
-};
-
-/** Typing narrows the folders and completes the path one folder at a time from the keyboard. */
+/** A typed path is the folder itself, and Enter on a folder that completes it goes on into it. */
 export const CompletingAFolder: Story = {
-  render: (_, { globals }) => {
-    const started: StartChoice[] = [];
-    const page = folders(theme(globals), started);
-    Object.assign(page, { started });
-    return page;
-  },
+  render: (_, { globals }) => form(theme(globals)),
   play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
-      started: StartChoice[];
-    };
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    const field = root.querySelector("input[name=cwd]") as HTMLInputElement;
-    const paths = () => [...root.querySelectorAll(".folder .path")].map((p) => p.textContent);
-    await userEvent.tripleClick(field);
-    await userEvent.keyboard("~/work/a");
-    await waitFor(() =>
-      expect(paths()).toEqual(["~/work/adroit-chat", "~/work/acp-adapter", "~/work/archive/"]),
-    );
-    await userEvent.keyboard("{ArrowUp}{Enter}");
-    expect(field.value).toBe("~/work/archive/");
-    await waitFor(() => expect(paths()).toEqual(["~/work/archive/2025/", "~/work/archive/2026/"]));
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    expect(field.value).toBe("~/work/archive/2026/");
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(root.querySelector(".suggestions")).toBeNull());
+    const { page, root } = await drawn(canvasElement);
+    const filter = root.querySelector("#filter") as HTMLInputElement;
+    await userEvent.click(filter);
+    await userEvent.keyboard("~/work/ar");
+    await waitFor(() => expect(text(root, ".group.completion .folder .name")).toEqual(["archive"]));
+    expect(root.querySelector("header .path")?.textContent).toBe("/Users/me/work/ar");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(root.querySelector("h1")?.textContent).toBe("archive");
     await userEvent.keyboard("{Enter}");
+    expect(filter.value).toBe("~/work/archive/");
+    await waitFor(() => expect(text(root, ".folder .name")).toEqual(["2025", "2026"]));
+    expect(page.started).toEqual([]);
+    await userEvent.keyboard("{ArrowUp}{Enter}{Enter}");
     expect(page.started).toEqual([
-      { agent: "claude", cwd: "~/work/archive/2026/", resume: null, command: null, fork: false },
+      {
+        agent: "claude-work",
+        cwd: "~/work/archive/2026/",
+        resume: null,
+        command: null,
+        fork: false,
+      },
     ]);
+    await listedAll(root);
   },
 };
 
-/** A session another window holds is marked; picking it brings that window forward. */
-export const OpenInAnotherWindow: Story = {
+/** Nothing set up and no agent found: the form says where to set one up. */
+export const NoAgent: Story = {
   render: (_, { globals }) => {
-    const shown: StartChoice[] = [];
-    const page = form(theme(globals), []);
-    page.listSessions = async () => SESSIONS.map((s, i) => (i === 1 ? { ...s, open: true } : s));
-    page.showSession = (choice) => shown.push(choice);
-    Object.assign(page, { shown });
+    const page = form(theme(globals));
+    page.agents = [];
     return page;
   },
   play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
-      shown: StartChoice[];
-    };
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    const field = root.querySelector("input[name=resume]") as HTMLInputElement;
-    await new Promise((settled) => setTimeout(settled, 400));
-    await userEvent.click(field);
+    const { page, root } = await drawn(canvasElement);
+    expect(root.querySelector(".none")?.textContent).toContain("set one up in Settings");
+    expect(root.querySelector(".here")).toBeNull();
+    await userEvent.click(root.querySelector(".start") as HTMLElement);
     await waitFor(() =>
-      expect([...root.querySelectorAll(".session .open")].map((o) => o.textContent)).toEqual([
-        "Open in another window",
-      ]),
+      expect(root.querySelector(".problem")?.textContent).toBe("Choose an agent"),
     );
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    expect(page.shown).toEqual([
-      {
-        agent: "claude",
-        cwd: "/Users/me/work/adroit-chat",
-        resume: "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57",
-        command: null,
-        fork: false,
-      },
-    ]);
-    expect(field.value).toBe("");
-    await waitFor(() => expect(root.querySelector("#sessions")).toBeNull());
+    expect(page.started).toEqual([]);
   },
 };
 
-const MINUTE = 60_000;
-
-/**
- * The sessions as the host lists them, the first changed moments ago in a
- * terminal: by the clock the story runs under, which a screenshot fixes.
- */
-const stillRunningSessions = (): SessionChoice[] => [
-  {
-    id: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
-    title: "Port the parser to the new grammar",
-    updatedAt: new Date(Date.now() - 2 * MINUTE).toISOString(),
-    live: true,
+/** In a narrow window the folders sit above the agent and the sessions. */
+export const NarrowWindow: Story = {
+  render: (_, { globals }) => {
+    const page = form(theme(globals));
+    page.style.width = "520px";
+    return page;
   },
-  ...SESSIONS,
-];
-
-function stillRunning(
-  t: "light" | "dark",
-  started: StartChoice[],
-  forks: boolean,
-): AdroitSessionStart {
-  const page = form(t, started);
-  page.defaults = {
-    agent: "claude",
-    cwd: "/Users/me/work/adroit-chat",
-    resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
-  };
-  const sessions = stillRunningSessions();
-  page.listSessions = async () => ({ sessions, forks });
-  Object.assign(page, { started });
-  return page;
-}
-
-/**
- * A session that changed moments ago may still run in a terminal: the form
- * warns, and continues a copy of it unless the user says it has stopped.
- */
-export const StillRunningElsewhere: Story = {
-  render: (_, { globals }) => stillRunning(theme(globals), [], true),
   play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
-      started: StartChoice[];
-    };
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    await waitFor(() => expect(root.querySelector(".takeover")).not.toBeNull());
-    expect(root.querySelector(".takeover .note")?.textContent).toContain("2 minutes ago");
-    const ways = [...root.querySelectorAll<HTMLInputElement>("input[name=takeover]")];
-    expect(ways.map((w) => [w.value, w.checked])).toEqual([
-      ["fork", true],
-      ["resume", false],
-    ]);
-    const choice = {
-      agent: "claude",
-      cwd: "/Users/me/work/adroit-chat",
-      resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
-      command: null,
-    };
-    await userEvent.click(root.querySelector(".start") as HTMLElement);
-    expect(page.started).toEqual([{ ...choice, fork: true }]);
-    // Native radios, so the keyboard moves between them as in any form.
-    await userEvent.click(ways[1] as HTMLElement);
-    await waitFor(() => expect((ways[1] as HTMLInputElement).checked).toBe(true));
-    await userEvent.click(root.querySelector(".start") as HTMLElement);
-    expect(page.started).toEqual([
-      { ...choice, fork: true },
-      { ...choice, fork: false },
-    ]);
-  },
-};
-
-/** An agent that cannot fork: the form only warns, and Start continues the session itself. */
-export const StillRunningWithoutFork: Story = {
-  render: (_, { globals }) => stillRunning(theme(globals), [], false),
-  play: async ({ canvasElement }) => {
-    const page = canvasElement.querySelector("adroit-session-start") as AdroitSessionStart & {
-      started: StartChoice[];
-    };
-    await page.updateComplete;
-    const root = page.shadowRoot as ShadowRoot;
-    await waitFor(() => expect(root.querySelector(".takeover")).not.toBeNull());
-    expect(root.querySelectorAll("input[name=takeover]")).toHaveLength(0);
-    await userEvent.click(root.querySelector(".start") as HTMLElement);
-    expect(page.started).toEqual([
-      {
-        agent: "claude",
-        cwd: "/Users/me/work/adroit-chat",
-        resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
-        command: null,
-        fork: false,
-      },
-    ]);
+    const { root } = await drawn(canvasElement);
+    await listedAll(root);
+    const [folders, chosen] = [root.querySelector(".folders"), root.querySelector(".detail")];
+    expect(folders?.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      chosen?.getBoundingClientRect().top ?? 0,
+    );
   },
 };
