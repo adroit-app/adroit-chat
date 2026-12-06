@@ -129,14 +129,7 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       const subject = event.request.subject;
       const withSubject =
         subject?.type === "tool_call" && "toolCall" in subject
-          ? {
-              ...state,
-              entries: upsertTool(
-                state.entries,
-                (subject.toolCall as ToolCallUpdate).toolCallId,
-                (known) => patchTool(known, subject.toolCall as ToolCallUpdate),
-              ),
-            }
+          ? withToolPatched(state, event.request.sessionId, subject.toolCall as ToolCallUpdate)
           : state;
       return appendAsk(withSubject, {
         kind: "ask",
@@ -293,6 +286,24 @@ function applyUpdate(
       };
     }
   }
+}
+
+/**
+ * `state` with the tool call `update` is about patched in the transcript of
+ * `sessionId`: the parent's, or a subagent's. Tool call ids are the session's
+ * own, so a subagent's call may share an id with one of the parent's.
+ */
+function withToolPatched(state: ChatState, sessionId: string, update: ToolCallUpdate): ChatState {
+  const patch = (entries: Entry[]) =>
+    upsertTool(entries, update.toolCallId, (known) => patchTool(known, update));
+  if (sessionId === state.sessionId) return { ...state, entries: patch(state.entries) };
+  const known = state.subagents[sessionId];
+  const subagent = known ?? newSubagent(sessionId);
+  return withSubagent(
+    known ? state : announce(state, sessionId),
+    { ...subagent, entries: patch(subagent.entries) },
+    state.serial,
+  );
 }
 
 function newSubagent(sessionId: string): Subagent {

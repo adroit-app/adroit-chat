@@ -8,15 +8,32 @@ export interface Location {
   column?: number;
 }
 
-/** `path` with `.` and `..` resolved, as a POSIX path. */
+/** The root a Windows path starts at: its drive (`C:`) or its share (`\\server\share`). */
+function windowsRoot(path: string): string | null {
+  const drive = /^[A-Za-z]:(?=[\\/]|$)/.exec(path);
+  if (drive) return drive[0].toUpperCase();
+  const share = /^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)/.exec(path);
+  return share ? `\\\\${share[1]}\\${share[2]}` : null;
+}
+
+/** Whether `path` is absolute, on POSIX or on Windows. */
+function isAbsolute(path: string): boolean {
+  return path.startsWith("/") || windowsRoot(path) !== null;
+}
+
+/**
+ * `path`, which is absolute, with `.` and `..` resolved: a POSIX path, or a
+ * Windows one with backslashes after its drive or share.
+ */
 function normalize(path: string): string {
+  const root = windowsRoot(path);
   const parts: string[] = [];
-  for (const part of path.split("/")) {
+  for (const part of path.slice(root?.length ?? 0).split(root ? /[\\/]/ : "/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") parts.pop();
     else parts.push(part);
   }
-  return `/${parts.join("/")}`;
+  return root ? `${root}\\${parts.join("\\")}` : `/${parts.join("/")}`;
 }
 
 /**
@@ -28,7 +45,13 @@ export function parseLocation(written: string, cwd: string | null): Location | n
   if (text === "") return null;
   if (text.startsWith("file://")) {
     try {
-      text = decodeURIComponent(new URL(text).pathname);
+      // A file URL names a file on a Windows drive as `/C:/…`, and one on a share by its host.
+      const url = new URL(text);
+      const path = decodeURIComponent(url.pathname);
+      text =
+        url.hostname && url.hostname !== "localhost"
+          ? `//${url.hostname}${path}`
+          : path.replace(/^\/(?=[A-Za-z]:\/)/, "");
     } catch {
       return null;
     }
@@ -37,7 +60,7 @@ export function parseLocation(written: string, cwd: string | null): Location | n
   const path = match?.[1] ?? text;
   if (path === "") return null;
   const location: Location = { path };
-  if (path.startsWith("/")) location.absolutePath = normalize(path);
+  if (isAbsolute(path)) location.absolutePath = normalize(path);
   else if (cwd) location.absolutePath = normalize(`${cwd}/${path}`);
   if (match?.[2]) location.line = Number(match[2]);
   if (match?.[3]) location.column = Number(match[3]);
@@ -70,7 +93,9 @@ export function looksLikePath(code: string, cwd: string | null): boolean {
   if (dot > 0 && !EXTENSIONS.has(name.slice(dot + 1).toLowerCase())) return false;
   if (!/[A-Za-z]/.test(name.slice(0, dot > 0 ? dot : undefined))) return false;
   if (!cwd || !location.absolutePath) return !location.path.startsWith("/");
-  const root = cwd.endsWith("/") ? cwd : `${cwd}/`;
+  const folder = normalize(cwd);
+  const separator = windowsRoot(folder) ? "\\" : "/";
+  const root = folder.endsWith(separator) ? folder : `${folder}${separator}`;
   return location.absolutePath.startsWith(root);
 }
 
@@ -85,7 +110,9 @@ export function linkTarget(
 ): { type: "location"; location: Location } | { type: "link"; url: string } | null {
   if (/^(https?|mailto):/i.test(href)) return { type: "link", url: href };
   if (href.startsWith("#")) return null;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("file:")) return null;
+  // A drive letter is not a scheme.
+  const scheme = /^[a-z][a-z0-9+.-]*:/i.test(href) && windowsRoot(href) === null;
+  if (scheme && !href.startsWith("file:")) return null;
   const location = parseLocation(href, cwd);
   return location ? { type: "location", location } : null;
 }

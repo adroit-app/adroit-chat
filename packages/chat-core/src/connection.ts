@@ -80,6 +80,8 @@ export interface ChatClient {
   createElicitation(request: CreateElicitationRequest): Promise<CreateElicitationResponse>;
   /** ACP's `auth/status_update`: whether, and as whom, the agent is signed in. */
   authStatus?(status: AuthStatus): void;
+  /** The connection to the agent closed, with why when it is known: nothing more will come. */
+  closed?(error: string | null): void;
 }
 
 /** ACP's `auth/status` and `auth/status_update`. */

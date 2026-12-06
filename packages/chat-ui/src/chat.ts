@@ -45,6 +45,7 @@ import {
   askedQuestions,
   askRecord,
   askSubject,
+  askFor,
   askTool,
   attachmentsOf,
   contextShare,
@@ -107,6 +108,9 @@ import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
 /** How many of its latest steps a running subagent shows while its card is closed. */
 const LATEST_STEPS = 3;
+
+/** A transcript drawn, with the session it is: the Chat's own or a subagent's. */
+type Session = Transcript & { sessionId: string };
 
 /**
  * The Chat: one ACP session's transcript, the asks it waits on, and a
@@ -1114,7 +1118,7 @@ export class AdroitChat extends LitElement {
     }
   }
 
-  #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Transcript): unknown {
+  #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Session): unknown {
     switch (entry.kind) {
       case "user":
         return this.#user(entry.content);
@@ -1209,13 +1213,15 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #tool(tool: ToolEntry, transcript: Transcript): TemplateResult {
+  #tool(tool: ToolEntry, transcript: Session): TemplateResult {
     const state = toolState(tool.status);
     const open = this.openTools !== this.#tools.has(tool.id);
-    const asked = askedQuestions(tool, this.#askFor(tool.id));
+    const asked = askedQuestions(tool, this.#askFor(tool.id, transcript));
     const detail = asked ? null : toolDetail(tool);
     const took = toolDuration(tool, Date.now());
-    const waiting = this._state ? waitingTools(this._state).has(tool.id) : false;
+    const waiting = this._state
+      ? waitingTools(this._state, transcript.sessionId).has(tool.id)
+      : false;
     return html`<details class="part tool ${state}" ?open=${open}>
       <summary
         title=${tool.name ?? tool.title}
@@ -1236,15 +1242,13 @@ export class AdroitChat extends LitElement {
     </details>`;
   }
 
-  /** The ask the Chat answered, or waits on, for tool call `id`. */
-  #askFor(id: string): AskEntry | null {
-    return (
-      this._state?.entries.find((e): e is AskEntry => e.kind === "ask" && askTool(e) === id) ?? null
-    );
+  /** The ask the Chat answered, or waits on, for tool call `id` of the session `transcript` is. */
+  #askFor(id: string, transcript: Session): AskEntry | null {
+    return this._state ? askFor(this._state, transcript.sessionId, id) : null;
   }
 
-  #toolBox(tool: ToolEntry, transcript: Transcript): TemplateResult {
-    const parts = drawnParts(tool, this.toolRenderer, this.#askFor(tool.id));
+  #toolBox(tool: ToolEntry, transcript: Session): TemplateResult {
+    const parts = drawnParts(tool, this.toolRenderer, this.#askFor(tool.id, transcript));
     const diffs = toolDiffs(tool);
     const terminals = toolTerminals(tool).flatMap((id) => {
       const t = transcript.terminals[id];

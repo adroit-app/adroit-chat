@@ -60,6 +60,8 @@ export interface V1Client {
   queueChanged(prompts: HeldPrompt[]): void;
   /** ACP's `auth/status_update`. */
   authStatus?(status: AuthStatus): void;
+  /** The connection to the agent closed, with why when it is known. */
+  closed?(error: string | null): void;
 }
 
 interface Submission {
@@ -75,6 +77,8 @@ interface Submission {
 }
 
 const CANCELLED = { code: -32800, message: "Request cancelled" };
+/** Why a prompt fails once the connection to the agent has closed. */
+const GONE = { code: -32603, message: "The agent has stopped" };
 
 /**
  * `connection` seen as an ACP v2 session, so the Chat keeps one model of a
@@ -90,6 +94,8 @@ export function fromV1(connection: V1Connection): ChatConnection {
   const queued = connection.queue !== undefined;
   let client: ChatClient | null = null;
   let running: Submission | null = null;
+  /** The connection closed: no turn starts again. */
+  let closed = false;
   let held: Submission[] = [];
   let serial = 0;
   const ids = new MessageIds(() => `v1-${serial++}`);
@@ -117,6 +123,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
   const finish = (stop: Record<string, unknown>) => {
     running = null;
     emit({ sessionUpdate: "state_update", state: "idle", ...stop });
+    if (closed) return;
     const next = held.shift();
     if (next) start(next);
   };
@@ -160,6 +167,10 @@ export function fromV1(connection: V1Connection): ChatConnection {
     ...(initialOptions ? { configOptions: initialOptions } : {}),
     prompt({ prompt, idempotencyKey, steer }) {
       return new Promise((resolve, reject) => {
+        if (closed) {
+          reject(GONE);
+          return;
+        }
         const submission: Submission = {
           prompt,
           key: idempotencyKey,
@@ -223,6 +234,12 @@ export function fromV1(connection: V1Connection): ChatConnection {
         },
         authStatus(status) {
           next.authStatus?.(status);
+        },
+        closed(error) {
+          closed = true;
+          running = null;
+          for (const h of held.splice(0)) h.reject(GONE);
+          next.closed?.(error);
         },
         queueChanged(prompts) {
           // acp-adapter holds prompts in the order they were sent, as `held` does.

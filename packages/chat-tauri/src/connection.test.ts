@@ -1,4 +1,4 @@
-import type { HeldPrompt, V1, V1Client } from "@adroit-app/chat-core";
+import type { HeldPrompt, V1, V1Client, V1Connection } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import {
   type SessionInfo,
@@ -130,6 +130,26 @@ describe("tauriConnection", () => {
     });
   });
 
+  test("the agent's sign-in status reaches the Chat", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    const statuses: unknown[] = [];
+    connection.connect(client({ authStatus: (status) => statuses.push(status) }));
+    await tick();
+    host.send({ type: "authStatus", status: { state: "unauthenticated" } });
+    expect(statuses).toEqual([{ state: "unauthenticated" }]);
+  });
+
+  test("the agent's end is told to the Chat", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    const ended: Array<string | null> = [];
+    connection.connect(client({ closed: (error) => ended.push(error) }));
+    await tick();
+    host.send({ type: "closed", error: "claude exited" });
+    expect(ended).toEqual(["claude exited"]);
+  });
+
   test("the agent's end is shown as an error notice", async () => {
     const host = new Host();
     const { connection } = await tauriConnection(host);
@@ -194,6 +214,33 @@ describe("signing in", () => {
       args: { methodId: "claude-login" },
     });
     expect(reopened).toEqual(["s2"]);
+  });
+
+  test("what the session signing in opens says before signing in ends reaches its own Chat", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
+    let opened: (info: SessionInfo) => void = () => {};
+    host.replies.set("authenticate", new Promise((r) => (opened = r)));
+    let reopened: V1Connection | null = null;
+    const { connection } = await tauriConnection(host, {
+      onReopen: (next) => (reopened = next),
+    });
+    const before = client();
+    connection.connect(before);
+    await tick();
+    const signingIn = connection.auth?.authenticate("claude-login");
+    await tick();
+    const commands = {
+      sessionId: "s2",
+      update: { sessionUpdate: "available_commands_update", availableCommands: [] },
+    };
+    host.send({ type: "sessionUpdate", notification: commands as never });
+    opened({ ...INFO, sessionId: "s2" });
+    await signingIn;
+    const after = client();
+    (reopened as V1Connection | null)?.connect(after);
+    expect(before.seen).toEqual([]);
+    expect(after.seen).toEqual([commands]);
   });
 
   test("signing in again on an open session keeps its connection", async () => {

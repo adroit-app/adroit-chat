@@ -89,3 +89,48 @@ describe("linkTarget", () => {
     expect(linkTarget("javascript:alert(1)", CWD)).toBeNull();
   });
 });
+
+describe("Windows paths", () => {
+  const cwd = "C:\\work\\repo";
+
+  test("a relative path resolves under a drive's folder, with either separator", () => {
+    expect(parseLocation("src\\main.rs", cwd)?.absolutePath).toBe("C:\\work\\repo\\src\\main.rs");
+    expect(parseLocation("src/main.rs:12", cwd)).toEqual({
+      path: "src/main.rs",
+      absolutePath: "C:\\work\\repo\\src\\main.rs",
+      line: 12,
+    });
+    expect(parseLocation("..\\lib\\a.rs", cwd)?.absolutePath).toBe("C:\\work\\lib\\a.rs");
+  });
+
+  test("a path with a drive or a share is absolute, its line after it", () => {
+    expect(parseLocation("D:\\other\\a.rs:3:4", cwd)).toEqual({
+      path: "D:\\other\\a.rs",
+      absolutePath: "D:\\other\\a.rs",
+      line: 3,
+      column: 4,
+    });
+    expect(parseLocation("\\\\server\\share\\a.rs", null)?.absolutePath).toBe(
+      "\\\\server\\share\\a.rs",
+    );
+  });
+
+  test("a file URL names the file on its drive", () => {
+    expect(parseLocation("file:///C:/work/a.rs", null)?.absolutePath).toBe("C:\\work\\a.rs");
+    expect(parseLocation("file://server/share/a.ts", null)?.absolutePath).toBe(
+      "\\\\server\\share\\a.ts",
+    );
+  });
+
+  test("a file named in code under a drive's folder is one of the session's", () => {
+    expect(looksLikePath("src/main.rs", cwd)).toBe(true);
+    expect(looksLikePath("D:/other/a.rs", cwd)).toBe(false);
+  });
+
+  test("a link to a path on a drive is a file, not a scheme", () => {
+    expect(linkTarget("C:\\work\\repo\\a.rs", cwd)).toEqual({
+      type: "location",
+      location: { path: "C:\\work\\repo\\a.rs", absolutePath: "C:\\work\\repo\\a.rs" },
+    });
+  });
+});

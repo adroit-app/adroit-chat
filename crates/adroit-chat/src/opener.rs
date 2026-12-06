@@ -19,13 +19,20 @@ pub fn open(target: &str) -> std::io::Result<()> {
     let mut command = std::process::Command::new("open");
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
+    #[cfg(not(windows))]
+    command.arg(target);
     #[cfg(windows)]
-    let mut command = {
-        let mut command = std::process::Command::new("cmd");
-        command.args(["/C", "start", ""]);
-        command
-    };
-    command.arg(target).spawn().map(|_| ())
+    let mut command = windows_open(target);
+    command.spawn().map(|_| ())
+}
+
+/// Opens `target` on Windows through Explorer, not `cmd /C start`: cmd would
+/// read `&`, `|`, `^` and `%…%` in a link as its own syntax and run what follows.
+#[cfg(any(windows, test))]
+fn windows_open(target: &str) -> std::process::Command {
+    let mut command = std::process::Command::new("explorer");
+    command.arg(target);
+    command
 }
 
 /// Shows the file at `path` in the system's file manager: selected in its
@@ -67,6 +74,14 @@ pub fn open_file(path: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn on_windows_a_target_is_one_argument_to_a_program_no_shell_reads() {
+        let target = "https://example.com/?a=1&calc.exe|x^y\"%PATH%";
+        let command = windows_open(target);
+        assert_eq!(command.get_program(), "explorer");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), vec![target]);
+    }
 
     #[test]
     fn web_and_mail_links_may_be_opened() {

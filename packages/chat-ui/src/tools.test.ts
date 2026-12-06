@@ -544,6 +544,25 @@ describe("defaultToolRenderer: a read's output, by the file's type", () => {
     });
   });
 
+  test("an image read keeps what it says beside the image, in the order it said it", () => {
+    const pdf = read("/w/spec.pdf", null, {
+      rawOutput: [
+        { type: "text", text: "Page 1 of 3" },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
+        { type: "text", text: "Truncated." },
+      ],
+    });
+    const image = { data: "AAA", mimeType: "image/png", name: "spec.pdf", path: "/w/spec.pdf" };
+    expect(drawnParts(pdf, undefined).output).toEqual({
+      as: "group",
+      parts: [
+        { as: "code", language: "plaintext", text: "Page 1 of 3" },
+        { as: "images", images: [image] },
+        { as: "code", language: "plaintext", text: "Truncated." },
+      ],
+    });
+  });
+
   test("a file of no known type is its text, without the line numbers", () => {
     expect(drawnParts(read("/w/notes.xyz", numbered(["a", "b"])), undefined).output).toEqual({
       as: "code",

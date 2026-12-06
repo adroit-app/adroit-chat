@@ -207,3 +207,42 @@ describe("the session's settings", () => {
     expect(new ChatController(new Wire()).state.configOptions).toEqual([]);
   });
 });
+
+describe("when the connection closes", () => {
+  test("a subagent's work ends too, even when the session itself is idle", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    wire.client?.sessionUpdate({
+      sessionId: "child",
+      update: { sessionUpdate: "state_update", state: "running" },
+    } as never);
+    expect(chat.state.subagents.child?.activity).toBe("running");
+
+    wire.client?.closed?.(null);
+
+    expect(chat.state.subagents.child?.activity).toBe("idle");
+    expect(chat.state.subagents.child?.entries.findLast((e) => e.kind === "turn")).toMatchObject({
+      outcome: "failed",
+    });
+  });
+
+  test("the work running ends as failed, and what the agent asked is let go", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+    const answered = wire.client?.requestPermission({
+      sessionId: "s1",
+      title: "Run ls?",
+      options: [{ optionId: "once", name: "Allow", kind: "allow_once" }],
+    } as never);
+    expect(chat.state.entries.filter((e) => e.kind === "ask" && e.answer === null)).toHaveLength(1);
+
+    wire.client?.closed?.("exited with 1");
+
+    expect(await answered).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(chat.state.activity).toBe("idle");
+    expect(chat.state.entries.filter((e) => e.kind === "ask" && e.answer === null)).toHaveLength(0);
+    const turn = chat.state.entries.findLast((e) => e.kind === "turn");
+    expect(turn).toMatchObject({ outcome: "failed" });
+  });
+});

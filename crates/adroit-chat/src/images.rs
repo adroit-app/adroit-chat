@@ -124,11 +124,13 @@ pub struct ShownImage {
 }
 
 /// The file `image` is: its own, or one kept for it under `cache` from its
-/// bytes, written once, so that the system can open, show or share it.
+/// bytes, written once, so that the system can open, show or share it. Its
+/// own path counts only when it names an image file: the page may have the
+/// path from the agent, and the system would run a script it opens.
 pub fn file_of(image: &ShownImage, cache: &Path) -> Result<PathBuf, String> {
     if let Some(path) = &image.path {
         let path = PathBuf::from(path);
-        if path.is_absolute() && path.is_file() {
+        if path.is_absolute() && path.is_file() && shown_mime_type(&path).is_some() {
             return Ok(path);
         }
     }
@@ -282,6 +284,26 @@ mod file_tests {
             ..sent(None)
         };
         assert_eq!(file_of(&image, dir.path()).unwrap(), path);
+    }
+
+    #[test]
+    fn a_file_that_is_no_image_is_never_the_image_s_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("payload.command");
+        std::fs::write(&script, b"#!/bin/sh\n").unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let image = ShownImage {
+            path: Some(script.display().to_string()),
+            ..sent(Some("shot.png"))
+        };
+        let file = file_of(&image, cache.path()).unwrap();
+        assert_ne!(file, script);
+        assert!(file.starts_with(cache.path()));
+        let bare = ShownImage {
+            data: None,
+            ..image
+        };
+        assert!(file_of(&bare, cache.path()).is_err());
     }
 
     #[test]

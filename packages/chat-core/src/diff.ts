@@ -9,8 +9,49 @@ function lines(text: string | null | undefined): string[] {
   return all[all.length - 1] === "" ? all.slice(0, -1) : all;
 }
 
-/** The lines of `a` and `b` matched up by their longest common subsequence. */
+/**
+ * The most pairs of lines matched up by their longest common subsequence,
+ * whose table grows with their product. Past it, what lies between the
+ * common head and tail reads as removed, then added.
+ */
+const MATCHED_PAIRS = 4_000_000;
+
+/**
+ * The lines of `a` and `b` matched up: the lines they start and end with
+ * alike, and between them their longest common subsequence while it is small
+ * enough to find.
+ */
 function ops(a: string[], b: string[]): Op[] {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  )
+    tail++;
+  const out: Op[] = [];
+  for (let k = 0; k < head; k++) out.push({ op: " ", line: a[k] as string, a: k, b: k });
+  const middleA = a.slice(head, a.length - tail);
+  const middleB = b.slice(head, b.length - tail);
+  const middle =
+    middleA.length === 0 || middleB.length === 0 || middleA.length * middleB.length > MATCHED_PAIRS
+      ? [
+          ...middleA.map((line, k): Op => ({ op: "-", line, a: k, b: 0 })),
+          ...middleB.map((line, k): Op => ({ op: "+", line, a: middleA.length, b: k })),
+        ]
+      : matched(middleA, middleB);
+  for (const o of middle) out.push({ ...o, a: o.a + head, b: o.b + head });
+  for (let k = 0; k < tail; k++) {
+    const i = a.length - tail + k;
+    out.push({ op: " ", line: a[i] as string, a: i, b: b.length - tail + k });
+  }
+  return out;
+}
+
+/** The lines of `a` and `b` matched up by their longest common subsequence. */
+function matched(a: string[], b: string[]): Op[] {
   const n = a.length;
   const m = b.length;
   const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
@@ -41,23 +82,19 @@ function ops(a: string[], b: string[]): Op[] {
     }
   }
   // Within a run of changes, the removed lines read first.
+  const ordered: Op[] = [];
   for (let k = 0; k < out.length; ) {
     let end = k;
     while (end < out.length && out[end]?.op !== " ") end++;
-    if (end > k) {
-      const run = out.slice(k, end);
-      out.splice(
-        k,
-        run.length,
-        ...run.filter((o) => o.op === "-"),
-        ...run.filter((o) => o.op === "+"),
-      );
-      k = end;
-    } else {
-      k++;
+    if (end === k) {
+      ordered.push(out[k++] as Op);
+      continue;
     }
+    for (let r = k; r < end; r++) if (out[r]?.op === "-") ordered.push(out[r] as Op);
+    for (let r = k; r < end; r++) if (out[r]?.op === "+") ordered.push(out[r] as Op);
+    k = end;
   }
-  return out;
+  return ordered;
 }
 
 /**

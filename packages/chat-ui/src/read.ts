@@ -122,23 +122,29 @@ export function unfenced(text: string): string | null {
   return match ? (match[2] as string) : null;
 }
 
+/** A block of a read's raw output the Chat draws. */
+export type ReadBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
 /**
- * The images a read gave back as its raw output: ACP's image content, or an
- * image block as the Anthropic API spells it, which Claude Code's Read
- * returns and acp-adapter passes on as the raw output.
+ * A read's raw output as blocks, in order: its text, and its images as ACP's
+ * image content or an image block as the Anthropic API spells it, which
+ * Claude Code's Read returns and acp-adapter passes on as the raw output.
  */
-export function readImages(raw: unknown): Array<{ data: string; mimeType: string }> {
+export function readBlocks(raw: unknown): ReadBlock[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((block: unknown) => {
+  return raw.flatMap((block: unknown): ReadBlock[] => {
     if (block === null || typeof block !== "object") return [];
     const b = block as Record<string, unknown>;
+    if (b.type === "text" && typeof b.text === "string") return [{ type: "text", text: b.text }];
     if (b.type !== "image") return [];
     if (typeof b.data === "string" && typeof b.mimeType === "string") {
-      return [{ data: b.data, mimeType: b.mimeType }];
+      return [{ type: "image", data: b.data, mimeType: b.mimeType }];
     }
     const source = b.source as Record<string, unknown> | undefined;
     if (typeof source?.data === "string" && typeof source.media_type === "string") {
-      return [{ data: source.data, mimeType: source.media_type }];
+      return [{ type: "image", data: source.data, mimeType: source.media_type }];
     }
     return [];
   });

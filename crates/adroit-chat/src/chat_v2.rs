@@ -58,6 +58,7 @@ where
 {
     let updates = shared.clone();
     let queue = shared.clone();
+    let statuses = shared.clone();
     let permissions = shared.clone();
     let elicitations = shared.clone();
     // Told when a resumed session's history has all been replayed.
@@ -82,6 +83,15 @@ where
                 queue.emit(ToUi::QueueChanged {
                     session_id: changed.session_id.0.to_string(),
                     prompts: ToUi::json(&changed.prompts),
+                });
+                Ok(())
+            },
+            acp_adapter::acp::on_receive_notification!(),
+        )
+        .on_receive_notification(
+            async move |status: v2::AuthStatusUpdateNotification, _cx| {
+                statuses.emit(ToUi::AuthStatus {
+                    status: ToUi::json(&status),
                 });
                 Ok(())
             },
@@ -128,10 +138,10 @@ where
             let methods = ToUi::json(&init.auth_methods);
             let images = !ToUi::json(&init.capabilities)["session"]["prompt"]["image"].is_null();
             let can_set_title = !ToUi::json(&init.capabilities)["session"]["title"].is_null();
-            let revision = ToUi::json(&init.meta)
-                .get("acpAdapter")
-                .and_then(|ours| ours.get("acp"))
-                .cloned()
+            let ours = adapter_meta(&ToUi::json(&init.meta));
+            let extensions = ours.is_some();
+            let revision = ours
+                .and_then(|ours| ours.get("acp").cloned())
                 .unwrap_or(Value::Null);
             if !revision.is_null() {
                 tracing::info!(%revision, "the agent speaks ACP v2");
@@ -140,7 +150,7 @@ where
                 session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
                 cwd: cwd.clone(),
                 agent: ToUi::json(&init.info),
-                extensions: true,
+                extensions,
                 sign_in_required: id.is_none(),
                 auth_methods: methods.clone(),
                 protocol: 2,
@@ -342,4 +352,27 @@ where
             Ok(Ran::Served)
         })
         .await
+}
+
+/// What acp-adapter says of itself in `initialize`'s `_meta`: there only when
+/// the agent side is acp-adapter's own, not an agent it passes through, so
+/// only then are its held-prompt extensions and steering there.
+fn adapter_meta(meta: &Value) -> Option<Value> {
+    meta.get("acpAdapter").cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_acp_adapter_s_own_agent_side_has_its_extensions() {
+        let ours = json!({ "acpAdapter": { "acp": { "protocols": [1, 2] } } });
+        assert_eq!(
+            adapter_meta(&ours).and_then(|m| m.get("acp").cloned()),
+            Some(json!({ "protocols": [1, 2] }))
+        );
+        assert_eq!(adapter_meta(&Value::Null), None);
+        assert_eq!(adapter_meta(&json!({ "vendor": {} })), None);
+    }
 }

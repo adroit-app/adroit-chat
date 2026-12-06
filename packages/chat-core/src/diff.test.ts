@@ -23,4 +23,29 @@ describe("a diff", () => {
   test("the same text has no hunks", () => {
     expect(unifiedDiff("a\n", "a\n")).toBe("");
   });
+
+  test("a change in the middle of long files is found without comparing every pair of lines", () => {
+    const long = Array.from({ length: 40_000 }, (_, i) => `l${i}`);
+    const changed = [...long];
+    changed[20_000] = "changed";
+    expect(unifiedDiff(long.join("\n"), changed.join("\n"))).toBe(
+      "@@ -19998,7 +19998,7 @@\n l19997\n l19998\n l19999\n-l20000\n+changed\n l20001\n l20002\n l20003",
+    );
+    expect(unifiedDiff(long.join("\n"), long.join("\n"))).toBe("");
+  }, 2000);
+
+  test("a long new file, or a long file emptied, is all added or all removed", () => {
+    const long = "x\n".repeat(200_000);
+    expect(unifiedDiff(null, long).split("\n")[0]).toBe("@@ -0,0 +1,200000 @@");
+    expect(unifiedDiff(long, "").split("\n")[0]).toBe("@@ -1,200000 +0,0 @@");
+  }, 2000);
+
+  test("long texts with nothing in common read as all removed, then all added", () => {
+    const a = Array.from({ length: 20_000 }, (_, i) => `a${i}`).join("\n");
+    const b = Array.from({ length: 20_000 }, (_, i) => `b${i}`).join("\n");
+    const diff = unifiedDiff(a, b).split("\n");
+    expect(diff[0]).toBe("@@ -1,20000 +1,20000 @@");
+    expect(diff.filter((l) => l.startsWith("-"))).toHaveLength(20_000);
+    expect(diff.filter((l) => l.startsWith("+"))).toHaveLength(20_000);
+  }, 2000);
 });

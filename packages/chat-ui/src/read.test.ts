@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { languageOfPath, numberedLines, readImages, unfenced } from "./read.ts";
+import { languageOfPath, numberedLines, readBlocks, unfenced } from "./read.ts";
 
 describe("languageOfPath", () => {
   test.each([
@@ -80,23 +80,25 @@ describe("unfenced", () => {
   });
 });
 
-describe("readImages", () => {
-  test("are the images in a read's raw output, as ACP or the Anthropic API spell them", () => {
+describe("readBlocks", () => {
+  test("are a read's raw output in order, its images and its text", () => {
     expect(
-      readImages([
-        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
+      readBlocks([
         { type: "text", text: "x" },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
+        { type: "other" },
         { type: "image", data: "BBB", mimeType: "image/jpeg" },
       ]),
     ).toEqual([
-      { data: "AAA", mimeType: "image/png" },
-      { data: "BBB", mimeType: "image/jpeg" },
+      { type: "text", text: "x" },
+      { type: "image", data: "AAA", mimeType: "image/png" },
+      { type: "image", data: "BBB", mimeType: "image/jpeg" },
     ]);
   });
 
-  test("are none for text or anything else", () => {
-    expect(readImages("text")).toEqual([]);
-    expect(readImages({ type: "image" })).toEqual([]);
-    expect(readImages(undefined)).toEqual([]);
+  test("are none for anything that is no list of blocks", () => {
+    expect(readBlocks("text")).toEqual([]);
+    expect(readBlocks({ type: "image" })).toEqual([]);
+    expect(readBlocks(undefined)).toEqual([]);
   });
 });

@@ -168,29 +168,40 @@ fn window<R: Runtime>(
         .build()
 }
 
-/// Starts `agent` in `cwd` and binds the session to the window `label`.
-fn start<R: Runtime>(
-    app: &AppHandle<R>,
-    label: &str,
-    agent: AgentSpec,
-    cwd: PathBuf,
-) -> std::io::Result<String> {
-    let windows = app.state::<Windows>();
-    windows.remember(label, defaults_of(&agent, cwd.clone()));
-    let title = cli::title(&cwd, &agent);
-    let name = agent.label();
-    let (model, mode) = match &agent {
-        AgentSpec::Claude {
-            model,
-            permission_mode,
-            ..
-        } => (model.clone(), permission_mode.clone()),
-        AgentSpec::Codex { model, .. } => (model.clone(), None),
-        AgentSpec::Acp { .. } => (None, None),
-    };
-    let chat = agent.start(cwd)?;
-    let page = json!({ "label": name, "model": model, "mode": mode });
-    adroit_chat::plugin::bind(app, label, chat.clone(), page);
+/// What a window keeps and shows of the session an agent runs in a folder.
+struct Session {
+    title: String,
+    name: String,
+    page: Value,
+    defaults: Defaults,
+}
+
+impl Session {
+    fn of(agent: &AgentSpec, cwd: &std::path::Path) -> Self {
+        let name = agent.label();
+        let (model, mode) = match agent {
+            AgentSpec::Claude {
+                model,
+                permission_mode,
+                ..
+            } => (model.clone(), permission_mode.clone()),
+            AgentSpec::Codex { model, .. } => (model.clone(), None),
+            AgentSpec::Acp { .. } => (None, None),
+        };
+        Self {
+            title: cli::title(cwd, agent),
+            page: json!({ "label": name, "model": model, "mode": mode }),
+            name,
+            defaults: defaults_of(agent, cwd.to_path_buf()),
+        }
+    }
+}
+
+/// Binds `chat`, the session `session` describes, to the window `label`; the window's title.
+fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Session) -> String {
+    app.state::<Windows>().remember(label, session.defaults);
+    adroit_chat::plugin::bind(app, label, chat.clone(), session.page);
+    let name = session.name;
     // About names the agent, and the ACP it speaks, once the session says.
     let handle = app.clone();
     let label = label.to_string();
@@ -203,7 +214,7 @@ fn start<R: Runtime>(
             about.insert(label, line);
         }
     });
-    Ok(title)
+    session.title
 }
 
 /// Opens a window with `agent`'s session in `cwd`.
@@ -213,7 +224,8 @@ pub fn open_chat<R: Runtime>(
     cwd: PathBuf,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let label = app.state::<Windows>().label();
-    let title = start(app, &label, agent, cwd)?;
+    let session = Session::of(&agent, &cwd);
+    let title = bind(app, &label, agent.start(cwd)?, session);
     window(app, &label, adroit_chat::plugin::page_url(), &title)?;
     Ok(())
 }
@@ -261,9 +273,10 @@ pub async fn pick_folder<R: Runtime>(app: AppHandle<R>, from: Option<PathBuf>) -
 }
 
 /// Starts the session the form in `window` was filled in for, in that
-/// window, and shows it there; why not, when it cannot start.
+/// window, and shows it there once the agent runs; why not, when it cannot
+/// start, with the form left as it was to send again.
 #[tauri::command]
-pub fn start_session<R: Runtime>(
+pub async fn start_session<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     choice: Choice,
@@ -271,7 +284,13 @@ pub fn start_session<R: Runtime>(
     let settings = settings::read(&settings_file(&app));
     let helper = app.state::<Windows>().helper.clone();
     let (agent, cwd) = start::chosen(choice, &settings, helper)?;
-    let title = start(&app, window.label(), agent, cwd).map_err(|error| error.to_string())?;
+    let session = Session::of(&agent, &cwd);
+    let chat = agent.start(cwd).map_err(|error| error.to_string())?;
+    if let Err(error) = chat.info().await {
+        let _ = chat.close().await;
+        return Err(error.message);
+    }
+    let title = bind(&app, window.label(), chat, session);
     window
         .set_title(&title)
         .map_err(|error| error.to_string())?;

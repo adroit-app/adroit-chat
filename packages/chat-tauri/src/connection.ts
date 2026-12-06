@@ -1,6 +1,7 @@
 import type {
   CompletionItem,
   CompletionProvider,
+  AuthStatus,
   HeldPrompt,
   OpenImage,
   SignInMethod,
@@ -49,7 +50,60 @@ export type ToUi =
   | { type: "requestPermission"; id: number; request: V1.RequestPermissionRequest }
   | { type: "createElicitation"; id: number; request: V1.CreateElicitationRequest }
   | { type: "queueChanged"; sessionId: string; prompts: HeldPrompt[] }
+  | { type: "authStatus"; status: AuthStatus }
   | { type: "closed"; error: string | null };
+
+/** The session a message is about; none for one about the connection. */
+function sessionOf(message: ToUi): string | undefined {
+  switch (message.type) {
+    case "sessionUpdate":
+      return message.notification.sessionId;
+    case "requestPermission":
+    case "createElicitation":
+      return (message.request as { sessionId?: string }).sessionId;
+    case "queueChanged":
+      return message.sessionId;
+    case "authStatus":
+    case "closed":
+      return undefined;
+  }
+}
+
+/**
+ * Signing in may open a session, which can speak before the sign-in ends
+ * and before its own Chat connects to hear it. What it says meanwhile is
+ * held, and given to that Chat when it connects. What the connection says
+ * of itself, such as that it closed, is for both Chats: it goes on to the
+ * Chat connected now and is also kept, in order, for the opening one.
+ */
+export class Reopening {
+  #held: { old: string; messages: Array<{ message: ToUi; given: boolean }> } | null = null;
+
+  /** Starts holding what any session but `old`, the one signing in from, says. */
+  begin(old: string): void {
+    this.#held = { old, messages: [] };
+  }
+
+  /** Keeps `message` for the opening session: true when it is not to be given now. */
+  hold(message: ToUi): boolean {
+    if (!this.#held) return false;
+    const id = sessionOf(message);
+    if (id === this.#held.old) return false;
+    this.#held.messages.push({ message, given: id === undefined });
+    return id !== undefined;
+  }
+
+  /**
+   * Stops holding; what was kept, in the order it came: all of it for the
+   * opening session's Chat, or only what was not given for the Chat
+   * connected now.
+   */
+  release(to: "opened" | "current"): ToUi[] {
+    const messages = this.#held?.messages ?? [];
+    this.#held = null;
+    return messages.filter((m) => to === "opened" || !m.given).map((m) => m.message);
+  }
+}
 
 /** How the page reaches the Rust side: its commands, and the messages it sends. */
 export interface Transport {
@@ -87,8 +141,12 @@ export async function tauriConnection(
   let listening = false;
   const answer = (id: number, response: unknown) =>
     void transport.invoke("answer", { id, response });
+  const reopening = new Reopening();
+  /** The session signing in opened has a Chat to give what it said to, once one connects. */
+  let handOver = false;
 
   const receive = (message: ToUi) => {
+    if (reopening.hold(message)) return;
     const to = client;
     if (!to) return;
     switch (message.type) {
@@ -110,6 +168,9 @@ export async function tauriConnection(
       case "queueChanged":
         to.queueChanged(message.prompts);
         return;
+      case "authStatus":
+        to.authStatus?.(message.status);
+        return;
       case "closed":
         to.sessionUpdate({
           sessionId: info.sessionId,
@@ -120,6 +181,7 @@ export async function tauriConnection(
             description: message.error,
           },
         } as unknown as V1.SessionNotification);
+        to.closed?.(message.error);
         return;
     }
   };
@@ -135,10 +197,22 @@ export async function tauriConnection(
     auth: {
       methods: opened.authMethods ?? [],
       async authenticate(methodId) {
-        const next = await transport.invoke<SessionInfo>("authenticate", { methodId });
-        if (next.sessionId === info.sessionId) return;
+        reopening.begin(info.sessionId);
+        let next: SessionInfo;
+        try {
+          next = await transport.invoke<SessionInfo>("authenticate", { methodId });
+        } catch (error) {
+          for (const message of reopening.release("current")) receive(message);
+          throw error;
+        }
+        if (next.sessionId === info.sessionId) {
+          for (const message of reopening.release("current")) receive(message);
+          return;
+        }
         info = next;
+        handOver = options.onReopen !== undefined;
         options.onReopen?.(build(next), next);
+        if (!handOver) reopening.release("opened");
       },
     },
     prompt: ({ prompt, _meta }) =>
@@ -149,6 +223,10 @@ export async function tauriConnection(
       if (!listening) {
         listening = true;
         void transport.listen(receive);
+      }
+      if (handOver && opened.sessionId === info.sessionId) {
+        handOver = false;
+        for (const message of reopening.release("opened")) receive(message);
       }
       return () => {
         if (client === next) client = null;

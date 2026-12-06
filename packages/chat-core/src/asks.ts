@@ -17,11 +17,16 @@ function subjectOf(entry: AskEntry): Subject {
   return entry.ask.type === "permission" ? (entry.ask.request.subject as Subject) : null;
 }
 
-function toolOf(id: string, state: ChatState): ToolEntry | undefined {
-  const transcripts: Entry[][] = [
-    state.entries,
-    ...Object.values(state.subagents).map((s) => s.entries),
-  ];
+/** The tool call `id` of the session `sessionId`: the parent's or a subagent's; any session's without one. */
+function toolOf(id: string, state: ChatState, sessionId?: string): ToolEntry | undefined {
+  const transcripts: Entry[][] =
+    sessionId === undefined
+      ? [state.entries, ...Object.values(state.subagents).map((s) => s.entries)]
+      : [
+          sessionId === state.sessionId
+            ? state.entries
+            : (state.subagents[sessionId]?.entries ?? []),
+        ];
   for (const entries of transcripts) {
     const tool = entries.find((e): e is ToolEntry => e.kind === "tool" && e.id === id);
     if (tool) return tool;
@@ -34,7 +39,8 @@ export function askSubject(entry: AskEntry, state: ChatState): string {
   const subject = subjectOf(entry);
   if (subject?.type === "command") return subject.command;
   if (subject?.type === "tool_call") {
-    const tool = toolOf(subject.toolCall.toolCallId, state);
+    const sessionId = entry.ask.type === "permission" ? entry.ask.request.sessionId : undefined;
+    const tool = toolOf(subject.toolCall.toolCallId, state, sessionId);
     if (!tool) return subject.toolCall.title ?? "";
     const input = toolInput(tool);
     return input?.language === "sh" ? input.text : toolLine(tool) || tool.title;
@@ -54,14 +60,33 @@ export function askTool(entry: AskEntry): string | null {
   return null;
 }
 
-/** The tool calls an open permission ask is about. */
-export function waitingTools(state: ChatState): Set<string> {
+/**
+ * The session an ask is for: the one its request names, else the Chat's own.
+ * A subagent's tool call ids are its own, and may be its parent's too.
+ */
+function askSession(entry: AskEntry, state: ChatState): string {
+  const sessionId = (entry.ask.request as { sessionId?: unknown }).sessionId;
+  return typeof sessionId === "string" && sessionId !== "" ? sessionId : state.sessionId;
+}
+
+/** The tool calls of session `sessionId` an open ask is about. */
+export function waitingTools(state: ChatState, sessionId = state.sessionId): Set<string> {
   const ids = new Set<string>();
   for (const ask of openAsks(state)) {
     const id = askTool(ask);
-    if (id) ids.add(id);
+    if (id && askSession(ask, state) === sessionId) ids.add(id);
   }
   return ids;
+}
+
+/** The ask, answered or open, about tool call `toolCallId` of session `sessionId`. */
+export function askFor(state: ChatState, sessionId: string, toolCallId: string): AskEntry | null {
+  return (
+    state.entries.find(
+      (e): e is AskEntry =>
+        e.kind === "ask" && askTool(e) === toolCallId && askSession(e, state) === sessionId,
+    ) ?? null
+  );
 }
 
 /** The reason a permission answer carries in `_meta.reason`, as the Chat sends one. */

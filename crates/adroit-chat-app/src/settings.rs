@@ -122,8 +122,13 @@ pub fn load(path: &Path) -> Loaded {
 }
 
 /// Writes `settings` to `path` when they hold, naming the schema; the
-/// problems, and nothing written, when they do not.
+/// problems, and nothing written, when they do not or when the file there
+/// could not be read: that file is the user's to mend, not to be written over.
 pub fn save(path: &Path, mut settings: Value) -> Result<Loaded, Vec<Problem>> {
+    let there = load(path);
+    if !there.readable {
+        return Err(there.problems);
+    }
     if let Some(object) = settings.as_object_mut() {
         object.entry("$schema").or_insert_with(|| json!(SCHEMA_URL));
     }
@@ -317,6 +322,16 @@ mod tests {
         assert_eq!(loaded.settings, json!({}));
         assert_eq!(loaded.problems.len(), 1);
         assert!(!loaded.readable);
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_read_is_not_saved_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, "{ not json").unwrap();
+        let refused = save(&path, json!({ "toolWrap": "scroll" })).unwrap_err();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
     }
 
     #[test]

@@ -45,8 +45,13 @@ interface ChatClient {
   sessionUpdate(notification: UpdateSessionNotification): void;
   requestPermission(request: RequestPermissionRequest): Promise<RequestPermissionResponse>;
   createElicitation(request: CreateElicitationRequest): Promise<CreateElicitationResponse>;
+  closed?(error: string | null): void;
 }
 ```
+
+A connection calls `closed` when the agent side has gone and nothing more
+will come: the Chat cancels what the agent asked and ends the work running
+as failed, with the error when there is one.
 
 The types are those of `@agentclientprotocol/sdk/experimental/v2/unstable`.
 For v1, `V1Connection` takes the v1 SDK's types and, when the agent side is
@@ -307,7 +312,8 @@ call is drawn by its kind and what its input carries:
 - any other input as labelled rows when it is flat and JSON when it is not;
 - what a read gave back as the file it read, by the file's name: code
   highlighted in its language, Markdown rendered, an SVG as its image,
-  each with its code to switch to, and an image as the image; the line
+  each with its code to switch to, and an image as the image, with any
+  text the read gave beside it where it gave it; the line
   numbers the tool put before each line left out. A read of part of a
   file says which lines it holds, as those numbers say; its Markdown opens
   on its code and its SVG is only code, since a fragment rendered looks

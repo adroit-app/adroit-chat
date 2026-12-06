@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use acp_adapter::acp::v1::schema::{
-    AuthenticateRequest, CancelNotification, CreateElicitationRequest, InitializeRequest,
-    NewSessionRequest, RequestPermissionRequest, SessionId, SessionNotification,
+    AuthStatusUpdateNotification, AuthenticateRequest, CancelNotification,
+    CreateElicitationRequest, InitializeRequest, NewSessionRequest, RequestPermissionRequest,
+    SessionId, SessionNotification,
 };
 use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
@@ -97,17 +98,25 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Sends `message` to the page, or holds it until the page attaches. The
+    /// outbox stays locked while a message is handed over, so messages reach
+    /// the page in the order they were emitted, the held ones first.
     pub(crate) fn emit(&self, message: ToUi) {
         let Ok(mut outbox) = self.outbox.lock() else {
             return;
         };
-        match outbox.sink.clone() {
-            Some(sink) => {
-                drop(outbox);
-                sink(message);
-            }
+        match &outbox.sink {
+            Some(sink) => sink(message),
             None => outbox.held.push(message),
         }
+    }
+
+    fn attach(&self, sink: Sink) {
+        let mut outbox = self.outbox.lock().expect("the outbox");
+        for message in std::mem::take(&mut outbox.held) {
+            sink(message);
+        }
+        outbox.sink = Some(sink);
     }
 
     pub(crate) fn ask(&self) -> (u64, oneshot::Receiver<Option<Value>>) {
@@ -271,14 +280,7 @@ impl Chat {
     /// Sends every message for the webview to `sink` from now on, after the
     /// ones held until now.
     pub fn attach(&self, sink: Sink) {
-        let held = {
-            let mut outbox = self.shared.outbox.lock().expect("the outbox");
-            outbox.sink = Some(sink.clone());
-            std::mem::take(&mut outbox.held)
-        };
-        for message in held {
-            sink(message);
-        }
+        self.shared.attach(sink);
     }
 
     /// `session/prompt`: resolves with the response when its turn ends.
@@ -395,11 +397,21 @@ where
     A: ConnectTo<Client> + 'static,
 {
     let updates = shared.clone();
+    let statuses = shared.clone();
     let queue = shared.clone();
     let permissions = shared.clone();
     let elicitations = shared.clone();
     Client
         .v1()
+        .on_receive_notification(
+            async move |status: AuthStatusUpdateNotification, _cx| {
+                statuses.emit(ToUi::AuthStatus {
+                    status: ToUi::json(&status),
+                });
+                Ok(())
+            },
+            acp_adapter::acp::on_receive_notification!(),
+        )
         .on_receive_notification(
             async move |notification: SessionNotification, _cx| {
                 updates.emit(ToUi::SessionUpdate {
@@ -591,4 +603,60 @@ where
             Ok(())
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn closed(n: usize) -> ToUi {
+        ToUi::Closed {
+            error: Some(n.to_string()),
+        }
+    }
+
+    #[test]
+    fn what_was_held_reaches_the_page_before_what_comes_while_it_is_given() {
+        let shared = Arc::new(Shared {
+            outbox: Mutex::new(Outbox::default()),
+            asks: Mutex::new(Asks::default()),
+        });
+        shared.emit(closed(1));
+        shared.emit(closed(2));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (giving, given) = mpsc::channel();
+        let (go, wait) = mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let sink: Sink = {
+            let seen = seen.clone();
+            Arc::new(move |message| {
+                let first = message == closed(1);
+                seen.lock().unwrap().push(message);
+                if first {
+                    // Hold the first held message until a new one is on its way.
+                    giving.send(()).unwrap();
+                    wait.lock().unwrap().recv().unwrap();
+                }
+            })
+        };
+        let attaching = {
+            let shared = shared.clone();
+            std::thread::spawn(move || shared.attach(sink))
+        };
+        given.recv().unwrap();
+        let emitting = {
+            let shared = shared.clone();
+            std::thread::spawn(move || shared.emit(closed(3)))
+        };
+        // Long enough for the new message to overtake the held ones if it could.
+        let _ = mpsc::channel::<()>()
+            .1
+            .recv_timeout(Duration::from_millis(100));
+        go.send(()).unwrap();
+        attaching.join().unwrap();
+        emitting.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), vec![closed(1), closed(2), closed(3)]);
+    }
 }

@@ -1,4 +1,4 @@
-import type { ChatClient } from "@adroit-app/chat-core";
+import type { ChatClient, ChatConnection } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import type { SessionInfo, ToUi, Transport } from "./connection.ts";
 import { tauriChat } from "./v2.ts";
@@ -51,6 +51,14 @@ describe("tauriChat over ACP v2", () => {
     expect(connection.abilities).toEqual({ steer: true, withdraw: true });
   });
 
+  test("an agent acp-adapter only passes through is not offered steering or withdrawing", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, extensions: false });
+    const { connection } = await tauriChat(host);
+    expect(connection.abilities).toEqual({});
+    expect(connection.withdraw).toBeUndefined();
+  });
+
   test("a prompt goes with its key, steering in acp-adapter's _meta", async () => {
     const host = new Host();
     host.replies.set("prompt", { messageId: "m1" });
@@ -78,6 +86,141 @@ describe("tauriChat over ACP v2", () => {
     expect(await connection.withdraw?.("k1")).toBe(true);
     expect(host.calls).toContainEqual({ command: "queue_remove", args: { promptId: "p1" } });
     resolve({ messageId: "m" });
+  });
+
+  test("a prompt steered ahead of held ones is withdrawn by its own id, not by its place", async () => {
+    const host = new Host();
+    host.replies.set("prompt", () => new Promise(() => {}));
+    host.replies.set("queue_remove", true);
+    const { connection } = await tauriChat(host);
+    connection.connect(client([]));
+    await tick();
+    const text = (t: string) => [{ type: "text" as const, text: t }];
+    void connection.prompt({ prompt: text("B"), idempotencyKey: "kB" });
+    void connection.prompt({ prompt: text("C"), idempotencyKey: "kC" });
+    host.send({
+      type: "queueChanged",
+      sessionId: "s1",
+      prompts: [
+        { promptId: "pB", prompt: text("B") },
+        { promptId: "pC", prompt: text("C") },
+      ],
+    });
+    void connection.prompt({ prompt: text("D"), idempotencyKey: "kD", steer: true });
+    host.send({
+      type: "queueChanged",
+      sessionId: "s1",
+      prompts: [
+        { promptId: "pD", prompt: text("D") },
+        { promptId: "pB", prompt: text("B") },
+        { promptId: "pC", prompt: text("C") },
+      ],
+    });
+    await connection.withdraw?.("kB");
+    await connection.withdraw?.("kD");
+    const removed = host.calls.filter((c) => c.command === "queue_remove").map((c) => c.args);
+    expect(removed).toEqual([{ promptId: "pB" }, { promptId: "pD" }]);
+  });
+
+  test("a held prompt is known by what it says, its keys in any order, and never by its place", async () => {
+    const host = new Host();
+    host.replies.set("prompt", () => new Promise(() => {}));
+    host.replies.set("queue_remove", true);
+    const { connection } = await tauriChat(host);
+    connection.connect(client([]));
+    await tick();
+    void connection.prompt({ prompt: [{ type: "text", text: "A" }], idempotencyKey: "kA" });
+    void connection.prompt({ prompt: [{ type: "text", text: "B" }], idempotencyKey: "kB" });
+    host.send({
+      type: "queueChanged",
+      sessionId: "s1",
+      prompts: [
+        { promptId: "pB", prompt: [{ text: "B", type: "text" }] },
+        { promptId: "pX", prompt: [{ type: "text", text: "unknown" }] },
+      ] as never,
+    });
+    expect(await connection.withdraw?.("kA")).toBe(false);
+    await connection.withdraw?.("kB");
+    const removed = host.calls.filter((c) => c.command === "queue_remove").map((c) => c.args);
+    expect(removed).toEqual([{ promptId: "pB" }]);
+  });
+
+  test("what the session signing in opens says before signing in ends reaches its own Chat", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
+    let opened: (info: SessionInfo) => void = () => {};
+    host.replies.set("authenticate", () => new Promise((r) => (opened = r)));
+    let reopened: ChatConnection | null = null;
+    const { connection } = await tauriChat(host, { onReopen: (next) => (reopened = next) });
+    const before: unknown[] = [];
+    connection.connect(client(before));
+    await tick();
+    const signingIn = connection.auth?.authenticate("claude-login");
+    await tick();
+    const commands = {
+      sessionId: "s2",
+      update: { sessionUpdate: "available_commands_update", availableCommands: [] },
+    };
+    host.send({ type: "sessionUpdate", notification: commands as never });
+    opened({ ...INFO, sessionId: "s2" });
+    await signingIn;
+    const after: unknown[] = [];
+    (reopened as ChatConnection | null)?.connect(client(after));
+    expect(before).toEqual([]);
+    expect(after).toEqual([commands]);
+  });
+
+  test("what the connection says while signing in reaches both Chats, in order with the rest", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
+    let opened: (info: SessionInfo) => void = () => {};
+    host.replies.set("authenticate", () => new Promise((r) => (opened = r)));
+    let reopened: ChatConnection | null = null;
+    const { connection } = await tauriChat(host, { onReopen: (next) => (reopened = next) });
+    const said = (to: string[]): ChatClient => ({
+      ...client([]),
+      sessionUpdate: () => to.push("update"),
+      authStatus: () => to.push("status"),
+      closed: () => to.push("closed"),
+    });
+    const before: string[] = [];
+    connection.connect(said(before));
+    await tick();
+    const signingIn = connection.auth?.authenticate("claude-login");
+    await tick();
+    const running = {
+      sessionId: "s2",
+      update: { sessionUpdate: "state_update", state: "running" },
+    };
+    host.send({ type: "sessionUpdate", notification: running as never });
+    host.send({ type: "authStatus", status: { state: "authenticated" } });
+    host.send({ type: "closed", error: "exited" });
+    opened({ ...INFO, sessionId: "s2" });
+    await signingIn;
+    const after: string[] = [];
+    (reopened as ChatConnection | null)?.connect(said(after));
+    expect(after).toEqual(["update", "status", "update", "closed"]);
+    expect(before).toEqual(["status", "update", "closed"]);
+  });
+
+  test("the agent's sign-in status reaches the Chat", async () => {
+    const host = new Host();
+    const { connection } = await tauriChat(host);
+    const statuses: unknown[] = [];
+    connection.connect({ ...client([]), authStatus: (status) => statuses.push(status) });
+    await tick();
+    host.send({ type: "authStatus", status: { state: "unauthenticated" } });
+    expect(statuses).toEqual([{ state: "unauthenticated" }]);
+  });
+
+  test("the agent's end is told to the Chat", async () => {
+    const host = new Host();
+    const { connection } = await tauriChat(host);
+    const ended: Array<string | null> = [];
+    connection.connect({ ...client([]), closed: (error) => ended.push(error) });
+    await tick();
+    host.send({ type: "closed", error: "claude exited" });
+    expect(ended).toEqual(["claude exited"]);
   });
 
   test("a permission is answered under its id", async () => {

@@ -3,6 +3,7 @@ import {
   answeredForm,
   askRecord,
   askSubject,
+  askFor,
   askTool,
   openAsks,
   reasonOf,
@@ -71,12 +72,60 @@ describe("askSubject", () => {
     const state = asked(onTool("t1", "List the files"));
     expect(askSubject(openAsks(state)[0] as AskEntry, state)).toBe("ls -la");
   });
+
+  test("is the tool call of the session that asked, when a subagent's call has a parent's id", () => {
+    const parent = asked(onTool("c1", "List"));
+    const child = {
+      ...onTool("c1", "Remove"),
+      sessionId: "child",
+      subject: {
+        type: "tool_call",
+        toolCall: { toolCallId: "c1", title: "Remove", rawInput: { command: "rm -rf out" } },
+      },
+    } as unknown as RequestPermissionRequest;
+    const state = reduce(parent, { type: "permission-asked", id: "ask-child", request: child });
+    const ask = openAsks(state).find((a) => a.id === "ask-child") as AskEntry;
+    expect(askSubject(ask, state)).toBe("rm -rf out");
+    // The parent's call keeps what it was.
+    const parentTool = state.entries.find((e) => e.kind === "tool" && e.id === "c1");
+    expect((parentTool as { title: string }).title).toBe("List");
+    const childTool = state.subagents.child?.entries.find(
+      (e) => e.kind === "tool" && e.id === "c1",
+    );
+    expect((childTool as { title: string } | undefined)?.title).toBe("Remove");
+  });
 });
 
 describe("waitingTools", () => {
   test("are the tool calls open permission asks are about", () => {
     const state = asked(onTool("t1", "List"), command("x"));
     expect(waitingTools(state)).toEqual(new Set(["t1"]));
+  });
+
+  test("are the session's own: a subagent's ask on a call with a parent's id waits only there", () => {
+    const parent = reduce(
+      reduce(initialState("s1"), {
+        type: "update",
+        notification: {
+          sessionId: "s1",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "c1",
+            title: "List",
+            status: "pending",
+          },
+        } as never,
+      }),
+      {
+        type: "permission-asked",
+        id: "ask-child",
+        request: { ...onTool("c1", "Remove"), sessionId: "child" },
+      },
+    );
+    expect(waitingTools(parent)).toEqual(new Set());
+    expect(waitingTools(parent, "child")).toEqual(new Set(["c1"]));
+    expect(askFor(parent, "s1", "c1")).toBeNull();
+    expect(askFor(parent, "child", "c1")?.id).toBe("ask-child");
   });
 
   test("a command ask names its tool call too", () => {

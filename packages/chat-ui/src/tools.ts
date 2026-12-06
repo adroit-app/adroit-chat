@@ -11,7 +11,7 @@ import {
 } from "@adroit-app/chat-core";
 import { base64Utf8 } from "./markdown/picture.ts";
 import type { MarkdownPolicy } from "./markdown/render.ts";
-import { fileName, languageOfPath, numberedLines, readImages, unfenced } from "./read.ts";
+import { fileName, languageOfPath, numberedLines, readBlocks, unfenced } from "./read.ts";
 
 /** A tool call as a renderer sees it: the call the agent reported, and its text. */
 export interface ToolCallView {
@@ -346,8 +346,21 @@ const readOutputRenderer: ToolRenderer = ({ call }) => {
   const path = string(input, "file_path", "notebook_path", "path") ?? call.locations[0]?.path;
   if (!path) return undefined;
   const name = fileName(path);
-  const images = readImages(call.rawOutput).map((image) => ({ ...image, name, path }));
-  if (images.length > 0) return { output: { as: "images", images } };
+  const blocks = readBlocks(call.rawOutput);
+  if (blocks.some((b) => b.type === "image")) {
+    // Text beside an image, such as a page's caption or a warning, stays where it was said.
+    const parts: Rendering[] = [];
+    for (const block of blocks) {
+      const last = parts[parts.length - 1];
+      if (block.type === "text") parts.push({ as: "plain", text: block.text });
+      else {
+        const image = { data: block.data, mimeType: block.mimeType, name, path };
+        if (last?.as === "images") last.images.push(image);
+        else parts.push({ as: "images", images: [image] });
+      }
+    }
+    return { output: parts.length === 1 ? (parts[0] as Rendering) : { as: "group", parts } };
+  }
   const read = readText(call);
   if (read === null) return undefined;
   const numbered = numberedLines(read);

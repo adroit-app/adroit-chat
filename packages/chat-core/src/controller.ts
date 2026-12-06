@@ -5,7 +5,8 @@ import type {
   RequestPermissionResponse,
 } from "./acp.ts";
 import type { Abilities, AuthHandle, ChatConnection } from "./connection.ts";
-import { type ChatEvent, reduce } from "./reduce.ts";
+import { openAsks } from "./asks.ts";
+import { type ChatEvent, isWorking, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
 
 export type Listener = (state: ChatState) => void;
@@ -45,6 +46,7 @@ export class ChatController {
           this.#apply({ type: "elicitation-asked", id, request });
         }),
       authStatus: (status) => this.#apply({ type: "auth-status", ...status }),
+      closed: (error) => this.#closed(error),
     });
     if (connection.configOptions?.length) {
       this.#apply({
@@ -182,6 +184,32 @@ export class ChatController {
   dispose(): void {
     this.#disconnect();
     this.#listeners.clear();
+  }
+
+  /**
+   * Nothing more will come from the agent: what it asked is let go, as if
+   * cancelled, and the work it was running ends as failed with why.
+   */
+  #closed(error: string | null): void {
+    for (const ask of openAsks(this.#state)) {
+      if (ask.ask.type === "permission") this.answerPermission(ask.id, null);
+      else this.answerElicitation(ask.id, { action: "cancel" });
+    }
+    const working = [this.#state, ...Object.values(this.#state.subagents)].filter(isWorking);
+    for (const { sessionId } of working) {
+      this.#apply({
+        type: "update",
+        notification: {
+          sessionId,
+          update: {
+            sessionUpdate: "state_update",
+            state: "idle",
+            stopReason: "error",
+            error: { code: -32603, message: error ?? "The agent has stopped" },
+          } as never,
+        },
+      });
+    }
   }
 
   #answer(id: string, value: unknown, event: ChatEvent): void {

@@ -259,4 +259,20 @@ mod tests {
         let args: Vec<OsString> = vec!["adroit-chat".into(), PERMISSION_TOOL.into()];
         assert!(serve_permission_tool(&args).is_err());
     }
+
+    #[tokio::test]
+    async fn an_agent_that_cannot_be_run_says_so_when_its_session_is_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = AgentSpec::Acp {
+            program: "/no/such/agent".into(),
+            args: Vec::new(),
+        };
+        let chat = agent.start(dir.path().into()).unwrap();
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(10), chat.info()).await;
+        assert!(
+            waited
+                .expect("the session says, one way or the other")
+                .is_err()
+        );
+    }
 }

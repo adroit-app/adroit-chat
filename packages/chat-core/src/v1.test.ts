@@ -331,6 +331,36 @@ describe("v1 sign-in", () => {
     wire.client?.authStatus?.({ state: "unauthenticated" });
     expect(chat.state.account).toEqual({ signedIn: false, label: null });
   });
+
+  test("the connection closing reaches the Chat, which ends the work running", () => {
+    const { wire, chat } = setup();
+    wire.client?.sessionUpdate({
+      sessionId: "s1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } },
+    } as V1.SessionNotification);
+    chat.send("go");
+    wire.client?.closed?.("exited");
+    expect(chat.state.activity).toBe("idle");
+  });
+
+  test("once the connection closes, no prompt starts: what was held, and what comes after, fail", async () => {
+    const { wire, chat } = setup(false);
+    chat.send("A");
+    await settle();
+    chat.send("B");
+    await settle();
+    expect(wire.sent).toHaveLength(1);
+
+    wire.client?.closed?.("exited");
+    wire.sent[0]?.resolve({ stopReason: "cancelled" });
+    await settle();
+    chat.send("C");
+    await settle();
+
+    expect(wire.sent).toHaveLength(1);
+    expect(chat.state.activity).toBe("idle");
+    expect(chat.state.pending.map((p) => p.error !== null)).toEqual([true, true]);
+  });
 });
 
 describe("v1 thought tallies", () => {

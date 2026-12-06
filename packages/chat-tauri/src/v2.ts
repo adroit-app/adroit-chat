@@ -8,6 +8,7 @@ import {
 } from "@adroit-app/chat-core";
 import {
   pluginTransport,
+  Reopening,
   type SessionInfo,
   type ToUi,
   type Transport,
@@ -33,20 +34,28 @@ export async function tauriChat(
   }
   let client: ChatClient | null = null;
   let listening = false;
-  /** Prompts sent and not yet taken in, in the order sent, which acp-adapter holds in the same order. */
-  let sent: Array<{ key: string; promptId?: string }> = [];
+  /** Prompts sent and not yet taken in, in the order sent, with the id acp-adapter holds each under once it says. */
+  let sent: Array<{ key: string; prompt: string; promptId?: string }> = [];
   const answer = (id: number, response: unknown) =>
     void transport.invoke("answer", { id, response });
+  const reopening = new Reopening();
+  /** The session signing in opened has a Chat to give what it said to, once one connects. */
+  let handOver = false;
 
   const receive = (message: ToUi) => {
+    if (reopening.hold(message)) return;
     if (message.type === "queueChanged") {
-      const prompts = message.prompts as HeldPrompt[];
-      // The first held prompt is the earliest sent still waiting.
-      const waiting = sent.slice(sent.length - prompts.length);
-      prompts.forEach((p, i) => {
-        const submission = waiting[i];
-        if (submission) submission.promptId = p.promptId;
-      });
+      // A held prompt carries no key, and a steered one goes ahead of the
+      // others, so a new id goes to the earliest sent prompt without one
+      // that says the same; one that says what none was sent as stays unknown,
+      // as a guess could withdraw another prompt.
+      const known = new Set(sent.map((s) => s.promptId));
+      for (const held of message.prompts as HeldPrompt[]) {
+        if (known.has(held.promptId)) continue;
+        const said = canonical(held.prompt);
+        const submission = sent.find((s) => s.promptId === undefined && s.prompt === said);
+        if (submission) submission.promptId = held.promptId;
+      }
       return;
     }
     const to = client;
@@ -67,6 +76,9 @@ export async function tauriChat(
           () => answer(message.id, { action: "cancel" }),
         );
         return;
+      case "authStatus":
+        to.authStatus?.(message.status);
+        return;
       case "closed":
         to.sessionUpdate({
           sessionId: current.sessionId,
@@ -77,13 +89,14 @@ export async function tauriChat(
             description: message.error,
           },
         } as never);
+        to.closed?.(message.error);
         return;
     }
   };
 
   const build = (opened: SessionInfo): ChatConnection => ({
     sessionId: opened.sessionId,
-    abilities: { steer: true, withdraw: true },
+    abilities: opened.extensions ? { steer: true, withdraw: true } : {},
     ...(opened.signInRequired ? { signInRequired: true } : {}),
     promptCapabilities: { image: opened.images === true },
     ...(opened.configOptions
@@ -95,14 +108,29 @@ export async function tauriChat(
     auth: {
       methods: opened.authMethods ?? [],
       async authenticate(methodId) {
-        const next = await transport.invoke<SessionInfo>("authenticate", { methodId });
-        if (next.sessionId === current.sessionId) return;
+        reopening.begin(current.sessionId);
+        let next: SessionInfo;
+        try {
+          next = await transport.invoke<SessionInfo>("authenticate", { methodId });
+        } catch (error) {
+          for (const message of reopening.release("current")) receive(message);
+          throw error;
+        }
+        if (next.sessionId === current.sessionId) {
+          for (const message of reopening.release("current")) receive(message);
+          return;
+        }
         current = next;
+        handOver = options.onReopen !== undefined;
         options.onReopen?.(build(next), next);
+        if (!handOver) reopening.release("opened");
       },
     },
     async prompt({ prompt, idempotencyKey, steer }) {
-      const submission = { key: idempotencyKey };
+      const submission: (typeof sent)[number] = {
+        key: idempotencyKey,
+        prompt: canonical(prompt),
+      };
       sent.push(submission);
       try {
         return await transport.invoke<PromptResponse>("prompt", {
@@ -115,16 +143,24 @@ export async function tauriChat(
       }
     },
     cancel: () => transport.invoke<void>("cancel"),
-    async withdraw(key) {
-      const promptId = sent.find((s) => s.key === key)?.promptId;
-      if (!promptId) return false;
-      return transport.invoke<boolean>("queue_remove", { promptId });
-    },
+    ...(opened.extensions
+      ? {
+          async withdraw(key: string) {
+            const promptId = sent.find((s) => s.key === key)?.promptId;
+            if (!promptId) return false;
+            return transport.invoke<boolean>("queue_remove", { promptId });
+          },
+        }
+      : {}),
     connect(next) {
       client = next;
       if (!listening) {
         listening = true;
         void transport.listen(receive);
+      }
+      if (handOver && opened.sessionId === current.sessionId) {
+        handOver = false;
+        for (const message of reopening.release("opened")) receive(message);
       }
       return () => {
         if (client === next) client = null;
@@ -134,4 +170,17 @@ export async function tauriChat(
 
   let current = info;
   return { connection: build(info), info };
+}
+
+/** `value` as JSON with its keys sorted and its empty fields left out, so two writings of one prompt compare equal. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v)
+            .filter(([, field]) => field !== null && field !== undefined)
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        )
+      : v,
+  );
 }

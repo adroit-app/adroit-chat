@@ -26,6 +26,8 @@ pub enum ToUi {
     /// `_acp-adapter/queue/changed`: the prompts the session holds.
     #[serde(rename_all = "camelCase")]
     QueueChanged { session_id: String, prompts: Value },
+    /// `auth/status_update`: whether, and as whom, the agent is signed in.
+    AuthStatus { status: Value },
     /// The connection to the agent ended, with why when it failed.
     Closed { error: Option<String> },
 }
@@ -394,5 +396,19 @@ mod tests {
         let (_, answered) = asks.ask();
         asks.drop_all();
         assert_eq!(answered.await.unwrap(), None);
+    }
+
+    #[test]
+    fn the_agent_s_sign_in_status_reaches_the_page_as_acp_writes_it() {
+        let status = agent_client_protocol::v2::schema::AuthStatusUpdateNotification::new(
+            agent_client_protocol::v2::schema::AuthState::Unauthenticated,
+        );
+        assert_eq!(
+            serde_json::to_value(ToUi::AuthStatus {
+                status: ToUi::json(&status)
+            })
+            .unwrap(),
+            json!({ "type": "authStatus", "status": { "state": "unauthenticated" } })
+        );
     }
 }
