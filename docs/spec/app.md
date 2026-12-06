@@ -123,7 +123,7 @@ a web or mail link in the browser; the window itself never navigates.
 The attach button opens the system's file dialog; images can be dropped on
 the window and pasted too. An image clicked in the Chat opens in a window
 of its own, in `<adroit-image-viewer>`: zoomed, panned and copied to the
-system's clipboard, and from its share menu opened in the system's app
+system's clipboard, and from its More menu opened in the system's app
 for it, shown in the file manager, offered to the share sheet (AirDrop,
 Mail and the rest; macOS only), or its path copied. An image with no file
 of its own, one the agent sent or a diagram, is kept in the app's cache

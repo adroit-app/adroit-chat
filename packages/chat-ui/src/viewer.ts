@@ -36,7 +36,7 @@ export class AdroitImageViewer extends LitElement {
   /** What the host does with the image beyond the page. */
   declare actions: ImageActions | null;
   declare closable: boolean;
-  /** The share menu is open. */
+  /** The More menu is open: opening, showing, copying the path of and sharing the image. */
   declare _menu: boolean;
   declare _view: View;
   /** The image follows the window's size, fitted whole. */
@@ -168,6 +168,7 @@ export class AdroitImageViewer extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.removeEventListener("keydown", this.#onKey);
+    document.removeEventListener("pointerdown", this.#onOutside, true);
     this.#resize.disconnect();
   }
 
@@ -178,7 +179,19 @@ export class AdroitImageViewer extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     if (changed.has("image")) this._fit = true;
+    if (changed.has("_menu")) {
+      // Listened for only while the menu is open, on the document, to hear a press anywhere.
+      if (this._menu) document.addEventListener("pointerdown", this.#onOutside, true);
+      else document.removeEventListener("pointerdown", this.#onOutside, true);
+    }
   }
+
+  /** Closes the menu on a press anywhere but on it or the button that opens it. */
+  #onOutside = (e: PointerEvent): void => {
+    const holder = this.renderRoot.querySelector(".share");
+    if (holder && e.composedPath().includes(holder)) return;
+    this._menu = false;
+  };
 
   #onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape") {
@@ -281,15 +294,15 @@ export class AdroitImageViewer extends LitElement {
               ? html`<span class="share">
                   <button
                     class=${this._menu ? "on" : ""}
-                    title="Share"
-                    aria-label="Share"
+                    title="More"
+                    aria-label="More"
                     aria-haspopup="menu"
                     aria-expanded=${this._menu ? "true" : "false"}
                     @click=${() => {
                       this._menu = !this._menu;
                     }}
                   >
-                    ${icon("share", 14)}
+                    ${icon("dots", 14)}
                   </button>
                   ${this._menu ? this.#menu(items) : nothing}
                 </span>`

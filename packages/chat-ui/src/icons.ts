@@ -39,6 +39,7 @@ import x from "@tabler/icons/outline/x.svg?raw";
 import externalLink from "@tabler/icons/outline/external-link.svg?raw";
 import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
 import link from "@tabler/icons/outline/link.svg?raw";
+import dots from "@tabler/icons/outline/dots.svg?raw";
 import share from "@tabler/icons/outline/share-2.svg?raw";
 import zoomIn from "@tabler/icons/outline/zoom-in.svg?raw";
 import zoomOut from "@tabler/icons/outline/zoom-out.svg?raw";
@@ -58,6 +59,7 @@ const ICONS = {
   chevronLeft,
   chevronRight,
   code,
+  dots,
   copy,
   file,
   slash,

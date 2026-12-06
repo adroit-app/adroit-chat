@@ -202,7 +202,7 @@ enlarged; the wheel or a pinch zooms about the pointer, a drag pans, a
 double click switches between fitted and its own size, and its buttons and
 keys (+, -, 0, 1, with or without Cmd) do the same. It copies the image, as
 the host's `actions.copyImage` does or else as PNG through the page's
-clipboard, and its share menu offers what the host's `actions` do: open in
+clipboard, and its More menu offers what the host's `actions` do: open in
 the system's app, show in the file manager, the share sheet, and the
 image's path to copy when it has one.
 

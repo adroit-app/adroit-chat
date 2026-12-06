@@ -278,12 +278,26 @@ export const Lightbox: Story = {
     // Copied through the host.
     await userEvent.click(inside.querySelector(".copy") as HTMLElement);
     await waitFor(() => expect(actions.done.at(-1)).toMatch(/^copy image \d+x\d+$/));
-    // An image the agent sent has no file: no path to copy.
-    await userEvent.click(inside.querySelector("[aria-label=Share]") as HTMLElement);
+    // An image the agent sent has no file: no path to copy. The actions open from More.
+    const more = () => inside.querySelector("[aria-label=More]") as HTMLElement;
+    expect(inside.querySelector("[aria-label=Share]")).toBeNull();
+    await userEvent.click(more());
     const items = () => [...inside.querySelectorAll<HTMLElement>(".menu [data-item]")];
     expect(items().map((i) => i.dataset.item)).toEqual(["open", "reveal", "share"]);
     await userEvent.click(items()[1] as HTMLElement);
     expect(actions.done.at(-1)).toBe("reveal");
+    // A click outside the menu closes it, and leaves the lightbox open.
+    await userEvent.click(more());
+    await waitFor(() => expect(items()).toHaveLength(3));
+    await userEvent.click(inside.querySelector(".name") as HTMLElement);
+    await waitFor(() => expect(items()).toHaveLength(0));
+    expect(root.querySelector(".lightbox")).not.toBeNull();
+    // Escape closes the menu first, then the lightbox.
+    await userEvent.click(more());
+    await waitFor(() => expect(items()).toHaveLength(3));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(items()).toHaveLength(0));
+    expect(root.querySelector(".lightbox")).not.toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
   },
@@ -312,14 +326,20 @@ export const Viewer: Story = {
     const viewer = canvasElement.querySelector("adroit-image-viewer") as AdroitImageViewer;
     const actions = viewer.actions as ReturnType<typeof recording>;
     const inside = viewer.shadowRoot as ShadowRoot;
-    await waitFor(() => expect(inside.querySelector("[aria-label=Share]")).not.toBeNull());
-    await userEvent.click(inside.querySelector("[aria-label=Share]") as HTMLElement);
+    const more = () => inside.querySelector("[aria-label=More]") as HTMLElement;
+    await waitFor(() => expect(more()).not.toBeNull());
+    await userEvent.click(more());
     const item = (id: string) => inside.querySelector<HTMLElement>(`.menu [data-item="${id}"]`);
     expect(item("copy-path")).not.toBeNull();
     await userEvent.click(item("copy-path") as HTMLElement);
     expect(actions.done).toEqual(["copy text /work/shots/login-screen.png"]);
+    // A click outside the menu, on the image, closes it.
+    await userEvent.click(more());
+    await waitFor(() => expect(item("share")).not.toBeNull());
+    await userEvent.click(inside.querySelector(".canvas") as HTMLElement);
+    await waitFor(() => expect(item("share")).toBeNull());
     // Left open, for its picture.
-    await userEvent.click(inside.querySelector("[aria-label=Share]") as HTMLElement);
+    await userEvent.click(more());
     await waitFor(() => expect(item("share")).not.toBeNull());
   },
 };
