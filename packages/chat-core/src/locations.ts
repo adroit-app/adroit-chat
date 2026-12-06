@@ -83,16 +83,18 @@ const EXTENSIONS = new Set(
  * Conservative: an identifier such as `res.cookie` is left alone.
  */
 export function looksLikePath(code: string, cwd: string | null): boolean {
-  if (!/^[\w./@-]+(?::\d+(?::\d+)?)?$/.test(code)) return false;
+  if (!/^(?:[A-Za-z]:)?[\w./\\@-]+(?::\d+(?::\d+)?)?$/.test(code)) return false;
   if (code.startsWith("-") || code.startsWith("@") || code.includes("@")) return false;
+  // A backslash names a file in a POSIX folder too, but no agent means one by it.
+  if (code.includes("\\") && !(cwd && windowsRoot(cwd))) return false;
   const location = parseLocation(code, cwd);
   if (!location) return false;
-  const name = location.path.split("/").pop() ?? "";
+  const name = location.path.split(/[\\/]/).pop() ?? "";
   const dot = name.lastIndexOf(".");
   if (dot <= 0 && !/^(Makefile|Dockerfile|justfile|LICENSE)$/.test(name)) return false;
   if (dot > 0 && !EXTENSIONS.has(name.slice(dot + 1).toLowerCase())) return false;
   if (!/[A-Za-z]/.test(name.slice(0, dot > 0 ? dot : undefined))) return false;
-  if (!cwd || !location.absolutePath) return !location.path.startsWith("/");
+  if (!cwd || !location.absolutePath) return !isAbsolute(location.path);
   const folder = normalize(cwd);
   const separator = windowsRoot(folder) ? "\\" : "/";
   const root = folder.endsWith(separator) ? folder : `${folder}${separator}`;

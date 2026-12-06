@@ -127,6 +127,39 @@ describe("Windows paths", () => {
     expect(looksLikePath("D:/other/a.rs", cwd)).toBe(false);
   });
 
+  test("a file named in code with backslashes or its drive is one of the session's", () => {
+    for (const code of [
+      "src\\main.rs",
+      "src\\main.rs:12:3",
+      ".\\scripts\\build.ps1.txt",
+      "C:/work/repo/src/main.rs",
+      "C:\\work\\repo\\src\\main.rs:12",
+      "c:\\work\\repo\\Cargo.toml",
+      "crates\\adroit-chat\\Makefile",
+    ]) {
+      expect(looksLikePath(code, cwd), code).toBe(true);
+    }
+  });
+
+  test("code with backslashes or a drive outside the session's folder is left alone", () => {
+    for (const code of [
+      "D:\\other\\a.rs",
+      "..\\outside\\a.rs",
+      "\\\\server\\share\\a.rs",
+      "C:\\work\\repository\\a.rs",
+      "src\\1.2",
+    ]) {
+      expect(looksLikePath(code, cwd), code).toBe(false);
+    }
+  });
+
+  test("backslashes or a drive are not a path in a POSIX folder, or with no folder", () => {
+    expect(looksLikePath("src\\main.rs", CWD)).toBe(false);
+    expect(looksLikePath("C:/work/a.rs", CWD)).toBe(false);
+    expect(looksLikePath("C:/work/a.rs", null)).toBe(false);
+    expect(looksLikePath("src\\main.rs", null)).toBe(false);
+  });
+
   test("a link to a path on a drive is a file, not a scheme", () => {
     expect(linkTarget("C:\\work\\repo\\a.rs", cwd)).toEqual({
       type: "location",
