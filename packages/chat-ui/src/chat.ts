@@ -1435,7 +1435,7 @@ export class AdroitChat extends LitElement {
     }
     if (entry.answer !== null) {
       return html`<div class="part row ask-record">
-        <span class="status">${icon("check", 13)}</span
+        <span class="status">${icon(entry.answer.type === "withdrawn" ? "ban" : "check", 13)}</span
         ><span class="kind">${icon(entry.ask.type === "permission" ? "lock" : "listCheck", 13)}</span
         ><span class="title">${askRecord(entry, state)}</span>
       </div>`;

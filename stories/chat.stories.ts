@@ -78,6 +78,20 @@ export const Plan: Story = {
 };
 export const Subagent = story("subagent");
 export const Permission = story("permission");
+/** An ask the agent stopped waiting on: closed, and kept in the transcript as no longer asked. */
+export const WithdrawnAsk: Story = {
+  ...story("withdrawn-ask"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".ask-record")).not.toBeNull());
+    expect(root().querySelector(".ask-record .title")?.textContent).toBe(
+      "No longer asked · rm -rf dist",
+    );
+    expect(chat.asking).toBe(false);
+    expect(chat.openAsks).toBe(0);
+  },
+};
 export const Elicitation = story("elicitation");
 
 /** A form once answered: each field as it was asked, read only, with what was entered and the button pressed. */

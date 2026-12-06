@@ -73,11 +73,24 @@ export interface ChatConnection {
   connect(client: ChatClient): () => void;
 }
 
-/** The ACP client methods the Chat answers; a host forwards them from its connection. */
+/**
+ * The ACP client methods the Chat answers; a host forwards them from its
+ * connection. An ask comes with a signal the host aborts once the agent no
+ * longer waits on it, as when the agent cancels the request
+ * (`$/cancel_request`) or another client of the session answered it: the
+ * Chat then closes the ask, and answers it as ACP answers a cancelled
+ * request, with the `cancelled` outcome or the `cancel` action.
+ */
 export interface ChatClient {
   sessionUpdate(notification: UpdateSessionNotification): void;
-  requestPermission(request: RequestPermissionRequest): Promise<RequestPermissionResponse>;
-  createElicitation(request: CreateElicitationRequest): Promise<CreateElicitationResponse>;
+  requestPermission(
+    request: RequestPermissionRequest,
+    signal?: AbortSignal,
+  ): Promise<RequestPermissionResponse>;
+  createElicitation(
+    request: CreateElicitationRequest,
+    signal?: AbortSignal,
+  ): Promise<CreateElicitationResponse>;
   /** ACP's `auth/status_update`: whether, and as whom, the agent is signed in. */
   authStatus?(status: AuthStatus): void;
   /** The connection to the agent closed, with why when it is known: nothing more will come. */

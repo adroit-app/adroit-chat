@@ -98,6 +98,10 @@ export function reasonOf(outcome: RequestPermissionOutcome): string | null {
 /** How an answered ask is remembered in the transcript, in a line. */
 export function askRecord(entry: AskEntry, state: ChatState): string {
   const answer = entry.answer;
+  if (answer?.type === "withdrawn") {
+    const subject = askSubject(entry, state);
+    return subject ? `No longer asked · ${subject}` : "No longer asked";
+  }
   if (answer?.type === "permission" && entry.ask.type === "permission") {
     const outcome = answer.outcome as { outcome: string; optionId?: string };
     const subject = askSubject(entry, state);

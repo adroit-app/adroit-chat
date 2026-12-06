@@ -45,11 +45,18 @@ interface ChatConnection {
 
 interface ChatClient {
   sessionUpdate(notification: UpdateSessionNotification): void;
-  requestPermission(request: RequestPermissionRequest): Promise<RequestPermissionResponse>;
-  createElicitation(request: CreateElicitationRequest): Promise<CreateElicitationResponse>;
+  requestPermission(request: RequestPermissionRequest, signal?: AbortSignal): Promise<RequestPermissionResponse>;
+  createElicitation(request: CreateElicitationRequest, signal?: AbortSignal): Promise<CreateElicitationResponse>;
   closed?(error: string | null): void;
 }
 ```
+
+A connection may pass a signal with an ask and abort it once the agent no
+longer waits on it: when the agent cancels the request, or another client
+of the session answered it. The Chat then closes the ask without the
+user's answer, and answers as ACP answers a cancelled request: the
+`cancelled` outcome, or the `cancel` action. An ask whose signal is
+already aborted is never shown.
 
 A connection calls `closed` when the agent side has gone and nothing more
 will come: the Chat cancels what the agent asked and ends the work running
@@ -241,10 +248,12 @@ scrolls when it is taller than the space it has. Several open asks are shown one
 
 The composer's draft is kept while an ask is shown, and "Write a message
 instead" shows the composer without answering. The transcript keeps a
-trace: the tool call an open ask is about is marked as waiting, and an
-answered ask leaves one line saying how it was answered. An answered form
-opens to the form as it was asked, read only: what was entered in each
-field, and whether it was submitted, declined or cancelled.
+trace: the tool call an open ask is about is marked as waiting, an
+answered ask leaves one line saying how it was answered, and an ask the
+agent no longer waits on leaves one saying it is no longer asked. An
+answered form opens to the form as it was asked, read only: what was
+entered in each field, and whether it was submitted, declined or
+cancelled.
 
 `openAsks` counts the asks waiting, `asking` says one is shown in the
 composer's place, and both come with `input-state-change`.

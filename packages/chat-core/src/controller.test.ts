@@ -5,6 +5,7 @@ import type {
   RequestPermissionResponse,
   UpdateSessionNotification,
 } from "./acp.ts";
+import { openAsks } from "./asks.ts";
 import type { ChatClient, ChatConnection } from "./connection.ts";
 import { ChatController } from "./controller.ts";
 
@@ -173,6 +174,101 @@ describe("the controller", () => {
     expect(chat.state.entries[0]).toMatchObject({
       answer: { type: "permission", outcome: { outcome: "selected", optionId: "yes" } },
     });
+  });
+
+  test("a permission request the host withdraws closes, answered as ACP answers a cancelled request", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const withdraw = new AbortController();
+    const answered = wire.client?.requestPermission(
+      {
+        sessionId: "s1",
+        title: "Run it?",
+        options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+      },
+      withdraw.signal,
+    ) as Promise<RequestPermissionResponse>;
+    const ask = chat.state.entries[0];
+
+    withdraw.abort();
+    chat.answerPermission(ask?.id ?? "", "yes");
+
+    expect(await answered).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(chat.state.entries).toEqual([
+      expect.objectContaining({ answer: { type: "withdrawn" } }),
+    ]);
+    expect(chat.state.entries.filter((e) => e.kind === "user")).toEqual([]);
+  });
+
+  test("a form the host withdraws closes, answered with the cancel action", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const withdraw = new AbortController();
+    const answered = wire.client?.createElicitation(
+      { sessionId: "s1", mode: "form", message: "Which?", requestedSchema: {} } as never,
+      withdraw.signal,
+    ) as Promise<CreateElicitationResponse>;
+    const ask = chat.state.entries[0];
+
+    withdraw.abort();
+    chat.answerElicitation(ask?.id ?? "", { action: "accept", content: {} });
+
+    expect(await answered).toEqual({ action: "cancel" });
+    expect(chat.state.entries[0]).toMatchObject({ answer: { type: "withdrawn" } });
+  });
+
+  test("an ask withdrawn before it reaches the Chat is never shown", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+
+    const permission = wire.client?.requestPermission(
+      { sessionId: "s1", title: "Run it?", options: [] },
+      AbortSignal.abort(),
+    ) as Promise<RequestPermissionResponse>;
+    const form = wire.client?.createElicitation(
+      { sessionId: "s1", mode: "form", message: "Which?", requestedSchema: {} } as never,
+      AbortSignal.abort(),
+    ) as Promise<CreateElicitationResponse>;
+
+    expect(await permission).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(await form).toEqual({ action: "cancel" });
+    expect(chat.state.entries).toEqual([]);
+  });
+
+  test("a withdrawn ask no longer counts as open, and stop does not answer it again", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const withdraw = new AbortController();
+    void wire.client?.requestPermission(
+      { sessionId: "s1", title: "Run it?", options: [] },
+      withdraw.signal,
+    );
+
+    withdraw.abort();
+    chat.cancel();
+
+    expect(openAsks(chat.state)).toEqual([]);
+    expect(chat.state.entries[0]).toMatchObject({ answer: { type: "withdrawn" } });
+  });
+
+  test("withdrawing an ask already answered changes nothing", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const withdraw = new AbortController();
+    const answered = wire.client?.requestPermission(
+      {
+        sessionId: "s1",
+        title: "Run it?",
+        options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+      },
+      withdraw.signal,
+    ) as Promise<RequestPermissionResponse>;
+    chat.answerPermission(chat.state.entries[0]?.id ?? "", "yes");
+
+    withdraw.abort();
+
+    expect(await answered).toEqual({ outcome: { outcome: "selected", optionId: "yes" } });
+    expect(chat.state.entries[0]).toMatchObject({ answer: { type: "permission" } });
   });
 
   test("a rejection's reason goes with the answer and to the agent as a prompt", async () => {

@@ -54,8 +54,14 @@ export interface V1Connection {
 /** The v1 client methods the Chat answers, with acp-adapter's queue notification. */
 export interface V1Client {
   sessionUpdate(notification: V1.SessionNotification): void;
-  requestPermission(request: V1.RequestPermissionRequest): Promise<V1.RequestPermissionResponse>;
-  createElicitation(request: V1.CreateElicitationRequest): Promise<V1.CreateElicitationResponse>;
+  requestPermission(
+    request: V1.RequestPermissionRequest,
+    signal?: AbortSignal,
+  ): Promise<V1.RequestPermissionResponse>;
+  createElicitation(
+    request: V1.CreateElicitationRequest,
+    signal?: AbortSignal,
+  ): Promise<V1.CreateElicitationResponse>;
   /** `_acp-adapter/queue/changed`: the prompts the session holds, in order. */
   queueChanged(prompts: HeldPrompt[]): void;
   /** ACP's `auth/status_update`. */
@@ -220,17 +226,23 @@ export function fromV1(connection: V1Connection): ChatConnection {
           const update = updateFromV1(notification.update, notification.sessionId, ids);
           if (update) emit(update, notification.sessionId);
         },
-        requestPermission(request) {
+        requestPermission(request, signal) {
           const toolCall = toolCallFromV1(request.toolCall);
-          return next.requestPermission({
-            sessionId: request.sessionId,
-            title: request.toolCall.title ?? "Permission",
-            subject: { type: "tool_call", toolCall },
-            options: request.options,
-          }) as Promise<V1.RequestPermissionResponse>;
+          return next.requestPermission(
+            {
+              sessionId: request.sessionId,
+              title: request.toolCall.title ?? "Permission",
+              subject: { type: "tool_call", toolCall },
+              options: request.options,
+            },
+            signal,
+          ) as Promise<V1.RequestPermissionResponse>;
         },
-        createElicitation(request) {
-          return next.createElicitation(request as never) as Promise<V1.CreateElicitationResponse>;
+        createElicitation(request, signal) {
+          return next.createElicitation(
+            request as never,
+            signal,
+          ) as Promise<V1.CreateElicitationResponse>;
         },
         authStatus(status) {
           next.authStatus?.(status);

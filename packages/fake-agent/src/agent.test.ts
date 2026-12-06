@@ -106,6 +106,22 @@ describe("the fake agent", () => {
     expect(chat.state.entries.map((e) => e.kind)).toEqual(["ask"]);
   });
 
+  test("withdraws an ask it stops waiting on, and goes on past it", async () => {
+    const { agent, chat } = setup();
+
+    await agent.play([
+      {
+        type: "permission",
+        request: { title: "Run?", options: [{ optionId: "y", name: "Yes", kind: "allow_once" }] },
+        withdrawAfter: 1000,
+      },
+      { type: "say", text: "went on" },
+    ]);
+
+    expect(chat.state.entries.map((e) => e.kind)).toEqual(["ask", "agent"]);
+    expect(chat.state.entries[0]).toMatchObject({ answer: { type: "withdrawn" } });
+  });
+
   test("answers a prompt the user sends while idle", async () => {
     const { chat } = setup();
 

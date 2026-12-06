@@ -41,7 +41,8 @@ export type ChatEvent =
   | { type: "permission-asked"; id: string; request: RequestPermissionRequest }
   | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
   | { type: "elicitation-asked"; id: string; request: CreateElicitationRequest }
-  | { type: "elicitation-answered"; id: string; response: CreateElicitationResponse };
+  | { type: "elicitation-answered"; id: string; response: CreateElicitationResponse }
+  | { type: "ask-withdrawn"; id: string };
 
 /**
  * The Chat's state after `event`. A pure fold: the state holds nothing the
@@ -149,6 +150,8 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       return answer(state, event.id, { type: "permission", outcome: event.outcome });
     case "elicitation-answered":
       return answer(state, event.id, { type: "elicitation", response: event.response });
+    case "ask-withdrawn":
+      return answer(state, event.id, { type: "withdrawn" });
   }
 }
 

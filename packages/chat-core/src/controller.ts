@@ -1,9 +1,4 @@
-import type {
-  ContentBlock,
-  CreateElicitationResponse,
-  RequestPermissionOutcome,
-  RequestPermissionResponse,
-} from "./acp.ts";
+import type { ContentBlock, CreateElicitationResponse, RequestPermissionOutcome } from "./acp.ts";
 import { openAsks } from "./asks.ts";
 import type { Abilities, AuthHandle, ChatConnection } from "./connection.ts";
 import { type ChatEvent, isWorking, reduce } from "./reduce.ts";
@@ -31,20 +26,20 @@ export class ChatController {
     this.#disconnect = connection.connect({
       sessionUpdate: (notification) =>
         this.#apply({ type: "update", notification, at: Date.now() }),
-      requestPermission: (request) =>
-        new Promise<RequestPermissionResponse>((resolve) => {
-          const id = this.#id("ask");
-          this.#asks.set(id, (outcome) =>
-            resolve({ outcome: outcome as RequestPermissionOutcome }),
-          );
-          this.#apply({ type: "permission-asked", id, request });
-        }),
-      createElicitation: (request) =>
-        new Promise<CreateElicitationResponse>((resolve) => {
-          const id = this.#id("ask");
-          this.#asks.set(id, (response) => resolve(response as CreateElicitationResponse));
-          this.#apply({ type: "elicitation-asked", id, request });
-        }),
+      requestPermission: (request, signal) =>
+        this.#asked(
+          signal,
+          (id) => ({ type: "permission-asked", id, request }),
+          (outcome) => ({ outcome: outcome as RequestPermissionOutcome }),
+          { outcome: "cancelled" },
+        ),
+      createElicitation: (request, signal) =>
+        this.#asked(
+          signal,
+          (id) => ({ type: "elicitation-asked", id, request }),
+          (response) => response as CreateElicitationResponse,
+          { action: "cancel" },
+        ),
       authStatus: (status) => this.#apply({ type: "auth-status", ...status }),
       closed: (error) => this.#closed(error),
     });
@@ -225,6 +220,38 @@ export class ChatController {
         },
       });
     }
+  }
+
+  /**
+   * Opens an ask until the user answers it or `signal` withdraws it. A
+   * withdrawn ask stays in the transcript, closed, and is answered with
+   * `cancelled`, as ACP has a client answer a request the agent cancelled,
+   * rather than rejected: the SDK would send a rejection as an error.
+   */
+  #asked<T>(
+    signal: AbortSignal | undefined,
+    asked: (id: string) => ChatEvent,
+    answered: (answer: unknown) => T,
+    cancelled: unknown,
+  ): Promise<T> {
+    return new Promise<T>((resolve) => {
+      if (signal?.aborted) {
+        resolve(answered(cancelled));
+        return;
+      }
+      const id = this.#id("ask");
+      const withdrawn = () => {
+        if (!this.#asks.delete(id)) return;
+        this.#apply({ type: "ask-withdrawn", id });
+        resolve(answered(cancelled));
+      };
+      signal?.addEventListener("abort", withdrawn, { once: true });
+      this.#asks.set(id, (answer) => {
+        signal?.removeEventListener("abort", withdrawn);
+        resolve(answered(answer));
+      });
+      this.#apply(asked(id));
+    });
   }
 
   #answer(id: string, value: unknown, event: ChatEvent): void {

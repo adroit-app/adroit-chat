@@ -102,6 +102,11 @@ describe("waitingTools", () => {
     expect(waitingTools(state)).toEqual(new Set(["t1"]));
   });
 
+  test("leave out a tool call whose ask the agent no longer waits on", () => {
+    const state = reduce(asked(onTool("t1", "List")), { type: "ask-withdrawn", id: "ask-0" });
+    expect(waitingTools(state)).toEqual(new Set());
+  });
+
   test("are the session's own: a subagent's ask on a call with a parent's id waits only there", () => {
     const parent = reduce(
       reduce(initialState("s1"), {
@@ -157,6 +162,25 @@ describe("askRecord", () => {
 
   test("a cancelled permission says so", () => {
     expect(answer({ outcome: "cancelled" })).toBe("Cancelled · rm -rf dist");
+  });
+
+  test("an ask the agent no longer waits on says so", () => {
+    const state = reduce(asked(command("rm -rf dist")), { type: "ask-withdrawn", id: "ask-0" });
+    expect(askRecord(state.entries.find((e) => e.kind === "ask") as AskEntry, state)).toBe(
+      "No longer asked · rm -rf dist",
+    );
+  });
+
+  test("a form the agent no longer waits on says only that", () => {
+    const state = reduce(
+      reduce(initialState("s1"), {
+        type: "elicitation-asked",
+        id: "e1",
+        request: { sessionId: "s1", mode: "form", message: "Which?" } as never,
+      }),
+      { type: "ask-withdrawn", id: "e1" },
+    );
+    expect(askRecord(state.entries[0] as AskEntry, state)).toBe("No longer asked");
   });
 
   test("an answered form lists what was sent", () => {
@@ -262,6 +286,23 @@ describe("answeredForm", () => {
     );
     return answeredForm(state.entries[0] as AskEntry);
   };
+
+  test("is none for a form the agent no longer waits on: nothing was answered", () => {
+    const state = reduce(
+      reduce(initialState("s1"), {
+        type: "elicitation-asked",
+        id: "e1",
+        request: {
+          sessionId: "s1",
+          mode: "form",
+          message: "How?",
+          requestedSchema: schema,
+        } as never,
+      }),
+      { type: "ask-withdrawn", id: "e1" },
+    );
+    expect(answeredForm(state.entries[0] as AskEntry)).toBeNull();
+  });
 
   test("lays each field out as it was asked, with what was entered", () => {
     const form = answered({

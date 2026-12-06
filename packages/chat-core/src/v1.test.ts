@@ -203,6 +203,38 @@ describe("v1 updates", () => {
       rawInput: { command: "rm -rf dist" },
     });
   });
+
+  test("a permission request the agent withdraws closes in the Chat", async () => {
+    const { wire, chat } = setup();
+    const withdraw = new AbortController();
+    const answered = wire.client?.requestPermission(
+      {
+        sessionId: "s1",
+        toolCall: { toolCallId: "c1", title: "Run" },
+        options: [{ optionId: "y", name: "Allow", kind: "allow_once" }],
+      },
+      withdraw.signal,
+    );
+
+    withdraw.abort();
+
+    expect(await answered).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(chat.state.entries.at(-1)).toMatchObject({ kind: "ask", answer: { type: "withdrawn" } });
+  });
+
+  test("a form the agent withdraws closes in the Chat", async () => {
+    const { wire, chat } = setup();
+    const withdraw = new AbortController();
+    const answered = wire.client?.createElicitation(
+      { sessionId: "s1", mode: "form", message: "Which?", requestedSchema: {} } as never,
+      withdraw.signal,
+    );
+
+    withdraw.abort();
+
+    expect(await answered).toEqual({ action: "cancel" });
+    expect(chat.state.entries.at(-1)).toMatchObject({ kind: "ask", answer: { type: "withdrawn" } });
+  });
 });
 
 describe("prompts during a turn, with acp-adapter's queue", () => {

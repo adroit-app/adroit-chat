@@ -81,7 +81,9 @@ export type AskRequest =
 
 export type AskAnswer =
   | { type: "permission"; outcome: RequestPermissionOutcome }
-  | { type: "elicitation"; response: CreateElicitationResponse };
+  | { type: "elicitation"; response: CreateElicitationResponse }
+  /** The agent stopped waiting on it before the user answered here. */
+  | { type: "withdrawn" };
 
 export interface AskEntry {
   kind: "ask";

@@ -474,6 +474,39 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "withdrawn-ask",
+    title: "Ask answered elsewhere",
+    description:
+      "The agent stops waiting on an ask, as when another device answered it: the ask closes, and the transcript keeps it as no longer asked.",
+    steps: [
+      { type: "user", text: "Clean the build and rebuild." },
+      { type: "start" },
+      { type: "say", text: "I need to remove the old build first." },
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "rm",
+        title: "`rm -rf dist`",
+        kind: "delete",
+        status: "pending",
+        rawInput: { command: "rm -rf dist", description: "Remove the old build" },
+      }),
+      state("requires_action"),
+      {
+        type: "permission",
+        request: {
+          title: "Run `rm -rf dist`?",
+          subject: { type: "command", command: "rm -rf dist", cwd: "/work/app", toolCallId: "rm" },
+          options: [
+            { optionId: "once", name: "Allow once", kind: "allow_once" },
+            { optionId: "reject", name: "Reject", kind: "reject_once" },
+          ],
+        },
+        withdrawAfter: 2000,
+      },
+      ...permissionThen("completed", "Allowed on another device. Removed, rebuilding now."),
+    ],
+  },
+  {
     id: "parallel-asks",
     title: "Parallel asks",
     description:
