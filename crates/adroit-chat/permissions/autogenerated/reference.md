@@ -1,6 +1,6 @@
 ## Default Permission
 
-Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, renaming the session, and changing its config options.
+Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, finding the file a written path names, opening what the user clicks, attaching, viewing, copying and sharing images, renaming the session, and changing its config options.
 
 #### This default permission set includes the following:
 
@@ -14,6 +14,8 @@ Everything the Chat's page calls: the session, its messages, prompts, cancelling
 - `allow-sign-in-terminal`
 - `allow-complete-path`
 - `allow-open-location`
+- `allow-existing-files`
+- `allow-find-files`
 - `allow-open-link`
 - `allow-pick-images`
 - `allow-open-image`
@@ -214,6 +216,58 @@ Enables the copy_text command without any pre-configured scope.
 <td>
 
 Denies the copy_text command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-existing-files`
+
+</td>
+<td>
+
+Enables the existing_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-existing-files`
+
+</td>
+<td>
+
+Denies the existing_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-find-files`
+
+</td>
+<td>
+
+Enables the find_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-find-files`
+
+</td>
+<td>
+
+Denies the find_files command without any pre-configured scope.
 
 </td>
 </tr>

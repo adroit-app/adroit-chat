@@ -379,6 +379,30 @@
           "markdownDescription": "Denies the copy_text command without any pre-configured scope."
         },
         {
+          "description": "Enables the existing_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-existing-files",
+          "markdownDescription": "Enables the existing_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the existing_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-existing-files",
+          "markdownDescription": "Denies the existing_files command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the find_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-find-files",
+          "markdownDescription": "Enables the find_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the find_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-find-files",
+          "markdownDescription": "Denies the find_files command without any pre-configured scope."
+        },
+        {
           "description": "Enables the image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-image",
@@ -559,10 +583,10 @@
           "markdownDescription": "Denies the sign_in_terminal command without any pre-configured scope."
         },
         {
-          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, renaming the session, and changing its config options.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-image-actions`\n- `allow-image-open`\n- `allow-image-reveal`\n- `allow-image-share`\n- `allow-copy-image`\n- `allow-copy-text`\n- `allow-set-title`\n- `allow-set-config-option`",
+          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, finding the file a written path names, opening what the user clicks, attaching, viewing, copying and sharing images, renaming the session, and changing its config options.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-existing-files`\n- `allow-find-files`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-image-actions`\n- `allow-image-open`\n- `allow-image-reveal`\n- `allow-image-share`\n- `allow-copy-image`\n- `allow-copy-text`\n- `allow-set-title`\n- `allow-set-config-option`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, renaming the session, and changing its config options.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-image-actions`\n- `allow-image-open`\n- `allow-image-reveal`\n- `allow-image-share`\n- `allow-copy-image`\n- `allow-copy-text`\n- `allow-set-title`\n- `allow-set-config-option`"
+          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, finding the file a written path names, opening what the user clicks, attaching, viewing, copying and sharing images, renaming the session, and changing its config options.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-existing-files`\n- `allow-find-files`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-image-actions`\n- `allow-image-open`\n- `allow-image-reveal`\n- `allow-image-share`\n- `allow-copy-image`\n- `allow-copy-text`\n- `allow-set-title`\n- `allow-set-config-option`"
         }
       ]
     }

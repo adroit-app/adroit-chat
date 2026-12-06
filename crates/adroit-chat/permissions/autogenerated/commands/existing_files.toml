@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-existing-files"
+description = "Enables the existing_files command without any pre-configured scope."
+commands.allow = ["existing_files"]
+
+[[permission]]
+identifier = "deny-existing-files"
+description = "Denies the existing_files command without any pre-configured scope."
+commands.deny = ["existing_files"]

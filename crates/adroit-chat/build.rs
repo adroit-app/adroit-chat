@@ -14,6 +14,8 @@ const COMMANDS: &[&str] = &[
     "sign_in_terminal",
     "complete_path",
     "open_location",
+    "existing_files",
+    "find_files",
     "open_link",
     "pick_images",
     "open_image",

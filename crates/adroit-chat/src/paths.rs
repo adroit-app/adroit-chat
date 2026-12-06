@@ -1,8 +1,10 @@
-//! `@` path completion over the session's folder, for the window to offer
-//! the Chat: the entries of the folder written so far, as Git would see
-//! them, whose names start with what follows it.
+//! The session's folder as the window offers it to the Chat, as Git would
+//! see it: `@` path completion, the entries of the folder written so far
+//! whose names start with what follows it, and the files a path written
+//! without its folder may name.
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -48,11 +50,8 @@ pub fn complete(root: &Path, query: &str, cap: usize, hidden: Hidden) -> Vec<Pat
     let dir = root.join(folder);
     let typed = typed.to_lowercase();
     let dotted = hidden == Hidden::Always || typed.starts_with('.');
-    let mut items: Vec<PathItem> = ignore::WalkBuilder::new(&dir)
+    let mut items: Vec<PathItem> = walker(&dir)
         .max_depth(Some(1))
-        .hidden(false)
-        .require_git(false)
-        .filter_entry(|entry| entry.file_name() != ".git")
         .build()
         .filter_map(Result::ok)
         .filter(|entry| entry.depth() == 1)
@@ -83,6 +82,78 @@ pub fn complete(root: &Path, query: &str, cap: usize, hidden: Hidden) -> Vec<Pat
     });
     items.truncate(cap);
     items
+}
+
+/// A walk over `dir` as Git sees it: what it ignores left out, with or
+/// without a repository, and never into `.git`. Links are not followed.
+fn walker(dir: &Path) -> ignore::WalkBuilder {
+    let mut walker = ignore::WalkBuilder::new(dir);
+    walker
+        .hidden(false)
+        .require_git(false)
+        .filter_entry(|entry| entry.file_name() != ".git");
+    walker
+}
+
+/// The files under `root` whose paths end with the whole segments of
+/// `written`, a relative path: nearest `root` first, then by path, at most
+/// `cap`, from what a walk of at most `within` reaches. What Git ignores and
+/// names starting with a dot are left out, and a path that is absolute or
+/// climbs out with `..` finds nothing.
+pub fn find(root: &Path, written: &str, cap: usize, within: Duration) -> Vec<PathBuf> {
+    let mut wanted = Vec::new();
+    for part in written.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => return Vec::new(),
+            part => wanted.push(part),
+        }
+    }
+    if wanted.is_empty() || Path::new(written).has_root() || written.contains(':') {
+        return Vec::new();
+    }
+    let started = Instant::now();
+    let mut found = Vec::new();
+    for entry in walker(root).hidden(true).build() {
+        if found.len() >= cap || started.elapsed() > within {
+            break;
+        }
+        let Ok(entry) = entry else { continue };
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        let Ok(relative) = entry.path().strip_prefix(root) else {
+            continue;
+        };
+        let parts: Vec<_> = relative.components().collect();
+        let ends = parts.len() >= wanted.len()
+            && parts[parts.len() - wanted.len()..]
+                .iter()
+                .zip(&wanted)
+                .all(|(part, want)| part.as_os_str() == *want);
+        if ends {
+            found.push(entry.into_path());
+        }
+    }
+    found.sort_by(|a, b| {
+        a.components()
+            .count()
+            .cmp(&b.components().count())
+            .then_with(|| a.cmp(b))
+    });
+    found
+}
+
+/// Those of `paths` that are absolute and there, in their order.
+pub fn existing(paths: impl IntoIterator<Item = impl Into<String>>) -> Vec<String> {
+    paths
+        .into_iter()
+        .map(Into::into)
+        .filter(|path| {
+            let path = Path::new(path);
+            path.is_absolute() && path.exists()
+        })
+        .collect()
 }
 
 fn file_uri(path: &Path) -> String {
@@ -208,5 +279,115 @@ mod tests {
     fn at_most_cap_entries_are_given() {
         let dir = tree();
         assert_eq!(complete(dir.path(), "", 2, Hidden::Typed).len(), 2);
+    }
+
+    fn found(root: &Path, written: &str) -> Vec<String> {
+        find(root, written, 100, Duration::from_secs(5))
+            .into_iter()
+            .map(|p| {
+                p.strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect()
+    }
+
+    fn sessions() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for file in [
+            "src/server/session.ts",
+            "src/auth/session.ts",
+            "session.ts",
+            "src/ui/Session.ts",
+            "target/session.ts",
+            ".claude/worktrees/fix/session.ts",
+            ".git/session.ts",
+        ] {
+            let path = dir.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        std::fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_bare_name_is_found_in_any_folder_nearest_first() {
+        let dir = sessions();
+        assert_eq!(
+            found(dir.path(), "session.ts"),
+            ["session.ts", "src/auth/session.ts", "src/server/session.ts"]
+        );
+    }
+
+    #[test]
+    fn a_partial_path_matches_by_whole_trailing_segments() {
+        let dir = sessions();
+        assert_eq!(
+            found(dir.path(), "server/session.ts"),
+            ["src/server/session.ts"]
+        );
+        assert_eq!(
+            found(dir.path(), "./auth/session.ts"),
+            ["src/auth/session.ts"]
+        );
+        assert!(found(dir.path(), "erver/session.ts").is_empty());
+    }
+
+    #[test]
+    fn what_git_ignores_and_hidden_folders_are_not_searched() {
+        let dir = sessions();
+        let all = found(dir.path(), "session.ts");
+        assert!(
+            all.iter()
+                .all(|p| !p.starts_with("target/") && !p.starts_with('.'))
+        );
+    }
+
+    #[test]
+    fn a_path_that_is_absolute_or_climbs_out_finds_nothing() {
+        let dir = sessions();
+        assert!(found(dir.path(), "../session.ts").is_empty());
+        assert!(found(dir.path(), "src/../session.ts").is_empty());
+        let absolute = dir.path().join("session.ts");
+        assert!(found(dir.path(), &absolute.to_string_lossy()).is_empty());
+        assert!(found(dir.path(), "").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_folder_is_not_followed() {
+        let outside = sessions();
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
+        assert!(found(dir.path(), "session.ts").is_empty());
+    }
+
+    #[test]
+    fn at_most_cap_files_are_found() {
+        let dir = sessions();
+        assert_eq!(
+            find(dir.path(), "session.ts", 1, Duration::from_secs(5)).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_search_out_of_time_stops_with_what_it_found() {
+        let dir = sessions();
+        assert!(find(dir.path(), "session.ts", 100, Duration::ZERO).is_empty());
+    }
+
+    #[test]
+    fn existing_paths_are_the_absolute_ones_there() {
+        let dir = sessions();
+        let there = dir.path().join("session.ts").to_string_lossy().into_owned();
+        let folder = dir.path().join("src").to_string_lossy().into_owned();
+        let gone = dir.path().join("gone.ts").to_string_lossy().into_owned();
+        assert_eq!(
+            existing([there.clone(), "session.ts".into(), gone, folder.clone()]),
+            [there, folder]
+        );
     }
 }

@@ -205,6 +205,8 @@ where
             sign_in_terminal,
             complete_path,
             open_location,
+            existing_files,
+            find_files,
             open_link,
             pick_images,
             open_image,
@@ -325,6 +327,33 @@ async fn complete_path<R: Runtime>(
     // Walking a folder blocks; it runs off the runtime's threads.
     tauri::async_runtime::spawn_blocking(move || {
         crate::paths::complete(&cwd, &query, PATHS, hidden.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| UiError::invalid(e.to_string()))
+}
+
+/// Those of `paths`, absolute ones, that are there, for the Chat to tell
+/// whether a path written in it names a file.
+#[tauri::command]
+fn existing_files(paths: Vec<String>) -> Vec<String> {
+    crate::paths::existing(paths)
+}
+
+/// The files under the session's folder whose paths end with `path`, for
+/// the Chat to resolve a path written without its folder.
+#[tauri::command]
+async fn find_files<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    path: String,
+) -> Result<Vec<String>, UiError> {
+    let cwd = hosted.chat(window.label())?.info().await?.cwd;
+    // Walking a folder blocks; it runs off the runtime's threads.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::paths::find(&cwd, &path, FOUND, SEARCHING)
+            .into_iter()
+            .map(|file| file.to_string_lossy().into_owned())
+            .collect()
     })
     .await
     .map_err(|e| UiError::invalid(e.to_string()))
@@ -532,6 +561,12 @@ fn copy_text(text: String) -> Result<(), UiError> {
 
 /// The most paths one completion lists.
 const PATHS: usize = 200;
+
+/// The most files one search for a written path finds.
+const FOUND: usize = 50;
+
+/// How long one search for a written path walks the session's folder.
+const SEARCHING: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Runs terminal sign-in method `method_id` in a terminal window; resolves
 /// with the command for the user to run when no terminal could be opened.
