@@ -54,38 +54,46 @@
           };
         in
         rec {
-          default = pkgs.mkShell {
-            packages = [
-              pkgs.bun
-              # Storybook and Vitest run their CLIs on Node.
-              pkgs.nodejs
-              pkgs.just
-              pkgs.nixfmt
-              # `just workflows`: the workflow files' lint and audit.
-              pkgs.actionlint
-              pkgs.zizmor
-              # The Tauri app and the library it embeds the Chat with.
-              rust
-            ]
-            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ]
-            # The webview and the libraries Tauri links against on Linux.
-            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-              pkgs.pkg-config
-              pkgs.webkitgtk_4_1
-              pkgs.gtk3
-              pkgs.libsoup_3
-              pkgs.librsvg
-              pkgs.openssl
-              pkgs.glib-networking
-            ];
-            # Playwright drives the Chromium built here rather than one it
-            # downloads, so the npm `playwright` must be the driver's version;
-            # `just playwright-pin` fails when the two drift apart.
-            PLAYWRIGHT_BROWSERS_PATH = browsers;
-            PLAYWRIGHT_DRIVER_VERSION = pkgs.playwright-driver.version;
-            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
-            PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
-          };
+          default = pkgs.mkShell (
+            {
+              packages = [
+                pkgs.bun
+                # Storybook and Vitest run their CLIs on Node.
+                pkgs.nodejs
+                pkgs.just
+                pkgs.nixfmt
+                # `just workflows`: the workflow files' lint and audit.
+                pkgs.actionlint
+                pkgs.zizmor
+                # The Tauri app and the library it embeds the Chat with.
+                rust
+              ]
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ]
+              # The webview and the libraries Tauri links against on Linux.
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                pkgs.pkg-config
+                pkgs.webkitgtk_4_1
+                pkgs.gtk3
+                pkgs.libsoup_3
+                pkgs.librsvg
+                pkgs.openssl
+                pkgs.glib-networking
+              ];
+              # Playwright drives the Chromium built here rather than one it
+              # downloads, so the npm `playwright` must be the driver's version;
+              # `just playwright-pin` fails when the two drift apart.
+              PLAYWRIGHT_BROWSERS_PATH = browsers;
+              PLAYWRIGHT_DRIVER_VERSION = pkgs.playwright-driver.version;
+              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
+              PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
+            }
+            # Chromium aborts on Linux when fontconfig finds no configuration,
+            # as on a bare VM image. DejaVu is added on top of the system's own
+            # configuration and fonts, which this file still includes.
+            // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+            }
+          );
           # The default shell with the agents the window runs, at the versions
           # nixpkgs carries, to try them with `just run`. Kept out of the
           # default shell: CI never runs an agent, and these are large. Each
