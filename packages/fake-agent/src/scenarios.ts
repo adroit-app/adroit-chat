@@ -373,6 +373,20 @@ export const SCENARIOS: Scenario[] = [
     ]),
   },
   {
+    id: "bare-names",
+    title: "Files named without their folder",
+    description:
+      "A reply that names files by their bare names: one the folder has once, one the session read in two folders, one no folder has.",
+    steps: turn("Where is the session kept?", [
+      read("src/auth/session.ts"),
+      read("src/server/session.ts"),
+      {
+        type: "say",
+        text: "The session is created in `session.ts`, after `login.ts:17` checks the password. Routes would go in `routes.ts`, which does not exist yet.",
+      },
+    ]),
+  },
+  {
     id: "long-output",
     title: "A long tool output",
     description: "A command whose output runs long: plain text, never Markdown.",

@@ -1,5 +1,11 @@
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
-import { type FakeAgent, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import {
+  FAKE_FILES,
+  type FakeAgent,
+  fileFinder,
+  SCENARIOS,
+  type Scenario,
+} from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, labelled, mount } from "./play.ts";
@@ -460,6 +466,85 @@ export const OpenLocations: Story = {
     });
     docs?.click();
     expect(opened.at(-1)).toEqual({ url: "https://example.com/docs" });
+  },
+};
+
+/**
+ * Files named by their bare names, resolved through a host's file finder: one
+ * opens, one offers the files the session read, one is said to be found nowhere.
+ */
+export const BareNames: Story = {
+  name: "Files named without their folder",
+  render: (args, { globals }) => {
+    const chat = mount(scenario("bare-names"), args, globals.theme === "light" ? "light" : "dark");
+    const opened: unknown[] = [];
+    (window as unknown as { opened: unknown[] }).opened = opened;
+    chat.fileFinder = fileFinder([...FAKE_FILES, "src/auth/session.ts"]);
+    chat.openLocation = (location) => {
+      opened.push(location);
+      return true;
+    };
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const opened = (window as unknown as { opened: Array<Record<string, unknown>> }).opened;
+    const root = () => chat.shadowRoot;
+    const code = (text: string) =>
+      [...(root()?.querySelectorAll<HTMLElement>(".message.agent code") ?? [])].find(
+        (c) => c.textContent === text,
+      );
+    const items = () => [
+      ...(root()?.querySelectorAll<HTMLElement>(".file-menu [role=menuitem]") ?? []),
+    ];
+    await waitFor(() => expect(code("routes.ts")).toBeTruthy());
+
+    // A name the folder has once opens that file, its line kept.
+    code("login.ts:17")?.click();
+    await waitFor(() =>
+      expect(opened.at(-1)).toMatchObject({
+        path: "login.ts",
+        line: 17,
+        absolutePath: "/work/app/src/server/login.ts",
+      }),
+    );
+
+    // A name no file has is said beside it, and goes away.
+    code("routes.ts")?.click();
+    await waitFor(() =>
+      expect(root()?.querySelector(".unfound")?.textContent).toContain("routes.ts"),
+    );
+    expect(opened).toHaveLength(1);
+    await waitFor(() => expect(root()?.querySelector(".unfound")).toBeNull(), { timeout: 5000 });
+
+    // A name the session read in two folders offers both, the latest first, from the keys.
+    code("session.ts")?.click();
+    await waitFor(() => expect(items()).toHaveLength(2));
+    expect(items().map((i) => i.textContent?.trim())).toEqual([
+      "src/server/session.ts",
+      "src/auth/session.ts",
+    ]);
+    expect(root()?.activeElement).toBe(items()[0]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(root()?.activeElement).toBe(items()[1]);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(items()).toHaveLength(0));
+    expect(opened).toHaveLength(1);
+
+    code("session.ts")?.click();
+    await waitFor(() => expect(items()).toHaveLength(2));
+    items()[1]?.click();
+    await waitFor(() =>
+      expect(opened.at(-1)).toMatchObject({
+        path: "session.ts",
+        absolutePath: "/work/app/src/auth/session.ts",
+      }),
+    );
+    expect(items()).toHaveLength(0);
+
+    // Left open, as it is drawn.
+    code("session.ts")?.click();
+    await waitFor(() => expect(items()).toHaveLength(2));
   },
 };
 

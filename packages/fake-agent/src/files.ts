@@ -1,4 +1,9 @@
-import type { CompletionItem, CompletionProvider } from "@adroit-app/chat-core";
+import {
+  type CompletionItem,
+  type CompletionProvider,
+  type FileFinder,
+  matchingFiles,
+} from "@adroit-app/chat-core";
 
 /** A tree of files the stories complete `@` paths from, as a host's provider would. */
 export const FAKE_FILES = [
@@ -61,5 +66,24 @@ export function fileProvider(
           a.label.localeCompare(b.label),
       );
     },
+  };
+}
+
+/**
+ * A host's file finder over `files`, relative to `root`, as the window's is
+ * over the session's folder: which paths are there, and which files end with
+ * a path.
+ */
+export function fileFinder(files: string[] = FAKE_FILES, root = "/work/app"): FileFinder {
+  const absolute = files.map((file) => `${root}/${file}`);
+  const there = new Set(
+    absolute.flatMap((file) => {
+      const parts = file.split("/");
+      return parts.map((_, n) => parts.slice(0, n + 1).join("/"));
+    }),
+  );
+  return {
+    existing: async (paths) => paths.filter((path) => there.has(path)),
+    find: async (path) => matchingFiles(path, absolute),
   };
 }

@@ -1,6 +1,6 @@
 import { collect } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
-import { fileProvider } from "./files.ts";
+import { fileFinder, fileProvider } from "./files.ts";
 
 const signal = () => new AbortController().signal;
 const labels = async (query: string) =>
@@ -33,5 +33,29 @@ describe("the fake file provider", () => {
     const answer = fileProvider(undefined, { delay: 50 }).complete("", { signal: aborted.signal });
     aborted.abort();
     await expect(answer).rejects.toBeDefined();
+  });
+});
+
+describe("the fake file finder", () => {
+  const finder = fileFinder(["src/server/session.ts", "src/auth/session.ts", "README.md"]);
+
+  test("says which absolute paths are among its files, folders included", async () => {
+    expect(
+      await finder.existing([
+        "/work/app/README.md",
+        "/work/app/src",
+        "/work/app/gone.ts",
+        "README.md",
+      ]),
+    ).toEqual(["/work/app/README.md", "/work/app/src"]);
+  });
+
+  test("finds the files whose paths end with a path's whole segments", async () => {
+    expect(await finder.find("session.ts")).toEqual([
+      "/work/app/src/server/session.ts",
+      "/work/app/src/auth/session.ts",
+    ]);
+    expect(await finder.find("auth/session.ts")).toEqual(["/work/app/src/auth/session.ts"]);
+    expect(await finder.find("ession.ts")).toEqual([]);
   });
 });
