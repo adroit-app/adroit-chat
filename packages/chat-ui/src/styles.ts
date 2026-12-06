@@ -1706,7 +1706,11 @@ export const chatStyles = css`
     gap: calc(8 * var(--px));
     border: calc(2 * var(--px)) dashed var(--run);
     border-radius: calc(12 * var(--px));
-    background: var(--run-tint);
+    /* Tinted over a veil of the ground, and what lies behind blurred, so the words read. */
+    background: linear-gradient(var(--run-tint), var(--run-tint)),
+      color-mix(in srgb, var(--ground) 72%, transparent);
+    -webkit-backdrop-filter: blur(calc(6 * var(--px)));
+    backdrop-filter: blur(calc(6 * var(--px)));
     color: var(--run);
     font-size: calc(14 * var(--px));
     font-weight: 600;

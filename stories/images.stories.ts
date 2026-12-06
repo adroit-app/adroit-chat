@@ -140,6 +140,9 @@ export const Dropping: Story = {
       .querySelector(".chat")
       ?.dispatchEvent(new DragEvent("dragenter", { dataTransfer: transfer, bubbles: true }));
     await waitFor(() => expect(root.querySelector(".drop-target")).not.toBeNull());
+    // What lies behind is blurred, so the words over it read.
+    const target = root.querySelector(".drop-target") as HTMLElement;
+    expect(getComputedStyle(target).backdropFilter).toContain("blur");
   },
 };
 
