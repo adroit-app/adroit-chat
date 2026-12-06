@@ -6,6 +6,7 @@ import type {
   Problem,
   Runs,
   Settings,
+  SignInState,
   StartChange,
   StartFile,
 } from "@adroit-app/preferences";
@@ -478,6 +479,94 @@ export const AProgramMissing: Story = {
     await waitFor(() => expect(root.querySelector(".editor .found")?.textContent).toBe("Missing"));
     expect(root.querySelector(".editor .where")?.textContent).toContain(
       "~/bin/codex-nightly is not found",
+    );
+  },
+};
+
+/** A user signed in to their work account only, in its own configuration folder. */
+async function signInState(agent: Record<string, unknown>): Promise<SignInState | null> {
+  return agent.configDir === "~/.claude-work" ? "signedIn" : "signedOut";
+}
+
+type SigningIn = WithChanges & { signedIn: string[] };
+
+/** The Agents section over a host that reads each agent's sign-in and runs it as `signIn` does. */
+function signingIn(
+  theme: "light" | "dark",
+  signIn: (id: string) => Promise<void> = async () => {},
+): SigningIn {
+  const page = startPreferences(theme, "agents") as SigningIn;
+  page.signedIn = [];
+  page.signInState = signInState;
+  page.signIn = async (id) => {
+    page.signedIn.push(id);
+    await signIn(id);
+  };
+  return page;
+}
+
+const signInSaid = (root: ShadowRoot) => root.querySelector(".sign-in .state")?.textContent ?? null;
+
+/** An agent with an account of its own says it is signed in there. */
+export const SignedIn: Story = {
+  render: (_, { globals }) => signingIn(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { root } = await shadow(canvasElement);
+    await waitFor(() => expect(signInSaid(root)).toBe("Signed in"));
+    expect(button(root, "Sign in…")).toBeDefined();
+  },
+};
+
+/**
+ * A draft with an account of its own says whether it is signed in there, and
+ * is signed in once it is added, by the id the host reads it by.
+ */
+export const SignedOut: Story = {
+  render: (_, { globals }) => signingIn(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page: shown, root } = await shadow(canvasElement);
+    const page = shown as SigningIn;
+    await userEvent.click(button(root, "Add an agent"));
+    await userEvent.click(kindChoice(root, "Claude Code"));
+    await waitFor(() => expect(root.querySelector(".agent.draft")).not.toBeNull());
+    const own = [...root.querySelectorAll(".segment label")].find((l) =>
+      l.textContent?.includes("One of its own"),
+    ) as HTMLElement;
+    await userEvent.click(own);
+    await waitFor(() => expect(field(root, "agent-configDir")).not.toBeNull());
+    await userEvent.type(field(root, "agent-configDir"), "~/.claude-personal");
+    await waitFor(() => expect(signInSaid(root)).toBe("Not signed in"));
+    expect(button(root, "Sign in…")).toBeUndefined();
+    expect(root.querySelector(".sign-in ~ .hint")?.textContent).toBe(
+      "Add the agent to sign it in.",
+    );
+    await userEvent.click(button(root, "Add agent"));
+    await waitFor(() => expect(root.querySelector(".agent.draft")).toBeNull());
+    await userEvent.click(button(root, "Sign in…"));
+    await waitFor(() => expect(page.signedIn).toEqual(["claude"]));
+    await waitFor(() =>
+      expect(root.querySelector(".sign-in + .hint")?.textContent).toBe(
+        "Finish signing in in the terminal, then check again.",
+      ),
+    );
+  },
+};
+
+/** A sign-in the host could not run says why, and what to run instead. */
+export const SignInFailed: Story = {
+  render: (_, { globals }) =>
+    signingIn(theme(globals), async () => {
+      throw "No terminal could be opened; run this in one: codex login";
+    }),
+  play: async ({ canvasElement }) => {
+    const { root } = await shadow(canvasElement);
+    await userEvent.click(pick(root, "Codex"));
+    await waitFor(() => expect(signInSaid(root)).toBe("Not signed in"));
+    await userEvent.click(button(root, "Sign in…"));
+    await waitFor(() =>
+      expect(root.querySelector(".sign-in ~ .problem")?.textContent).toBe(
+        "No terminal could be opened; run this in one: codex login",
+      ),
     );
   },
 };

@@ -380,6 +380,21 @@ export function runsOf(draft: AgentDraft): Runs {
   return runs;
 }
 
+/** Whether an agent is signed in, as its own program says; `unknown` when it did not say. */
+export type SignInState = "signedIn" | "signedOut" | "unknown";
+
+/**
+ * What `draft` signs in with, as the host reads and runs its sign-in: its
+ * kind, the account it keeps its sign-in in, its program and its
+ * environment.
+ */
+export function signInOf(draft: AgentDraft): Record<string, unknown> {
+  const agent = agentOf(draft, undefined);
+  const account = (kindOf(draft.kind)?.values ?? []).filter((v) => placeOf(v) === "account");
+  const keys = ["kind", ...account.map((v) => v.key), "program", "env"];
+  return Object.fromEntries(keys.filter((key) => key in agent).map((key) => [key, agent[key]]));
+}
+
 /** What keeps `draft` from being saved, by the field it is in. */
 export interface DraftProblem {
   field: string;

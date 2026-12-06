@@ -4,10 +4,11 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use adroit_chat::Agent;
+use adroit_chat::{Agent, AgentSpec, SignIn};
 use serde_json::{Value, json};
 
 use crate::set_up::agents;
+use crate::shared;
 
 /// The agent the page describes, as `agents.toml` would set it up. A draft
 /// may still lack a value its kind needs, which says nothing of what it
@@ -51,6 +52,57 @@ pub fn find_programs(agents: Vec<Value>) -> Value {
     found_programs(&agents, path.as_deref(), dirs::home_dir().as_deref())
 }
 
+/// Whether the agent the page describes is signed in, in its own account:
+/// `null` for a kind whose sign-in this cannot read.
+#[tauri::command]
+pub async fn agent_sign_in_state(agent: Value) -> Option<SignIn> {
+    AgentSpec::new(agent_of(&agent)?).sign_in().await
+}
+
+/// Opens a terminal running the sign-in of the agent `id` added in
+/// `agents.toml`, in its own account; refused with why, and the command to
+/// run, when no terminal could be opened.
+#[tauri::command]
+pub fn agent_sign_in(id: String) -> Result<(), String> {
+    let home = dirs::home_dir().unwrap_or_default();
+    sign_in(
+        &id,
+        &shared::start().agents,
+        &home,
+        adroit_chat::terminal::open,
+    )
+}
+
+/// Has `open` run, in a terminal in `cwd`, the sign-in of the agent `id`
+/// among those set up: this program started again for it by its id, which
+/// reads `agents.toml` itself.
+fn sign_in(
+    id: &str,
+    set_up: &[Agent],
+    cwd: &Path,
+    open: impl FnOnce(&str, &Path) -> std::io::Result<bool>,
+) -> Result<(), String> {
+    let agent = set_up
+        .iter()
+        .find(|agent| agent.id == id)
+        .cloned()
+        .ok_or_else(|| format!("no agent {id} is added; add it to sign it in"))?;
+    let label = agent.label();
+    let line = AgentSpec::new(agent)
+        .terminal_sign_in()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| format!("{label} does not sign in from a terminal"))?;
+    match open(&line, cwd) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!(
+            "No terminal could be opened; run this in one: {line}"
+        )),
+        Err(error) => Err(format!(
+            "A terminal could not be opened ({error}); run this in one: {line}"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +134,59 @@ mod tests {
         assert_eq!(
             program_of(json!({ "kind": "acp", "command": ["zed-agent", "--acp"] })),
             Some("zed-agent".into())
+        );
+    }
+
+    fn set_up(agents: Value) -> Vec<Agent> {
+        serde_json::from_value(agents).unwrap()
+    }
+
+    #[test]
+    fn a_sign_in_starts_this_program_again_for_the_agent_by_its_id_alone() {
+        let agents = set_up(json!([{
+            "id": "work", "kind": "claude", "configDir": "/w",
+            "env": { "ANTHROPIC_API_KEY": "sk-secret-value" }
+        }]));
+        let mut ran = None;
+        let signed = sign_in("work", &agents, Path::new("/home/me"), |line, cwd| {
+            ran = Some((line.to_string(), cwd.to_path_buf()));
+            Ok(true)
+        });
+        assert_eq!(signed, Ok(()));
+        let (line, cwd) = ran.unwrap();
+        assert_eq!(cwd, PathBuf::from("/home/me"));
+        assert!(
+            line.ends_with(" --acp-claude-login --agent=work --login"),
+            "{line}"
+        );
+        assert!(!line.contains("sk-secret-value"), "{line}");
+        assert!(!line.contains("/w "), "{line}");
+    }
+
+    #[test]
+    fn a_sign_in_that_cannot_open_a_terminal_says_what_to_run() {
+        let agents = set_up(json!([{ "id": "c", "kind": "codex" }]));
+        let refused = sign_in("c", &agents, Path::new("/"), |_, _| Ok(false)).unwrap_err();
+        assert!(refused.starts_with("No terminal could be opened; run this in one: "));
+        assert!(refused.ends_with(" --acp-codex-login --agent=c --login"));
+        let failed = sign_in("c", &agents, Path::new("/"), |_, _| {
+            Err(std::io::Error::other("no Terminal"))
+        })
+        .unwrap_err();
+        assert!(failed.starts_with("A terminal could not be opened (no Terminal)"));
+    }
+
+    #[test]
+    fn only_an_agent_added_that_signs_in_from_a_terminal_is_signed_in() {
+        let agents = set_up(json!([{ "id": "g", "kind": "goose" }]));
+        let opened = |_: &str, _: &Path| Ok(true);
+        assert_eq!(
+            sign_in("g", &agents, Path::new("/"), opened),
+            Err("Goose does not sign in from a terminal".into())
+        );
+        assert_eq!(
+            sign_in("draft", &agents, Path::new("/"), opened),
+            Err("no agent draft is added; add it to sign it in".into())
         );
     }
 

@@ -10,6 +10,7 @@ import type {
   Problem,
   Runs,
   Settings,
+  SignInState,
 } from "@adroit-app/preferences";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -43,6 +44,8 @@ async function main(): Promise<void> {
   };
   page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
   page.findPrograms = (agents: Runs[]) => invoke<FoundProgram[]>("find_programs", { agents });
+  page.signInState = (agent) => invoke<SignInState | null>("agent_sign_in_state", { agent });
+  page.signIn = (id) => invoke<void>("agent_sign_in", { id });
   // About asks again each time it is shown: the agent's session may have said what it speaks since.
   const about = async () => {
     const host = await invoke<Omit<About, "tagline" | "links" | "copyright">>("preferences_about");

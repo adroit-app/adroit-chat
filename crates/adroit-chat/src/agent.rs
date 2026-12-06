@@ -213,6 +213,30 @@ pub const GOOSE_LOGIN: &str = "--acp-goose-login";
 /// sign-ins, named by the `--login=<id>` after it; see [`run_qwen_login`].
 pub const QWEN_LOGIN: &str = "--acp-qwen-login";
 
+/// Whether an agent is signed in, as its own program says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SignIn {
+    SignedIn,
+    SignedOut,
+    /// Its program could not be run, or did not say.
+    Unknown,
+}
+
+/// What reading Codex's account told of its sign-in. acp-adapter reads the
+/// account only on the way to its usage, and says it has none in words.
+fn codex_sign_in(
+    read: Result<acp_adapter::usage::AccountUsage, acp_adapter::usage::UsageError>,
+) -> SignIn {
+    match read {
+        Ok(_) => SignIn::SignedIn,
+        Err(acp_adapter::usage::UsageError::Failed(why)) if why == "Codex is not signed in" => {
+            SignIn::SignedOut
+        }
+        Err(_) => SignIn::Unknown,
+    }
+}
+
 /// An agent the Chat can run: one a host describes, or a kind as it runs by
 /// itself, with what the command line adds.
 #[derive(Clone, Debug, PartialEq)]
@@ -398,6 +422,54 @@ impl AgentSpec {
                 args: Vec::new(),
             },
         })
+    }
+
+    /// The command line that signs the agent in from a terminal, in the
+    /// account its sessions run in, as its first terminal sign-in method
+    /// does: Claude Code's subscription login, or Codex's in the browser. It
+    /// starts this program again naming the agent by its id alone; that
+    /// process reads how the agent is set up, so nothing the agent is set up
+    /// with, its environment least of all, is on the line. None for a kind
+    /// that signs in another way.
+    pub fn terminal_sign_in(&self) -> std::io::Result<Option<String>> {
+        let methods = match &self.agent.kind {
+            Kind::Claude { .. } => claude::auth::login_methods(&self.login_prefix(CLAUDE_LOGIN)),
+            Kind::Codex { .. } => codex::auth::login_methods(&self.login_prefix(CODEX_LOGIN)),
+            _ => return Ok(None),
+        };
+        let Some(method) = methods.into_iter().next() else {
+            return Ok(None);
+        };
+        let method = crate::bridge::TerminalMethod {
+            args: method.args,
+            env: BTreeMap::new(),
+        };
+        Ok(Some(self.terminal_invocation()?.line(&method)))
+    }
+
+    /// Whether the agent is signed in, in the account its sessions run in,
+    /// as its program says; none for a kind whose sign-in this cannot read.
+    pub async fn sign_in(&self) -> Option<SignIn> {
+        match &self.agent.kind {
+            Kind::Claude { .. } => {
+                let config = self.claude_config();
+                // The login runs with the environment the sessions do, its
+                // configuration folder among it.
+                let env = config.login_command(false).env;
+                Some(
+                    match claude::process::sign_in(&config.program, &env).await {
+                        claude::auth::SignIn::SignedIn => SignIn::SignedIn,
+                        claude::auth::SignIn::SignedOut => SignIn::SignedOut,
+                        claude::auth::SignIn::Unknown => SignIn::Unknown,
+                    },
+                )
+            }
+            Kind::Codex { .. } => {
+                let account = self.codex_config().account();
+                Some(codex_sign_in(acp_adapter::usage::read(&account).await))
+            }
+            _ => None,
+        }
     }
 
     /// The sessions the agent has a history of in `cwd`, most recent first,
@@ -756,6 +828,85 @@ mod tests {
 
     fn env(pairs: &[(&str, &str)]) -> Env {
         acp_adapter::command::env(pairs.iter().copied())
+    }
+
+    #[test]
+    fn an_agent_signs_in_from_a_terminal_by_this_program_naming_it_by_its_id() {
+        let exe = std::env::current_exe().unwrap();
+        let claude = set_up(json!({
+            "id": "work", "kind": "claude", "configDir": "/c", "program": "/opt/claude",
+        }));
+        assert_eq!(
+            claude.terminal_sign_in().unwrap().unwrap(),
+            format!("{} --acp-claude-login --agent=work --login", exe.display())
+        );
+        let codex = set_up(json!({ "id": "c", "kind": "codex", "home": "/h" }));
+        assert_eq!(
+            codex.terminal_sign_in().unwrap().unwrap(),
+            format!("{} --acp-codex-login --agent=c --login", exe.display())
+        );
+        assert_eq!(by_itself("opencode").terminal_sign_in().unwrap(), None);
+    }
+
+    #[test]
+    fn a_terminal_sign_in_carries_nothing_the_agent_is_set_up_with_but_its_id() {
+        let secret = set_up(json!({
+            "id": "work", "kind": "claude", "configDir": "/secret-folder",
+            "program": "/secret-program", "args": ["--secret-arg"],
+            "env": { "ANTHROPIC_API_KEY": "sk-secret-value" }
+        }));
+        let line = secret.terminal_sign_in().unwrap().unwrap();
+        for value in [
+            "sk-secret-value",
+            "ANTHROPIC_API_KEY",
+            "/secret-folder",
+            "/secret-program",
+            "--secret-arg",
+        ] {
+            assert!(!line.contains(value), "{line} holds {value}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn claude_code_s_sign_in_is_read_from_its_program_in_its_account() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("claude");
+        // Signed in only in the configuration folder `/work`.
+        std::fs::write(
+            &program,
+            "#!/bin/sh\n[ \"$CLAUDE_CONFIG_DIR\" = /work ] && echo '{\"loggedIn\":true}' || echo '{\"loggedIn\":false}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let at = |dir: &str| {
+            set_up(json!({ "id": "w", "kind": "claude", "configDir": dir, "program": program }))
+        };
+        assert_eq!(at("/work").sign_in().await, Some(SignIn::SignedIn));
+        assert_eq!(at("/home").sign_in().await, Some(SignIn::SignedOut));
+        let missing = set_up(json!({ "id": "w", "kind": "claude", "program": "/no/such/claude" }));
+        assert_eq!(missing.sign_in().await, Some(SignIn::Unknown));
+        assert_eq!(by_itself("goose").sign_in().await, None);
+    }
+
+    #[test]
+    fn codex_is_signed_out_only_when_it_says_it_has_no_account() {
+        use acp_adapter::usage::{AccountUsage, UsageError};
+        let read = AccountUsage {
+            agent: "codex".into(),
+            account: None,
+            limits: Vec::new(),
+        };
+        assert_eq!(codex_sign_in(Ok(read)), SignIn::SignedIn);
+        assert_eq!(
+            codex_sign_in(Err(UsageError::Failed("Codex is not signed in".into()))),
+            SignIn::SignedOut
+        );
+        assert_eq!(
+            codex_sign_in(Err(UsageError::Failed("could not run codex".into()))),
+            SignIn::Unknown
+        );
     }
 
     #[test]

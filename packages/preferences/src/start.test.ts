@@ -19,6 +19,7 @@ import {
   newDraft,
   removedAgent,
   runsOf,
+  signInOf,
   savedAgent,
   settingsWith,
   splitCommand,
@@ -494,5 +495,20 @@ describe("runsOf", () => {
   test("what does not change the program is left out", () => {
     const draft = draftOf(WORK);
     expect(runsOf(draft)).toEqual({ kind: "claude", program: "~/bin/claude" });
+  });
+});
+
+describe("signInOf", () => {
+  test("an agent signs in with its kind, its account, its program and its environment", () => {
+    expect(signInOf(draftOf(WORK))).toEqual({
+      kind: "claude",
+      configDir: "~/.claude-work",
+      program: "~/bin/claude",
+      env: { FOO: "1" },
+    });
+  });
+
+  test("its kind's default account is no value of its own", () => {
+    expect(signInOf(newDraft("codex", ["codex"]))).toEqual({ kind: "codex" });
   });
 });

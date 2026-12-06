@@ -26,9 +26,11 @@ import {
   removedAgent,
   type Runs,
   runsOf,
+  type SignInState,
   type StartChange,
   savedAgent,
   settingsWith,
+  signInOf,
   splitCommand,
   startFileOf,
   startProblemsOf,
@@ -54,6 +56,10 @@ export interface StartHost {
   pickFolder: ((from: string) => Promise<string | null>) | null;
   /** Where the program each of `agents` runs is found; without it the page says nothing of it. */
   findPrograms: ((agents: Runs[]) => Promise<FoundProgram[]>) | null;
+  /** Whether `agent` is signed in, in its own account; without it the page says nothing of it. */
+  signInState: ((agent: Record<string, unknown>) => Promise<SignInState | null>) | null;
+  /** Runs the sign-in of the agent `id`, added in agents.toml, in its own account; refused with why. Without it there is no Sign in…. */
+  signIn: ((id: string) => Promise<void>) | null;
 }
 
 /** The agent open in the editor. */
@@ -101,6 +107,12 @@ export class StartSections {
   saving = false;
   /** Where the host found the program of what runs, by it as JSON; undefined while it is asked. */
   #found = new Map<string, FoundProgram | undefined>();
+  /** The sign-in each account read, by what it signs in with as JSON; undefined while it is read. */
+  #signIns = new Map<string, SignInState | null | undefined>();
+  /** The account whose sign-in is read once typing pauses. */
+  #reading: { key: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** The sign-in last run, of the account it was run in. */
+  #signingIn: { key: string; state: "running" | "started" | "failed"; why?: string } | null = null;
 
   constructor(host: StartHost) {
     this.#host = host;
@@ -210,6 +222,52 @@ export class StartSections {
     return found.path
       ? html`<span class="found">Found</span>`
       : html`<span class="found missing">Missing</span>`;
+  }
+
+  /** Whether `account` is signed in, read once typing pauses; undefined until it is. */
+  #signInState(account: Record<string, unknown>): SignInState | null | undefined {
+    const key = JSON.stringify(account);
+    if (this.#signIns.has(key)) return this.#signIns.get(key);
+    if (this.#reading?.key !== key) {
+      if (this.#reading) clearTimeout(this.#reading.timer);
+      this.#reading = { key, timer: setTimeout(() => this.#read(key, account), SAVE_AFTER_MS) };
+    }
+    return undefined;
+  }
+
+  /** Asks the host whether `account` is signed in. */
+  #read(key: string, account: Record<string, unknown>): void {
+    const read = this.#host.signInState;
+    if (!read) return;
+    this.#signIns.set(key, undefined);
+    this.#update();
+    const done = (state: SignInState | null) => {
+      this.#signIns.set(key, state);
+      this.#update();
+    };
+    read(account).then(done, () => done("unknown"));
+  }
+
+  /**
+   * Runs the sign-in of the agent at `at`, its account `key`, in a terminal
+   * of the host's, as it is saved: the host reads it from agents.toml by its id.
+   */
+  async #signIn(key: string, at: number): Promise<void> {
+    const signIn = this.#host.signIn;
+    if (!signIn) return;
+    this.#signingIn = { key, state: "running" };
+    this.#update();
+    try {
+      await this.#flush();
+      const agent = agentList(this.#file)[at];
+      if (!isAgent(agent) || typeof agent.id !== "string")
+        throw "This agent has no id to sign in by";
+      await signIn(agent.id);
+      this.#signingIn = { key, state: "started" };
+    } catch (refused) {
+      this.#signingIn = { key, state: "failed", why: String(refused) };
+    }
+    this.#update();
   }
 
   /** `selector` in the page once it is drawn, focused. */
@@ -853,11 +911,59 @@ export class StartSections {
           ${
             open.own
               ? value.description
-              : html`Signed in as ${kindOf(draft.kind)?.label} is by itself, from <code>${value.placeholder}</code>.`
+              : html`Uses the folder ${kindOf(draft.kind)?.label} uses by itself, <code>${value.placeholder}</code>.`
           }
         </p>
+        ${this.#signInRow(signInOf(draft), open.at)}
         ${problemsOf(value.key)}
       </div>`;
+  }
+
+  /**
+   * Whether the account is signed in, and Sign in…, which signs in the agent
+   * at `at` as it is saved; a draft, not saved, is only said to be.
+   */
+  #signInRow(account: Record<string, unknown>, at: number | null): TemplateResult | typeof nothing {
+    if (!this.#host.signInState && !this.#host.signIn) return nothing;
+    const key = JSON.stringify(account);
+    const state = this.#host.signInState ? this.#signInState(account) : null;
+    const run = this.#signingIn?.key === key ? this.#signingIn : null;
+    const said = {
+      signedIn: "Signed in",
+      signedOut: "Not signed in",
+      unknown: "Not known to be signed in",
+    };
+    const label = state === undefined ? "Checking…" : state ? said[state] : null;
+    return html`<div class="sign-in">
+        ${label ? html`<span class="state ${state ?? "checking"}">${label}</span>` : nothing}
+        ${
+          this.#host.signIn && at !== null
+            ? html`<button
+                type="button"
+                ?disabled=${run?.state === "running"}
+                @click=${() => void this.#signIn(key, at)}
+              >
+                Sign in…
+              </button>`
+            : nothing
+        }
+        ${
+          run?.state === "started" && this.#host.signInState
+            ? html`<button type="button" @click=${() => this.#read(key, account)}>Check again</button>`
+            : nothing
+        }
+      </div>
+      ${
+        run?.state === "started"
+          ? html`<p class="hint">Finish signing in in the terminal, then check again.</p>`
+          : nothing
+      }
+      ${
+        this.#host.signIn && at === null
+          ? html`<p class="hint">Add the agent to sign it in.</p>`
+          : nothing
+      }
+      ${run?.state === "failed" ? html`<p class="problem">${run.why}</p>` : nothing}`;
   }
 
   /** A list of names and their values, such as the defaults or the environment. */
@@ -1333,6 +1439,27 @@ export class StartSections {
     .found.missing {
       border-color: var(--fail);
       color: var(--fail);
+    }
+    .sign-in {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--px));
+      margin-top: calc(8 * var(--px));
+    }
+    .sign-in .state {
+      padding: 0 calc(8 * var(--px));
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      color: var(--text-3);
+      font-size: calc(11 * var(--px));
+    }
+    .sign-in .state.signedIn {
+      border-color: var(--done);
+      color: var(--done);
+    }
+    .sign-in .state.signedOut {
+      border-color: var(--wait);
+      color: var(--wait);
     }
     .runs + .found {
       margin-left: calc(6 * var(--px));

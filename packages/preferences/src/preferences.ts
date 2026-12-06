@@ -15,6 +15,7 @@ import {
   type FoundProgram,
   type Runs,
   START_SETTINGS,
+  type SignInState,
   startProblemsOf,
 } from "./start.ts";
 
@@ -58,6 +59,8 @@ export class AdroitPreferences extends LitElement {
     updateAgents: { attribute: false },
     pickFolder: { attribute: false },
     findPrograms: { attribute: false },
+    signInState: { attribute: false },
+    signIn: { attribute: false },
     theme: { reflect: true },
     _section: { state: true },
     _recording: { state: true },
@@ -88,6 +91,14 @@ export class AdroitPreferences extends LitElement {
    * say whether it is; without it the section says nothing of it.
    */
   declare findPrograms: ((agents: Runs[]) => Promise<FoundProgram[]>) | null;
+  /** Whether an agent is signed in, in its own account; without it the Agents section says nothing of it. */
+  declare signInState: ((agent: Record<string, unknown>) => Promise<SignInState | null>) | null;
+  /**
+   * Runs the sign-in of the agent `id`, added in agents.toml, in its own
+   * account, as the host does: in a terminal. Refused with why; without it
+   * there is no Sign in…, and a draft has none until it is added.
+   */
+  declare signIn: ((id: string) => Promise<void>) | null;
   declare theme: "light" | "dark" | undefined;
   declare _section: string;
   /** The key field recording a chord, by its action. */
@@ -105,6 +116,8 @@ export class AdroitPreferences extends LitElement {
     this.updateAgents = null;
     this.pickFolder = null;
     this.findPrograms = null;
+    this.signInState = null;
+    this.signIn = null;
     this.theme = undefined;
     this._section = START_SECTIONS[0]?.id ?? "";
     this._recording = null;

@@ -21,7 +21,7 @@ pub mod terminal;
 mod windows;
 
 pub use agent::{
-    Agent, AgentSpec, Kind, PastSession, SessionFolder, SessionList, permission_helper,
+    Agent, AgentSpec, Kind, PastSession, SessionFolder, SessionList, SignIn, permission_helper,
     run_claude_login, run_codex_login, run_goose_login, run_qwen_login, serve_permission_tool,
 };
 pub use chat::{Chat, SessionInfo};

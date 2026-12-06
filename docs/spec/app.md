@@ -137,6 +137,8 @@ always named by its `id`, a kind by itself by its kind's name.
 | `agents_load` | — | `agents.toml` for Preferences: `{ path, file, problems, readable }`, `file` as JSON |
 | `agents_save` | `{ agents }` | Sets `agents` in `agents.toml`, on the file as it is then, keeping the rest as it was written; resolves as `agents_load`, or is refused with the problems and writes nothing |
 | `find_programs` | `{ agents }`, each `{ kind, program?, command? }` as `agents.toml` sets it, a draft too | For each, the program it runs and where it is on the `PATH`: `[{ program, path }]`, `path` `null` when it is not found, both when it names no program |
+| `agent_sign_in_state` | `{ agent }`, as `agents.toml` sets it, a draft too | Whether it is signed in, in its own account, as its program says: `"signedIn"`, `"signedOut"` or `"unknown"`; `null` for a kind whose sign-in is not read (all but Claude Code and Codex) |
+| `agent_sign_in` | `{ id }`, an agent added in `agents.toml` | Opens a terminal window running its login in its own account, as the Chat's terminal sign-in does: the app started again for the agent by its `id`, which reads how it is set up, so nothing it is set up with is on the command line or in a file; refused with why, as a string, with the command to run when no terminal can be opened |
 
 In a group, `source` is `{ "kind": "recent" }`, `{ "kind": "pinned" }`,
 `{ "kind": "patterns" }` or `{ "kind": "command", "name" }`; each folder
@@ -202,7 +204,10 @@ dragging an agent or from the keyboard. Adding one asks what it runs, saying of 
 found on the `PATH`, and opens a draft, which is written only once it is added; an agent already
 added is saved as it is changed, and is made the default agent from its
 editor, which says where the program the agent runs is found, or that it is
-not and that its program can be set. Its Folders section sets the folder sources. The agents are written
+not and that its program can be set. For Claude Code and Codex the
+editor says whether the agent's account, the kind's own or a folder of its
+own, is signed in, and Sign in… runs its login in a terminal window in that
+account; a draft is signed in once it is added. Its Folders section sets the folder sources. The agents are written
 to `agents.toml`, which Adroit shares, and the default agent and the folder
 sources to the settings; what they change applies from the next session
 started.

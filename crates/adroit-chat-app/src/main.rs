@@ -169,6 +169,8 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             agents_load,
             agents_save,
             editing::find_programs,
+            editing::agent_sign_in_state,
+            editing::agent_sign_in,
             windows::start_agents,
             windows::folder_groups,
             windows::recent_folders,
