@@ -67,6 +67,8 @@ export const Thinking: Story = {
     }
     const reply = root()?.querySelector(".message.agent .markdown-body p, .agent .markdown-body p");
     expect(colour(reply)).not.toBe(expected);
+    // Opened, a thought is there whole: nothing cuts it to its first lines.
+    expect(root()?.querySelector(".thinking .read-more")).toBeNull();
   },
 };
 export const Plan = story("plan");
@@ -118,13 +120,15 @@ export const ThinkingFolded: Story = {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const head = () => chat.shadowRoot?.querySelector<HTMLButtonElement>(".thinking-head");
     await waitFor(() => expect(head()).toBeTruthy());
-    expect(chat.shadowRoot?.querySelector(".thinking .clamped")).toBeNull();
+    expect(chat.shadowRoot?.querySelector(".thinking .thinking-body")).toBeNull();
     head()?.click();
     await waitFor(() =>
-      expect(chat.shadowRoot?.querySelector(".thinking .clamped")).not.toBeNull(),
+      expect(chat.shadowRoot?.querySelector(".thinking .thinking-body")).not.toBeNull(),
     );
     head()?.click();
-    await waitFor(() => expect(chat.shadowRoot?.querySelector(".thinking .clamped")).toBeNull());
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".thinking .thinking-body")).toBeNull(),
+    );
   },
 };
 

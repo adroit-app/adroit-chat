@@ -601,27 +601,6 @@ export const chatStyles = css`
     font-style: italic;
   }
 
-  /* What runs long, cut to its first lines and faded out. */
-  .clamped.cut {
-    max-height: 9em;
-    overflow: hidden;
-    mask-image: linear-gradient(to bottom, #000 60%, transparent);
-  }
-  .read-more {
-    display: inline-block;
-    margin-top: calc(2 * var(--px));
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--run);
-    font-size: calc(11.5 * var(--px));
-    cursor: pointer;
-    user-select: none;
-  }
-  .read-more:hover {
-    text-decoration: underline;
-  }
-
   /* A tool call: one line saying what it does, opened into a box holding the rest. */
   .tool {
     padding-top: 1px;

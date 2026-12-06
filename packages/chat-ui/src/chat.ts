@@ -47,7 +47,6 @@ import {
   firstLine,
   formatDuration,
   inputStateOf,
-  isLong,
   isWorking,
   lastTurn,
   layOut,
@@ -241,7 +240,6 @@ export class AdroitChat extends LitElement {
   #unsubscribe: (() => void) | null = null;
   #follower: Follower | null = null;
   #tools = new Set<string>();
-  #whole = new Set<string>();
   /** Tool box sections the user switched against `toolWrap`, by call and section. */
   #rewrapped = new Set<string>();
   /** Thinking the user folded or opened, against `foldThinking`. */
@@ -1109,8 +1107,6 @@ export class AdroitChat extends LitElement {
     const text = textOf(entry.content);
     // A thought known only by its count has nothing to read; the count goes with the turn's usage.
     if (entry.tally || !text.trim()) return nothing;
-    const long = isLong(text);
-    const whole = this.#whole.has(entry.id);
     const open = this.foldThinking === this.#thoughts.has(entry.id);
     return html`<div class="part thinking ${open ? "open" : ""}">
       <button
@@ -1124,14 +1120,7 @@ export class AdroitChat extends LitElement {
           entry.thinkingTokens ? ` for ~${tokens(entry.thinkingTokens)} tokens` : ""
         }</span>
       </button>
-      ${open ? html`<div class="clamped ${long && !whole ? "cut" : ""}">${this.#markdown(text)}</div>` : nothing}
-      ${
-        open && long
-          ? html`<button class="read-more" tabindex="-1" @click=${() => this.#toggle(this.#whole, entry.id)}>
-              ${whole ? "Show less" : "Read more"}
-            </button>`
-          : nothing
-      }
+      ${open ? html`<div class="thinking-body">${this.#markdown(text)}</div>` : nothing}
     </div>`;
   }
 
