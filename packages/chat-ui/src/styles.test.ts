@@ -18,6 +18,14 @@ describe("the Chat's styles", () => {
     expect(tokens.cssText).toContain("--px: calc(var(--adroit-chat-font-scale, 1) * 1px)");
   });
 
+  test("an element marked hidden stays hidden whatever its class displays it as", () => {
+    expect(chatStyles.cssText).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}/);
+  });
+
+  test("the file menu at a clicked path has a class no other element shares", () => {
+    expect(chatStyles.cssText).not.toMatch(/(^|[\s,}])\.pick\s*[{,]/);
+  });
+
   test("Markdown's own base size follows the scale", () => {
     expect(documentTokens.cssText).toMatch(/--font-size-base: calc\(14 \* var\(--px\)\)/);
   });

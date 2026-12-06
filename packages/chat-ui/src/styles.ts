@@ -1400,9 +1400,11 @@ export const chatStyles = css`
     color: var(--text-3);
   }
 
-  /* An open ask, in the composer's place; the composer waits hidden, its draft kept. */
-  slot[hidden] {
-    display: none;
+  /* A class that lays an element out would otherwise show it again: the browser's own
+     rule for hidden is weaker than any class. The composer waits hidden this way, its
+     draft kept, while an open ask takes its place. */
+  [hidden] {
+    display: none !important;
   }
   /* The same card as the composer whose place it takes. */
   .asking {
@@ -1562,6 +1564,69 @@ export const chatStyles = css`
     color: var(--run);
     text-decoration: underline;
     outline: none;
+  }
+  /* The files a clicked path may name, and the note that it names none: drawn at the path. */
+  .file-menu,
+  .unfound {
+    position: absolute;
+    z-index: 5;
+    max-width: min(calc(360 * var(--px)), calc(100% - calc(16 * var(--px))));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(8 * var(--px));
+    background: var(--panel);
+    box-shadow: 0 calc(8 * var(--px)) calc(24 * var(--px)) var(--shadow);
+    font-size: calc(12 * var(--px));
+  }
+  .file-menu {
+    display: flex;
+    flex-direction: column;
+    padding: calc(4 * var(--px));
+    max-height: 40vh;
+    overflow: auto;
+  }
+  .file-menu-head {
+    padding: calc(4 * var(--px)) calc(8 * var(--px));
+    color: var(--text-3);
+  }
+  .file-menu-head code {
+    font-family: var(--mono);
+  }
+  .file-menu-item {
+    display: flex;
+    gap: calc(8 * var(--px));
+    align-items: center;
+    padding: calc(4 * var(--px)) calc(8 * var(--px));
+    border: 0;
+    border-radius: calc(6 * var(--px));
+    background: transparent;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: calc(12 * var(--px));
+    text-align: left;
+    cursor: pointer;
+  }
+  .file-menu-item span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-menu-item .icon {
+    color: var(--text-4);
+  }
+  .file-menu-item:hover {
+    background: var(--select);
+  }
+  .file-menu-item:focus-visible,
+  .file-menu-item:focus {
+    outline: none;
+    background: var(--run-tint);
+    color: var(--run);
+  }
+  .unfound {
+    padding: calc(6 * var(--px)) calc(10 * var(--px));
+    color: var(--text-2);
+    pointer-events: none;
   }
   :host([data-can-open]) .message.agent .markdown-body code.loc-code {
     cursor: pointer;

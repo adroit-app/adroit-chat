@@ -236,6 +236,22 @@ that returns true, or cancels the event, has handled it. Unhandled, nothing
 happens. Paths are drawn as links only when the host opens files: it sets
 `openLocation`, or says it listens with `openLocationEnabled`.
 
+A host that can look at the session's files may also give a `fileFinder`:
+which paths exist, and which files under the session's folder end with a
+path. With one, a relative path the user clicks is resolved before it goes
+to the host, since agents write a file's bare name (`controller.ts:42`), or
+a path relative to a worktree below the session's folder. It names the
+files the session's tool calls read, edited or moved that end with it, most
+recent first, even when the session's folder holds a file at that path;
+failing those, the path under the folder the agent's tools last ran in, or
+under the session's folder, when it exists there; failing that, the files
+the finder finds under the session's folder. One file goes to the host as
+`absolutePath`, with the path as written, line and column kept. Several
+are offered in a menu at the path, by their paths from the session's
+folder, to choose from with the pointer or the keys. None is said beside
+the path for a moment. An absolute path, and every path without a finder,
+goes to the host as written.
+
 ## Images
 
 When the agent takes images (ACP's prompt capabilities, the connection's

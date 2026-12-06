@@ -32,6 +32,7 @@ import {
   type ElicitationPropertySchema,
   errorDetails,
   type Entry,
+  type FileFinder,
   findTrigger,
   firstLine,
   formatBytes,
@@ -58,6 +59,8 @@ import {
   parseLocation,
   promptOf,
   questionsLine,
+  relativeTo,
+  resolveLocation,
   type RequestPermissionRequest,
   type Row,
   type SendOptions,
@@ -70,6 +73,7 @@ import {
   type Subagent,
   type Submission,
   sameInputState,
+  sessionFiles,
   sessionSettings,
   takesApiKey,
   type ToolEntry,
@@ -119,6 +123,12 @@ import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 /** How many of its latest steps a running subagent shows while its card is closed. */
 const LATEST_STEPS = 3;
 
+/** How long the note that a clicked path names no file stays. */
+const UNFOUND_NOTE_MS = 3000;
+
+/** The widest the menu of the files a clicked path may name is drawn, in pixels. */
+const PICK_WIDTH = 360;
+
 /** A transcript drawn, with the session it is: the Chat's own or a subagent's. */
 type Session = Transcript & { sessionId: string };
 
@@ -142,6 +152,9 @@ export class AdroitChat extends LitElement {
     openLocation: { attribute: false },
     openLink: { attribute: false },
     openLocationEnabled: { type: Boolean, attribute: "open-location-enabled" },
+    fileFinder: { attribute: false },
+    _pick: { state: true },
+    _unfound: { state: true },
     linkifyPaths: { attribute: false },
     titleEditable: { type: Boolean, attribute: "title-editable" },
     agent: { attribute: false },
@@ -202,6 +215,17 @@ export class AdroitChat extends LitElement {
   declare openLink: ((url: string) => boolean | undefined) | null;
   /** A listener of `open-location` opens files: paths are drawn as links. */
   declare openLocationEnabled: boolean;
+  /**
+   * Looks at the session's files, so that a relative path the user clicks
+   * that names no file as written, or not the one the agent worked on, is
+   * resolved before it is opened: one file is opened, several are offered,
+   * none is said. Without one, a click is passed on as written.
+   */
+  declare fileFinder: FileFinder | null;
+  /** The files a clicked path may name, offered at it for the user to choose. */
+  declare _pick: { location: Location; open: (file: string) => void; files: string[] } | null;
+  /** Says beside a clicked path that it names no file, for a moment. */
+  declare _unfound: string | null;
   /** Inline code in replies that names a file under the session's folder opens it. */
   declare linkifyPaths: boolean;
   /**
@@ -325,6 +349,9 @@ export class AdroitChat extends LitElement {
     this.openLocation = null;
     this.openLink = null;
     this.openLocationEnabled = false;
+    this.fileFinder = null;
+    this._pick = null;
+    this._unfound = null;
     this.linkifyPaths = true;
     this.fontScale = null;
     this.titleEditable = true;
@@ -654,6 +681,10 @@ export class AdroitChat extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     this.toggleAttribute("data-can-open", this.#canOpen);
+    // A menu of files opens with its first one focused, for the keys to move from.
+    if (changed.has("_pick") && this._pick && !changed.get("_pick")) {
+      this.renderRoot.querySelector<HTMLElement>(".file-menu [role=menuitem]")?.focus();
+    }
     // The chosen completion stays in view as it moves, and as items come or go.
     if (changed.has("_completion")) {
       this.renderRoot
@@ -680,8 +711,134 @@ export class AdroitChat extends LitElement {
     return this.openLocationEnabled || this.openLocation !== null;
   }
 
+  /**
+   * Opens `location`, clicked at `anchor`: a relative path goes through the
+   * host's file finder first, when it gave one.
+   */
+  #open(
+    location: Location,
+    source: OpenLocation["source"],
+    toolCallId?: string,
+    anchor?: Element | null,
+  ): void {
+    const finder = this.fileFinder;
+    const absolute = parseLocation(location.path, null)?.absolutePath !== undefined;
+    if (!finder || absolute || !this._state) {
+      this.#send(location, source, toolCallId);
+      return;
+    }
+    const open = (file: string): void =>
+      this.#send({ ...location, absolutePath: file }, source, toolCallId);
+    resolveLocation(location, this.cwd, sessionFiles(this._state, this.cwd), finder).then(
+      (found) => {
+        this.#anchor = anchor ?? null;
+        const [only] = found;
+        if (only !== undefined && found.length === 1) open(only);
+        else if (found.length === 0) this.#sayUnfound(`No file found for ${location.path}`);
+        else this._pick = { location, open, files: found };
+      },
+      (error: unknown) => {
+        this.#anchor = anchor ?? null;
+        const why = error instanceof Error ? error.message : String(error);
+        this.#sayUnfound(`Could not look for ${location.path}: ${why}`);
+      },
+    );
+  }
+
+  /** The path the menu or the note of a resolution is drawn at. */
+  #anchor: Element | null = null;
+  #unfoundTimer: ReturnType<typeof setTimeout> | null = null;
+
+  #sayUnfound(text: string): void {
+    this._pick = null;
+    this._unfound = text;
+    if (this.#unfoundTimer !== null) clearTimeout(this.#unfoundTimer);
+    this.#unfoundTimer = setTimeout(() => {
+      this._unfound = null;
+      this.#unfoundTimer = null;
+    }, UNFOUND_NOTE_MS);
+  }
+
+  /** Where a box drawn at the clicked path goes in the Chat: under it, or over it near the bottom. */
+  #atAnchor(): string {
+    const chat = this.renderRoot.querySelector<HTMLElement>(".chat");
+    if (!this.#anchor?.isConnected || !chat) return "left: 12px; bottom: 12px";
+    const box = chat.getBoundingClientRect();
+    const at = this.#anchor.getBoundingClientRect();
+    const left = Math.max(8, Math.min(at.left - box.left, box.width - PICK_WIDTH - 8));
+    return at.bottom - box.top > box.height * 0.6
+      ? `left: ${left}px; bottom: ${box.bottom - at.top + 4}px`
+      : `left: ${left}px; top: ${at.bottom - box.top + 4}px`;
+  }
+
+  #closePick(focusAnchor: boolean): void {
+    this._pick = null;
+    if (focusAnchor && this.#anchor instanceof HTMLElement) this.#anchor.focus();
+  }
+
+  /** The menu's keys: the arrows, Home and End move between the files; Escape closes it. */
+  #onPickKey = (e: KeyboardEvent): void => {
+    const items = [...this.renderRoot.querySelectorAll<HTMLElement>(".file-menu [role=menuitem]")];
+    const target = e.composedPath()[0];
+    const at = target instanceof HTMLElement ? items.indexOf(target) : -1;
+    const moves: Record<string, number> = {
+      ArrowDown: at + 1,
+      ArrowUp: at - 1,
+      Home: 0,
+      End: items.length - 1,
+    };
+    const next = moves[e.key];
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#closePick(true);
+    } else if (next !== undefined && items.length > 0) {
+      e.preventDefault();
+      items[(next + items.length) % items.length]?.focus();
+    }
+  };
+
+  /** The menu of the files a clicked path may name, and the note that it names none. */
+  #resolution(): unknown {
+    const pick = this._pick;
+    const menu = pick
+      ? html`<div
+          class="file-menu"
+          role="menu"
+          aria-label="Open which ${pick.location.path}"
+          style=${this.#atAnchor()}
+          @keydown=${this.#onPickKey}
+          @focusout=${(e: FocusEvent) => {
+            const box = e.currentTarget as HTMLElement;
+            if (!(e.relatedTarget instanceof Node && box.contains(e.relatedTarget))) {
+              this.#closePick(false);
+            }
+          }}
+        >
+          <div class="file-menu-head">Open which <code>${pick.location.path}</code>?</div>
+          ${pick.files.map(
+            (file) => html`<button
+              role="menuitem"
+              class="file-menu-item"
+              title=${file}
+              @click=${() => {
+                this.#closePick(true);
+                pick.open(file);
+              }}
+            >
+              ${icon("file", 13)}<span>${relativeTo(this.cwd, file)}</span>
+            </button>`,
+          )}
+        </div>`
+      : nothing;
+    const note = this._unfound
+      ? html`<div class="unfound" role="status" style=${this.#atAnchor()}>${this._unfound}</div>`
+      : nothing;
+    return html`${menu}${note}`;
+  }
+
   /** Asks the host to open `location`; the Chat does nothing else with it. */
-  #open(location: Location, source: OpenLocation["source"], toolCallId?: string): void {
+  #send(location: Location, source: OpenLocation["source"], toolCallId?: string): void {
     const detail: OpenLocation = { ...location, source, ...(toolCallId ? { toolCallId } : {}) };
     if (this.openLocation?.(detail) === true) return;
     this.dispatchEvent(
@@ -716,7 +873,7 @@ export class AdroitChat extends LitElement {
       title="Open ${location.absolutePath ?? location.path}"
       @click=${(e: Event) => {
         e.preventDefault();
-        this.#open(location, source, toolCallId);
+        this.#open(location, source, toolCallId, e.currentTarget as Element);
       }}
     >${written}</a>`;
   }
@@ -773,7 +930,7 @@ export class AdroitChat extends LitElement {
       if (target?.type === "link") this.#openUrl(target.url);
       if (target?.type === "location") {
         const mention = (anchor.textContent ?? "").startsWith("@");
-        this.#open(target.location, mention ? "mention" : "link");
+        this.#open(target.location, mention ? "mention" : "link", undefined, anchor);
       }
       return;
     }
@@ -784,7 +941,7 @@ export class AdroitChat extends LitElement {
     if (!path.some((n) => n.classList?.contains("agent"))) return;
     const text = code.textContent ?? "";
     const location = looksLikePath(text, this.cwd) ? parseLocation(text, this.cwd) : null;
-    if (location) this.#open(location, "code");
+    if (location) this.#open(location, "code", undefined, code);
   };
 
   /** Marks inline code that would open a file, so it reads as clickable under the pointer. */
@@ -866,6 +1023,9 @@ export class AdroitChat extends LitElement {
           tabindex="-1"
           @click=${this.#onTranscriptClick}
           @pointerover=${this.#onTranscriptOver}
+          @scroll=${() => {
+            if (this._pick || this._unfound) this.requestUpdate();
+          }}
         >
           <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
           ${
@@ -878,6 +1038,7 @@ export class AdroitChat extends LitElement {
           ${icon("arrowBarToDown", 14)} New output
         </button>
       </div>
+      ${this.#resolution()}
       ${state ? this.#foot(state) : nothing}
       ${state ? this.#retry(state) : nothing}
       ${state?.signIn ? this.#signIn(state) : state ? this.#asks(state) : nothing}
