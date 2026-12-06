@@ -1,5 +1,6 @@
 import { type CompletionProvider, IMAGE_MAX_DIMENSION } from "@adroit-app/chat-core";
 import { listen } from "@tauri-apps/api/event";
+import type { HiddenFiles } from "./connection.ts";
 
 /** The event a host sends the page the user's settings by, whenever they change. */
 export const SETTINGS_EVENT = "adroit-chat:settings";
@@ -24,13 +25,17 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /**
  * Sets the Chat as `settings` (the host's `settings.json`) say: every
  * setting, so one taken out of the file goes back to its default. `paths`
- * completes `@` unless the settings turn it off. Where `imageBaseUrl` serves local images,
+ * gives the `@` completion, offering hidden files as the settings say,
+ * unless they turn it off. Where `imageBaseUrl` serves local images,
  * they show unless the settings say otherwise.
  */
 export function applySettings(
   chat: SettingsTarget,
   settings: Record<string, unknown>,
-  { paths, imageBaseUrl }: { paths?: CompletionProvider; imageBaseUrl?: string } = {},
+  {
+    paths,
+    imageBaseUrl,
+  }: { paths?: (hidden: HiddenFiles) => CompletionProvider; imageBaseUrl?: string } = {},
 ): void {
   const {
     keymap,
@@ -52,8 +57,9 @@ export function applySettings(
   chat.markdown = imageBaseUrl ? { localImages: "defer", ...policy } : policy;
   if (imageBaseUrl) chat.imageBaseUrl = imageBaseUrl;
   chat.linkifyPaths = linkifyPaths !== false;
-  const completePaths = !(isObject(completion) && completion.paths === false);
-  chat.completionProviders = paths && completePaths ? [paths] : [];
+  const completing = isObject(completion) ? completion : {};
+  const hidden: HiddenFiles = completing.hiddenFiles === "always" ? "always" : "typed";
+  chat.completionProviders = paths && completing.paths !== false ? [paths(hidden)] : [];
   const max = isObject(images) ? images.maxDimension : undefined;
   chat.imageMaxDimension = typeof max === "number" && max > 0 ? max : IMAGE_MAX_DIMENSION;
 }

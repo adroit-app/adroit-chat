@@ -154,15 +154,22 @@ export async function tauriConnection(
   return { connection: build(info), info };
 }
 
+/** When `@` offers names starting with a dot: once one is typed, or with the rest. */
+export type HiddenFiles = "typed" | "always";
+
 /**
  * `@` path completion over the session's folder, listed by the Rust side,
- * which leaves out what Git ignores. A stale query's answer is dropped.
+ * which leaves out what Git ignores, and names starting with a dot as
+ * `hidden` says. A stale query's answer is dropped.
  */
-export function pathProvider(transport: Transport = pluginTransport()): CompletionProvider {
+export function pathProvider(
+  transport: Transport = pluginTransport(),
+  { hidden = "typed" }: { hidden?: HiddenFiles } = {},
+): CompletionProvider {
   return {
     trigger: "@",
     async complete(query, { signal }) {
-      const items = await transport.invoke<CompletionItem[]>("complete_path", { query });
+      const items = await transport.invoke<CompletionItem[]>("complete_path", { query, hidden });
       return signal.aborted ? [] : items;
     },
   };

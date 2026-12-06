@@ -151,6 +151,16 @@ export const SECTIONS: Section[] = [
         "Inline code naming a file in the session's folder opens it.",
       ),
       toggle(["completion", "paths"], "Complete paths after @", true),
+      choice(
+        ["completion", "hiddenFiles"],
+        "Hidden files after @",
+        [
+          ["typed", "Once a dot is typed"],
+          ["always", "Always"],
+        ],
+        "typed",
+        "Files and folders whose names start with a dot.",
+      ),
     ],
   },
   {

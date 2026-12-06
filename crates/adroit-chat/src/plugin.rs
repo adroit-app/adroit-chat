@@ -306,18 +306,22 @@ async fn authenticate<R: Runtime>(
     Ok(with_page(chat.authenticate(method_id).await?, &page))
 }
 
-/// The paths completing `query` in the session's folder, for the Chat's `@`.
+/// The paths completing `query` in the session's folder, for the Chat's `@`,
+/// offering names starting with a dot as `hidden` says.
 #[tauri::command]
 async fn complete_path<R: Runtime>(
     window: tauri::Window<R>,
     hosted: State<'_, Hosted>,
     query: String,
+    hidden: Option<crate::paths::Hidden>,
 ) -> Result<Vec<crate::paths::PathItem>, UiError> {
     let cwd = hosted.chat(window.label())?.info().await?.cwd;
     // Walking a folder blocks; it runs off the runtime's threads.
-    tauri::async_runtime::spawn_blocking(move || crate::paths::complete(&cwd, &query, PATHS))
-        .await
-        .map_err(|e| UiError::invalid(e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::paths::complete(&cwd, &query, PATHS, hidden.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| UiError::invalid(e.to_string()))
 }
 
 /// Opens a file the user clicked in the Chat in the system's app for it.

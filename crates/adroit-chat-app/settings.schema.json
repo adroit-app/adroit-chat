@@ -55,6 +55,11 @@
           "description": "@ completes paths in the session's folder.",
           "type": "boolean",
           "default": true
+        },
+        "hiddenFiles": {
+          "description": "When @ offers files and folders whose names start with a dot: once a dot is typed, or always.",
+          "enum": ["typed", "always"],
+          "default": "typed"
         }
       },
       "additionalProperties": false

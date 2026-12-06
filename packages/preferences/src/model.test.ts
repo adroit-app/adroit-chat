@@ -84,6 +84,7 @@ describe("the sections", () => {
       "toolWrap",
       "linkifyPaths",
       "completion.paths",
+      "completion.hiddenFiles",
       "markdown.rawHtml",
       "markdown.remoteImages",
       "markdown.localImages",

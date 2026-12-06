@@ -4,7 +4,18 @@
 
 use std::path::{Component, Path};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// When names starting with a dot, hidden by convention, are offered.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Hidden {
+    /// Once the name written so far starts with a dot.
+    #[default]
+    Typed,
+    /// With the rest.
+    Always,
+}
 
 /// A path the Chat offers, as its `CompletionItem` reads it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -21,8 +32,9 @@ pub struct PathItem {
 /// The entries completing `query` under `root`: in the folder `query` names
 /// up to its last `/`, those whose names start with the rest, ignoring
 /// case; folders first, then by name, at most `cap`. Files Git ignores are
-/// left out, and a query that leaves `root` completes nothing.
-pub fn complete(root: &Path, query: &str, cap: usize) -> Vec<PathItem> {
+/// left out, names starting with a dot as `hidden` says, and a query that
+/// leaves `root` completes nothing.
+pub fn complete(root: &Path, query: &str, cap: usize, hidden: Hidden) -> Vec<PathItem> {
     let (folder, typed) = match query.rfind('/') {
         Some(at) => (&query[..=at], &query[at + 1..]),
         None => ("", query),
@@ -35,6 +47,7 @@ pub fn complete(root: &Path, query: &str, cap: usize) -> Vec<PathItem> {
     }
     let dir = root.join(folder);
     let typed = typed.to_lowercase();
+    let dotted = hidden == Hidden::Always || typed.starts_with('.');
     let mut items: Vec<PathItem> = ignore::WalkBuilder::new(&dir)
         .max_depth(Some(1))
         .hidden(false)
@@ -45,7 +58,7 @@ pub fn complete(root: &Path, query: &str, cap: usize) -> Vec<PathItem> {
         .filter(|entry| entry.depth() == 1)
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.to_lowercase().starts_with(&typed) {
+            if !name.to_lowercase().starts_with(&typed) || (name.starts_with('.') && !dotted) {
                 return None;
             }
             let directory = entry.file_type().is_some_and(|t| t.is_dir());
@@ -104,6 +117,8 @@ mod tests {
             "src/Server/login.ts",
             "target/debug/out",
             "notes with space.md",
+            ".env",
+            "src/.cache/x",
         ] {
             let path = dir.path().join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -114,7 +129,7 @@ mod tests {
     }
 
     fn labels(root: &Path, query: &str) -> Vec<String> {
-        complete(root, query, 100)
+        complete(root, query, 100, Hidden::Typed)
             .into_iter()
             .map(|i| i.label)
             .collect()
@@ -125,7 +140,34 @@ mod tests {
         let dir = tree();
         assert_eq!(
             labels(dir.path(), ""),
-            ["src/", ".gitignore", "notes with space.md", "README.md"]
+            ["src/", "notes with space.md", "README.md"]
+        );
+    }
+
+    #[test]
+    fn a_name_starting_with_a_dot_is_offered_once_a_dot_is_typed() {
+        let dir = tree();
+        assert_eq!(labels(dir.path(), "."), [".env", ".gitignore"]);
+        assert_eq!(labels(dir.path(), "src/"), ["Server/", "main.ts"]);
+        assert_eq!(labels(dir.path(), "src/."), [".cache/"]);
+    }
+
+    #[test]
+    fn hidden_names_are_offered_with_the_rest_when_always_shown() {
+        let dir = tree();
+        let labels: Vec<String> = complete(dir.path(), "", 100, Hidden::Always)
+            .into_iter()
+            .map(|i| i.label)
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "src/",
+                ".env",
+                ".gitignore",
+                "notes with space.md",
+                "README.md"
+            ]
         );
     }
 
@@ -139,7 +181,7 @@ mod tests {
     #[test]
     fn a_file_is_written_as_at_path_and_links_to_its_file() {
         let dir = tree();
-        let item = complete(dir.path(), "src/ma", 10).remove(0);
+        let item = complete(dir.path(), "src/ma", 10, Hidden::Typed).remove(0);
         assert_eq!(item.insert_text, "@src/main.ts");
         assert_eq!(item.kind, "file");
         assert_eq!(
@@ -151,20 +193,20 @@ mod tests {
     #[test]
     fn a_uri_escapes_what_a_uri_cannot_hold() {
         let dir = tree();
-        let item = complete(dir.path(), "notes", 10).remove(0);
+        let item = complete(dir.path(), "notes", 10, Hidden::Typed).remove(0);
         assert!(item.uri.unwrap().ends_with("/notes%20with%20space.md"));
     }
 
     #[test]
     fn a_query_that_leaves_the_folder_completes_nothing() {
         let dir = tree();
-        assert!(complete(dir.path(), "../", 10).is_empty());
-        assert!(complete(dir.path(), "/etc/", 10).is_empty());
+        assert!(complete(dir.path(), "../", 10, Hidden::Typed).is_empty());
+        assert!(complete(dir.path(), "/etc/", 10, Hidden::Typed).is_empty());
     }
 
     #[test]
     fn at_most_cap_entries_are_given() {
         let dir = tree();
-        assert_eq!(complete(dir.path(), "", 2).len(), 2);
+        assert_eq!(complete(dir.path(), "", 2, Hidden::Typed).len(), 2);
     }
 }

@@ -1,8 +1,13 @@
 import type { CompletionProvider } from "@adroit-app/chat-core";
+import type { HiddenFiles } from "./connection.ts";
 import { describe, expect, test } from "vitest";
 import { applySettings, type SettingsTarget } from "./settings.ts";
 
-const paths: CompletionProvider = { trigger: "@", complete: () => [] };
+const providers: Record<HiddenFiles, CompletionProvider> = {
+  typed: { trigger: "@", complete: () => [] },
+  always: { trigger: "@", complete: () => [] },
+};
+const paths = (hidden: HiddenFiles) => providers[hidden];
 
 function chat(): SettingsTarget {
   return {
@@ -13,7 +18,7 @@ function chat(): SettingsTarget {
     theme: undefined,
     markdown: {},
     linkifyPaths: true,
-    completionProviders: [paths],
+    completionProviders: [providers.typed],
     imageMaxDimension: 1568,
   };
 }
@@ -64,6 +69,14 @@ describe("applySettings", () => {
     );
     applySettings(target, {}, { paths });
     expect(target).toEqual(chat());
+  });
+
+  test("@ offers hidden files with the rest only when the file says so", () => {
+    const target = chat();
+    applySettings(target, { completion: { hiddenFiles: "always" } }, { paths });
+    expect(target.completionProviders).toEqual([providers.always]);
+    applySettings(target, { completion: { hiddenFiles: "nonsense" } }, { paths });
+    expect(target.completionProviders).toEqual([providers.typed]);
   });
 
   test("the system's theme is no theme of the Chat's own", () => {

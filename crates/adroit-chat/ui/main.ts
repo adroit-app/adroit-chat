@@ -5,6 +5,7 @@ import {
   imagePicker,
   imageWindow,
   listenSettings,
+  type HiddenFiles,
   pathProvider,
   systemImageActions,
   systemOpener,
@@ -53,7 +54,7 @@ async function main(): Promise<void> {
   chat.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });
-  const paths = pathProvider();
+  const paths = (hidden: HiddenFiles) => pathProvider(undefined, { hidden });
   // The plugin serves the images the agent's Markdown names on disk beside the page.
   const imageBaseUrl = new URL("/local-image", location.href).href;
   applySettings(chat, info.settings ?? {}, { paths, imageBaseUrl });

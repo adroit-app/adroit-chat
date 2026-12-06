@@ -229,7 +229,22 @@ describe("path completion", () => {
       signal: new AbortController().signal,
     });
     expect(answer).toEqual(items);
-    expect(host.calls).toContainEqual({ command: "complete_path", args: { query: "src/ma" } });
+    expect(host.calls).toContainEqual({
+      command: "complete_path",
+      args: { query: "src/ma", hidden: "typed" },
+    });
+  });
+
+  test("asks for hidden files with the rest when told to", async () => {
+    const host = new Host();
+    host.replies.set("complete_path", []);
+    await pathProvider(host, { hidden: "always" }).complete("", {
+      signal: new AbortController().signal,
+    });
+    expect(host.calls).toContainEqual({
+      command: "complete_path",
+      args: { query: "", hidden: "always" },
+    });
   });
 
   test("a stale query's answer is dropped", async () => {
