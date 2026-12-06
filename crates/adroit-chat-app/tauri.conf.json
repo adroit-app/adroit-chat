@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "adroit-chat",
+  "productName": "Adroit Chat",
   "mainBinaryName": "adroit-chat",
   "identifier": "app.adroit.chat",
   "build": {

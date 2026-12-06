@@ -7,7 +7,9 @@ mod settings;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Mutex;
 
+use base64::Engine;
 use cli::Launch;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
@@ -66,7 +68,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             tauri::Builder::default()
                 .setup(|app| {
                     WebviewWindowBuilder::new(app, "usage", WebviewUrl::App("usage.html".into()))
-                        .title("adroit-chat")
+                        .title("Adroit Chat")
                         .inner_size(560.0, 300.0)
                         .build()?;
                     Ok(())
@@ -87,13 +89,19 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                     json!({ "label": label, "settings": settings::read(&page_settings) })
                 }))
                 .manage(SettingsFile(settings_file))
+                .manage(AboutAgent(Mutex::new(None)))
                 .menu(menu::build)
                 .on_menu_event(
                     move |app, event| match menu::Action::from_id(event.id().as_ref()) {
                         Some(menu::Action::Zoom(step)) => zoom(app, step),
                         Some(menu::Action::Preferences) => {
-                            if let Err(error) = open_preferences(app) {
+                            if let Err(error) = open_preferences(app, None) {
                                 tracing::warn!(%error, "could not open Preferences");
+                            }
+                        }
+                        Some(menu::Action::About) => {
+                            if let Err(error) = open_preferences(app, Some("about")) {
+                                tracing::warn!(%error, "could not open About");
                             }
                         }
                         Some(menu::Action::SignOut) => {
@@ -110,7 +118,8 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                 .invoke_handler(tauri::generate_handler![
                     zoom_in,
                     preferences_load,
-                    preferences_save
+                    preferences_save,
+                    preferences_about
                 ])
                 .setup(move |app| {
                     // About names the agent, and the ACP it speaks once the session says.
@@ -119,12 +128,9 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                         let Ok(info) = opening.info().await else {
                             return;
                         };
-                        let about = menu::about_line(&agent_name, info.protocol, &info.acp);
-                        match menu::build_with_about(&handle, Some(about)) {
-                            Ok(menu) => {
-                                let _ = handle.set_menu(menu);
-                            }
-                            Err(error) => tracing::warn!(%error, "could not name the ACP in About"),
+                        let line = menu::about_line(&agent_name, info.protocol, &info.acp);
+                        if let Ok(mut agent) = handle.state::<AboutAgent>().0.lock() {
+                            *agent = Some(line);
                         }
                     });
                     WebviewWindowBuilder::new(app, "chat", adroit_chat::plugin::page_url())
@@ -218,23 +224,55 @@ fn preferences_save<R: Runtime>(
     Ok(preferences_load(app))
 }
 
-/// The one Preferences window: brought to the front when it is open.
-fn open_preferences<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+/// The one Preferences window, on `section` when one is named: brought to
+/// the front when it is open.
+fn open_preferences<R: Runtime>(app: &AppHandle<R>, section: Option<&str>) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(PREFERENCES) {
+        if let Some(section) = section {
+            window.eval(format!("location.hash = {}", json!(section)))?;
+        }
         window.unminimize()?;
         window.show()?;
         return window.set_focus();
     }
-    WebviewWindowBuilder::new(
-        app,
-        PREFERENCES,
-        adroit_chat::plugin::page_url_of("preferences.html"),
-    )
-    .title("Settings")
-    .inner_size(760.0, 560.0)
-    .min_inner_size(600.0, 420.0)
-    .build()?;
+    let page = match section {
+        Some(section) => format!("preferences.html#{section}"),
+        None => "preferences.html".into(),
+    };
+    WebviewWindowBuilder::new(app, PREFERENCES, adroit_chat::plugin::page_url_of(&page))
+        .title("Settings")
+        .inner_size(760.0, 560.0)
+        .min_inner_size(600.0, 420.0)
+        .build()?;
     Ok(())
+}
+
+/// What About says of the agent the window runs; none before the session says.
+struct AboutAgent(Mutex<Option<String>>);
+
+/// What About in Settings says of the app: its name and version, the agent
+/// it runs, the folder its settings are kept in, and its icon.
+#[tauri::command]
+fn preferences_about<R: Runtime>(app: AppHandle<R>) -> Value {
+    let info = app.package_info();
+    let agent = app
+        .state::<AboutAgent>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|agent| agent.clone());
+    let folder = settings_file(&app)
+        .parent()
+        .map(|folder| folder.to_path_buf());
+    let icon =
+        base64::engine::general_purpose::STANDARD.encode(include_bytes!("../icons/128x128@2x.png"));
+    json!({
+        "name": info.name,
+        "version": info.version.to_string(),
+        "agent": agent,
+        "folder": folder,
+        "icon": format!("data:image/png;base64,{icon}"),
+    })
 }
 
 /// The Preferences window's label.

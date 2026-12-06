@@ -1,7 +1,7 @@
 //! The window's menu bar: the app's menu, Edit, View and Window.
 
 use serde_json::Value;
-use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Runtime};
 
 use crate::settings::Zoom;
@@ -14,9 +14,12 @@ pub enum Action {
     SignOut,
     /// Opens the Preferences window.
     Preferences,
+    /// Opens the Preferences window on About.
+    About,
 }
 
 const ITEMS: &[(Action, &str, &str, &str)] = &[
+    (Action::About, "app.about", "About Adroit Chat", ""),
     (
         Action::Preferences,
         "app.settings",
@@ -70,20 +73,6 @@ fn item<R: Runtime>(app: &AppHandle<R>, action: Action) -> tauri::Result<MenuIte
 
 /// The menu bar.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    build_with_about(app, None)
-}
-
-/// The menu bar, its About saying `about` of the agent's session.
-pub fn build_with_about<R: Runtime>(
-    app: &AppHandle<R>,
-    about: Option<String>,
-) -> tauri::Result<Menu<R>> {
-    let metadata = AboutMetadata {
-        version: Some(app.package_info().version.to_string()),
-        comments: about.clone(),
-        credits: about,
-        ..Default::default()
-    };
     let name = app.package_info().name.clone();
     let separator = || PredefinedMenuItem::separator(app);
     let app_menu = Submenu::with_items(
@@ -91,7 +80,7 @@ pub fn build_with_about<R: Runtime>(
         &name,
         true,
         &[
-            &PredefinedMenuItem::about(app, None, Some(metadata))?,
+            &item(app, Action::About)?,
             &separator()?,
             &item(app, Action::Preferences)?,
             &separator()?,
@@ -143,7 +132,7 @@ pub fn build_with_about<R: Runtime>(
     Menu::with_items(app, &[&app_menu, &edit, &view, &window])
 }
 
-/// What About says of the agent: its name (`AgentSpec::label`), and the ACP
+/// What About in Settings says of the agent: its name (`AgentSpec::label`), and the ACP
 /// it speaks: its version and, from acp-adapter (`SessionInfo.acp`), the v2
 /// revision and the SDK.
 pub fn about_line(agent: &str, protocol: u8, acp: &Value) -> String {
@@ -194,6 +183,13 @@ mod tests {
         let (id, title, keys) = Action::Preferences.item();
         assert_eq!(Action::from_id(id), Some(Action::Preferences));
         assert_eq!((title, keys), ("Settings…", "CmdOrCtrl+,"));
+    }
+
+    #[test]
+    fn about_is_an_item_of_the_app_s_named_after_it() {
+        let (id, title, keys) = Action::About.item();
+        assert_eq!(Action::from_id(id), Some(Action::About));
+        assert_eq!((title, keys), ("About Adroit Chat", ""));
     }
 
     #[test]

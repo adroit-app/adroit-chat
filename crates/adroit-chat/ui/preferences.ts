@@ -1,8 +1,8 @@
 // The adroit-chat window's Preferences page: the app's settings.json, read
 // and saved through the app's own commands, applied to every Chat at once.
-import { listenSettings } from "@adroit-app/chat-tauri";
+import { listenSettings, systemOpener } from "@adroit-app/chat-tauri";
 import "@adroit-app/preferences";
-import type { Problem, Settings } from "@adroit-app/preferences";
+import type { About, Problem, Settings } from "@adroit-app/preferences";
 import { invoke } from "@tauri-apps/api/core";
 
 interface Loaded {
@@ -25,6 +25,35 @@ function show(loaded: Loaded): void {
 
 async function main(): Promise<void> {
   show(await invoke<Loaded>("preferences_load"));
+  // About asks again each time it is shown: the agent's session may have said what it speaks since.
+  const about = async () => {
+    const host = await invoke<Omit<About, "tagline" | "links" | "copyright">>("preferences_about");
+    page.about = {
+      ...host,
+      tagline: "A chat window for any coding agent that speaks the Agent Client Protocol.",
+      links: [
+        { label: "View on GitHub", url: "https://github.com/adroit-app/adroit-chat" },
+        { label: "Report an issue", url: "https://github.com/adroit-app/adroit-chat/issues" },
+      ],
+      copyright: "Copyright © 2026 Alisue",
+    };
+  };
+  await about();
+  // The menu bar's About opens this window on its section, by the address's fragment.
+  const section = () => {
+    const id = location.hash.slice(1);
+    if (id) page.show(id);
+    if (id === "about") void about();
+  };
+  section();
+  addEventListener("hashchange", section);
+  const opener = systemOpener();
+  page.addEventListener("open-link", (event) => {
+    void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
+  });
+  page.addEventListener("reveal-folder", (event) => {
+    void opener.openFile((event as CustomEvent<{ path: string }>).detail.path);
+  });
   page.addEventListener("settings-change", (event) => {
     const { settings } = (event as CustomEvent<{ settings: Settings }>).detail;
     invoke<Loaded>("preferences_save", { settings }).then(show, (problems: Problem[]) => {

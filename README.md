@@ -28,7 +28,7 @@ adroit-chat codex [--model <model>] [--resume <thread>]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
-`adroit-chat` opens a window with the Chat on one agent's session, in the
+Adroit Chat, started as `adroit-chat`, opens a window with the Chat on one agent's session, in the
 current folder (or `--cwd <dir>`). `claude` runs your own Claude Code and
 `codex` your own Codex, installed and signed in, through
 [acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;

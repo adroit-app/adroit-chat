@@ -104,3 +104,39 @@ export const Problems: Story = {
     expect(root.querySelector(".banner")?.textContent).toContain("/sidebar");
   },
 };
+
+/** About, as the menu bar's About Adroit Chat opens it: the app, the agent it runs, where its settings are. */
+export const About: Story = {
+  render: (_, { globals }) => {
+    const page = preferences(theme(globals), SETTINGS, [], "about");
+    page.about = {
+      name: "Adroit Chat",
+      version: "0.1.0",
+      tagline: "A chat window for any coding agent that speaks the Agent Client Protocol.",
+      agent: "Claude, over ACP v2, revision 2026-11-30, SDK 5.6.1",
+      folder: "~/Library/Application Support/app.adroit.chat",
+      links: [
+        { label: "View on GitHub", url: "https://github.com/adroit-app/adroit-chat" },
+        { label: "Report an issue", url: "https://github.com/adroit-app/adroit-chat/issues" },
+      ],
+      copyright: "Copyright © 2026 Adroit",
+    };
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector("adroit-preferences") as AdroitPreferences;
+    await page.updateComplete;
+    const root = page.shadowRoot as ShadowRoot;
+    expect(root.querySelector("nav button.active")?.textContent?.trim()).toBe("About");
+    expect(root.querySelector(".about h1")?.textContent).toBe("Adroit Chat");
+    expect(root.querySelector(".about .agent")?.textContent).toContain("over ACP v2");
+    const opened: string[] = [];
+    page.addEventListener("open-link", (e) => opened.push((e as CustomEvent).detail.url));
+    const revealed: string[] = [];
+    page.addEventListener("reveal-folder", (e) => revealed.push((e as CustomEvent).detail.path));
+    await userEvent.click(root.querySelector(".about .links button") as HTMLElement);
+    await userEvent.click(root.querySelector(".about .folder button") as HTMLElement);
+    expect(opened).toEqual(["https://github.com/adroit-app/adroit-chat"]);
+    expect(revealed).toEqual(["~/Library/Application Support/app.adroit.chat"]);
+  },
+};

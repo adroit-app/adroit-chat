@@ -10,6 +10,23 @@ import {
   withSetting,
 } from "./model.ts";
 
+/** What the About section says of the app, as its host knows it. */
+export interface About {
+  name: string;
+  version: string;
+  tagline?: string;
+  /** The agent the window runs, and the ACP it speaks; none before the session says. */
+  agent?: string | null;
+  /** The folder the settings are kept in, to reveal. */
+  folder?: string | null;
+  icon?: string | null;
+  links?: Array<{ label: string; url: string }>;
+  copyright?: string;
+}
+
+/** The About section's id: the last in the list, there when the host gives `about`. */
+export const ABOUT = "about";
+
 /**
  * The Preferences window's page: every setting of `settings.json`, in
  * sections, with the problems the host found in the file beside them. It
@@ -21,6 +38,7 @@ export class AdroitPreferences extends LitElement {
     settings: { attribute: false },
     problems: { attribute: false },
     path: {},
+    about: { attribute: false },
     theme: { reflect: true },
     _section: { state: true },
     _recording: { state: true },
@@ -32,6 +50,8 @@ export class AdroitPreferences extends LitElement {
   declare problems: Problem[];
   /** Where the file is, to say so. */
   declare path: string | null;
+  /** What About says; without it there is no About. */
+  declare about: About | null;
   declare theme: "light" | "dark" | undefined;
   declare _section: string;
   /** The key field recording a chord, by its action. */
@@ -42,6 +62,7 @@ export class AdroitPreferences extends LitElement {
     this.settings = {};
     this.problems = [];
     this.path = null;
+    this.about = null;
     this.theme = undefined;
     this._section = SECTIONS[0]?.id ?? "";
     this._recording = null;
@@ -65,7 +86,8 @@ export class AdroitPreferences extends LitElement {
   }
 
   protected override render(): TemplateResult {
-    const section = SECTIONS.find((s) => s.id === this._section) ?? SECTIONS[0];
+    const about = this._section === ABOUT ? this.about : null;
+    const section = about ? null : (SECTIONS.find((s) => s.id === this._section) ?? SECTIONS[0]);
     const known = SECTIONS.flatMap((s) => s.fields.map((f) => f.path));
     const elsewhere = this.problems.filter(
       (p) => !known.some((path) => problemsAt([p], path).length > 0),
@@ -86,11 +108,23 @@ export class AdroitPreferences extends LitElement {
           </button>`,
         )}
         <span class="spacer"></span>
+        ${
+          this.about
+            ? html`<button
+                class=${this._section === ABOUT ? "active" : ""}
+                aria-current=${this._section === ABOUT ? "page" : "false"}
+                @click=${() => this.show(ABOUT)}
+              >
+                About
+              </button>`
+            : nothing
+        }
         ${this.path ? html`<p class="file" title=${this.path}>Kept in settings.json, which can be edited by hand too.</p>` : nothing}
       </nav>
       <main>
+        ${about ? this.#about(about) : nothing}
         ${
-          elsewhere.length > 0
+          !about && elsewhere.length > 0
             ? html`<div class="banner" role="alert">
                 <strong>settings.json has problems; the settings they are in take their defaults.</strong>
                 <ul>
@@ -99,10 +133,49 @@ export class AdroitPreferences extends LitElement {
               </div>`
             : nothing
         }
-        <h1>${section?.title}</h1>
-        ${section?.fields.map((field) => this.#field(field))}
+        ${
+          section
+            ? html`<h1>${section.title}</h1>
+              ${section.fields.map((field) => this.#field(field))}`
+            : nothing
+        }
       </main>
     </div>`;
+  }
+
+  /** The app, the agent it runs, where its settings are kept, and where to read more. */
+  #about(about: About): TemplateResult {
+    const send = (type: string, detail: object) =>
+      this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+    return html`<section class="about">
+      ${about.icon ? html`<img class="icon" src=${about.icon} alt="" />` : nothing}
+      <h1>${about.name}</h1>
+      <p class="version">Version ${about.version}</p>
+      ${about.tagline ? html`<p class="tagline">${about.tagline}</p>` : nothing}
+      ${about.agent ? html`<p class="agent">Runs ${about.agent}</p>` : nothing}
+      ${
+        about.folder
+          ? html`<div class="folder">
+              <span class="label">Settings folder</span>
+              <div class="row">
+                <input type="text" readonly .value=${about.folder} />
+                <button @click=${() => send("reveal-folder", { path: about.folder })}>Show in folder</button>
+              </div>
+            </div>`
+          : nothing
+      }
+      ${
+        about.links?.length
+          ? html`<div class="links">
+              ${about.links.map(
+                (link) =>
+                  html`<button @click=${() => send("open-link", { url: link.url })}>${link.label}</button>`,
+              )}
+            </div>`
+          : nothing
+      }
+      ${about.copyright ? html`<p class="copyright">${about.copyright}</p>` : nothing}
+    </section>`;
   }
 
   #field(field: Field): TemplateResult {
@@ -325,6 +398,81 @@ export class AdroitPreferences extends LitElement {
         margin: calc(16 * var(--px)) 0 calc(8 * var(--px));
         font-size: calc(17 * var(--px));
         font-weight: 600;
+      }
+      .about {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: calc(6 * var(--px));
+        padding-top: calc(32 * var(--px));
+        text-align: center;
+      }
+      .about .icon {
+        width: calc(96 * var(--px));
+        height: calc(96 * var(--px));
+      }
+      .about h1 {
+        margin: calc(4 * var(--px)) 0 0;
+        font-size: calc(22 * var(--px));
+      }
+      .about p {
+        margin: 0;
+      }
+      .about .version,
+      .about .agent {
+        color: var(--text-3);
+        font-size: calc(12 * var(--px));
+      }
+      .about .tagline {
+        margin: calc(4 * var(--px)) 0;
+        color: var(--text-2);
+      }
+      .about .folder {
+        width: 100%;
+        max-width: calc(440 * var(--px));
+        margin-top: calc(16 * var(--px));
+        text-align: left;
+      }
+      .about .folder .label {
+        color: var(--text-3);
+        font-size: calc(11 * var(--px));
+      }
+      .about .folder .row {
+        display: flex;
+        gap: calc(6 * var(--px));
+        margin-top: calc(4 * var(--px));
+      }
+      .about .folder input {
+        flex: 1;
+        min-width: 0;
+        padding: calc(4 * var(--px)) calc(8 * var(--px));
+        border: 1px solid var(--line);
+        border-radius: calc(6 * var(--px));
+        background: var(--panel);
+        color: var(--text-2);
+        font: calc(12 * var(--px)) var(--mono);
+      }
+      .about button {
+        padding: calc(4 * var(--px)) calc(12 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(6 * var(--px));
+        background: var(--raised);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+      }
+      .about button:hover {
+        border-color: var(--run);
+      }
+      .about .links {
+        display: flex;
+        gap: calc(8 * var(--px));
+        margin-top: calc(16 * var(--px));
+      }
+      .about .copyright {
+        margin-top: calc(24 * var(--px));
+        color: var(--text-4);
+        font-size: calc(11 * var(--px));
       }
       .field {
         display: grid;

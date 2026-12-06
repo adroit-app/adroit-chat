@@ -1,6 +1,6 @@
-# The adroit-chat window
+# Adroit Chat
 
-`adroit-chat` opens a window with one coding agent's session in the Chat,
+Adroit Chat, started as `adroit-chat`, opens a window with one coding agent's session in the Chat,
 working in a folder. The agent runs inside the program through acp-adapter;
 nothing else needs to be installed but the agent itself.
 
@@ -26,8 +26,10 @@ adroit-chat --acp -- <agent that speaks ACP>…
   folder, and `codex --resume <thread>` one of Codex's threads: the window
   shows what was said in it before it takes a prompt.
 - Closing the window ends the session: the agent is told, and stops.
-- About, in the app's menu, says which agent runs and which ACP it speaks:
-  its version and, with acp-adapter, the revision and the SDK.
+- About Adroit Chat, in the app's menu, opens Settings on About: the
+  app's version, which agent runs and which ACP it speaks (its version and,
+  with acp-adapter, the revision and the SDK), and the folder the settings
+  are kept in.
 
 Started with no agent, as from Finder, it opens a window that says how to
 start it, and prints the same.
