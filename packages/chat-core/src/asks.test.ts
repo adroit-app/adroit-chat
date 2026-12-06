@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { askRecord, askSubject, askTool, openAsks, reasonOf, waitingTools } from "./asks.ts";
+import {
+  answeredForm,
+  askRecord,
+  askSubject,
+  askTool,
+  openAsks,
+  reasonOf,
+  waitingTools,
+} from "./asks.ts";
 import type { RequestPermissionRequest } from "./acp.ts";
 import { reduce } from "./reduce.ts";
 import { type AskEntry, type ChatState, initialState } from "./state.ts";
@@ -157,5 +165,126 @@ describe("an answered form", () => {
 
   test("asked for a tool call belongs to that call", () => {
     expect(askTool(form("t9").entries[0] as AskEntry)).toBe("t9");
+  });
+});
+
+describe("answeredForm", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      base: { type: "string", title: "Base branch" },
+      title: { type: "string", title: "Title", description: "Shown at the top" },
+      draft: { type: "boolean", title: "Open as draft" },
+      count: { type: "integer", title: "Count" },
+      reviewers: {
+        type: "array",
+        title: "Reviewers",
+        items: {
+          anyOf: [
+            { const: "a", title: "Alice" },
+            { const: "b", title: "Bob" },
+          ],
+        },
+      },
+      priority: {
+        type: "string",
+        title: "Priority",
+        oneOf: [
+          { const: "low", title: "Low" },
+          { const: "high", title: "High" },
+        ],
+      },
+    },
+    required: ["base"],
+  };
+  const answered = (response: Record<string, unknown>) => {
+    const state = reduce(
+      reduce(initialState("s1"), {
+        type: "elicitation-asked",
+        id: "e1",
+        request: {
+          sessionId: "s1",
+          mode: "form",
+          message: "How?",
+          requestedSchema: schema,
+        } as never,
+      }),
+      { type: "elicitation-answered", id: "e1", response: response as never },
+    );
+    return answeredForm(state.entries[0] as AskEntry);
+  };
+
+  test("lays each field out as it was asked, with what was entered", () => {
+    const form = answered({
+      action: "accept",
+      content: { base: "main", draft: true, count: 3, reviewers: ["b"], priority: "high" },
+    });
+    expect(form).toEqual({
+      message: "How?",
+      action: "accept",
+      fields: [
+        {
+          label: "Base branch",
+          description: null,
+          required: true,
+          kind: "text",
+          options: [],
+          value: "main",
+        },
+        {
+          label: "Title",
+          description: "Shown at the top",
+          required: false,
+          kind: "text",
+          options: [],
+          value: null,
+        },
+        {
+          label: "Open as draft",
+          description: null,
+          required: false,
+          kind: "boolean",
+          options: [],
+          value: true,
+        },
+        {
+          label: "Count",
+          description: null,
+          required: false,
+          kind: "number",
+          options: [],
+          value: 3,
+        },
+        {
+          label: "Reviewers",
+          description: null,
+          required: false,
+          kind: "choices",
+          options: [
+            { value: "a", label: "Alice" },
+            { value: "b", label: "Bob" },
+          ],
+          value: ["b"],
+        },
+        {
+          label: "Priority",
+          description: null,
+          required: false,
+          kind: "choice",
+          options: [
+            { value: "low", label: "Low" },
+            { value: "high", label: "High" },
+          ],
+          value: "high",
+        },
+      ],
+    });
+  });
+
+  test("a declined or cancelled form keeps its fields and enters nothing", () => {
+    const form = answered({ action: "decline" });
+    expect(form?.action).toBe("decline");
+    expect(form?.fields.every((f) => f.value === null)).toBe(true);
+    expect(answered({ action: "cancel" })?.action).toBe("cancel");
   });
 });

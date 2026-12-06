@@ -1,4 +1,7 @@
 import {
+  type AnsweredField,
+  type AnsweredForm,
+  answeredForm,
   type AskedQuestions,
   type AskEntry,
   type AttachedImage,
@@ -1280,21 +1283,19 @@ export class AdroitChat extends LitElement {
   /** Questions as the form that asked them laid them out, read only, with what was answered. */
   #answers(asked: AskedQuestions): TemplateResult {
     return html`<div class="form answers">
-      ${asked.questions.map((q, n) => {
+      ${asked.questions.map((q) => {
         const written = q.chosen.filter((c) => !q.options.some((o) => o.label === c));
         return html`<span class="answer-label">${q.header ?? "Question"}</span>
           <div class="field">
             <span class="question">${q.question}</span>
-            <div class="choices" inert>
-              ${q.options.map(
-                (o) => html`<label class=${q.chosen.includes(o.label) ? "chosen" : ""}
-                  ><input
-                    type=${q.multiSelect ? "checkbox" : "radio"}
-                    name="answer-${n}"
-                    .checked=${q.chosen.includes(o.label)}
-                  />
-                  ${o.label}${o.description ? html`<span class="hint">${o.description}</span>` : nothing}</label
-                >`,
+            <div class="choices">
+              ${q.options.map((o) =>
+                readOnlyChoice(
+                  q.multiSelect ? "check" : "radio",
+                  q.chosen.includes(o.label),
+                  o.label,
+                  o.description,
+                ),
               )}
               ${[...written, ...(q.text ? [q.text] : [])].map(
                 (t) => html`<span class="written">${icon("filePencil", 11)}${t}</span>`,
@@ -1302,13 +1303,22 @@ export class AdroitChat extends LitElement {
             </div>
           </div>`;
       })}
-      ${
-        asked.status === "answered"
-          ? nothing
-          : html`<span class="answer-label"></span><span class="unanswered"
-              >${asked.status === "cancelled" ? "Cancelled" : "Not answered"}</span
-            >`
-      }
+      ${answerOutcome(asked.status === "answered" ? "accept" : asked.status === "cancelled" ? "cancel" : null)}
+    </div>`;
+  }
+
+  /** A form the user answered, read only: each field with what was entered, and the button pressed. */
+  #answeredForm(form: AnsweredForm): TemplateResult {
+    return html`<div class="form answers">
+      ${form.message ? html`<span class="answer-label"></span><span class="question">${form.message}</span>` : nothing}
+      ${form.fields.map(
+        (f) => html`<span class="answer-label">${f.label}</span>
+          <div class="field">
+            ${answeredValue(f)}
+            ${f.description ? html`<span class="hint">${f.description}</span>` : nothing}
+          </div>`,
+      )}
+      ${answerOutcome(form.action)}
     </div>`;
   }
 
@@ -1324,6 +1334,25 @@ export class AdroitChat extends LitElement {
   #ask(entry: AskEntry, state: ChatState): unknown {
     // An ask about a tool call is told in that call's row.
     if (askTool(entry) !== null && entry.ask.type === "elicitation") return nothing;
+    const form = answeredForm(entry);
+    if (form) {
+      const key = `ask:${entry.id}`;
+      const open = this.openTools !== this.#tools.has(key);
+      return html`<details class="part tool ask-form ${form.action === "accept" ? "done" : "cancelled"}" ?open=${open}>
+        <summary
+          @click=${(e: Event) => {
+            e.preventDefault();
+            this.#toggle(this.#tools, key);
+          }}
+        >
+          <span class="status">${icon(form.action === "accept" ? "check" : "ban", 13)}</span>
+          <span class="kind">${icon("listCheck", 13)}</span>
+          <span class="title">${askRecord(entry, state)}</span>
+          <span class="chevron">${icon("chevronRight", 12)}</span>
+        </summary>
+        ${open ? html`<div class="tool-box">${this.#answeredForm(form)}</div>` : nothing}
+      </details>`;
+    }
     if (entry.answer !== null) {
       return html`<div class="part row ask-record">
         <span class="status">${icon("check", 13)}</span
@@ -2309,6 +2338,56 @@ function inline(text: string): unknown {
       ? html`<code>${part.slice(1, -1)}</code>`
       : part,
   );
+}
+
+/** A choice as a form showed it, drawn rather than an input so it does not look as if it could change. */
+function readOnlyChoice(
+  kind: "radio" | "check",
+  chosen: boolean,
+  label: string,
+  hint: string | null = null,
+): TemplateResult {
+  return html`<span class="ro-choice ${chosen ? "chosen" : ""}"
+    ><span class="ro-mark ${kind}">${chosen ? (kind === "check" ? icon("check", 10) : html`<span class="dot"></span>`) : nothing}</span
+    >${label}${hint ? html`<span class="hint">${hint}</span>` : nothing}</span
+  >`;
+}
+
+/** What was entered in `field`, drawn as its kind of control, read only. */
+function answeredValue(field: AnsweredField): TemplateResult {
+  const value = field.value;
+  switch (field.kind) {
+    case "boolean":
+      return html`<div class="choices">${readOnlyChoice("check", value === true, "Yes")}</div>`;
+    case "choices":
+      return html`<div class="choices">
+        ${field.options.map((o) => readOnlyChoice("check", Array.isArray(value) && value.includes(o.value), o.label))}
+      </div>`;
+    case "choice": {
+      const chosen = field.options.find((o) => o.value === value);
+      return html`<span class="ro-value select ${chosen ? "" : "empty"}"
+        >${chosen?.label ?? (value === null ? "Not chosen" : String(value))}${icon("chevronRight", 11)}</span
+      >`;
+    }
+    default:
+      return value === null || value === ""
+        ? html`<span class="ro-value empty">Not entered</span>`
+        : html`<span class="ro-value">${String(value)}</span>`;
+  }
+}
+
+/** The button that answered a form, or that it was not answered. */
+function answerOutcome(action: AnsweredForm["action"] | null): TemplateResult {
+  const [glyph, label] =
+    action === "accept"
+      ? (["check", "Submitted"] as const)
+      : action === "decline"
+        ? (["x", "Declined"] as const)
+        : action === "cancel"
+          ? (["playerStop", "Cancelled"] as const)
+          : (["progress", "Not answered"] as const);
+  return html`<span class="answer-label"></span
+    ><span class="outcome ${action ?? "none"}">${icon(glyph, 11)}${label}</span>`;
 }
 
 function formField(

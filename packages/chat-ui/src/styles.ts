@@ -1401,10 +1401,13 @@ export const chatStyles = css`
     padding: 0;
     color: var(--text);
   }
-  /* Questions answered, laid out as the form that asked them, in the accent rather than the ask's colour. */
+  /* An answered form, laid out as it was asked but drawn, not editable: muted marks and values, no accent. */
+  .form.answers {
+    padding: calc(8 * var(--px)) calc(10 * var(--px));
+  }
   .form.answers .answer-label {
     padding-top: calc(1 * var(--px));
-    color: var(--text-2);
+    color: var(--text-3);
   }
   .form.answers .question {
     color: var(--text);
@@ -1414,28 +1417,86 @@ export const chatStyles = css`
     gap: calc(2 * var(--px));
     padding-top: calc(2 * var(--px));
   }
-  .form.answers .choices label {
-    color: var(--text-3);
+  .form.answers .ro-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    color: var(--text-4);
   }
-  .form.answers .choices label.chosen {
-    color: var(--text);
+  .form.answers .ro-choice.chosen {
+    color: var(--text-2);
   }
-  .form.answers input {
-    margin: 0;
-    accent-color: var(--run);
+  .form.answers .ro-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(12 * var(--px));
+    height: calc(12 * var(--px));
+    border: 1px solid var(--line-strong);
+    color: var(--ground);
+  }
+  .form.answers .ro-mark.check {
+    border-radius: calc(3 * var(--px));
+  }
+  .form.answers .ro-mark.radio {
+    border-radius: 999px;
+  }
+  .form.answers .chosen .ro-mark.check {
+    border-color: var(--text-3);
+    background: var(--text-3);
+  }
+  .form.answers .chosen .ro-mark.radio {
+    border-color: var(--text-3);
+  }
+  .form.answers .ro-mark .dot {
+    width: calc(6 * var(--px));
+    height: calc(6 * var(--px));
+    border-radius: 999px;
+    background: var(--text-3);
   }
   .form.answers .choices .hint {
-    margin-left: calc(4 * var(--px));
+    margin-left: calc(2 * var(--px));
+    color: var(--text-4);
+  }
+  .form.answers .ro-value {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    align-self: flex-start;
+    max-width: 100%;
+    padding: calc(2 * var(--px)) calc(8 * var(--px));
+    border: 1px dashed var(--line-strong);
+    border-radius: calc(4 * var(--px));
+    color: var(--text-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .form.answers .ro-value.empty {
+    color: var(--text-4);
+    font-style: italic;
+  }
+  .form.answers .ro-value.select svg {
+    transform: rotate(90deg);
+    color: var(--text-4);
   }
   .form.answers .written {
     display: inline-flex;
     align-items: center;
     gap: calc(4 * var(--px));
-    color: var(--text);
+    color: var(--text-2);
   }
-  .form.answers .unanswered {
+  .form.answers .outcome {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    justify-self: start;
+    gap: calc(4 * var(--px));
+    margin-top: calc(4 * var(--px));
+    padding: calc(1 * var(--px)) calc(8 * var(--px));
+    border: 1px solid var(--line);
+    border-radius: 999px;
     color: var(--text-3);
-    font-style: italic;
+    font-size: calc(11.5 * var(--px));
   }
 
   /* A subagent, as one card. */

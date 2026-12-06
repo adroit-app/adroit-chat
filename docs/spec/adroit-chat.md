@@ -210,7 +210,9 @@ it has. Several open asks are shown one at a time, with a way between them.
 The composer's draft is kept while an ask is shown, and "Write a message
 instead" shows the composer without answering. The transcript keeps a
 trace: the tool call an open ask is about is marked as waiting, and an
-answered ask leaves one line saying how it was answered.
+answered ask leaves one line saying how it was answered. An answered form
+opens to the form as it was asked, read only: what was entered in each
+field, and whether it was submitted, declined or cancelled.
 
 `openAsks` counts the asks waiting, `asking` says one is shown in the
 composer's place, and both come with `input-state-change`.
@@ -276,7 +278,8 @@ call is drawn by its kind and what its input carries:
 - thinking and plans as their text;
 - questions asked of the user (Claude Code's AskUserQuestion, by its
   `rawInput.questions`) as the form that asked them, read only: each
-  question, its options with the chosen checked, and what was written; the row saying `? question → answer`, or
+  question, its options with the chosen checked, what was written, and whether it was
+  submitted; the row saying `? question → answer`, or
   that it was not answered or cancelled; the answers come from the call's
   `rawOutput.answers` or from the form the Chat answered for it;
 - any other input as labelled rows when it is flat and JSON when it is not;

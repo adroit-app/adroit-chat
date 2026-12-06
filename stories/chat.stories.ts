@@ -1,7 +1,7 @@
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 import { type ChatArgs, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -90,6 +90,36 @@ export const Plan: Story = {
 export const Subagent = story("subagent");
 export const Permission = story("permission");
 export const Elicitation = story("elicitation");
+
+/** A form once answered: each field as it was asked, read only, with what was entered and the button pressed. */
+export const ElicitationAnswered: Story = {
+  ...story("elicitation", { openTools: true }),
+  name: "Elicitation answered",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".ask .form")).not.toBeNull());
+    const form = root().querySelector(".ask .form") as HTMLElement;
+    const title = form.querySelector<HTMLInputElement>("input[name=title]") as HTMLInputElement;
+    await userEvent.type(title, "Show the session's title");
+    const priority = form.querySelector<HTMLSelectElement>(
+      "select[name=priority]",
+    ) as HTMLSelectElement;
+    await userEvent.selectOptions(priority, "high");
+    await userEvent.click(form.querySelector("input[name=reviewers][value=bob]") as HTMLElement);
+    await userEvent.click(
+      [...root().querySelectorAll<HTMLButtonElement>(".ask button")].find((b) =>
+        b.textContent?.includes("Submit"),
+      ) as HTMLElement,
+    );
+    await waitFor(() => expect(root().querySelector(".ask-form .form.answers")).not.toBeNull());
+    const answered = root().querySelector(".ask-form .form.answers") as HTMLElement;
+    expect(answered.querySelector("input, select")).toBeNull();
+    const values = [...answered.querySelectorAll(".ro-value")].map((v) => v.textContent?.trim());
+    expect(values).toEqual(["main", "Show the session's title", "High"]);
+    expect(answered.querySelector(".outcome")?.textContent).toBe("Submitted");
+  },
+};
 export const ParallelAsks = story("parallel-asks");
 export const NotSignedIn = story("not-signed-in");
 export const SignedOut = story("signed-out");
