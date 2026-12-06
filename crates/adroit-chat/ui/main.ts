@@ -6,6 +6,7 @@ import {
   imageWindow,
   listenSettings,
   pathProvider,
+  systemImageActions,
   systemOpener,
   tauriChat,
   terminalSignIn,
@@ -34,6 +35,7 @@ async function main(): Promise<void> {
   });
   // Images attach from the system's dialog, and open in a window of their own.
   chat.pickImages = imagePicker();
+  chat.imageActions = await systemImageActions();
   const openImage = imageWindow();
   chat.addEventListener("open-image", (event) => {
     event.preventDefault();

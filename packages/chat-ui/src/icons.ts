@@ -36,6 +36,12 @@ import usersGroup from "@tabler/icons/outline/users-group.svg?raw";
 import worldDownload from "@tabler/icons/outline/world-download.svg?raw";
 import terminal from "@tabler/icons/outline/terminal-2.svg?raw";
 import x from "@tabler/icons/outline/x.svg?raw";
+import externalLink from "@tabler/icons/outline/external-link.svg?raw";
+import folderOpen from "@tabler/icons/outline/folder-open.svg?raw";
+import link from "@tabler/icons/outline/link.svg?raw";
+import share from "@tabler/icons/outline/share-2.svg?raw";
+import zoomIn from "@tabler/icons/outline/zoom-in.svg?raw";
+import zoomOut from "@tabler/icons/outline/zoom-out.svg?raw";
 import { html, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
@@ -79,6 +85,12 @@ const ICONS = {
   usersGroup,
   worldDownload,
   x,
+  externalLink,
+  folderOpen,
+  link,
+  share,
+  zoomIn,
+  zoomOut,
 } as const;
 
 export type IconName = keyof typeof ICONS;

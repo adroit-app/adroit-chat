@@ -28,6 +28,8 @@ export interface OpenImage {
   data?: string;
   /** Where the image is, when it is not in the transcript itself. */
   src?: string;
+  /** The image's file on disk, when it has one. */
+  path?: string;
   mimeType?: string;
   name?: string;
   /** Where it was clicked: attached to the composer, in a message, a tool's output or Markdown. */

@@ -2,6 +2,7 @@ import type {
   CompletionItem,
   CompletionProvider,
   HeldPrompt,
+  OpenImage,
   SignInMethod,
   V1,
   V1Client,
@@ -219,4 +220,46 @@ export function imageWindow(
   transport: Transport = pluginTransport(),
 ): (image: Record<string, unknown>) => Promise<void> {
   return (image) => transport.invoke<void>("open_image", { image });
+}
+
+/**
+ * What the system does with an image the Chat shows on its own (a host's
+ * `ImageActions` for `<adroit-chat>` and `<adroit-image-viewer>`): opens it
+ * in its app, shows it in the file manager, offers it to the share sheet
+ * where the system has one, and copies it or its path. The Rust side keeps
+ * an image with no file of its own in the app's cache first.
+ */
+export async function systemImageActions(transport: Transport = pluginTransport()): Promise<{
+  openWithApp(image: OpenImage): Promise<void>;
+  reveal(image: OpenImage): Promise<void>;
+  share?(image: OpenImage, anchor: DOMRect): Promise<void>;
+  copyImage(pixels: { width: number; height: number; rgba: Uint8ClampedArray }): Promise<void>;
+  copyText(text: string): Promise<void>;
+}> {
+  const can = await transport.invoke<{ share?: boolean } | null>("image_actions");
+  return {
+    openWithApp: (image) => transport.invoke<void>("image_open", { image }),
+    reveal: (image) => transport.invoke<void>("image_reveal", { image }),
+    ...(can?.share
+      ? {
+          share: (image: OpenImage, anchor: DOMRect) =>
+            transport.invoke<void>("image_share", {
+              image,
+              anchor: { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height },
+            }),
+        }
+      : {}),
+    copyImage: ({ width, height, rgba }) =>
+      transport.invoke<void>("copy_image", { width, height, rgba: base64Of(rgba) }),
+    copyText: (text) => transport.invoke<void>("copy_text", { text }),
+  };
+}
+
+/** `bytes` in base64, a chunk at a time: a large image overflows one call's arguments. */
+function base64Of(bytes: Uint8ClampedArray): string {
+  let binary = "";
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(binary);
 }

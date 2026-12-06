@@ -9,6 +9,7 @@ import {
   type MarkdownPolicy,
   renderMarkdown,
   SAFE_MARKDOWN,
+  servedPath,
   withoutImages,
 } from "./render.ts";
 
@@ -195,6 +196,13 @@ test("an image left out keeps its alt text, escaped, and says why and what would
 });
 
 describe("local images the host serves", () => {
+  test("give their path back from where they were asked for", () => {
+    const base = "adroit-chat://localhost/local-image";
+    expect(servedPath(`${base}/${encodeURIComponent("/a b/c.png")}`, base)).toBe("/a b/c.png");
+    expect(servedPath("https://example.com/c.png", base)).toBeNull();
+    expect(servedPath(`${base}/x.png`, null)).toBeNull();
+  });
+
   const serving = { ...host, deferredImageBaseUrl: "adroit-image://localhost" };
   const at = (src: string) => `adroit-image://localhost/${encodeURIComponent(src)}`;
 

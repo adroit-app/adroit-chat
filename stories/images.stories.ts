@@ -2,6 +2,7 @@ import {
   type AdroitChat,
   type AdroitImageViewer,
   bytesOf,
+  type ImageActions,
   SAFE_MARKDOWN,
 } from "@adroit-app/chat-ui";
 import type { SessionUpdate } from "@adroit-app/chat-core";
@@ -214,22 +215,84 @@ export const InTheConversation: Story = {
   render: (args, { globals }) => frame(seeing(conversation, args, theme(globals))),
 };
 
-/** Unhandled by the host, an image clicked opens over the Chat. */
+/** The image the Chat shows over itself, inside its viewer. */
+function lightboxImage(root: ShadowRoot): HTMLImageElement | null {
+  const viewer = root.querySelector(".lightbox adroit-image-viewer");
+  return viewer?.shadowRoot?.querySelector<HTMLImageElement>(".canvas img") ?? null;
+}
+
+/** What the host was asked to do, as the share menu and the copy button ask it. */
+function recording(): ImageActions & { done: string[] } {
+  const done: string[] = [];
+  return {
+    done,
+    copyImage: async ({ width, height }) => {
+      done.push(`copy image ${width}x${height}`);
+    },
+    copyText: async (text) => {
+      done.push(`copy text ${text}`);
+    },
+    openWithApp: async () => {
+      done.push("open");
+    },
+    reveal: async () => {
+      done.push("reveal");
+    },
+    share: async () => {
+      done.push("share");
+    },
+  };
+}
+
+/**
+ * Unhandled by the host, an image clicked opens over the Chat in the viewer
+ * a window shows: zoomed, panned, copied and shared as far as the host goes,
+ * closed with Escape.
+ */
 export const Lightbox: Story = {
-  render: (args, { globals }) => frame(seeing(conversation, args, theme(globals))),
+  render: (args, { globals }) => {
+    const chat = seeing(conversation, args, theme(globals));
+    chat.imageActions = recording();
+    return frame(chat);
+  },
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = chat.shadowRoot as ShadowRoot;
+    const actions = chat.imageActions as ReturnType<typeof recording>;
     const seen: unknown[] = [];
     chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
     await waitFor(() => expect(root.querySelector(".message.user .image-thumb")).not.toBeNull());
     await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
     expect(seen).toEqual([{ data: SHOT, mimeType: "image/png", source: "message" }]);
-    await waitFor(() => expect(root.querySelector(".lightbox img")).not.toBeNull());
+    await waitFor(() => expect(lightboxImage(root)?.naturalWidth ?? 0).toBeGreaterThan(0));
+    const viewer = root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer;
+    const inside = viewer.shadowRoot as ShadowRoot;
+    // Fitted, then zoomed by a turn of the wheel about the pointer.
+    const scale = () => inside.querySelector(".scale")?.textContent;
+    const fitted = scale();
+    const canvas = inside.querySelector(".canvas") as HTMLElement;
+    canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, clientX: 200, clientY: 200 }));
+    await waitFor(() => expect(scale()).not.toBe(fitted));
+    canvas.dispatchEvent(new MouseEvent("dblclick"));
+    await waitFor(() => expect(scale()).toBe(fitted));
+    // Copied through the host.
+    await userEvent.click(inside.querySelector(".copy") as HTMLElement);
+    await waitFor(() => expect(actions.done.at(-1)).toMatch(/^copy image \d+x\d+$/));
+    // An image the agent sent has no file: no path to copy.
+    await userEvent.click(inside.querySelector("[aria-label=Share]") as HTMLElement);
+    const items = () => [...inside.querySelectorAll<HTMLElement>(".menu [data-item]")];
+    expect(items().map((i) => i.dataset.item)).toEqual(["open", "reveal", "share"]);
+    await userEvent.click(items()[1] as HTMLElement);
+    expect(actions.done.at(-1)).toBe("reveal");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
   },
 };
 
-/** An image on its own, as the window shows one: fitted, with zoom, fit, actual size and copy. */
+/**
+ * An image on its own, as the window shows one: fitted, with zoom, fit,
+ * actual size, copy, and the share menu of an image that has a file.
+ */
 export const Viewer: Story = {
   render: (_, { globals }) => {
     const viewer = document.createElement("adroit-image-viewer") as AdroitImageViewer;
@@ -238,10 +301,26 @@ export const Viewer: Story = {
       data: SHOT,
       mimeType: "image/png",
       name: "login-screen.png",
-      source: "message",
+      path: "/work/shots/login-screen.png",
+      source: "markdown",
     };
+    viewer.actions = recording();
     viewer.style.height = "100vh";
     return viewer;
+  },
+  play: async ({ canvasElement }) => {
+    const viewer = canvasElement.querySelector("adroit-image-viewer") as AdroitImageViewer;
+    const actions = viewer.actions as ReturnType<typeof recording>;
+    const inside = viewer.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(inside.querySelector("[aria-label=Share]")).not.toBeNull());
+    await userEvent.click(inside.querySelector("[aria-label=Share]") as HTMLElement);
+    const item = (id: string) => inside.querySelector<HTMLElement>(`.menu [data-item="${id}"]`);
+    expect(item("copy-path")).not.toBeNull();
+    await userEvent.click(item("copy-path") as HTMLElement);
+    expect(actions.done).toEqual(["copy text /work/shots/login-screen.png"]);
+    // Left open, for its picture.
+    await userEvent.click(inside.querySelector("[aria-label=Share]") as HTMLElement);
+    await waitFor(() => expect(item("share")).not.toBeNull());
   },
 };
 
@@ -286,7 +365,7 @@ export const DiagramOpened: Story = {
       Uint8Array.from(atob(seen[0]?.data ?? ""), (c) => c.charCodeAt(0)),
     );
     expect(markup).not.toContain("var(");
-    const shown = () => root.querySelector<HTMLImageElement>(".lightbox img");
+    const shown = () => lightboxImage(root);
     await waitFor(() => expect(shown()?.naturalWidth ?? 0).toBeGreaterThan(0));
   },
 };

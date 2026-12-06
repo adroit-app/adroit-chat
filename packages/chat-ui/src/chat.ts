@@ -93,8 +93,11 @@ import {
   type MarkdownHost,
   type MarkdownPolicy,
   SAFE_MARKDOWN,
+  servedPath,
 } from "./markdown/render.ts";
 import "./markdown/view.ts";
+import type { ImageActions } from "./image-actions.ts";
+import "./viewer.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
@@ -138,6 +141,7 @@ export class AdroitChat extends LitElement {
     terminalSignIn: { attribute: false },
     imageMaxDimension: { type: Number, attribute: "image-max-dimension" },
     openImage: { attribute: false },
+    imageActions: { attribute: false },
     pickImages: { attribute: false },
     _attachments: { state: true },
     _rejected: { state: true },
@@ -231,6 +235,8 @@ export class AdroitChat extends LitElement {
    * itself.
    */
   declare openImage: ((image: OpenImage) => boolean | undefined) | null;
+  /** What the host does with an image the Chat shows over itself: open, reveal, copy, share. */
+  declare imageActions: ImageActions | null;
   /** Lets the user choose images, as the host's own file dialog; a file input without one. */
   declare pickImages: (() => Promise<Array<Blob | { refused: string }>>) | null;
   declare _attachments: AttachedImage[];
@@ -293,6 +299,7 @@ export class AdroitChat extends LitElement {
     this.terminalSignIn = null;
     this.imageMaxDimension = IMAGE_MAX_DIMENSION;
     this.openImage = null;
+    this.imageActions = null;
     this.pickImages = null;
     this._attachments = [];
     this._rejected = [];
@@ -417,7 +424,12 @@ export class AdroitChat extends LitElement {
         cancelable: true,
       }),
     );
-    if (open) this._lightbox = image;
+    if (!open) return;
+    this._lightbox = image;
+    // Its keys (zoom, copy, Escape) go to the viewer at once.
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".lightbox adroit-image-viewer")?.focus(),
+    );
   }
 
   /** Lets the user choose images to attach: the host's dialog, or the page's file input. */
@@ -695,9 +707,12 @@ export class AdroitChat extends LitElement {
     const picture = path.find((n): n is HTMLImageElement => n instanceof HTMLImageElement);
     if (picture && inMarkdown) {
       e.preventDefault();
+      const src = picture.currentSrc || picture.src;
+      const file = servedPath(src, this.imageBaseUrl);
       this.#showImage({
-        src: picture.currentSrc || picture.src,
-        ...(picture.alt ? { name: picture.alt } : {}),
+        src,
+        ...(picture.alt ? { name: picture.alt } : file ? { name: file.split("/").pop() } : {}),
+        ...(file ? { path: file } : {}),
         source: "markdown",
       });
       return;
@@ -865,30 +880,27 @@ export class AdroitChat extends LitElement {
     void this.attach(filesOf(e.dataTransfer));
   };
 
-  /** An image shown over the Chat, for a host that does not open images itself. */
+  /** An image shown over the Chat, for a host that does not open images itself: zoomed, panned, copied and shared as in a window. */
   #lightboxView(image: OpenImage): TemplateResult {
-    const src = image.data
-      ? `data:${image.mimeType ?? "image/png"};base64,${image.data}`
-      : (image.src ?? "");
     const close = () => {
       this._lightbox = null;
+      this.focusInput();
     };
     return html`<div
       class="lightbox"
       role="dialog"
       aria-label=${image.name ?? "Image"}
-      tabindex="-1"
-      @click=${close}
-      @keydown=${(e: KeyboardEvent) => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        close();
+      @click=${(e: Event) => {
+        if (e.target === e.currentTarget) close();
       }}
     >
-      <img alt=${image.name ?? ""} src=${src} @click=${(e: Event) => e.stopPropagation()} />
-      <button type="button" class="lightbox-close" title="Close (Esc)" aria-label="Close">
-        ${icon("x", 16)}
-      </button>
+      <adroit-image-viewer
+        closable
+        .image=${image}
+        .actions=${this.imageActions}
+        theme=${this.#themeName}
+        @close=${close}
+      ></adroit-image-viewer>
     </div>`;
   }
 

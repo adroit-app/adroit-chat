@@ -1,6 +1,6 @@
 ## Default Permission
 
-Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching and viewing images, and renaming the session.
+Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, and renaming the session.
 
 #### This default permission set includes the following:
 
@@ -18,6 +18,12 @@ Everything the Chat's page calls: the session, its messages, prompts, cancelling
 - `allow-pick-images`
 - `allow-open-image`
 - `allow-image`
+- `allow-image-actions`
+- `allow-image-open`
+- `allow-image-reveal`
+- `allow-image-share`
+- `allow-copy-image`
+- `allow-copy-text`
 - `allow-set-title`
 
 ## Permission Table
@@ -162,6 +168,58 @@ Denies the connect command without any pre-configured scope.
 <tr>
 <td>
 
+`adroit-chat:allow-copy-image`
+
+</td>
+<td>
+
+Enables the copy_image command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-copy-image`
+
+</td>
+<td>
+
+Denies the copy_image command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-copy-text`
+
+</td>
+<td>
+
+Enables the copy_text command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-copy-text`
+
+</td>
+<td>
+
+Denies the copy_text command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `adroit-chat:allow-image`
 
 </td>
@@ -181,6 +239,110 @@ Enables the image command without any pre-configured scope.
 <td>
 
 Denies the image command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-image-actions`
+
+</td>
+<td>
+
+Enables the image_actions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-image-actions`
+
+</td>
+<td>
+
+Denies the image_actions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-image-open`
+
+</td>
+<td>
+
+Enables the image_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-image-open`
+
+</td>
+<td>
+
+Denies the image_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-image-reveal`
+
+</td>
+<td>
+
+Enables the image_reveal command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-image-reveal`
+
+</td>
+<td>
+
+Denies the image_reveal command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-image-share`
+
+</td>
+<td>
+
+Enables the image_share command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-image-share`
+
+</td>
+<td>
+
+Denies the image_share command without any pre-configured scope.
 
 </td>
 </tr>

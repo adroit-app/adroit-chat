@@ -1,7 +1,7 @@
 //! Images the user attaches from the host's file dialog, as the Chat's page
 //! takes them: the file's name, its media type and its bytes in base64.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use serde::Serialize;
@@ -111,6 +111,86 @@ fn percent_decoded(text: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+/// An image the Chat shows on its own (its `OpenImage`): its file when it
+/// has one, otherwise its bytes, in `data` or a `data:` URL in `src`.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownImage {
+    pub path: Option<String>,
+    pub data: Option<String>,
+    pub src: Option<String>,
+    pub mime_type: Option<String>,
+    pub name: Option<String>,
+}
+
+/// The file `image` is: its own, or one kept for it under `cache` from its
+/// bytes, written once, so that the system can open, show or share it.
+pub fn file_of(image: &ShownImage, cache: &Path) -> Result<PathBuf, String> {
+    if let Some(path) = &image.path {
+        let path = PathBuf::from(path);
+        if path.is_absolute() && path.is_file() {
+            return Ok(path);
+        }
+    }
+    let (bytes, mime_type) = bytes_of(image).ok_or("the image has no file and no bytes")?;
+    let folder = cache.join(format!("{:016x}", digest(&bytes)));
+    let file = folder.join(file_name(image.name.as_deref(), &mime_type));
+    if !file.is_file() {
+        std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+        std::fs::write(&file, &bytes).map_err(|error| error.to_string())?;
+    }
+    Ok(file)
+}
+
+/// The bytes and media type of an image held in the page.
+fn bytes_of(image: &ShownImage) -> Option<(Vec<u8>, String)> {
+    let decode = |data: &str| base64::engine::general_purpose::STANDARD.decode(data).ok();
+    if let Some(data) = &image.data {
+        let mime_type = image
+            .mime_type
+            .clone()
+            .unwrap_or_else(|| "image/png".into());
+        return Some((decode(data)?, mime_type));
+    }
+    let rest = image.src.as_deref()?.strip_prefix("data:")?;
+    let (mime_type, data) = rest.split_once(";base64,")?;
+    Some((decode(data)?, mime_type.to_owned()))
+}
+
+/// A name for a kept image: its own last component, with the extension its type takes.
+fn file_name(name: Option<&str>, mime_type: &str) -> String {
+    let extension = match mime_type {
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        _ => "png",
+    };
+    let stem = name
+        .and_then(|name| name.rsplit(['/', '\\']).find(|part| !part.is_empty()))
+        .filter(|part| *part != "." && *part != "..")
+        .unwrap_or("image");
+    let has_extension = Path::new(stem)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case(extension)
+                || (extension == "jpg" && ext.eq_ignore_ascii_case("jpeg"))
+        });
+    if has_extension {
+        stem.to_owned()
+    } else {
+        format!("{stem}.{extension}")
+    }
+}
+
+/// FNV-1a of `bytes`: the same image is kept in the same folder, across runs.
+fn digest(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +254,88 @@ mod tests {
         assert_eq!(mime_type(Path::new("a.gif")), Some("image/gif"));
         assert_eq!(mime_type(Path::new("a.webp")), Some("image/webp"));
         assert_eq!(mime_type(Path::new("a.svg")), None);
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    fn sent(name: Option<&str>) -> ShownImage {
+        ShownImage {
+            path: None,
+            data: Some("AQID".into()),
+            src: None,
+            mime_type: Some("image/png".into()),
+            name: name.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn an_image_with_a_file_is_that_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, [1u8]).unwrap();
+        let image = ShownImage {
+            path: Some(path.display().to_string()),
+            ..sent(None)
+        };
+        assert_eq!(file_of(&image, dir.path()).unwrap(), path);
+    }
+
+    #[test]
+    fn an_image_sent_as_data_is_kept_in_the_cache_under_its_name() {
+        let cache = tempfile::tempdir().unwrap();
+        let file = file_of(&sent(Some("login screen.png")), cache.path()).unwrap();
+        assert!(file.starts_with(cache.path()));
+        assert_eq!(file.file_name().unwrap(), "login screen.png");
+        assert_eq!(std::fs::read(&file).unwrap(), [1, 2, 3]);
+        // Kept once: the same image is the same file.
+        assert_eq!(
+            file_of(&sent(Some("login screen.png")), cache.path()).unwrap(),
+            file
+        );
+    }
+
+    #[test]
+    fn a_name_is_made_safe_and_given_the_type_s_extension() {
+        let cache = tempfile::tempdir().unwrap();
+        let file = file_of(&sent(Some("../a/b")), cache.path()).unwrap();
+        assert!(file.starts_with(cache.path()));
+        assert_eq!(file.file_name().unwrap(), "b.png");
+        let unnamed = file_of(&sent(None), cache.path()).unwrap();
+        assert_eq!(unnamed.file_name().unwrap(), "image.png");
+    }
+
+    #[test]
+    fn a_data_url_is_kept_as_its_bytes() {
+        let cache = tempfile::tempdir().unwrap();
+        let image = ShownImage {
+            data: None,
+            src: Some("data:image/svg+xml;base64,PHN2Zy8+".into()),
+            mime_type: None,
+            ..sent(Some("Diagram"))
+        };
+        let file = file_of(&image, cache.path()).unwrap();
+        assert_eq!(file.file_name().unwrap(), "Diagram.svg");
+        assert_eq!(std::fs::read(&file).unwrap(), b"<svg/>");
+    }
+
+    #[test]
+    fn an_image_with_neither_file_nor_bytes_has_no_file() {
+        let cache = tempfile::tempdir().unwrap();
+        let image = ShownImage {
+            data: None,
+            src: Some("https://example.com/a.png".into()),
+            ..sent(None)
+        };
+        assert!(file_of(&image, cache.path()).is_err());
+        let gone = ShownImage {
+            path: Some("/no/such/file.png".into()),
+            data: None,
+            ..sent(None)
+        };
+        assert!(file_of(&gone, cache.path()).is_err());
     }
 }

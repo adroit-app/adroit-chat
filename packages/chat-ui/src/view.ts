@@ -16,12 +16,25 @@ interface Point {
 }
 
 /** The scales zooming stays between. */
-export const SCALES = { min: 0.1, max: 8 } as const;
+export const SCALES = { min: 0.1, max: 32 } as const;
 
-/** The scale that shows `image` whole in `box`, never larger than its own size. */
-export function fitScale(image: Size, box: Size): number {
+/**
+ * The scale that shows `image` whole in `box`, `margin` clear of each
+ * edge, never larger than its own size.
+ */
+export function fitScale(image: Size, box: Size, margin = 0): number {
   if (image.width === 0 || image.height === 0) return 1;
-  return Math.min(1, box.width / image.width, box.height / image.height);
+  const width = Math.max(box.width - margin * 2, 1);
+  const height = Math.max(box.height - margin * 2, 1);
+  return Math.max(SCALES.min, Math.min(1, width / image.width, height / image.height));
+}
+
+/** Pixels a wheel's line and page count as (`WheelEvent.deltaMode` 1 and 2). */
+const WHEEL_UNIT = [1, 10, 20];
+
+/** How much a wheel turned by `deltaY`, counted in `deltaMode`, zooms. */
+export function wheelFactor(deltaY: number, deltaMode: number): number {
+  return Math.exp(-deltaY * (WHEEL_UNIT[deltaMode] ?? 1) * 0.01);
 }
 
 /** `view` zoomed by `factor`, keeping the image point under `at` where it is. */

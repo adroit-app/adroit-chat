@@ -23,6 +23,7 @@ the element, gives it a connection, and may set how it renders.
 | `titleEditable` | `title-editable` | The session's title can be renamed from the header; true by default |
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
+| `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path |
 
 `send(text, { delivery, images })` sends a prompt, with any images, as the
 composer does: `after` (the default) lets the agent take it in when it can,
@@ -191,11 +192,19 @@ drawn as thumbnails. An image clicked there, an attached one, one the
 Markdown policy let into a message, or a diagram drawn in one goes to the
 host as an `open-image` event, or `openImage(image)`: its `data` and
 `mimeType` (a diagram as SVG, in the colours it was drawn in), or its `src`,
-with `name` when known and `source` (`attachment`, `message`, `tool` or
+with `path` when it is a local image the host serves, `name` when known and `source` (`attachment`, `message`, `tool` or
 `markdown`). The event bubbles out of the element and can be cancelled,
-as `open-location` can; unhandled, the Chat shows the image over itself
-until Escape or a click. `<adroit-image-viewer>` shows one image on its
-own, fitted, zoomed and panned, at its own size, and copied.
+as `open-location` can; unhandled, the Chat shows the image over itself, in the viewer below,
+until Escape, its close button or a click beside it.
+
+`<adroit-image-viewer>` shows one image on its own. It starts fitted, never
+enlarged; the wheel or a pinch zooms about the pointer, a drag pans, a
+double click switches between fitted and its own size, and its buttons and
+keys (+, -, 0, 1, with or without Cmd) do the same. It copies the image, as
+the host's `actions.copyImage` does or else as PNG through the page's
+clipboard, and its share menu offers what the host's `actions` do: open in
+the system's app, show in the file manager, the share sheet, and the
+image's path to copy when it has one.
 
 ## Asks
 

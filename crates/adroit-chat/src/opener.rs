@@ -28,6 +28,30 @@ pub fn open(target: &str) -> std::io::Result<()> {
     command.arg(target).spawn().map(|_| ())
 }
 
+/// Shows the file at `path` in the system's file manager: selected in its
+/// folder where the system can do that, its folder opened elsewhere.
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg("-R").arg(path);
+        command
+    };
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = std::process::Command::new("explorer");
+        command.arg(format!("/select,{}", path.display()));
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(path.parent().unwrap_or(path));
+        command
+    };
+    command.spawn().map(|_| ())
+}
+
 /// Opens the file at `path`, which must be absolute and exist.
 pub fn open_file(path: &str) -> std::io::Result<()> {
     let file = Path::new(path);

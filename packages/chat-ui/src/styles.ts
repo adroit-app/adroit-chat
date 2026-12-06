@@ -1833,31 +1833,18 @@ export const chatStyles = css`
     inset: 0;
     z-index: 6;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: calc(32 * var(--px));
+    padding: calc(24 * var(--px));
     background: rgba(0, 0, 0, 0.72);
     cursor: zoom-out;
-    outline: none;
   }
-  .lightbox img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    border-radius: calc(4 * var(--px));
-    cursor: default;
-  }
-  .lightbox-close {
-    position: absolute;
-    top: calc(12 * var(--px));
-    right: calc(12 * var(--px));
-    display: inline-flex;
-    padding: calc(6 * var(--px));
-    border: 0;
+  .lightbox adroit-image-viewer {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line-strong);
     border-radius: calc(8 * var(--px));
-    background: rgba(255, 255, 255, 0.14);
-    color: #fff;
-    cursor: pointer;
+    overflow: hidden;
+    cursor: default;
+    box-shadow: 0 calc(16 * var(--px)) calc(48 * var(--px)) rgba(0, 0, 0, 0.4);
   }
   .composer:focus-within {
     border-color: var(--focus-border);

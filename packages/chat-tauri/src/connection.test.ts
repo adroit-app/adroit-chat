@@ -8,6 +8,7 @@ import {
   imageWindow,
   pathProvider,
   systemOpener,
+  systemImageActions,
   tauriConnection,
   terminalSignIn,
 } from "./connection.ts";
@@ -278,5 +279,41 @@ describe("images", () => {
       command: "open_image",
       args: { image: { data: "AQID", mimeType: "image/png", source: "message" } },
     });
+  });
+});
+
+describe("systemImageActions", () => {
+  const image = {
+    data: "AQID",
+    mimeType: "image/png",
+    name: "shot.png",
+    source: "message" as const,
+  };
+
+  test("asks the Rust side to open, reveal, share and copy an image", async () => {
+    const host = new Host();
+    host.replies.set("image_actions", { share: true });
+    const actions = await systemImageActions(host);
+    await actions.openWithApp?.(image);
+    await actions.reveal?.(image);
+    await actions.share?.(image, { x: 1, y: 2, width: 3, height: 4 } as DOMRect);
+    await actions.copyImage?.({ width: 1, height: 1, rgba: new Uint8ClampedArray([1, 2, 3, 4]) });
+    await actions.copyText?.("/a/b.png");
+    expect(host.calls.slice(1)).toEqual([
+      { command: "image_open", args: { image } },
+      { command: "image_reveal", args: { image } },
+      {
+        command: "image_share",
+        args: { image, anchor: { x: 1, y: 2, width: 3, height: 4 } },
+      },
+      { command: "copy_image", args: { width: 1, height: 1, rgba: "AQIDBA==" } },
+      { command: "copy_text", args: { text: "/a/b.png" } },
+    ]);
+  });
+
+  test("offers no share sheet where the system has none", async () => {
+    const host = new Host();
+    host.replies.set("image_actions", { share: false });
+    expect((await systemImageActions(host)).share).toBeUndefined();
   });
 });

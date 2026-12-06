@@ -18,6 +18,12 @@ const COMMANDS: &[&str] = &[
     "pick_images",
     "open_image",
     "image",
+    "image_actions",
+    "image_open",
+    "image_reveal",
+    "image_share",
+    "copy_image",
+    "copy_text",
     "set_title",
 ];
 

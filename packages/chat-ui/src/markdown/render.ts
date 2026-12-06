@@ -145,6 +145,13 @@ function fromUrl(path: string): string {
   }
 }
 
+/** The file a local image asked for at `src` under `base` is; null for any other image. */
+export function servedPath(src: string, base: string | null | undefined): string | null {
+  if (!base || !src.startsWith(`${base}/`)) return null;
+  const encoded = src.slice(base.length + 1);
+  return encoded ? fromUrl(encoded) : null;
+}
+
 function servedByPath(html: string, base: string, served: Map<string, string>): string {
   const prefix = `${base}/`;
   return html.replace(/(<img\b[^>]*?\ssrc=")([^"]*)"/gi, (whole, head: string, src: string) => {

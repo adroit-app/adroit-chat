@@ -8,3 +8,4 @@ export { tokens as chatTokens } from "./styles.ts";
 export * from "./attach.ts";
 export * from "./view.ts";
 export * from "./viewer.ts";
+export * from "./image-actions.ts";

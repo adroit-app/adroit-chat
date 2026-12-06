@@ -155,6 +155,12 @@ where
             pick_images,
             open_image,
             image,
+            image_actions,
+            image_open,
+            image_reveal,
+            image_share,
+            copy_image,
+            copy_text,
             set_title
         ])
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
@@ -320,6 +326,91 @@ async fn set_title(hosted: State<'_, Hosted>, title: String) -> Result<(), UiErr
 #[tauri::command]
 fn image(hosted: State<'_, Hosted>, id: u64) -> Option<Value> {
     hosted.images.lock().ok()?.get(&id).cloned()
+}
+
+/// What the system does with an image the page shows, beyond what the page
+/// does: `share` is there where the system has a share sheet.
+#[tauri::command]
+fn image_actions() -> Value {
+    serde_json::json!({ "share": crate::share::AVAILABLE })
+}
+
+/// The file `image` is, kept in the app's cache when it has none of its own.
+fn image_file<R: Runtime>(
+    app: &AppHandle<R>,
+    image: &crate::images::ShownImage,
+) -> Result<std::path::PathBuf, UiError> {
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| UiError::invalid(error.to_string()))?
+        .join("images");
+    crate::images::file_of(image, &cache).map_err(UiError::invalid)
+}
+
+/// Opens an image the page shows in the system's app for its type.
+#[tauri::command]
+fn image_open<R: Runtime>(
+    app: AppHandle<R>,
+    image: crate::images::ShownImage,
+) -> Result<(), UiError> {
+    let file = image_file(&app, &image)?;
+    crate::opener::open(&file.to_string_lossy()).map_err(|e| UiError::invalid(e.to_string()))
+}
+
+/// Shows the file of an image the page shows in the system's file manager.
+#[tauri::command]
+fn image_reveal<R: Runtime>(
+    app: AppHandle<R>,
+    image: crate::images::ShownImage,
+) -> Result<(), UiError> {
+    let file = image_file(&app, &image)?;
+    crate::opener::reveal(&file).map_err(|e| UiError::invalid(e.to_string()))
+}
+
+/// Offers an image the page shows to the system's share sheet, next to
+/// `anchor` in the window that asked.
+#[tauri::command]
+fn image_share<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    image: crate::images::ShownImage,
+    anchor: crate::share::Anchor,
+) -> Result<(), UiError> {
+    let file = image_file(&app, &image)?;
+    crate::share::share(&window, &file, anchor).map_err(UiError::invalid)
+}
+
+/// Puts an image on the system's clipboard: `rgba`, base64 of its rows of
+/// RGBA, top first, `width` by `height`.
+#[tauri::command]
+fn copy_image(width: usize, height: usize, rgba: String) -> Result<(), UiError> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(rgba)
+        .map_err(|error| UiError::invalid(error.to_string()))?;
+    if bytes.len() != width * height * 4 {
+        return Err(UiError::invalid(format!(
+            "{} bytes are no {width} by {height} image",
+            bytes.len()
+        )));
+    }
+    let image = arboard::ImageData {
+        width,
+        height,
+        bytes: Cow::Owned(bytes),
+    };
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.set_image(image))
+        .map_err(|error| UiError::invalid(error.to_string()))
+}
+
+/// Puts `text` on the system's clipboard.
+#[tauri::command]
+fn copy_text(text: String) -> Result<(), UiError> {
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.set_text(text))
+        .map_err(|error| UiError::invalid(error.to_string()))
 }
 
 /// The most paths one completion lists.

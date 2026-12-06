@@ -355,6 +355,30 @@
           "markdownDescription": "Denies the connect command without any pre-configured scope."
         },
         {
+          "description": "Enables the copy_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-copy-image",
+          "markdownDescription": "Enables the copy_image command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the copy_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-copy-image",
+          "markdownDescription": "Denies the copy_image command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the copy_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-copy-text",
+          "markdownDescription": "Enables the copy_text command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the copy_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-copy-text",
+          "markdownDescription": "Denies the copy_text command without any pre-configured scope."
+        },
+        {
           "description": "Enables the image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-image",
@@ -365,6 +389,54 @@
           "type": "string",
           "const": "deny-image",
           "markdownDescription": "Denies the image command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the image_actions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-image-actions",
+          "markdownDescription": "Enables the image_actions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the image_actions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-image-actions",
+          "markdownDescription": "Denies the image_actions command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the image_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-image-open",
+          "markdownDescription": "Enables the image_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the image_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-image-open",
+          "markdownDescription": "Denies the image_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the image_reveal command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-image-reveal",
+          "markdownDescription": "Enables the image_reveal command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the image_reveal command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-image-reveal",
+          "markdownDescription": "Denies the image_reveal command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the image_share command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-image-share",
+          "markdownDescription": "Enables the image_share command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the image_share command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-image-share",
+          "markdownDescription": "Denies the image_share command without any pre-configured scope."
         },
         {
           "description": "Enables the open_image command without any pre-configured scope.",
@@ -475,10 +547,10 @@
           "markdownDescription": "Denies the sign_in_terminal command without any pre-configured scope."
         },
         {
-          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching and viewing images, and renaming the session.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-set-title`",
+          "description": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, and renaming the session.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-image-actions`\n- `allow-image-open`\n- `allow-image-reveal`\n- `allow-image-share`\n- `allow-copy-image`\n- `allow-copy-text`\n- `allow-set-title`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching and viewing images, and renaming the session.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-set-title`"
+          "markdownDescription": "Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, and renaming the session.\n#### This default permission set includes:\n\n- `allow-session`\n- `allow-connect`\n- `allow-prompt`\n- `allow-cancel`\n- `allow-queue-remove`\n- `allow-answer`\n- `allow-authenticate`\n- `allow-sign-in-terminal`\n- `allow-complete-path`\n- `allow-open-location`\n- `allow-open-link`\n- `allow-pick-images`\n- `allow-open-image`\n- `allow-image`\n- `allow-image-actions`\n- `allow-image-open`\n- `allow-image-reveal`\n- `allow-image-share`\n- `allow-copy-image`\n- `allow-copy-text`\n- `allow-set-title`"
         }
       ]
     }

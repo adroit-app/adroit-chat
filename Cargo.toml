@@ -10,6 +10,7 @@ repository = "https://github.com/adroit-app/adroit-chat"
 
 [workspace.dependencies]
 adroit-chat = { path = "crates/adroit-chat" }
+arboard = "3.7.0"
 base64 = "0.23.1"
 # Not published yet: a checkout of github.com/adroit-app/acp-adapter beside
 # this one. It moves to the crates.io release once there is one.

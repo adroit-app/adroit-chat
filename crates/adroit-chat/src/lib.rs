@@ -16,6 +16,7 @@ pub mod images;
 pub mod opener;
 pub mod paths;
 pub mod plugin;
+pub mod share;
 pub mod terminal;
 
 pub use agent::{
