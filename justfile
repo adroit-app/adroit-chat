@@ -66,10 +66,19 @@ storybook-build:
 stories *args: playwright-pin
     bunx vitest run --project 'storybook-*' {{ args }}
 
-# `just stories`, each story compared with its screenshot. The baselines come
-# from the vitro image README.md names, so this runs there (`just ci-vm`).
+# `just stories`, each story compared with its screenshot in
+# stories/__screenshots__. The baselines were taken in vitro's `linux` image
+# and compare only there, so this runs in it (`just ci-vm`). A story without
+# a baseline fails; the screenshot it took goes to .vitest/attachments, never
+# into the baselines.
 visual *args: playwright-pin
-    SCREENSHOTS=1 bunx vitest run --project 'storybook-*' {{ args }}
+    SCREENSHOTS=1 bunx vitest run --project 'storybook-*' --update=none {{ args }}
+
+# `just visual`, writing each story's screenshot as its baseline, whether one
+# was there or not. For the vitro image the baselines belong to
+# (`just ci-vm-baselines`); look the new ones over before keeping them.
+visual-baselines *args: playwright-pin
+    SCREENSHOTS=1 bunx vitest run --project 'storybook-*' --update=all {{ args }}
 
 # Everything CI runs that opens no port.
 check: fmt-check lint typecheck test storybook-build package stamp-check workflows
@@ -82,11 +91,18 @@ check-web: fmt-check-web lint-web typecheck test-web storybook-build npm-package
 # only in the VM (`just ci-vm`), where the baselines were taken.
 ci: check stories
 
-# The web half of `just ci` and the screenshot comparison in a throwaway vitro
-# VM of `image`, the one the screenshots are taken in (README.md), with the
-# screenshots it wrote copied back.
+# The web half of `just ci` and the screenshot comparison (`just visual`) in a
+# throwaway vitro VM of `image`, the one the baselines were taken in. The
+# screenshots and diffs of the stories that did not match are copied back
+# into .vitest/attachments.
 ci-vm image="linux":
     scripts/ci-vm.sh {{ image }}
+
+# Write every story's baseline in a throwaway vitro VM of `image`
+# (`just visual-baselines`) and copy them back into stories/__screenshots__.
+ci-vm-baselines image="linux":
+    scripts/ci-vm.sh {{ image }} baselines
+
 
 # Screenshots of every story in both themes from the static build, opened from
 # disk (no port), into dist/shots, for a person to look at.

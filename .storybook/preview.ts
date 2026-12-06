@@ -1,4 +1,5 @@
 import type { Preview } from "@storybook/web-components-vite";
+import { STORY_ROOT } from "./story-root.ts";
 
 const preview: Preview = {
   globalTypes: {
@@ -17,6 +18,10 @@ const preview: Preview = {
   },
   initialGlobals: { theme: "dark" },
   parameters: { layout: "fullscreen" },
+  // Marked so the screenshot hook (vitest.setup.ts) finds what the story drew.
+  beforeEach: ({ canvasElement }) => {
+    canvasElement.dataset.testid = STORY_ROOT;
+  },
   decorators: [
     (story, context) => {
       // The page around the Chat takes its theme too, so no frame of another colour shows.

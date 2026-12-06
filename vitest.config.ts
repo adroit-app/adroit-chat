@@ -4,13 +4,17 @@ import { defineConfig, type TestProjectInlineConfiguration } from "vitest/config
 
 /** The stories played in Chromium in `theme`, each compared with its screenshot. */
 function visual(theme: "light" | "dark"): TestProjectInlineConfiguration {
+  const screenshots = process.env.SCREENSHOTS === "1";
   return {
     extends: true,
     plugins: [storybookTest({ configDir: ".storybook", initialGlobals: { theme } })],
     test: {
       name: `storybook-${theme}`,
       setupFiles: [".storybook/vitest.setup.ts"],
-      provide: { screenshots: process.env.SCREENSHOTS === "1" },
+      provide: { screenshots },
+      // The Storybook plugin turns writes off unless they are asked for, and
+      // the screenshot matcher writes the screenshots it takes.
+      api: { allowWrite: screenshots },
       browser: {
         enabled: true,
         headless: true,
