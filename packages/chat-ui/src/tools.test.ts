@@ -405,3 +405,175 @@ describe("defaultToolRenderer: questions asked of the user", () => {
     });
   });
 });
+
+describe("defaultToolRenderer: a read's output, by the file's type", () => {
+  const numbered = (lines: string[], first = 1) =>
+    lines.map((l, i) => `${String(first + i).padStart(6)}\t${l}`).join("\n");
+  const read = (path: string, text: string | null, over: Partial<ToolEntry> = {}) =>
+    call({
+      title: `Read ${path}`,
+      name: "Read",
+      toolKind: "read",
+      locations: [{ path }],
+      rawInput: { file_path: path },
+      content:
+        text === null
+          ? []
+          : [{ type: "content", content: { type: "text", text: `\`\`\`\n${text}\n\`\`\`` } }],
+      rawOutput: text ?? undefined,
+      ...over,
+    });
+
+  test("code is highlighted as its extension says, without the line numbers", () => {
+    const text = numbered(["const a = 1;", "export { a };"]);
+    expect(drawnParts(read("/w/src/a.ts", text), undefined).output).toEqual({
+      as: "code",
+      language: "typescript",
+      text: "const a = 1;\nexport { a };",
+    });
+  });
+
+  const part = (range: string) => ({ as: "fields", fields: [{ label: "read", value: range }] });
+
+  test("a part of a file says which lines it is, as its numbers say", () => {
+    const text = numbered(["const a = 1;", "export { a };"], 120);
+    const partial = read("/w/src/a.ts", text, {
+      rawInput: { file_path: "/w/src/a.ts", offset: 120, limit: 2 },
+    });
+    expect(drawnParts(partial, undefined).output).toEqual({
+      as: "group",
+      parts: [
+        part("lines 120–121, part of the file"),
+        { as: "code", language: "typescript", text: "const a = 1;\nexport { a };" },
+      ],
+    });
+    const limited = read("/w/src/a.ts", numbered(["a"]), {
+      rawInput: { file_path: "/w/src/a.ts", limit: 1 },
+    });
+    const out = drawnParts(limited, undefined).output;
+    expect(out?.as === "group" ? out.parts[0] : out).toEqual(part("line 1, part of the file"));
+  });
+
+  test("a part of a Markdown file opens on its code, since a fragment renders misleadingly", () => {
+    const partial = read("/w/README.md", numbered(["- item", "- more"], 40));
+    expect(drawnParts(partial, undefined).output).toEqual({
+      as: "group",
+      parts: [
+        part("lines 40–41, part of the file"),
+        {
+          as: "views",
+          views: [
+            { label: "Code", drawn: { as: "code", language: "markdown", text: "- item\n- more" } },
+            { label: "Rendered", drawn: { as: "markdown", text: "- item\n- more", options: {} } },
+          ],
+        },
+      ],
+    });
+  });
+
+  test("a part of an SVG is only its code, as no image can be drawn of it", () => {
+    const partial = read("/w/icon.svg", numbered(["<svg>", "<rect/>"], 1), {
+      rawInput: { file_path: "/w/icon.svg", limit: 2 },
+    });
+    expect(drawnParts(partial, undefined).output).toEqual({
+      as: "group",
+      parts: [
+        part("lines 1–2, part of the file"),
+        { as: "code", language: "xml", text: "<svg>\n<rect/>" },
+      ],
+    });
+  });
+
+  test("a part of a file whose lines are not numbered is drawn as any output is", () => {
+    const partial = read("/w/src/a.ts", "const a = 1;", {
+      rawInput: { file_path: "/w/src/a.ts", offset: 5 },
+      content: [{ type: "content", content: { type: "text", text: "const a = 1;" } }],
+    });
+    expect(drawnParts(partial, undefined).output).toEqual({
+      as: "markdown",
+      text: "const a = 1;",
+      options: {},
+    });
+  });
+
+  test("Markdown is rendered, with its code to switch to", () => {
+    const text = numbered(["# Title", "", "- item"]);
+    expect(drawnParts(read("/w/README.md", text), undefined).output).toEqual({
+      as: "views",
+      views: [
+        { label: "Rendered", drawn: { as: "markdown", text: "# Title\n\n- item", options: {} } },
+        { label: "Code", drawn: { as: "code", language: "markdown", text: "# Title\n\n- item" } },
+      ],
+    });
+  });
+
+  test("SVG is drawn as an image, with its code to switch to", () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>';
+    const out = drawnParts(read("/w/icon.svg", numbered([svg])), undefined).output;
+    expect(out).toEqual({
+      as: "views",
+      views: [
+        {
+          label: "Image",
+          drawn: {
+            as: "images",
+            images: [
+              {
+                data: btoa(svg),
+                mimeType: "image/svg+xml",
+                name: "icon.svg",
+                path: "/w/icon.svg",
+              },
+            ],
+          },
+        },
+        { label: "Code", drawn: { as: "code", language: "xml", text: svg } },
+      ],
+    });
+  });
+
+  test("an image read is shown as the image", () => {
+    const png = read("/w/shot.png", null, {
+      rawOutput: [
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
+      ],
+    });
+    expect(drawnParts(png, undefined).output).toEqual({
+      as: "images",
+      images: [{ data: "AAA", mimeType: "image/png", name: "shot.png", path: "/w/shot.png" }],
+    });
+  });
+
+  test("a file of no known type is its text, without the line numbers", () => {
+    expect(drawnParts(read("/w/notes.xyz", numbered(["a", "b"])), undefined).output).toEqual({
+      as: "code",
+      language: "plaintext",
+      text: "a\nb",
+    });
+  });
+
+  test("a read whose raw output is no text takes the file from its one fenced block", () => {
+    const codex = read("/w/main.rs", null, {
+      content: [{ type: "content", content: { type: "text", text: "```rust\nfn main() {}\n```" } }],
+      rawOutput: { exit_code: 0 },
+    });
+    expect(drawnParts(codex, undefined).output).toEqual({
+      as: "code",
+      language: "rust",
+      text: "fn main() {}",
+    });
+  });
+
+  test("a read that failed is drawn as any output is", () => {
+    const failed = read("/w/a.ts", null, {
+      status: "failed",
+      content: [{ type: "content", content: { type: "text", text: "File does not exist." } }],
+      rawOutput: "File does not exist.",
+    });
+    expect(drawnParts(failed, undefined).output).toEqual({
+      as: "markdown",
+      text: "File does not exist.",
+      options: {},
+    });
+  });
+});

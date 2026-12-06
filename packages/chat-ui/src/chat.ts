@@ -263,6 +263,8 @@ export class AdroitChat extends LitElement {
   #tools = new Set<string>();
   /** Tool box sections the user switched against `toolWrap`, by call and section. */
   #rewrapped = new Set<string>();
+  /** The view the user switched a tool's output to, by the box and its views; the first when none. */
+  #views = new Map<string, string>();
   /** Thinking the user folded or opened, against `foldThinking`. */
   #thoughts = new Set<string>();
   #cards = new Set<string>();
@@ -863,7 +865,7 @@ export class AdroitChat extends LitElement {
 
   /** An image in the transcript, small, opening on its own on a click. */
   #imageThumb(
-    image: { data: string; mimeType: string },
+    image: { data: string; mimeType: string; name?: string; path?: string },
     source: "message" | "tool",
   ): TemplateResult {
     return html`<button
@@ -871,7 +873,14 @@ export class AdroitChat extends LitElement {
       class="image-thumb"
       title="Show the image"
       aria-label="Show the image"
-      @click=${() => this.#showImage({ data: image.data, mimeType: image.mimeType, source })}
+      @click=${() =>
+        this.#showImage({
+          data: image.data,
+          mimeType: image.mimeType,
+          ...(image.name !== undefined ? { name: image.name } : {}),
+          ...(image.path !== undefined ? { path: image.path } : {}),
+          source,
+        })}
     >
       <img alt="" src="data:${image.mimeType};base64,${image.data}" />
     </button>`;
@@ -1313,6 +1322,32 @@ export class AdroitChat extends LitElement {
         </dl>`;
       case "group":
         return drawn.parts.map((part) => this.#drawn(part, toolCallId));
+      case "views": {
+        const key = `${toolCallId ?? ""}:${drawn.views.map((v) => v.label).join("/")}`;
+        const chosen =
+          drawn.views.find((v) => v.label === this.#views.get(key)) ??
+          (drawn.views[0] as (typeof drawn.views)[number]);
+        return html`<div class="views">
+          <div class="view-switch" role="tablist" aria-label="Show as">
+            ${drawn.views.map(
+              (v) => html`<button
+                role="tab"
+                class=${v === chosen ? "on" : ""}
+                aria-selected=${v === chosen ? "true" : "false"}
+                @click=${() => {
+                  this.#views.set(key, v.label);
+                  this.requestUpdate();
+                }}
+              >${v.label}</button>`,
+            )}
+          </div>
+          ${this.#drawn(chosen.drawn, toolCallId)}
+        </div>`;
+      }
+      case "images":
+        return html`<div class="attachments tool-images file-images">
+          ${drawn.images.map((image) => this.#imageThumb(image, "tool"))}
+        </div>`;
       case "element":
         return drawn.element;
       case "answers":

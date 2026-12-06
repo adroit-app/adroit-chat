@@ -141,6 +141,69 @@ export const Usage = story("usage");
 export const LongConversation = story("long-conversation");
 export const ToolKinds = story("tool-kinds", { openTools: true });
 export const MixedTurn = story("mixed-turn");
+/** Reads drawn by their file's type, a part saying which lines it holds. */
+export const Reads: Story = {
+  ...story("reads", { openTools: true }),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const outputs = () => [...root.querySelectorAll<HTMLElement>(".tool-box .section.output")];
+    await waitFor(() => expect(outputs()).toHaveLength(4));
+    const [readme, icon, code, shot] = outputs() as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    const tabs = (output: HTMLElement) =>
+      [...output.querySelectorAll<HTMLButtonElement>(".view-switch button")].map((b) => [
+        b.textContent,
+        b.getAttribute("aria-selected"),
+      ]);
+    // Markdown rendered, without the numbers the tool put before its lines; its code a click away.
+    expect(tabs(readme)).toEqual([
+      ["Rendered", "true"],
+      ["Code", "false"],
+    ]);
+    await waitFor(() =>
+      expect(readme.querySelector(".markdown-body h1")?.textContent).toBe("Session store"),
+    );
+    expect(readme.textContent).not.toContain("system-reminder");
+    await userEvent.click(readme.querySelector(".view-switch button:last-child") as HTMLElement);
+    await waitFor(() => expect(readme.querySelector("code.language-markdown")).not.toBeNull());
+    expect(readme.querySelector("code")?.textContent?.startsWith("# Session store")).toBe(true);
+    // An SVG as its image, its code a click away.
+    expect(tabs(icon)).toEqual([
+      ["Image", "true"],
+      ["Code", "false"],
+    ]);
+    expect(icon.querySelector(".image-thumb img")?.getAttribute("src")).toMatch(
+      /^data:image\/svg\+xml;base64,/,
+    );
+    await userEvent.click(icon.querySelector(".view-switch button:last-child") as HTMLElement);
+    await waitFor(() => expect(icon.querySelector("code.language-xml")).not.toBeNull());
+    // Part of a file: which lines, then the code, highlighted as its extension says.
+    expect(code.querySelector(".fields dd")?.textContent).toBe("lines 40–42, part of the file");
+    await waitFor(() =>
+      expect(code.querySelector("code.language-typescript .hljs-keyword")).not.toBeNull(),
+    );
+    expect(code.querySelector("code")?.textContent?.startsWith("export function setSession")).toBe(
+      true,
+    );
+    // An image read is the image, opening over the Chat on a click.
+    const thumb = shot.querySelector(".image-thumb") as HTMLElement;
+    expect(thumb.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    await userEvent.click(thumb);
+    await waitFor(() => expect(root.querySelector(".lightbox")).not.toBeNull());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
+    // Switched back, each shows its first view again.
+    await userEvent.click(readme.querySelector(".view-switch button") as HTMLElement);
+    await userEvent.click(icon.querySelector(".view-switch button") as HTMLElement);
+    await waitFor(() => expect(readme.querySelector(".markdown-body h1")).not.toBeNull());
+    expect(icon.querySelector(".image-thumb img")).not.toBeNull();
+  },
+};
 export const Questions: Story = {
   ...story("questions", { openTools: true }),
   play: async ({ canvasElement }) => {

@@ -34,6 +34,8 @@ export type Step =
       input?: unknown;
       output?: string;
       content?: ToolCallContent[];
+      /** What the tool gave back, as the agent's own tool gave it. */
+      rawOutput?: unknown;
       failed?: boolean;
       /** How long it runs, live. */
       ms?: number;
@@ -282,6 +284,7 @@ export class FakeAgent implements ChatConnection {
             toolCallId,
             status: step.failed ? "failed" : "completed",
             ...(content.length > 0 ? { content } : {}),
+            ...(step.rawOutput !== undefined ? { rawOutput: step.rawOutput } : {}),
           },
           step.session,
         );

@@ -931,6 +931,40 @@ export const chatStyles = css`
     color: var(--text);
     background: var(--raised);
   }
+  /* A tool's output shown one of several ways: the ways, as tabs, above it. */
+  .tool-box .view-switch {
+    display: inline-flex;
+    margin-bottom: calc(6 * var(--px));
+    border: 1px solid var(--line);
+    border-radius: calc(5 * var(--px));
+    overflow: hidden;
+  }
+  .tool-box .view-switch button {
+    padding: calc(2 * var(--px)) calc(9 * var(--px));
+    border: 0;
+    background: transparent;
+    color: var(--text-3);
+    font: inherit;
+    font-size: calc(11 * var(--px));
+    cursor: pointer;
+  }
+  .tool-box .view-switch button + button {
+    border-left: 1px solid var(--line);
+  }
+  .tool-box .view-switch button:hover {
+    color: var(--text);
+    background: var(--raised);
+  }
+  .tool-box .view-switch button.on {
+    color: var(--text);
+    background: var(--raised);
+    font-weight: 600;
+  }
+  /* A file the agent read that is an image: large enough to see what it shows. */
+  .tool-box .file-images .image-thumb img {
+    max-width: calc(480 * var(--px));
+    max-height: calc(320 * var(--px));
+  }
   .tool-box .section + .section {
     margin-top: calc(4 * var(--px));
   }

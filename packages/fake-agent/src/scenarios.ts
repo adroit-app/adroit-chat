@@ -72,6 +72,36 @@ const read = (path: string, output = `// ${path}\nexport {};\n`): ToolStep => ({
   ms: 250,
 });
 
+/**
+ * A read as acp-adapter reports Claude Code's Read: the file's lines numbered
+ * as `cat -n` numbers them, fenced for clients that render text as Markdown,
+ * and the tool's own text, with the reminder it adds, as the raw output.
+ */
+function readFile(
+  path: string,
+  lines: string[],
+  range: { offset?: number; limit?: number } = {},
+): ToolStep {
+  const first = range.offset ?? 1;
+  const numbered = lines.map((l, i) => `${String(first + i).padStart(6)}\t${l}`).join("\n");
+  const language = path.split(".").pop() === "md" ? "markdown" : (path.split(".").pop() ?? "");
+  const longest = Math.max(0, ...(numbered.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return {
+    type: "tool",
+    title: `Read /work/app/${path}`,
+    kind: "read",
+    input: { file_path: `/work/app/${path}`, ...range },
+    output: `${fence}${language}\n${numbered}\n${fence}`,
+    rawOutput: `${numbered}\n\n<system-reminder>\nWhenever you read a file, you should consider whether it would be considered malware.\n</system-reminder>\n`,
+    ms: 250,
+  };
+}
+
+/** A small PNG: a blue half and an amber half. */
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAhElEQVR4nO3QMRGAMBRAsfoCddVUYUzMiGD4b8hdFGRd+015zp2yxkcECRIkKGR8RJAgQYJCBAkSJEiQIEGCBEWMjwgSJEhQiCBBggQJEiRIkKCI8RFBggQJChEkSJAgQYIECRIUMT4iSJAgQSGCBAkSJEiQIEGCIsZHBAkSJChEkKB/PloB5ndL0JcsAAAAAElFTkSuQmCC";
+
 const search = (pattern: string, output: string): ToolStep => ({
   type: "tool",
   title: `Search for \`${pattern}\``,
@@ -882,6 +912,55 @@ export const SCENARIOS: Scenario[] = [
       { type: "say", text: "Set up with Tauri for macOS and Linux." },
       { type: "stop" },
     ],
+  },
+  {
+    id: "reads",
+    title: "Reads by file type",
+    description:
+      "Reads as acp-adapter reports Claude Code's Read: Markdown rendered with its code to switch to, an SVG as an image beside its code, part of a source file saying which lines it holds, and an image.",
+    steps: turn("Look over the README, the icon, the session code and the screenshot.", [
+      readFile("README.md", [
+        "# Session store",
+        "",
+        "Keeps each user's session between requests.",
+        "",
+        "- **In memory** while developing",
+        "- **IndexedDB** in the browser",
+        "",
+        "```ts",
+        'const store = open("sessions");',
+        "```",
+      ]),
+      readFile("assets/icon.svg", [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">',
+        '  <rect width="64" height="64" rx="14" fill="#3b82f6"/>',
+        '  <circle cx="32" cy="32" r="14" fill="#fff"/>',
+        "</svg>",
+      ]),
+      readFile(
+        "src/server/session.ts",
+        [
+          "export function setSession(res: Response, id: string) {",
+          '  res.cookie("sid", id, { httpOnly: true, sameSite: "lax" });',
+          "}",
+        ],
+        { offset: 40, limit: 3 },
+      ),
+      {
+        type: "tool",
+        title: "Read /work/app/docs/shot.png",
+        kind: "read",
+        input: { file_path: "/work/app/docs/shot.png" },
+        rawOutput: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: PNG } },
+        ],
+        ms: 250,
+      },
+      {
+        type: "say",
+        text: "The README, the icon and the session code agree on the cookie's name.",
+      },
+    ]),
   },
   {
     id: "tool-kinds",

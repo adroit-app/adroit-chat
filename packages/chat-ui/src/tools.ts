@@ -9,7 +9,9 @@ import {
   toolInput,
   unifiedDiff,
 } from "@adroit-app/chat-core";
+import { base64Utf8 } from "./markdown/picture.ts";
 import type { MarkdownPolicy } from "./markdown/render.ts";
+import { fileName, languageOfPath, numberedLines, readImages, unfenced } from "./read.ts";
 
 /** A tool call as a renderer sees it: the call the agent reported, and its text. */
 export interface ToolCallView {
@@ -52,10 +54,23 @@ export type Rendering =
   | ({ as: "answers" } & AskedQuestions)
   /** As several renderings, one under another. */
   | { as: "group"; parts: Rendering[] }
+  /** As one of several renderings the user switches between, the first shown first. */
+  | { as: "views"; views: Array<{ label: string; rendering: Rendering }> }
+  /** As images, each opening on its own on a click. */
+  | { as: "images"; images: ToolImage[] }
   /** Not at all. */
   | { as: "none" }
   /** As an element the host built; the Chat only places it. */
   | { as: "element"; element: HTMLElement };
+
+/** An image a tool gave back: its bytes, and its file when it has one. */
+export interface ToolImage {
+  /** Base64 of the image's bytes. */
+  data: string;
+  mimeType: string;
+  name?: string;
+  path?: string;
+}
 
 /** How a call's parts are drawn; a part left out is someone else's to choose. */
 export type ToolRendering = { input?: Rendering; output?: Rendering };
@@ -74,6 +89,8 @@ export type Drawn =
   | { as: "fields"; fields: Field[] }
   | ({ as: "answers" } & AskedQuestions)
   | { as: "group"; parts: Drawn[] }
+  | { as: "views"; views: Array<{ label: string; drawn: Drawn }> }
+  | { as: "images"; images: ToolImage[] }
   | { as: "element"; element: HTMLElement };
 
 export function viewOf(call: ToolEntry, ask: AskEntry | null = null): ToolCallView {
@@ -145,6 +162,16 @@ function settle(rendering: Rendering | undefined, own: string | null): Drawn | n
       const parts = rendering.parts.flatMap((p) => settle(p, own) ?? []);
       return parts.length > 0 ? { as: "group", parts } : null;
     }
+    case "views": {
+      const views = rendering.views.flatMap((v) => {
+        const drawn = settle(v.rendering, own);
+        return drawn ? [{ label: v.label, drawn }] : [];
+      });
+      if (views.length === 0) return null;
+      return views.length === 1 ? (views[0] as { drawn: Drawn }).drawn : { as: "views", views };
+    }
+    case "images":
+      return rendering.images.length > 0 ? rendering : null;
   }
   const text = rendering?.text ?? own;
   if (text === null) return null;
@@ -300,6 +327,90 @@ const readRenderer: ToolRenderer = ({ call }) => {
   };
 };
 
+/**
+ * What a read gave back, drawn as its file: an image as the image, SVG as
+ * an image beside its code, Markdown rendered beside its code, and other
+ * text as code in the language its extension names, without the line
+ * numbers the tool put before each line.
+ *
+ * A read of part of a file, by its offset or limit or by lines numbered from
+ * past the first, says which lines it holds, as their numbers say. Its
+ * Markdown opens on its code and its SVG is only code, since a fragment
+ * rendered looks like the whole. One whose lines are not numbered cannot
+ * say which lines it holds, so it is drawn as any output is, as is a read
+ * that failed or whose file is not in what it gave back.
+ */
+const readOutputRenderer: ToolRenderer = ({ call }) => {
+  if (call.toolKind !== "read" || call.status === "failed") return undefined;
+  const input = inputOf(call);
+  const path = string(input, "file_path", "notebook_path", "path") ?? call.locations[0]?.path;
+  if (!path) return undefined;
+  const name = fileName(path);
+  const images = readImages(call.rawOutput).map((image) => ({ ...image, name, path }));
+  if (images.length > 0) return { output: { as: "images", images } };
+  const read = readText(call);
+  if (read === null) return undefined;
+  const numbered = numberedLines(read);
+  const partial =
+    count(input, "offset") !== null || count(input, "limit") !== null || (numbered?.first ?? 1) > 1;
+  if (partial && !numbered) return undefined;
+  const text = numbered?.text ?? read;
+  const language = languageOfPath(path);
+  const file = ((): Rendering => {
+    const code: Rendering = { as: "code", language: language ?? "plaintext", text };
+    if (language === "markdown") {
+      const views = [
+        { label: "Rendered", rendering: { as: "markdown", text } as Rendering },
+        { label: "Code", rendering: code },
+      ];
+      return { as: "views", views: partial ? views.reverse() : views };
+    }
+    if (!partial && /\.svg$/i.test(path) && /<svg[\s>]/i.test(text)) {
+      const image = { data: base64Utf8(text), mimeType: "image/svg+xml", name, path };
+      return {
+        as: "views",
+        views: [
+          { label: "Image", rendering: { as: "images", images: [image] } },
+          { label: "Code", rendering: code },
+        ],
+      };
+    }
+    return code;
+  })();
+  if (!partial || !numbered) return { output: file };
+  const last = numbered.first + text.split("\n").length - 1;
+  const lines = last === numbered.first ? `line ${last}` : `lines ${numbered.first}–${last}`;
+  return {
+    output: {
+      as: "group",
+      parts: [fieldsOf([field("read", `${lines}, part of the file`)]), file],
+    },
+  };
+};
+
+/**
+ * The text a read gave back: its raw output when that is text, as the
+ * agent's tool gave it, or else its one text content when that is a
+ * single fenced block, as an adapter that fences a file's text sends it.
+ */
+function readText(call: Readonly<ToolEntry>): string | null {
+  const raw = call.rawOutput;
+  if (typeof raw === "string") return raw;
+  if (Array.isArray(raw) && raw.length > 0) {
+    const texts = raw.map((b: unknown) =>
+      b !== null && typeof b === "object" && (b as { type?: unknown }).type === "text"
+        ? (b as { text?: unknown }).text
+        : null,
+    );
+    if (texts.every((t): t is string => typeof t === "string")) return texts.join("\n");
+  }
+  const blocks = call.content.flatMap((c) =>
+    c.type === "content" ? [(c as ContentOf<"content">).content] : [],
+  );
+  const only = blocks.length === 1 ? (blocks[0] as Block) : null;
+  return only?.type === "text" ? unfenced(textOf([only])) : null;
+}
+
 /** A search: its pattern, where it looks, and its options. */
 const searchRenderer: ToolRenderer = ({ call }) => {
   if (call.toolKind !== "search") return undefined;
@@ -430,6 +541,7 @@ export const toolRenderers = {
   move: moveRenderer,
   delete: deleteRenderer,
   otherInput: otherInputRenderer,
+  readOutput: readOutputRenderer,
   output: outputRenderer,
 } satisfies Record<string, ToolRenderer>;
 

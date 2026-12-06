@@ -305,6 +305,14 @@ call is drawn by its kind and what its input carries:
   that it was not answered or cancelled; the answers come from the call's
   `rawOutput.answers` or from the form the Chat answered for it;
 - any other input as labelled rows when it is flat and JSON when it is not;
+- what a read gave back as the file it read, by the file's name: code
+  highlighted in its language, Markdown rendered, an SVG as its image,
+  each with its code to switch to, and an image as the image; the line
+  numbers the tool put before each line left out. A read of part of a
+  file says which lines it holds, as those numbers say; its Markdown opens
+  on its code and its SVG is only code, since a fragment rendered looks
+  like the whole. A part whose lines carry no numbers, and a failed read,
+  are drawn as any output is;
 - a tool's text content as Markdown under the policy, as ACP says text
   is wherever it appears; an embedded resource as Markdown only when its
   type says so; raw output with no content as JSON when it parses and plain
