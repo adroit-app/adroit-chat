@@ -6,7 +6,10 @@ import {
   Completer,
   commandProvider,
   collect,
+  completeAll,
+  completionAsks,
   findTrigger,
+  mergeCompletions,
   argumentHint,
   resourceLinks,
 } from "./completion.ts";
@@ -18,6 +21,7 @@ describe("findTrigger", () => {
   test("a trigger at the start of a line starts a completion of what follows it", () => {
     expect(findTrigger("/ini", 4, [slash, at])).toEqual({
       provider: slash,
+      asks: [{ provider: slash, query: "ini" }],
       start: 0,
       query: "ini",
     });
@@ -48,6 +52,100 @@ describe("findTrigger", () => {
   test("a provider's trigger may be a pattern", () => {
     const hash: CompletionProvider = { trigger: /#/, complete: async () => [] };
     expect(findTrigger("see #12", 7, [hash])).toMatchObject({ provider: hash, query: "12" });
+  });
+});
+
+describe("findTrigger with providers that share a trigger", () => {
+  const sessions: CompletionProvider = { trigger: "#", prefix: "s", complete: async () => [] };
+  const terminals: CompletionProvider = { trigger: "#", prefix: "t", complete: async () => [] };
+  const issues: CompletionProvider = { trigger: "#", complete: async () => [] };
+
+  test("a bare trigger asks every provider of it, each with what follows it", () => {
+    expect(findTrigger("see #fix", 8, [slash, sessions, terminals])?.asks).toEqual([
+      { provider: sessions, query: "fix" },
+      { provider: terminals, query: "fix" },
+    ]);
+  });
+
+  test("a kind prefix asks only the provider that answers it, with what follows the prefix", () => {
+    expect(findTrigger("see #s:fix", 10, [sessions, terminals])).toMatchObject({
+      provider: sessions,
+      start: 4,
+      query: "s:fix",
+      asks: [{ provider: sessions, query: "fix" }],
+    });
+  });
+
+  test("a prefix no provider answers is asked of them all as written", () => {
+    expect(findTrigger("#x:1", 4, [sessions, issues])?.asks).toEqual([
+      { provider: sessions, query: "x:1" },
+      { provider: issues, query: "x:1" },
+    ]);
+  });
+
+  test("a single provider is asked as before", () => {
+    expect(findTrigger("@src", 4, [at])?.asks).toEqual([{ provider: at, query: "src" }]);
+  });
+});
+
+describe("completionAsks", () => {
+  test("what a host's own input asks: the providers of the trigger, as the composer would", () => {
+    const sessions: CompletionProvider = { trigger: "#", prefix: "s", complete: async () => [] };
+    const pattern: CompletionProvider = { trigger: /[#!]/, complete: async () => [] };
+    expect(completionAsks([slash, sessions, pattern], "#", "s:a")).toEqual([
+      { provider: sessions, query: "a" },
+    ]);
+    expect(completionAsks([slash, sessions, pattern], "#", "a")).toHaveLength(2);
+    expect(completionAsks([slash, sessions], "?", "a")).toEqual([]);
+  });
+});
+
+describe("mergeCompletions", () => {
+  const item = (label: string, kind: string): CompletionItem => ({
+    label,
+    insertText: label,
+    kind,
+  });
+
+  test("the lists of several providers are joined, grouped by kind in the order kinds come", () => {
+    expect(
+      mergeCompletions([
+        [item("fix-login", "session"), item("dev", "terminal")],
+        [item("logs", "terminal"), item("review", "session"), item("note", "memo")],
+      ]).map((i) => i.label),
+    ).toEqual(["fix-login", "review", "dev", "logs", "note"]);
+  });
+
+  test("one provider's list stays in its own order", () => {
+    const list = [item("a.ts", "file"), item("lib/", "directory"), item("b.ts", "file")];
+    expect(mergeCompletions([list])).toEqual(list);
+  });
+});
+
+describe("completeAll", () => {
+  test("asks every provider and merges what they answer, streamed or not", async () => {
+    const asks = [
+      {
+        provider: {
+          trigger: "#",
+          prefix: "s",
+          complete: (q: string) => [{ label: `s-${q}`, insertText: `#s:${q}`, kind: "session" }],
+        },
+        query: "a",
+      },
+      {
+        provider: {
+          trigger: "#",
+          prefix: "t",
+          async *complete(q: string) {
+            yield [{ label: `t-${q}`, insertText: `#t:${q}`, kind: "terminal" }];
+          },
+        },
+        query: "a",
+      },
+    ];
+    const items = await completeAll(asks, new AbortController().signal);
+    expect(items.map((i) => i.label)).toEqual(["s-a", "t-a"]);
   });
 });
 
@@ -181,6 +279,37 @@ describe("Completer", () => {
     completer.update(provider, "");
     await tick(10);
     expect(shown.at(-1)).toEqual(["a", "b"]);
+  });
+
+  test("several providers are asked at once, their lists merged as each answers", async () => {
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => {
+      release = r;
+    });
+    const sessions: CompletionProvider = {
+      trigger: "#",
+      prefix: "s",
+      async complete() {
+        await slow;
+        return [{ label: "fix-login", insertText: "#s:fix-login", kind: "session" }];
+      },
+    };
+    const terminals: CompletionProvider = {
+      trigger: "#",
+      prefix: "t",
+      complete: () => [{ label: "dev", insertText: "#t:dev", kind: "terminal" }],
+    };
+    const shown: string[][] = [];
+    const completer = new Completer(0, (items) => shown.push(items.map((i) => i.label)));
+    completer.update([
+      { provider: sessions, query: "" },
+      { provider: terminals, query: "" },
+    ]);
+    await tick(10);
+    expect(shown.at(-1)).toEqual(["dev"]);
+    release();
+    await tick(10);
+    expect(shown.at(-1)).toEqual(["fix-login", "dev"]);
   });
 
   test("closing aborts what is in flight", async () => {

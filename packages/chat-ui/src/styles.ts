@@ -2307,6 +2307,12 @@ export const chatStyles = css`
     font-size: calc(11.5 * var(--px));
     color: var(--text-3);
   }
+  .command .kind-label {
+    margin-left: auto;
+    flex: none;
+    font-size: calc(10.5 * var(--px));
+    color: var(--text-4);
+  }
   .completion-empty {
     padding: calc(4 * var(--px)) calc(10 * var(--px));
     font-size: calc(11.5 * var(--px));

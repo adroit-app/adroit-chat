@@ -1,6 +1,12 @@
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
-import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import {
+  type FakeAgent,
+  fileProvider,
+  heldProviders,
+  SCENARIOS,
+  type Scenario,
+} from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
@@ -223,5 +229,37 @@ export const ManyCommands: Story = {
       el ? getComputedStyle(el).backgroundColor : "";
     expect(background(items[2])).not.toBe(background(items[0]));
     expect(area.getAttribute("aria-activedescendant")).toBe("completion-0");
+  },
+};
+
+/**
+ * Several providers behind `#`, one per kind, as Adroit has for its sessions
+ * and terminals: a bare `#` lists every kind, each item showing its kind;
+ * a kind's prefix narrows the list to it.
+ */
+export const KindsBehindOneTrigger: Story = {
+  name: "Kinds behind one trigger",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider(), ...heldProviders()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    const kinds = () =>
+      [...(chat.shadowRoot?.querySelectorAll(".commands .command .kind-label") ?? [])].map(
+        (n) => n.textContent,
+      );
+    type(area, "Compare #");
+    await waitFor(() =>
+      expect(labels()).toEqual(["fix-login", "review-session-store", "dev-server", "tests"]),
+    );
+    expect(kinds()).toEqual(["session", "session", "terminal", "terminal"]);
+    type(area, "t:");
+    await waitFor(() => expect(labels()).toEqual(["dev-server", "tests"]));
+    expect(kinds()).toEqual([]);
+    await userEvent.keyboard("{Enter}");
+    expect(area.value).toBe("Compare #t:dev-server ");
+    expect((await chat.complete("#", "s:fix")).map((i) => i.label)).toEqual(["fix-login"]);
   },
 };

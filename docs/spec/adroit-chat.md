@@ -146,8 +146,8 @@ A slotted input can read `effectiveKeymap` to take the same keys.
 ## Completion
 
 A word the composer's caret is in that starts, at the start of a line or
-after whitespace, with a provider's trigger is completed from that
-provider: a list over the composer, filtered as the user types, moved
+after whitespace, with a provider's trigger is completed from the
+providers of that trigger: a list over the composer, filtered as the user types, moved
 through with the arrow keys or Ctrl+N and Ctrl+P, taken with Tab or Enter
 and closed with Escape; the mouse works too. Taking an item writes it in
 the place of what was typed, with a space after; taking a folder goes on
@@ -156,6 +156,7 @@ completing inside it.
 ```ts
 interface CompletionProvider {
   trigger: string | RegExp;
+  prefix?: string; // the kind it answers: "s" answers "#s:"
   complete(query: string, context: { signal: AbortSignal }):
     CompletionItem[] | Promise<CompletionItem[]> | AsyncIterable<CompletionItem[]>;
 }
@@ -181,6 +182,13 @@ Chat reads no files itself. A provider is asked once typing settles, and a
 query typing has passed is aborted through its signal and its answer never
 shown; a provider may stream its items. `complete(trigger, query)` asks the
 same providers for a host's own input.
+
+Several providers may share a trigger, each answering one kind: every one
+of them is asked, and their items are listed together, grouped by kind. A
+provider that declares a `prefix` is asked alone once the query starts with
+the prefix and a colon (`#s:` for `prefix: "s"`), with what follows the
+colon; after the bare trigger every provider is asked, and each item shows
+its kind.
 
 A path taken from a completion whose item names a `uri` is sent as written,
 `@path` in the text, and, while it is still written there, as a

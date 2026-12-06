@@ -24,8 +24,9 @@ import {
   type CompletionProvider,
   type CompletionRange,
   type ContentBlock,
-  collect,
   commandProvider,
+  completeAll,
+  completionAsks,
   contextShare,
   displayTitle,
   type ElicitationPropertySchema,
@@ -233,6 +234,8 @@ export class AdroitChat extends LitElement {
     loading: boolean;
     /** The list is the agent's `/` commands, the Chat's own provider. */
     commands: boolean;
+    /** The list merges several providers' items: each shows its kind. */
+    kinds: boolean;
   } | null;
   /**
    * The host's completions, after the Chat's own for the agent's `/`
@@ -352,11 +355,8 @@ export class AdroitChat extends LitElement {
    * providers the composer uses, for a host's own input to show its own way.
    */
   async complete(trigger: string, query: string, signal?: AbortSignal): Promise<CompletionItem[]> {
-    const provider = this.#providers.find((p) =>
-      typeof p.trigger === "string" ? p.trigger === trigger : p.trigger.test(trigger),
-    );
-    if (!provider) return [];
-    return collect(provider.complete(query, { signal: signal ?? new AbortController().signal }));
+    const asks = completionAsks(this.#providers, trigger, query);
+    return completeAll(asks, signal ?? new AbortController().signal);
   }
 
   /** The controller of the session shown; none before a connection is set. */
@@ -2313,7 +2313,7 @@ export class AdroitChat extends LitElement {
                 ${icon(completionIcon(item.kind), 12)}<span class="name">${item.label}</span
                 >${item.hint ? html`<span class="hint">${item.hint}</span>` : nothing}<span class="description"
                   >${item.detail ?? ""}</span
-                >
+                >${completion.kinds ? html`<span class="kind-label">${item.kind}</span>` : nothing}
               </button>`,
             )
       }
@@ -2346,8 +2346,9 @@ export class AdroitChat extends LitElement {
       selected: 0,
       loading: true,
       commands: found.provider === this.#commandProvider,
+      kinds: found.asks.length > 1,
     };
-    this.#completer.update(found.provider, found.query);
+    this.#completer.update(found.asks);
   }
 
   #closeCompletion(): void {
