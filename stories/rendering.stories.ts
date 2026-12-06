@@ -48,6 +48,23 @@ export const Loosened: Story = {
   render: (args, { globals }) => frame(mount(MARKDOWN_SAMPLE, args, theme(globals))),
 };
 
+/** An answer under the safe policy: the diagram drawn, the code coloured. */
+export const DiagramAndCode: Story = {
+  name: "Markdown: a diagram and code",
+  render: (args, { globals }) => {
+    const answer = SCENARIOS.find((s) => s.id === "diagram-answer") as Scenario;
+    return frame(mount(answer, args, theme(globals)));
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(
+      () => expect(root().querySelector("pre.preprocessed-mermaid > svg")).not.toBeNull(),
+      { timeout: 5000 },
+    );
+  },
+};
+
 /** Tool calls drawn the default way: input by its kind, output plain or JSON. */
 export const ToolsByDefault: Story = {
   name: "Tools: default",

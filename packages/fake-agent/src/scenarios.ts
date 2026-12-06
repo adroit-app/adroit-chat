@@ -166,6 +166,26 @@ api.interceptors.response.use(undefined, async (error) => {
 
 > The tests in \`auth.test.ts\` cover the redirect, so \`npm test\` will tell you whether this holds.`;
 
+const DIAGRAM_ANSWER = `\`refreshToken\` retries on **every** 401, including the one \`/auth/refresh\` itself returns, so a session that has expired loops:
+
+\`\`\`mermaid
+graph LR
+  A[Request] --> B[401 interceptor]
+  B --> C["/auth/refresh"]
+  C --> B
+\`\`\`
+
+Skip the interceptor for the refresh call, and send the user to sign in when it fails:
+
+\`\`\`ts
+if (error.response?.status !== 401 || request.url === "/auth/refresh") {
+  throw error;
+}
+await refreshToken().catch(() => router.push("/login"));
+\`\`\`
+
+The tests in \`auth.test.ts\` cover the redirect.`;
+
 const PATCH = [
   "diff --git a/src/api/client.ts b/src/api/client.ts",
   "--- a/src/api/client.ts",
@@ -269,6 +289,14 @@ export const SCENARIOS: Scenario[] = [
     description: "A plain reply: headings, a list, code, a table and a quote.",
     steps: turn("Why does the app keep sending me back to the login page?", [
       { type: "say", text: REPLY },
+    ]),
+  },
+  {
+    id: "diagram-answer",
+    title: "Answer with a diagram and code",
+    description: "A short answer that draws the loop it explains, then shows the fix.",
+    steps: turn("Why does the app keep sending me back to the login page?", [
+      { type: "say", text: DIAGRAM_ANSWER },
     ]),
   },
   {
