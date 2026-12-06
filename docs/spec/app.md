@@ -202,6 +202,14 @@ the focus is, and the Chat's own keys never see them. The size is kept as
 A file clicked in the Chat opens in the app the system opens it with, and
 a web or mail link in the browser; the window itself never navigates.
 
+A relative path, such as a file's bare name an agent wrote, is resolved
+first: to the files the session's tool calls touched that end with it,
+then to the path under the agent's working folder or the session's, then
+by searching the session's folder as Git sees it, leaving out hidden
+folders and never leaving the folder. The search is bounded in time and
+in the files it finds. One file opens; several are offered in a menu at
+the path; none is said beside it.
+
 ## Images
 
 The attach button opens the system's file dialog; images can be dropped on

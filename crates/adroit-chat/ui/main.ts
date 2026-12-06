@@ -2,6 +2,7 @@
 // Rust side runs, through the `adroit-chat` Tauri plugin.
 import {
   applySettings,
+  fileFinder,
   imagePicker,
   imageWindow,
   listenSettings,
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
   // What the user clicks opens with the system: files in their app, links in the browser.
   const opener = systemOpener();
   chat.openLocationEnabled = true;
+  chat.fileFinder = fileFinder();
   chat.addEventListener("open-location", (event) => {
     const { absolutePath } = (event as CustomEvent<{ absolutePath?: string }>).detail;
     if (absolutePath) void opener.openFile(absolutePath);
