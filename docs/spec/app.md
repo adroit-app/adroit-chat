@@ -168,7 +168,8 @@ Code this way calls
 `adroit_chat::run_claude_login` and `adroit_chat::serve_permission_tool`
 first thing in `main`, since Claude Code's sign-in and its permission asks
 start the program again; one that runs Codex calls
-`adroit_chat::run_codex_login`, since Codex's sign-in does.
+`adroit_chat::run_codex_login`, Goose `adroit_chat::run_goose_login` and
+Qwen Code `adroit_chat::run_qwen_login`, since their terminal sign-ins do.
 
 A page of the host's own builds its connection with
 `@adroit-app/chat-tauri`'s `tauriChat()`: ACP v2 with acp-adapter, an agent

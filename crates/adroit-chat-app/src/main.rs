@@ -18,7 +18,12 @@ use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     // A terminal sign-in method starts this program again to run the agent's own login.
-    for login in [adroit_chat::run_claude_login, adroit_chat::run_codex_login] {
+    for login in [
+        adroit_chat::run_claude_login,
+        adroit_chat::run_codex_login,
+        adroit_chat::run_goose_login,
+        adroit_chat::run_qwen_login,
+    ] {
         match login(&args) {
             Ok(Some(code)) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Ok(None) => {}

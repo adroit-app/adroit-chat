@@ -135,6 +135,11 @@ fn defaults_of(agent: &AgentSpec, cwd: PathBuf) -> Defaults {
     let (kind, command) = match agent {
         AgentSpec::Claude { .. } => ("claude", None),
         AgentSpec::Codex { .. } => ("codex", None),
+        AgentSpec::Gemini { .. } => ("gemini", None),
+        AgentSpec::OpenCode { .. } => ("opencode", None),
+        AgentSpec::Goose { .. } => ("goose", None),
+        AgentSpec::Qwen { .. } => ("qwen", None),
+        AgentSpec::Pi { .. } => ("pi", None),
         AgentSpec::Acp { program, args } => (
             "acp",
             Some(
@@ -185,8 +190,13 @@ impl Session {
                 permission_mode,
                 ..
             } => (model.clone(), permission_mode.clone()),
-            AgentSpec::Codex { model, .. } => (model.clone(), None),
-            AgentSpec::Acp { .. } => (None, None),
+            AgentSpec::Codex { model, .. }
+            | AgentSpec::Gemini { model, .. }
+            | AgentSpec::Qwen { model, .. }
+            | AgentSpec::Pi { model, .. } => (model.clone(), None),
+            AgentSpec::OpenCode { .. } | AgentSpec::Goose { .. } | AgentSpec::Acp { .. } => {
+                (None, None)
+            }
         };
         Self {
             title: cli::title(cwd, agent),
