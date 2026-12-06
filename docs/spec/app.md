@@ -7,6 +7,7 @@ nothing else needs to be installed but the agent itself.
 ## Starting it
 
 ```sh
+adroit-chat <agent set up> [--resume <session> [--fork]]
 adroit-chat claude [--model <model>] [--resume <session> [--fork]]
 adroit-chat codex [--model <model>] [--resume <thread> [--fork]]
 adroit-chat gemini|qwen|pi [--model <model>] [--resume <session> [--fork]]
@@ -14,6 +15,9 @@ adroit-chat opencode|goose [--resume <session> [--fork]]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
+- An agent set up in `agents.toml` (see `agents-and-folders.md`) is started
+  by its `id`, as it is set up; a kind's name that is not the id of an
+  agent set up runs that kind as it runs by itself.
 - `claude` runs the user's own Claude Code, signed in as it is, with what
   acp-adapter adds: prompts written while it works are held and can be
   withdrawn or sent at once, and its permission asks come to the window.
@@ -29,7 +33,7 @@ adroit-chat --acp -- <agent that speaks ACP>…
   folder's name and the agent's; before the session opens, the folder's
   and the agent's.
 - The Chat's header names the agent, with the model and permission mode
-  it was started with (from the command line or the settings) until the
+  it was started with (from the command line or as the agent is set up) until the
   agent reports its own.
 - `--resume <session>` continues one of the agent's sessions in the
   folder (`codex --resume <thread>` one of Codex's threads): the window
@@ -63,8 +67,8 @@ Opening this link, as another program hands a session over, opens a
 window continuing that session, as `adroit-chat <agent> --cwd <folder>
 --resume <session id>` would, or brings forward the window that already
 holds it. Each value is percent-encoded. `agent` is one the command line
-names by itself (`claude`, `codex`, `gemini`, `opencode`, `goose`, `qwen`
-or `pi`), `cwd` an absolute path to a folder that exists, and `session`
+names: the `id` of an agent set up, or a kind it names by itself
+(`claude`, `codex`, `gemini`, `opencode`, `goose`, `qwen` or `pi`), `cwd` an absolute path to a folder that exists, and `session`
 a session id of letters, digits, `-`, `_`, `.` and `:`. A link that holds
 anything else, or leaves one out, starts nothing: it opens a window with
 the start form saying why. The installed app is registered for these
@@ -73,40 +77,74 @@ links on macOS, Windows and Linux.
 ## Starting a session from a window
 
 Started with no agent named, it opens a window with a start form instead
-of a session: the agent (any of those the command line names, or another
-ACP agent's command), the folder it works in, chosen in the system's dialog or
-written, and a session or thread to continue. The folder field offers the
-folders sessions were last started in and those the chosen agent has
-sessions in, newest first, narrowed by what is typed, and completes a
-typed path one folder at a time; `~` stands for the home folder, and
-folders whose names start with a dot are offered once a dot is typed.
-The session field offers
-the sessions the chosen agent has in the chosen folder, narrowed by what is
-typed, each with its title and how long ago it was used; picking one fills
-in its id, and an agent that lists none leaves the id to be written. A
-session another window holds is marked as open there, and picking it
-brings that window to the front; started anyway, the form says it is
-open there and brings that window forward. A session that may still be
-running elsewhere, as `--resume` above tells it, is marked with a warning
-when it is the one to continue; for an agent that forks its sessions the
-form then continues a copy of it, unless the user chooses to continue it
-anyway, having stopped it where it ran. What
-the command line gave
-is filled in: `--cwd`, or the current folder from a terminal; `defaultAgent`
-picks the agent when started from Finder. Start runs the agent in that
-window; one that cannot start says why in the form, which can be sent
-again. Claude Code's and Codex's model and permission mode come from
-the settings, the other agents' from their own configuration, and are
-changed in the session.
+of a session: the folder to work in, the agent a new session runs, one
+of those set up in `agents.toml`, and the sessions already in that folder.
+Choosing a folder and an agent is all a new session needs, and the form
+works from the keyboard alone.
+
+The folders offered are those of the settings' sources and those the
+chosen agent has sessions in, in a group per source, a source that failed
+saying why. What is typed narrows them, by name or path, and chooses the
+first left; a typed path is itself the folder, and the folders that
+complete it are offered one level at a time; `~` stands for the home
+folder, and folders whose names start with a dot are offered once a dot is
+typed. A folder can still be chosen in the system's dialog. The folder is
+`--cwd`, or the current folder from a terminal; the agent is the one the
+last session started with, or the settings' `defaultAgent`.
+
+The form lists the sessions every agent offered has in the chosen folder,
+newest first, each with its title, its agent and how long ago it was used,
+and says how many each agent has; choosing the agent for a new session
+leaves the list as it is. An agent that cannot list its sessions says why
+there, and the others' are still listed. A session is continued with its
+own agent. One another window holds brings that window to the front. One
+that may still be running elsewhere, as `--resume` above tells it, is
+marked with a warning, and for an agent that forks its sessions it is
+offered as a copy first, the session itself only to be continued once it
+has stopped where it ran. A form opened for a session marks that session.
+
+Starting runs the agent in that window, as it is set up, and records the
+folder as used lately; one that cannot start says why in the form, which
+can be sent again.
 
 File › New Window (Cmd+N) opens another window with the form, filled in
 with what the window in front was started with. File › Open Recent lists
 the folders sessions were last started in, each with its agent; one
 picked opens a window with the form filled in with it, and Clear Menu
-forgets them. The app keeps them in a file of its own in the
-configuration folder, apart from the settings; a file it cannot read
-leaves the list empty. Each window is its own
+forgets them. They are the folders used lately that the settings' `folders.recent` keeps,
+shared with Adroit; a file that cannot be read leaves the list empty. Each window is its own
 session; Sign Out signs out the agent of the window in front.
+
+### What the form's page calls
+
+The start form's page and the Preferences page are the app's own, built
+on `@adroit-app/session-start` and `@adroit-app/preferences`. They call the
+app's Tauri commands, with arguments and results as JSON; an agent is
+always named by its `id`, a kind by itself by its kind's name.
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `start_defaults` | — | `{ agent, cwd, resume, home, problem }`, each a string or `null`: what the form starts with, and why what the window was opened for did not start |
+| `start_agents` | — | The agents offered, in order: `[{ id, name, kind, label }]`, `name` `null` when the agent has none and `label` how it is named |
+| `folder_groups` | — | The groups of the settings' sources, recent first: `[{ source, folders, failure? }]`; a folder of the recent group also has `agent` and `usedAt`, as `recent_folders` gives them |
+| `recent_folders` | — | The folders sessions started in lately, the latest first, each with the agent it started with: `[{ path, agent, usedAt }]`, `usedAt` in RFC 3339 |
+| `session_folders` | `{ agent }` | One group, `source` `{ "kind": "sessions" }`, of the folders the agent has sessions in; `failure` says why it lists none |
+| `complete_folder` | `{ typed }` | The folders that complete the typed path, as strings |
+| `pick_folder` | `{ from }` | The folder chosen in the system's dialog, or `null` |
+| `list_sessions` | `{ agent, cwd }` | `{ sessions: [{ id, title, updatedAt, open, live }], forks }`; refused with why, as a string |
+| `show_session` | `{ agent, session }` | Whether a window held the session and was brought to the front |
+| `start_session` | `{ choice: { agent, cwd, resume, fork } }`, other keys of the choice ignored | Starts the session in the form's window, which then shows the Chat; refused with why, as a string, the form left to send again |
+| `agents_load` | — | `agents.toml` for Preferences: `{ path, file, problems, readable }`, `file` as JSON |
+| `agents_save` | `{ agents }` | Sets `agents` in `agents.toml`, on the file as it is then, keeping the rest as it was written; resolves as `agents_load`, or is refused with the problems and writes nothing |
+
+In a group, `source` is `{ "kind": "recent" }`, `{ "kind": "pinned" }`,
+`{ "kind": "patterns" }` or `{ "kind": "command", "name" }`; each folder
+is `{ path, name, description? }`, and `failure`, a string, is there only
+when the source offers nothing because it failed. A session is `open` when
+another window holds it, and `live` when it may still be running
+elsewhere; `forks` says the agent can continue a copy of one, which
+`fork: true` in the choice asks for. A problem is `{ path, message }`, the
+place in the file as a JSON Pointer.
 
 ## Signing in
 
@@ -132,13 +170,17 @@ way with its sign-ins that run in a terminal window. Goose has no account:
 without a provider it asks to be set up, which runs `goose configure` in a
 terminal window. OpenCode and Pi are used as they are already signed in.
 
+A sign-in run in a terminal runs the agent's login as the agent is set
+up — its program, its configuration folder or home, and its environment —
+so it signs in the account the agent's sessions run in.
+
 Sign Out, in the app's menu, signs the agent out (ACP's `auth/logout`); the
 next prompt then asks for a sign-in. An agent that cannot sign out leaves
 the menu item doing nothing.
 
 ## Settings
 
-The user's settings are a JSON object in `settings.json`, in the app's
+The user's settings are a TOML file, `settings.toml`, in the app's
 configuration folder:
 
 | Platform | Folder |
@@ -153,12 +195,23 @@ file and applied at once to the open Chat. Like a system settings window it
 never goes full screen. The file can be edited by hand as well; the window
 and a new Chat window read it as it is then.
 
-The file names its JSON Schema in `$schema`
-(`crates/adroit-chat-app/settings.schema.json`), which editors can check
-it with. Every key may be left out and takes its default; a value set back
-to its default is taken out of the file. A value that does not hold to the
+Its Agents section lists the agents set up, in the order the start form
+offers them, beside an editor for the one chosen; the list is reordered by
+dragging an agent or from the keyboard. Adding one asks what it runs and
+opens a draft, which is written only once it is added; an agent already
+added is saved as it is changed, and is made the default agent from its
+editor. Its Folders section sets the folder sources. The agents are written
+to `agents.toml`, which Adroit shares, and the default agent and the folder
+sources to the settings; what they change applies from the next session
+started.
+
+The settings file's first line names its JSON Schema (`#:schema`,
+`crates/adroit-chat-app/settings.schema.json`), which editors can check
+it with. A change from the Preferences window keeps the rest of the file
+as it was written, comments included. Every key may be left out and takes
+its default; a value set back to its default is taken out of the file. A value that does not hold to the
 schema takes its default, and the Preferences window shows what is wrong
-with it beside it; a file that is not a JSON object at all applies
+with it beside it; a file that is not TOML at all applies
 nothing and is never written over. Keys the schema does not know are kept
 and ignored.
 
@@ -170,22 +223,24 @@ and ignored.
 | `foldThinking` | `true` starts the agent's thinking folded to its header; it is open by default |
 | `toolWrap` | `"scroll"` starts long lines in tool boxes scrolling; they wrap by default |
 | `linkifyPaths` | `false` leaves inline code in replies that names a file as plain code |
-| `completion` | `@` completes paths in the session's folder, leaving out what Git ignores, and names starting with a dot until a dot is typed: `{ "paths": false }` leaves `@` uncompleted, `{ "hiddenFiles": "always" }` offers those names with the rest |
+| `completion` | `@` completes paths in the session's folder, leaving out what Git ignores, and names starting with a dot until a dot is typed: `{ paths = false }` leaves `@` uncompleted, `{ hiddenFiles = "always" }` offers those names with the rest |
 | `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid`, `svg` and `htmlEmbed`; local images are shown unless `localImages` is `block`, served from disk by the plugin |
-| `images` | `{ "maxDimension": 1568 }`: the longest side, in pixels, an attached image is sent at |
-| `defaultAgent` | The name of an agent the command line takes, such as `"claude"` or `"gemini"`: started from a terminal with no agent named, `adroit-chat` runs that agent in the current folder |
-| `claude` | How Claude Code runs when the command line does not say: `model`, and `permissionMode` (`default`, `acceptEdits`, `plan` or `bypassPermissions`); they apply from the next window |
-| `codex` | How Codex runs when the command line does not say: `model`; it applies from the next window |
+| `images` | `{ maxDimension = 1568 }`: the longest side, in pixels, an attached image is sent at |
+| `defaultAgent` | The `id` of the agent `adroit-chat` runs when started from a terminal with no agent named, and the start form starts with when no session was started before |
+| `folders` | The sources the start form offers folders from (see `agents-and-folders.md`) |
 
-```json
-{
-  "$schema": "https://raw.githubusercontent.com/adroit-app/adroit-chat/main/crates/adroit-chat-app/settings.schema.json",
-  "keymap": {
-    "send": ["Enter"],
-    "newline": ["Shift+Enter"]
-  },
-  "claude": { "model": "opus" }
-}
+```toml
+#:schema https://raw.githubusercontent.com/adroit-app/adroit-chat/main/crates/adroit-chat-app/settings.schema.json
+
+foldThinking = true
+defaultAgent = "claude-work"
+
+[keymap]
+send = ["Enter"]
+newline = ["Shift+Enter"]
+
+[folders]
+pinned = ["~/notebook"]
 ```
 
 ## Zoom
@@ -241,6 +296,10 @@ first thing in `main`, since Claude Code's sign-in and its permission asks
 start the program again; one that runs Codex calls
 `adroit_chat::run_codex_login`, Goose `adroit_chat::run_goose_login` and
 Qwen Code `adroit_chat::run_qwen_login`, since their terminal sign-ins do.
+Each takes a lookup that gives the agent the host has set up under an id:
+a sign-in names the agent it was offered for by its `id`, and runs that
+agent's login as it is set up, or the kind's own as it runs by itself when
+the host gives none of that kind.
 
 A page of the host's own builds its connection with
 `@adroit-app/chat-tauri`'s `tauriChat()`: ACP v2 with acp-adapter, an agent
