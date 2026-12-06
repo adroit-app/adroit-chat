@@ -34,6 +34,7 @@ export function mount(
     ...(scenario.takeIn !== undefined ? { takeIn: scenario.takeIn } : {}),
     ...(scenario.signIn ? { signIn: scenario.signIn } : {}),
     ...(scenario.configOptions ? { configOptions: scenario.configOptions } : {}),
+    ...(scenario.configRefusals ? { configRefusals: scenario.configRefusals } : {}),
   });
   if (scenario.agent) chat.agent = scenario.agent;
   agent.driver = {

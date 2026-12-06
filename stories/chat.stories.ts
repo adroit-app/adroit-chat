@@ -424,21 +424,27 @@ export const OpenLocations: Story = {
   },
 };
 
+/** What the header says of the agent and its settings, as it reads: each setting by its value. */
+function about(chat: AdroitChat): string[] {
+  return [...(chat.shadowRoot?.querySelector(".head .about")?.children ?? [])].map(
+    (e) => (e.querySelector(".value") ?? e).textContent ?? "",
+  );
+}
+
+/** The select over the setting the header shows for `category`. */
+function settingSelect(chat: AdroitChat, category: string): HTMLSelectElement | null {
+  return chat.shadowRoot?.querySelector(`.head .about .setting.${category} select`) ?? null;
+}
+
 /** The header names the agent, then its model, effort and mode, kept current as the agent reports them. */
 export const Settings: Story = {
   ...story("settings"),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const about = () => chat.shadowRoot?.querySelector(".head .about");
     await waitFor(() =>
-      expect([...(about()?.children ?? [])].map((e) => e.textContent)).toEqual([
-        "Claude Code",
-        "Opus 5.5",
-        "High",
-        "Accept edits",
-      ]),
+      expect(about(chat)).toEqual(["Claude Code", "Opus 5.5", "High", "Accept edits"]),
     );
-    expect(about()?.getAttribute("title")).toBe(
+    expect(chat.shadowRoot?.querySelector(".head .about")?.getAttribute("title")).toBe(
       "Agent: Claude Code\nModel: Opus 5.5\nEffort: High\nPermission mode: Accept edits",
     );
   },
@@ -449,12 +455,71 @@ export const SettingsStarted: Story = {
   ...story("settings-started"),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    await waitFor(() =>
-      expect(
-        [...(chat.shadowRoot?.querySelector(".head .about")?.children ?? [])].map(
-          (e) => e.textContent,
-        ),
-      ).toEqual(["Codex", "gpt-5.5"]),
+    await waitFor(() => expect(about(chat)).toEqual(["Codex", "gpt-5.5"]));
+    // What the host started the agent with is not the agent's to change here.
+    expect(chat.shadowRoot?.querySelector(".head .about select")).toBeNull();
+  },
+};
+
+/** A setting the agent reports is changed from the header, by keyboard as by pointer. */
+export const SettingsChange: Story = {
+  ...story("settings-change"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() => expect(about(chat)).toEqual(["Claude Code", "Opus 5.5", "High", "Plan"]));
+    const model = settingSelect(chat, "model") as HTMLSelectElement;
+    expect(model.getAttribute("aria-label")).toBe("Model");
+    // In the tab order after the title, one stop per setting, as native selects the keys change.
+    const stops = [...(chat.shadowRoot?.querySelectorAll(".head button, .head select") ?? [])]
+      .filter((e) => (e as HTMLElement).tabIndex >= 0)
+      .map((e) => e.getAttribute("aria-label") ?? e.className);
+    expect(stops).toEqual(["title", "Model", "Effort", "Permission mode"]);
+    model.focus();
+    expect(chat.shadowRoot?.activeElement).toBe(model);
+
+    await userEvent.selectOptions(model, "sonnet");
+
+    await waitFor(() => expect(about(chat)).toEqual(["Claude Code", "Sonnet 5.5", "High", "Plan"]));
+    expect(model.value).toBe("sonnet");
+    expect(chat.shadowRoot?.querySelector(".config-error")).toBeNull();
+  },
+};
+
+/** A change the agent refuses goes back to the value before, and says why until dismissed. */
+export const SettingsRefused: Story = {
+  ...story("settings-change"),
+  name: "Changing a setting the agent refuses",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const mode = () => settingSelect(chat, "mode") as HTMLSelectElement;
+    await waitFor(() => expect(mode()).toBeTruthy());
+
+    await userEvent.selectOptions(mode(), "bypassPermissions");
+
+    const error = () => chat.shadowRoot?.querySelector(".config-error");
+    await waitFor(() => expect(error()).toBeTruthy());
+    expect(error()?.getAttribute("role")).toBe("alert");
+    expect(error()?.textContent).toContain(
+      "Could not change Permission mode: Bypass permissions is turned off by your organization",
     );
+    expect(about(chat)).toEqual(["Claude Code", "Opus 5.5", "High", "Plan"]);
+    expect(mode().value).toBe("plan");
+  },
+};
+
+/** A setting changed while a turn runs goes at once; the turn runs on. */
+export const SettingsWhileWorking: Story = {
+  ...story("settings-while-working"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const working = () => chat.shadowRoot?.querySelector(".head .ended.running");
+    await waitFor(() => expect(working()).toBeTruthy());
+
+    await userEvent.selectOptions(settingSelect(chat, "mode") as HTMLSelectElement, "acceptEdits");
+
+    await waitFor(() =>
+      expect(about(chat)).toEqual(["Claude Code", "Opus 5.5", "High", "Accept edits"]),
+    );
+    expect(working()).toBeTruthy();
   },
 };

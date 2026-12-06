@@ -17,6 +17,7 @@ import type {
   ToolKind,
   Usage,
 } from "./acp.ts";
+import type { ConfigChange } from "./config.ts";
 
 /** A message, by the `messageId` the agent gave it, and what it holds so far. */
 export interface MessageEntry {
@@ -229,6 +230,10 @@ export interface ChatState extends Transcript {
   commandsReported: boolean;
   /** The session's settings as the agent reports them (ACP's config options), as last reported. */
   configOptions: SessionConfigOption[];
+  /** A change to a config option sent to the agent and not yet answered; one at a time. */
+  configChange: ConfigChange | null;
+  /** Why the last change to a config option did not take: the agent refused it, or it failed. */
+  configError: { configId: string; error: string } | null;
   title: string | null;
   /**
    * Prompts sent and not yet inserted: the agent holds them while it works,
@@ -261,6 +266,8 @@ export function initialState(sessionId: string): ChatState {
     commands: [],
     commandsReported: false,
     configOptions: [],
+    configChange: null,
+    configError: null,
     title: null,
     pending: [],
     cancelling: false,

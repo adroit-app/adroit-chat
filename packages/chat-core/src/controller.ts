@@ -155,6 +155,35 @@ export class ChatController {
     this.#answer(id, response, { type: "elicitation-answered", id, response });
   }
 
+  /** The connection can change the session's config options. */
+  get canSetConfigOption(): boolean {
+    return this.#connection.setConfigOption !== undefined;
+  }
+
+  /**
+   * Sets the config option `configId` to `value`, running or not, as the
+   * agent decides when a change takes effect. One change goes at a time;
+   * the agent's answer stands as the options then are, and a refusal leaves
+   * them as they were, with why.
+   */
+  setConfigOption(configId: string, value: string | boolean): void {
+    const set = this.#connection.setConfigOption;
+    if (!set || this.#state.configChange) return;
+    const option = this.#state.configOptions.find((o) => o.configId === configId);
+    if (option && option.currentValue === value) return;
+    this.#apply({ type: "config-change-sent", configId, value });
+    set.call(this.#connection, configId, value).then(
+      (configOptions) => this.#apply({ type: "config-changed", configOptions }),
+      (error: unknown) =>
+        this.#apply({ type: "config-change-failed", configId, error: messageOf(error) }),
+    );
+  }
+
+  /** Lets go of why the last change to a config option did not take. */
+  dismissConfigError(): void {
+    this.#apply({ type: "config-error-dismissed" });
+  }
+
   /**
    * Signs in with a method the agent handles; a failure stays asked for, with
    * why. `apiKey`, for a method that {@link takesApiKey}, goes with the request

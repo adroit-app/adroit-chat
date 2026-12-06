@@ -83,6 +83,18 @@ describe("tauriConnection", () => {
     });
   });
 
+  test("a config change is invoked, and resolves with the options the agent answered with", async () => {
+    const host = new Host();
+    const options = [{ type: "select", id: "model", currentValue: "large" }];
+    host.replies.set("set_config_option", { configOptions: options });
+    const { connection } = await tauriConnection(host);
+    expect(await connection.setConfigOption?.("model", "large")).toEqual(options);
+    expect(host.calls).toContainEqual({
+      command: "set_config_option",
+      args: { configId: "model", value: "large" },
+    });
+  });
+
   test("cancel and withdrawing a held prompt are invoked", async () => {
     const host = new Host();
     host.replies.set("queue_remove", true);

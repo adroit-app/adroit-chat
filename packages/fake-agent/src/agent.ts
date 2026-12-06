@@ -105,6 +105,15 @@ export interface FakeAgentOptions {
   signIn?: { required?: boolean; methods: SignInMethod[] };
   /** The session's settings, as the response that opened it gives them. */
   configOptions?: SessionConfigOption[];
+  /** Changes to its settings it refuses, with why, as an agent that cannot make them does. */
+  configRefusals?: ConfigRefusal[];
+}
+
+/** A change to a setting the fake agent refuses. */
+export interface ConfigRefusal {
+  configId: string;
+  value: string | boolean;
+  reason: string;
 }
 
 class Stopped extends Error {}
@@ -132,6 +141,8 @@ export class FakeAgent implements ChatConnection {
   /** Each sign-in it was asked for, with the `_meta` it came with. */
   readonly signIns: Array<{ methodId: string; meta?: Record<string, unknown> }> = [];
   #signedOut: boolean;
+  #settings: SessionConfigOption[];
+  readonly #refusals: ConfigRefusal[];
 
   constructor(options: FakeAgentOptions = {}) {
     this.sessionId = options.sessionId ?? "fake-session";
@@ -140,6 +151,8 @@ export class FakeAgent implements ChatConnection {
     this.#takeIn = options.takeIn;
     this.signInRequired = options.signIn?.required === true;
     if (options.configOptions) this.configOptions = options.configOptions;
+    this.#settings = options.configOptions ?? [];
+    this.#refusals = options.configRefusals ?? [];
     this.#signedOut = this.signInRequired;
     if (options.signIn) {
       this.auth = {
@@ -194,6 +207,25 @@ export class FakeAgent implements ChatConnection {
     const messageId = this.#insert(request.prompt);
     if (!this.#working) void this.#answer(request.prompt);
     return Promise.resolve({ messageId });
+  }
+
+  /**
+   * Sets one of its settings, after a moment when live. A value it refuses,
+   * or one the option does not list, is refused with `-32602`, as ACP has an
+   * agent refuse it, and the settings stay as they were.
+   */
+  async setConfigOption(configId: string, value: string | boolean): Promise<SessionConfigOption[]> {
+    if (this.pace === "live") await new Promise((resolve) => setTimeout(resolve, 600));
+    const refused = this.#refusals.find((r) => r.configId === configId && r.value === value);
+    if (refused) throw { code: -32602, message: refused.reason };
+    const option = this.#settings.find((o) => o.configId === configId);
+    if (!option || !offers(option, value)) {
+      throw { code: -32602, message: `${configId} takes no such value` };
+    }
+    this.#settings = this.#settings.map((o) =>
+      o === option ? ({ ...o, currentValue: value } as SessionConfigOption) : o,
+    );
+    return this.#settings;
   }
 
   async cancel(): Promise<void> {
@@ -401,6 +433,16 @@ export class FakeAgent implements ChatConnection {
       setTimeout(() => (generation === this.#generation ? resolve() : reject(new Stopped())), ms),
     );
   }
+}
+
+/** Whether `option` can take `value`: one of its listed values, or true or false for a boolean. */
+function offers(option: SessionConfigOption, value: string | boolean): boolean {
+  if (option.type === "boolean") return typeof value === "boolean";
+  if (option.type !== "select") return false;
+  const select = option as Extract<SessionConfigOption, { type: "select" }>;
+  return select.options
+    .flatMap((o) => ("options" in o ? o.options : [o]))
+    .some((c) => c.value === value);
 }
 
 /** `text` in the pieces a model streams it in: a few words at a time, whitespace kept. */

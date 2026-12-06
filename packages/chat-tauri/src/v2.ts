@@ -107,6 +107,13 @@ export async function tauriChat(
     ...(opened.configOptions
       ? { configOptions: opened.configOptions as SessionConfigOption[] }
       : {}),
+    setConfigOption: async (configId, value) =>
+      (
+        await transport.invoke<{ configOptions: SessionConfigOption[] }>("set_config_option", {
+          configId,
+          value,
+        })
+      ).configOptions,
     ...(opened.canSetTitle
       ? { setTitle: (title: string) => transport.invoke<void>("set_title", { title }) }
       : {}),

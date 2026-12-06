@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { SessionConfigOption } from "./acp.ts";
-import { sessionSettings } from "./config.ts";
+import { type SessionSetting, sessionSettings } from "./config.ts";
 
 const model: SessionConfigOption = {
   type: "select",
@@ -41,9 +41,13 @@ const effort: SessionConfigOption = {
   options: [{ value: "high", name: "High" }],
 };
 
+/** What the header shows of each setting, without the choices behind it. */
+const shown = (settings: SessionSetting[]) =>
+  settings.map(({ category, label, value }) => ({ category, label, value }));
+
 describe("sessionSettings", () => {
   test("names the current model, effort and mode as the agent named them, in that order", () => {
-    expect(sessionSettings([mode, effort, model])).toEqual([
+    expect(shown(sessionSettings([mode, effort, model]))).toEqual([
       { category: "model", label: "Model", value: "Opus 5.5" },
       { category: "thought_level", label: "Effort", value: "High" },
       { category: "mode", label: "Permission mode", value: "Plan" },
@@ -67,7 +71,7 @@ describe("sessionSettings", () => {
 
 describe("sessionSettings with what the host started the agent with", () => {
   test("fills in the model and mode the agent does not report, in their places", () => {
-    expect(sessionSettings([effort], { model: "opus", mode: "plan" })).toEqual([
+    expect(shown(sessionSettings([effort], { model: "opus", mode: "plan" }))).toEqual([
       { category: "model", label: "Model", value: "opus" },
       { category: "thought_level", label: "Effort", value: "High" },
       { category: "mode", label: "Mode", value: "plan" },
@@ -75,8 +79,34 @@ describe("sessionSettings with what the host started the agent with", () => {
   });
 
   test("what the agent reports stands over what the host started it with", () => {
-    expect(sessionSettings([model], { model: "sonnet", mode: null })).toEqual([
+    expect(shown(sessionSettings([model], { model: "sonnet", mode: null }))).toEqual([
       { category: "model", label: "Model", value: "Opus 5.5" },
     ]);
+  });
+});
+
+describe("a setting the agent reports", () => {
+  test("carries its option's id, value and every choice, with the group it is listed under", () => {
+    const [setting] = sessionSettings([mode]);
+    expect(setting?.option).toEqual({
+      configId: "permission",
+      current: "plan",
+      choices: [
+        { value: "default", name: "Ask", description: null, group: "Safe" },
+        { value: "plan", name: "Plan", description: null, group: "Safe" },
+      ],
+    });
+  });
+
+  test("one the host stands in for has no option to change", () => {
+    const [setting] = sessionSettings([], { model: "opus" });
+    expect(setting?.option).toBeUndefined();
+  });
+
+  test("shows the value a change waits on in place of the agent's", () => {
+    const settings = sessionSettings([model, effort], {}, { configId: "model", value: "sonnet" });
+    expect(shown(settings)[0]).toEqual({ category: "model", label: "Model", value: "Sonnet 5.5" });
+    expect(settings[0]?.option?.current).toBe("sonnet");
+    expect(settings[1]?.option?.current).toBe("high");
   });
 });

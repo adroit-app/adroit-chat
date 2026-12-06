@@ -210,6 +210,13 @@ export async function tauriConnection(
       ? { configOptions: opened.configOptions as V1.SessionConfigOption[] }
       : {}),
     ...(opened.modes ? { modes: opened.modes as V1.SessionModeState } : {}),
+    setConfigOption: async (configId, value) =>
+      (
+        await transport.invoke<{ configOptions: V1.SessionConfigOption[] }>("set_config_option", {
+          configId,
+          value,
+        })
+      ).configOptions,
     auth: {
       methods: opened.authMethods ?? [],
       async authenticate(methodId, meta) {

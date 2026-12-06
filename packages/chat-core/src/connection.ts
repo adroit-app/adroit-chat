@@ -70,6 +70,13 @@ export interface ChatConnection {
    */
   setTitle?(title: string): Promise<void>;
   /**
+   * Sets one of the session's config options to a value id, or to true or
+   * false (`session/set_config_option`), when the agent side can. Resolves
+   * with every option as the agent then has them; rejects with the
+   * JSON-RPC error when the agent refused the change.
+   */
+  setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
+  /**
    * Routes the agent's calls on this session, and on the subagent sessions
    * it owns, to `client` until the returned function is called. A host that
    * resumes the session replays its history through the same client.

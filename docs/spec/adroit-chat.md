@@ -40,6 +40,7 @@ interface ChatConnection {
   prompt(request: { prompt: ContentBlock[]; idempotencyKey: string; steer?: boolean }): Promise<{ messageId: string }>;
   cancel(): Promise<void>;
   withdraw?(idempotencyKey: string): Promise<boolean>;
+  setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   connect(client: ChatClient): () => void;
 }
 
@@ -101,6 +102,16 @@ mode the session runs with, as the agent names them in its config options
 that sends only modes, its current mode. Where the agent reports no model
 or mode, the one the host gave in `agent` stands in. A narrow header cuts
 them short; the full list shows on hover.
+
+When the connection offers `setConfigOption`, each setting the agent
+reports is a select over its value, reached with Tab and changed as any
+select. A change goes to the agent as `session/set_config_option` at once,
+whether a turn runs or not, and one at a time; the header shows the value
+chosen until the agent answers, then the options as the agent answered with
+them. A change the agent refuses, or that fails, leaves the setting as it
+was, and an alert under the header says why until it is dismissed or
+another change is made. What the host gave in `agent` cannot be changed
+here.
 
 ## The composer
 

@@ -59,6 +59,9 @@ import {
   resourceLinks,
   type SendOptions,
   type SessionMessageEntry,
+  type SessionSetting,
+  type SettingChoice,
+  type SettingOption,
   type SignInMethod,
   type StartedWith,
   type Subagent,
@@ -79,6 +82,7 @@ import {
 } from "@adroit-app/chat-core";
 import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 import { repeat } from "lit/directives/repeat.js";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import {
@@ -840,6 +844,7 @@ export class AdroitChat extends LitElement {
       @drop=${this.#onDrop}
     >
       ${this.#head(state)}
+      ${this.#configError(state)}
       <div class="parts-wrap">
         <div
           class="parts"
@@ -1005,18 +1010,69 @@ export class AdroitChat extends LitElement {
 
   /** Which agent runs the session, with its model, effort and mode as far as they are known. */
   #about(state: ChatState | null): TemplateResult | typeof nothing {
-    const settings = sessionSettings(state?.configOptions ?? [], this.agent ?? {});
+    const change = state?.configChange ?? null;
+    const settings = sessionSettings(state?.configOptions ?? [], this.agent ?? {}, change);
     const name = this.agent?.name;
     if (!name && settings.length === 0) return nothing;
     const lines = [
       ...(name ? [`Agent: ${name}`] : []),
       ...settings.map((s) => `${s.label}: ${s.value}`),
     ];
+    const changeable = this.#controller?.canSetConfigOption === true;
     return html`<span class="about" title=${lines.join("\n")}
-      >${name ? html`<span class="agent">${name}</span>` : nothing}${settings.map(
-        (s) => html`<span class=${`setting ${s.category}`}>${s.value}</span>`,
+      >${name ? html`<span class="agent">${name}</span>` : nothing}${settings.map((s) =>
+        s.option && changeable
+          ? this.#settingSelect(s, s.option, change?.configId === s.option.configId)
+          : html`<span class=${`setting ${s.category}`}><span class="value">${s.value}</span></span>`,
       )}</span
     >`;
+  }
+
+  /**
+   * A setting the agent reports, as a select over its value: the value reads
+   * as the header's text, and the select, laid over it unseen, takes the
+   * click and the keys, so it is reached with Tab and changed as any select.
+   */
+  #settingSelect(
+    setting: SessionSetting,
+    option: SettingOption,
+    changing: boolean,
+  ): TemplateResult {
+    const groups = new Map<string | null, SettingChoice[]>();
+    for (const choice of option.choices) {
+      groups.set(choice.group, [...(groups.get(choice.group) ?? []), choice]);
+    }
+    const choices = (list: SettingChoice[]) =>
+      list.map(
+        (c) =>
+          html`<option value=${c.value} ?selected=${c.value === option.current} title=${c.description ?? ""}>${c.name}</option>`,
+      );
+    return html`<span class=${`setting ${setting.category} changeable${changing ? " changing" : ""}`}
+      ><span class="value">${setting.value}</span>${icon("chevronDown", 9)}<select
+        aria-label=${setting.label}
+        aria-busy=${changing ? "true" : "false"}
+        .value=${live(option.current)}
+        @change=${(e: Event) => {
+          this.#controller?.setConfigOption(option.configId, (e.target as HTMLSelectElement).value);
+          // A change not sent, as while another waits, leaves the select on the value shown.
+          this.requestUpdate();
+        }}
+      >${[...groups].map(([group, list]) =>
+        group === null ? choices(list) : html`<optgroup label=${group}>${choices(list)}</optgroup>`,
+      )}</select></span
+    >`;
+  }
+
+  /** Why the last change to a setting did not take, until the user lets it go or changes one again. */
+  #configError(state: ChatState | null): TemplateResult | typeof nothing {
+    const failed = state?.configError;
+    if (!failed) return nothing;
+    const option = state.configOptions.find((o) => o.configId === failed.configId);
+    return html`<div class="config-error" role="alert">
+      ${icon("alertCircle", 12)}
+      <span class="why">Could not change ${option?.name ?? failed.configId}: ${failed.error}</span>
+      <button @click=${() => this.#controller?.dismissConfigError()}>${icon("x", 11)} Dismiss</button>
+    </div>`;
   }
 
   #head(state: ChatState | null): TemplateResult {

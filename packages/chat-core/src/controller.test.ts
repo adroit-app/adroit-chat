@@ -3,6 +3,7 @@ import type {
   CreateElicitationResponse,
   PromptResponse,
   RequestPermissionResponse,
+  SessionConfigOption,
   UpdateSessionNotification,
 } from "./acp.ts";
 import { openAsks } from "./asks.ts";
@@ -392,5 +393,91 @@ describe("when the connection closes", () => {
     expect(chat.state.entries.filter((e) => e.kind === "ask" && e.answer === null)).toHaveLength(0);
     const turn = chat.state.entries.findLast((e) => e.kind === "turn");
     expect(turn).toMatchObject({ outcome: "failed" });
+  });
+});
+
+describe("changing a setting", () => {
+  const model = (currentValue: string): SessionConfigOption => ({
+    type: "select",
+    configId: "model",
+    name: "Model",
+    category: "model",
+    currentValue,
+    options: [
+      { value: "opus", name: "Opus" },
+      { value: "sonnet", name: "Sonnet" },
+    ],
+  });
+
+  /** A wire whose agent answers each change when the test says. */
+  function configurable() {
+    const changes: Array<{
+      configId: string;
+      value: string | boolean;
+      resolve: (options: SessionConfigOption[]) => void;
+      reject: (error: unknown) => void;
+    }> = [];
+    const wire = Object.assign(new Wire(), {
+      configOptions: [model("opus")],
+      setConfigOption: (configId: string, value: string | boolean) =>
+        new Promise<SessionConfigOption[]>((resolve, reject) =>
+          changes.push({ configId, value, resolve, reject }),
+        ),
+    });
+    return { wire, changes, chat: new ChatController(wire) };
+  }
+
+  test("sends the change, waits on it, and takes the options the agent answers with", async () => {
+    const { changes, chat } = configurable();
+
+    chat.setConfigOption("model", "sonnet");
+
+    expect(changes.map((c) => [c.configId, c.value])).toEqual([["model", "sonnet"]]);
+    expect(chat.state.configChange).toEqual({ configId: "model", value: "sonnet" });
+    changes[0]?.resolve([model("sonnet")]);
+    await settle();
+    expect(chat.state.configChange).toBeNull();
+    expect(chat.state.configOptions).toEqual([model("sonnet")]);
+  });
+
+  test("a change refused leaves the setting as it was, with the agent's reason", async () => {
+    const { changes, chat } = configurable();
+
+    chat.setConfigOption("model", "sonnet");
+    changes[0]?.reject({ code: -32602, message: "the model is locked" });
+    await settle();
+
+    expect(chat.state.configChange).toBeNull();
+    expect(chat.state.configOptions).toEqual([model("opus")]);
+    expect(chat.state.configError).toEqual({ configId: "model", error: "the model is locked" });
+    chat.dismissConfigError();
+    expect(chat.state.configError).toBeNull();
+  });
+
+  test("goes one change at a time, and to the value it already has not at all", () => {
+    const { changes, chat } = configurable();
+
+    chat.setConfigOption("model", "opus");
+    chat.setConfigOption("model", "sonnet");
+    chat.setConfigOption("model", "opus");
+
+    expect(changes.map((c) => c.value)).toEqual(["sonnet"]);
+  });
+
+  test("goes while a turn runs, as the agent decides when it takes effect", () => {
+    const { wire, changes, chat } = configurable();
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+
+    chat.setConfigOption("model", "sonnet");
+
+    expect(changes).toHaveLength(1);
+  });
+
+  test("a connection that cannot change settings is sent nothing", () => {
+    const chat = new ChatController(new Wire());
+    expect(chat.canSetConfigOption).toBe(false);
+    chat.setConfigOption("model", "sonnet");
+    expect(chat.state.configChange).toBeNull();
+    expect(configurable().chat.canSetConfigOption).toBe(true);
   });
 });

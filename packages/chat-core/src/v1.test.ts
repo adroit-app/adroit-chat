@@ -438,13 +438,13 @@ describe("a v1 session's settings", () => {
   test("its modes are its mode setting, kept current as the agent switches", () => {
     const wire = Object.assign(new V1Wire(false), { modes });
     const chat = new ChatController(fromV1(wire));
-    expect(sessionSettings(chat.state.configOptions)).toEqual([
+    expect(sessionSettings(chat.state.configOptions)).toMatchObject([
       { category: "mode", label: "Mode", value: "Ask before edits" },
     ]);
 
     wire.update({ sessionUpdate: "current_mode_update", currentModeId: "code" });
 
-    expect(sessionSettings(chat.state.configOptions)).toEqual([
+    expect(sessionSettings(chat.state.configOptions)).toMatchObject([
       { category: "mode", label: "Mode", value: "Edit freely" },
     ]);
   });
@@ -473,5 +473,43 @@ describe("a v1 session's settings", () => {
     });
 
     expect(sessionSettings(chat.state.configOptions).map((s) => s.value)).toEqual(["Model Two"]);
+  });
+
+  test("a change goes to the agent by its v1 id, and its answer comes back named as v2 names it", async () => {
+    const configOptions: V1.SessionConfigOption[] = [
+      {
+        type: "select",
+        id: "model",
+        name: "Model",
+        currentValue: "m1",
+        options: [
+          { value: "m1", name: "Model One" },
+          { value: "m2", name: "Model Two" },
+        ],
+      },
+    ];
+    const asked: Array<[string, string | boolean]> = [];
+    const wire = Object.assign(new V1Wire(false), {
+      configOptions,
+      setConfigOption: async (configId: string, value: string | boolean) => {
+        asked.push([configId, value]);
+        return [{ ...configOptions[0], currentValue: value } as V1.SessionConfigOption];
+      },
+    });
+    const connection = fromV1(wire);
+
+    const answered = await connection.setConfigOption?.("model", "m2");
+
+    expect(asked).toEqual([["model", "m2"]]);
+    expect(answered).toMatchObject([{ configId: "model", currentValue: "m2" }]);
+    expect(answered?.[0]).not.toHaveProperty("id");
+  });
+
+  test("one that has only modes, or cannot change its options, offers no change", () => {
+    const setConfigOption = async () => [];
+    expect(
+      fromV1(Object.assign(new V1Wire(false), { modes, setConfigOption })).setConfigOption,
+    ).toBeUndefined();
+    expect(fromV1(new V1Wire(false)).setConfigOption).toBeUndefined();
   });
 });

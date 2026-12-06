@@ -7,6 +7,7 @@ import arrowsRightLeft from "@tabler/icons/outline/arrows-right-left.svg?raw";
 import ban from "@tabler/icons/outline/ban.svg?raw";
 import brain from "@tabler/icons/outline/brain.svg?raw";
 import check from "@tabler/icons/outline/check.svg?raw";
+import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
 import chevronLeft from "@tabler/icons/outline/chevron-left.svg?raw";
 import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
 import code from "@tabler/icons/outline/code.svg?raw";
@@ -58,6 +59,7 @@ const ICONS = {
   ban,
   brain,
   check,
+  chevronDown,
   chevronLeft,
   chevronRight,
   code,

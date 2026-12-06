@@ -380,6 +380,75 @@ export const chatStyles = css`
   .head .about .agent {
     color: var(--text-2);
   }
+  /* A setting the agent can change: its value, with a select laid over it unseen. */
+  .head .about .setting.changeable {
+    position: relative;
+    padding: calc(1 * var(--px)) calc(3 * var(--px));
+    border-radius: calc(4 * var(--px));
+    cursor: pointer;
+  }
+  /* The separator stays outside what a hover or a focus marks. */
+  .head .about > span + span.changeable {
+    margin-left: calc(11 * var(--px));
+  }
+  .head .about > span + span.changeable::before {
+    position: absolute;
+    right: 100%;
+    margin: 0 calc(3 * var(--px)) 0 0;
+  }
+  .head .about .setting.changeable:hover {
+    background: var(--raised);
+    color: var(--text-2);
+  }
+  .head .about .setting.changeable:has(select:focus-visible) {
+    box-shadow: inset 0 0 0 calc(1.5 * var(--px)) var(--run);
+    color: var(--text-2);
+  }
+  .head .about .setting.changeable svg {
+    margin-left: calc(2 * var(--px));
+    vertical-align: middle;
+    opacity: 0.7;
+  }
+  .head .about .setting.changing {
+    color: var(--run);
+  }
+  .head .about .setting select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    font: inherit;
+    cursor: pointer;
+  }
+  /* Why a change to a setting did not take, under the header. */
+  .config-error {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    padding: calc(5 * var(--px)) calc(16 * var(--px));
+    border-bottom: 1px solid var(--line);
+    background: var(--fail-tint);
+    font-size: calc(12 * var(--px));
+    color: var(--fail);
+  }
+  .config-error .why {
+    flex: 1;
+    min-width: 0;
+  }
+  .config-error button {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(3 * var(--px));
+    padding: 0 calc(6 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(4 * var(--px));
+    background: transparent;
+    font-size: calc(11 * var(--px));
+    color: var(--text-2);
+    cursor: pointer;
+  }
   .head .meta {
     flex: none;
     font-family: var(--mono);

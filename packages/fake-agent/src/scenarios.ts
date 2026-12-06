@@ -16,6 +16,8 @@ export interface Scenario {
   agent?: { name: string } & StartedWith;
   /** The session's settings, as the response that opened it gives them. */
   configOptions?: SessionConfigOption[];
+  /** Changes to its settings the agent refuses, with why. */
+  configRefusals?: FakeAgentOptions["configRefusals"];
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
@@ -260,6 +262,7 @@ const settings = (mode: string): SessionConfigOption[] => [
     options: [
       { value: "plan", name: "Plan" },
       { value: "acceptEdits", name: "Accept edits" },
+      { value: "bypassPermissions", name: "Bypass permissions" },
     ],
   },
 ];
@@ -280,6 +283,41 @@ export const SCENARIOS: Scenario[] = [
       update({ sessionUpdate: "config_option_update", configOptions: settings("acceptEdits") }),
       { type: "say", text: "Plan accepted. Moving the store now." },
     ]),
+  },
+  {
+    id: "settings-change",
+    title: "Changing the model and the mode",
+    description:
+      "Each setting the agent reports is a select in the header: a change shows at once and stands as the agent answers; one the agent refuses goes back, with why.",
+    agent: { name: "Claude Code" },
+    configOptions: settings("plan"),
+    configRefusals: [
+      {
+        configId: "mode",
+        value: "bypassPermissions",
+        reason: "Bypass permissions is turned off by your organization",
+      },
+    ],
+    steps: turn("Plan the move of the session store to IndexedDB.", [
+      {
+        type: "say",
+        text: "The plan: open the database, copy the entries, then switch the reads.",
+      },
+    ]),
+  },
+  {
+    id: "settings-while-working",
+    title: "Changing a setting while the agent works",
+    description:
+      "A setting changes while a turn runs: the change goes at once, and the agent decides when it takes effect.",
+    agent: { name: "Claude Code" },
+    configOptions: settings("plan"),
+    steps: [
+      { type: "user", text: "Move the session store to IndexedDB." },
+      { type: "start" },
+      { type: "say", text: "Opening the database first." },
+      { type: "tool", title: "Edit src/store/session.ts", kind: "edit", open: true },
+    ],
   },
   {
     id: "settings-started",

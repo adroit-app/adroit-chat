@@ -1,4 +1,4 @@
-import { ChatController, textOf } from "@adroit-app/chat-core";
+import { ChatController, type SessionConfigOption, textOf } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import { chunks, FakeAgent } from "./agent.ts";
 
@@ -162,5 +162,41 @@ describe("the fake agent's sign-in", () => {
     await chat.signIn("login");
     expect(chat.state.signIn).toBeNull();
     expect(agent.signIns).toEqual([{ methodId: "login" }]);
+  });
+});
+
+describe("the fake agent's settings", () => {
+  const model = (currentValue: string): SessionConfigOption => ({
+    type: "select",
+    configId: "model",
+    name: "Model",
+    category: "model",
+    currentValue,
+    options: [
+      { value: "opus", name: "Opus" },
+      { value: "sonnet", name: "Sonnet" },
+      { value: "haiku", name: "Haiku" },
+    ],
+  });
+
+  test("takes a change and answers with every option as it then stands", async () => {
+    const agent = new FakeAgent({ pace: "instant", configOptions: [model("opus")] });
+    expect(await agent.setConfigOption("model", "sonnet")).toEqual([model("sonnet")]);
+    expect(await agent.setConfigOption("model", "opus")).toEqual([model("opus")]);
+  });
+
+  test("refuses what it is told to refuse, and what it does not offer, as ACP does", async () => {
+    const agent = new FakeAgent({
+      pace: "instant",
+      configOptions: [model("opus")],
+      configRefusals: [{ configId: "model", value: "haiku", reason: "Haiku is not on your plan" }],
+    });
+    await expect(agent.setConfigOption("model", "haiku")).rejects.toEqual({
+      code: -32602,
+      message: "Haiku is not on your plan",
+    });
+    await expect(agent.setConfigOption("model", "gpt")).rejects.toMatchObject({ code: -32602 });
+    await expect(agent.setConfigOption("speed", "fast")).rejects.toMatchObject({ code: -32602 });
+    expect(await agent.setConfigOption("model", "sonnet")).toEqual([model("sonnet")]);
   });
 });

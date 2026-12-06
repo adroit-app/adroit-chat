@@ -4,6 +4,7 @@ import type {
   CreateElicitationResponse,
   RequestPermissionOutcome,
   RequestPermissionRequest,
+  SessionConfigOption,
   SessionUpdate,
   ToolCallUpdate,
   UpdateOf,
@@ -42,7 +43,12 @@ export type ChatEvent =
   | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
   | { type: "elicitation-asked"; id: string; request: CreateElicitationRequest }
   | { type: "elicitation-answered"; id: string; response: CreateElicitationResponse }
-  | { type: "ask-withdrawn"; id: string };
+  | { type: "ask-withdrawn"; id: string }
+  | { type: "config-change-sent"; configId: string; value: string | boolean }
+  /** The agent's answer to the change: every option as it then stands. */
+  | { type: "config-changed"; configOptions: SessionConfigOption[] }
+  | { type: "config-change-failed"; configId: string; error: string }
+  | { type: "config-error-dismissed" };
 
 /**
  * The Chat's state after `event`. A pure fold: the state holds nothing the
@@ -114,6 +120,22 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
         retry: state.signIn?.retry ?? null,
         account: state.account ? { ...state.account, signedIn: true } : null,
       };
+    case "config-change-sent":
+      return {
+        ...state,
+        configChange: { configId: event.configId, value: event.value },
+        configError: null,
+      };
+    case "config-changed":
+      return { ...state, configOptions: event.configOptions, configChange: null };
+    case "config-change-failed":
+      return {
+        ...state,
+        configChange: null,
+        configError: { configId: event.configId, error: event.error },
+      };
+    case "config-error-dismissed":
+      return { ...state, configError: null };
     case "retry-done":
       return { ...state, retry: null };
     case "auth-status": {

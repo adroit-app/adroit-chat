@@ -706,4 +706,41 @@ describe("the session's settings", () => {
     );
     expect(state.configOptions).toEqual([]);
   });
+
+  test("a change sent waits on the agent, and its answer stands as the options then are", () => {
+    const sent = play(
+      update({ sessionUpdate: "config_option_update", configOptions: options("opus") }),
+      { type: "config-change-sent", configId: "model", value: "sonnet" },
+    );
+    expect(sent.configChange).toEqual({ configId: "model", value: "sonnet" });
+    expect(sent.configOptions).toEqual(options("opus"));
+
+    const answered = reduce(sent, { type: "config-changed", configOptions: options("sonnet") });
+    expect(answered.configChange).toBeNull();
+    expect(answered.configOptions).toEqual(options("sonnet"));
+  });
+
+  test("a change refused leaves the options as they were and says why, until the next change", () => {
+    const refused = play(
+      update({ sessionUpdate: "config_option_update", configOptions: options("opus") }),
+      { type: "config-change-sent", configId: "model", value: "sonnet" },
+      { type: "config-change-failed", configId: "model", error: "the model is locked" },
+    );
+    expect(refused.configChange).toBeNull();
+    expect(refused.configOptions).toEqual(options("opus"));
+    expect(refused.configError).toEqual({ configId: "model", error: "the model is locked" });
+
+    const again = reduce(refused, { type: "config-change-sent", configId: "model", value: "opus" });
+    expect(again.configError).toBeNull();
+    expect(reduce(refused, { type: "config-error-dismissed" }).configError).toBeNull();
+  });
+
+  test("the agent's own update while a change waits keeps the change waiting", () => {
+    const state = play(
+      { type: "config-change-sent", configId: "model", value: "sonnet" },
+      update({ sessionUpdate: "config_option_update", configOptions: options("opus") }),
+    );
+    expect(state.configChange).toEqual({ configId: "model", value: "sonnet" });
+    expect(state.configOptions).toEqual(options("opus"));
+  });
 });

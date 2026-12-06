@@ -47,6 +47,8 @@ export interface V1Connection {
   readonly configOptions?: V1.SessionConfigOption[] | null;
   /** The session's modes, as the response that opened it gave them: v1's settings before config options. */
   readonly modes?: V1.SessionModeState | null;
+  /** `session/set_config_option`: resolves with every option as the agent then has them. */
+  setConfigOption?(configId: string, value: string | boolean): Promise<V1.SessionConfigOption[]>;
   /** ACP's `authMethods` and `authenticate`, when the agent asks for sign-in. */
   readonly auth?: AuthHandle;
 }
@@ -171,6 +173,12 @@ export function fromV1(connection: V1Connection): ChatConnection {
     ...(connection.promptCapabilities ? { promptCapabilities: connection.promptCapabilities } : {}),
     ...(connection.auth ? { auth: connection.auth } : {}),
     ...(initialOptions ? { configOptions: initialOptions } : {}),
+    ...(connection.setConfigOption && !modes
+      ? {
+          setConfigOption: async (configId: string, value: string | boolean) =>
+            ((await connection.setConfigOption?.(configId, value)) ?? []).map(optionFromV1),
+        }
+      : {}),
     prompt({ prompt, idempotencyKey, steer }) {
       return new Promise((resolve, reject) => {
         if (closed) {

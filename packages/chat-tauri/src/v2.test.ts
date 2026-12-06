@@ -315,3 +315,17 @@ describe("renaming the session", () => {
     expect(connection.setTitle).toBeUndefined();
   });
 });
+
+describe("changing a setting", () => {
+  test("goes to the agent, and resolves with every option as the agent answered", async () => {
+    const host = new Host();
+    const options = [{ type: "select", configId: "model", currentValue: "large" }];
+    host.replies.set("set_config_option", { configOptions: options });
+    const { connection } = await tauriChat(host);
+    expect(await connection.setConfigOption?.("model", "large")).toEqual(options);
+    expect(host.calls).toContainEqual({
+      command: "set_config_option",
+      args: { configId: "model", value: "large" },
+    });
+  });
+});
