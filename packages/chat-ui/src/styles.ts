@@ -631,6 +631,23 @@ export const chatStyles = css`
   .svg-toggle:hover {
     background-color: var(--copy-button-hover-bg);
   }
+  /* A diagram whose source is still arriving: room held for it, so the reply below does not jump. */
+  .markdown-body .diagram-drawing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(8 * var(--px));
+    min-height: calc(120 * var(--px));
+    margin-bottom: calc(16 * var(--px));
+    border: 1px dashed var(--line-strong);
+    border-radius: calc(6 * var(--px));
+    background: var(--panel);
+    color: var(--text-3);
+    font-size: calc(12 * var(--px));
+  }
+  .markdown-body .diagram-drawing .icon svg {
+    animation: spin 1s linear infinite;
+  }
   /* An image or a diagram in Markdown opens on its own, as a thumbnail does. */
   .markdown-body img,
   .markdown-body pre.preprocessed-mermaid > svg {

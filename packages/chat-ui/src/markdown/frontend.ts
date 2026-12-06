@@ -36,8 +36,13 @@ function arto(): typeof wasm {
   return wasm;
 }
 
-export function render(markdown: string, policy: MarkdownPolicy, host: MarkdownHost): Rendered {
-  const rendered = renderMarkdown(arto(), markdown, policy, host);
+export function render(
+  markdown: string,
+  policy: MarkdownPolicy,
+  host: MarkdownHost,
+  streaming = false,
+): Rendered {
+  const rendered = renderMarkdown(arto(), markdown, policy, host, { streaming });
   // A diagram is drawn by whichever Chat loaded the library first; one whose
   // policy leaves diagrams out keeps the fence as code.
   return policy.mermaid

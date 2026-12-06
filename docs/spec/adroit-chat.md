@@ -295,6 +295,14 @@ its client hears `authStatus`.
 A fenced `svg` block is drawn as an image of its markup, never put in the page as markup, with a switch to its code. A blocked image is shown by its alt text, with why it is not shown and which option of the policy would show it. A deferred image is asked for at `imageBaseUrl`, then `/`, then its absolute path, with `.` and `..` resolved, percent-encoded. Nothing is fetched to render a
 message unless the host loosens the policy.
 
+While a message streams in, a fenced block whose closing fence has not
+arrived is not drawn yet: a diagram holds its place with a box saying it is
+being drawn, and code is shown as plain text, uncoloured. Each is drawn
+once, when its fence closes or the message ends, whatever it then holds.
+A block already drawn stays as it is while the rest of the message
+arrives. In a message that is not streaming, every block is drawn, its
+fence closed or not.
+
 ## Tool calls
 
 `toolRenderer` is shown each call — its ACP kind, title, status, content,

@@ -119,6 +119,97 @@ export const DiagramEdgeLabels: Story = {
   },
 };
 
+/** What the reply's blocks looked like each time the page changed while it streamed. */
+interface Sample {
+  diagramOpen: boolean;
+  codeOpen: boolean;
+  placeholder: Element | null;
+  diagram: Element | null;
+  code: Element | null;
+  error: boolean;
+  coloured: boolean;
+}
+
+/** Whether `source` has opened a fence of `language` and not closed it. */
+const stillWriting = (source: string, language: string) => {
+  const start = source.search(new RegExp(`\`\`\`${language}(?:\n|$)`));
+  return start >= 0 && !/\n```(?:\n|$)/.test(source.slice(start));
+};
+
+/** The same answer streamed in as an agent writes it: each block drawn once, when complete. */
+export const DiagramAndCodeStreamed: Story = {
+  name: "Markdown: a diagram and code, streamed",
+  args: { pace: "live" },
+  render: (args, { globals }) => {
+    const answer = SCENARIOS.find((s) => s.id === "diagram-answer") as Scenario;
+    return frame(mount(answer, args, theme(globals)));
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const samples: Sample[] = [];
+    const sample = () => {
+      const view = root.querySelector<HTMLElement & { source: string }>(
+        ".message.agent adroit-markdown",
+      );
+      if (!view) return;
+      const source = view.source ?? "";
+      const code = view.querySelector("pre:has(> code.language-ts)");
+      samples.push({
+        diagramOpen: stillWriting(source, "mermaid"),
+        codeOpen: stillWriting(source, "ts"),
+        placeholder: view.querySelector(".diagram-drawing"),
+        diagram: view.querySelector("pre.preprocessed-mermaid"),
+        code,
+        error: (view.querySelector("pre.preprocessed-mermaid")?.textContent ?? "").includes(
+          "Mermaid Error",
+        ),
+        coloured: code?.querySelector("[class^='hljs-']") != null,
+      });
+    };
+    const observer = new MutationObserver(sample);
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    try {
+      await waitFor(() => expect(chat.working).toBe(false), { timeout: 20000 });
+      await waitFor(
+        () =>
+          expect(
+            root.querySelector(".message.agent pre.preprocessed-mermaid > svg"),
+          ).not.toBeNull(),
+        { timeout: 5000 },
+      );
+      await waitFor(() => expect(root.querySelector(".message.agent code.hljs")).not.toBeNull());
+      sample();
+    } finally {
+      observer.disconnect();
+    }
+
+    expect(samples.some((s) => s.diagramOpen)).toBe(true);
+    expect(samples.some((s) => s.codeOpen)).toBe(true);
+    for (const s of samples) {
+      expect(s.error).toBe(false);
+      if (s.diagramOpen) {
+        expect(s.placeholder).not.toBeNull();
+        expect(s.diagram).toBeNull();
+      } else {
+        expect(s.placeholder).toBeNull();
+      }
+      if (s.codeOpen) expect(s.coloured).toBe(false);
+    }
+    // Once complete, a block keeps its node for the rest of the reply.
+    const drawnDiagram = samples.findIndex((s) => s.diagram);
+    expect(drawnDiagram).toBeGreaterThanOrEqual(0);
+    for (const s of samples.slice(drawnDiagram))
+      expect(s.diagram).toBe(samples[drawnDiagram]?.diagram);
+    const colouredCode = samples.findIndex((s) => s.code && !s.codeOpen);
+    expect(colouredCode).toBeGreaterThanOrEqual(0);
+    for (const s of samples.slice(colouredCode)) expect(s.code).toBe(samples[colouredCode]?.code);
+    // The placeholder stays one node while the diagram's source arrives, so its spinner turns on.
+    const placeholders = new Set(samples.filter((s) => s.diagramOpen).map((s) => s.placeholder));
+    expect(placeholders.size).toBe(1);
+  },
+};
+
 /** Tool calls drawn the default way: input by its kind, output plain or JSON. */
 export const ToolsByDefault: Story = {
   name: "Tools: default",

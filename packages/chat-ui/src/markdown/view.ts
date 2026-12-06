@@ -1,7 +1,11 @@
 import type { Library } from "@arto-app/markdown/wasm";
 import { LitElement } from "lit";
+import { blockKey, kept, type Shown } from "./blocks.ts";
 import { draw, render } from "./frontend.ts";
 import type { MarkdownHost, MarkdownPolicy } from "./render.ts";
+
+/** The blocks a library draws, each kept whole: a diagram, a formula, code, an SVG image. */
+const DRAWN_BLOCKS = "pre, .svg-block, .diagram-drawing";
 
 /**
  * Markdown rendered by arto-markdown, drawn into the Chat's own shadow root
@@ -13,15 +17,19 @@ export class MarkdownView extends LitElement {
     policy: { attribute: false },
     host: { attribute: false },
     theme: {},
+    streaming: { type: Boolean },
   };
 
   declare source: string;
   declare policy: MarkdownPolicy;
   declare host: MarkdownHost;
   declare theme: "light" | "dark";
+  /** Whether the source is still being written, so a block it has not finished waits. */
+  declare streaming: boolean;
   #viewer: HTMLElement | null = null;
   #html = "";
   #libraries: Library[] = [];
+  #blocks: Shown<Element>[] = [];
 
   protected override createRenderRoot(): HTMLElement {
     return this;
@@ -37,13 +45,37 @@ export class MarkdownView extends LitElement {
       this.#viewer.className = "markdown-viewer";
       this.append(this.#viewer);
     }
-    const rendered = render(this.source ?? "", this.policy, this.host);
+    const theme = this.theme ?? "dark";
+    const rendered = render(this.source ?? "", this.policy, this.host, this.streaming ?? false);
     if (rendered.html !== this.#html) {
       this.#html = rendered.html;
       this.#libraries = rendered.libraries;
-      this.#viewer.innerHTML = `<article class="markdown-body">${rendered.html}</article>`;
+      const article = document.createElement("article");
+      article.className = "markdown-body";
+      article.innerHTML = rendered.html;
+      this.#keepDrawn(article, theme);
+      this.#viewer.replaceChildren(article);
     }
-    void draw(this.#viewer, this.#libraries, this.theme ?? "dark", this.policy.highlight !== "off");
+    void draw(this.#viewer, this.#libraries, theme, this.policy.highlight !== "off");
+  }
+
+  /**
+   * Puts back into `article` each block already drawn from the same source,
+   * so a message that grows keeps its diagrams and coloured code as they
+   * are instead of drawing them again.
+   */
+  #keepDrawn(article: HTMLElement, theme: "light" | "dark"): void {
+    const settings = { theme, highlight: this.policy.highlight, mermaid: this.policy.mermaid };
+    const blocks = [...article.querySelectorAll(DRAWN_BLOCKS)].filter(
+      (block) => !block.parentElement?.closest(DRAWN_BLOCKS),
+    );
+    const keys = blocks.map((block) => blockKey(block.outerHTML, settings));
+    const nodes = kept(this.#blocks, keys);
+    this.#blocks = blocks.map((block, i) => {
+      const node = nodes[i];
+      if (node) block.replaceWith(node);
+      return { key: keys[i] ?? "", node: node ?? block };
+    });
   }
 }
 

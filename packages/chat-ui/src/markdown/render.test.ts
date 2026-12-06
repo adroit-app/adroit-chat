@@ -265,3 +265,60 @@ test("code is fenced longer than any backticks it holds", () => {
   expect(fenced("sh", "echo ```\n")).toBe("````sh\necho ```\n````\n");
   expect(fenced("plaintext", "x")).toBe("```plaintext\nx\n```\n");
 });
+
+describe("a message still streaming", () => {
+  const live = (markdown: string, policy: Partial<MarkdownPolicy> = {}) =>
+    renderMarkdown(arto, markdown, { ...SAFE_MARKDOWN, ...policy }, host, { streaming: true });
+
+  test("holds a diagram whose fence has not closed as a placeholder, not its half-written source", () => {
+    const { html } = live("Look:\n\n```mermaid\ngraph TD\n  A-->");
+    expect(html).toContain('class="diagram-drawing"');
+    expect(html).toContain("Drawing diagram…");
+    expect(html).not.toContain("preprocessed-mermaid");
+    expect(html).not.toContain("graph TD");
+  });
+
+  test("draws a diagram once its fence has closed", () => {
+    const { html } = live("```mermaid\ngraph TD\n  A-->B\n```\n\nMore to");
+    expect(html).toContain("preprocessed-mermaid");
+    expect(html).not.toContain("diagram-drawing");
+  });
+
+  test("shows code whose fence has not closed as plain text, left uncoloured", () => {
+    const { html } = live("```ts\nconst a = 1;\n```\n\n```rust\nfn main");
+    expect(html).toContain('<pre><code class="language-ts">const a = 1;');
+    expect(html).toContain('<pre><code class="language-rust" data-highlighted="yes">fn main');
+  });
+
+  test("shows a half-written SVG as its code, not as an image", () => {
+    const { html } = live("```svg\n<svg xmlns='http://www.w3.org/2000/svg'><rect");
+    expect(html).not.toContain("<img");
+    expect(html).toContain('data-highlighted="yes"');
+  });
+
+  test("shows a half-written formula as plain text", () => {
+    const { html } = live("```math\nx^", { math: true });
+    expect(html).not.toContain("preprocessed-math");
+    expect(html).toContain('<pre><code data-highlighted="yes">x^');
+  });
+
+  test("keeps a block still being written where it is, inside a list or a quote", () => {
+    expect(live("- step\n\n  ```mermaid\n  graph").html).toMatch(
+      /<li>[\s\S]*class="diagram-drawing"[\s\S]*<\/li>/,
+    );
+    expect(live("> ```ts\n> let").html).toMatch(
+      /<blockquote>\s*<pre><code class="language-ts" data-highlighted="yes">let/,
+    );
+  });
+
+  test("shows a diagram as code while diagrams are off, as when it is complete", () => {
+    const { html } = live("```mermaid\ngraph TD", { mermaid: false });
+    expect(html).not.toContain("diagram-drawing");
+    expect(html).toContain('data-highlighted="yes"');
+  });
+});
+
+test("a message that is not streaming draws a block whose fence never closed, as it is", () => {
+  expect(rendered("```mermaid\ngraph TD\n  A-->").html).toContain("preprocessed-mermaid");
+  expect(rendered("```ts\nlet").html).toBe('<pre><code class="language-ts">let</code></pre>\n');
+});

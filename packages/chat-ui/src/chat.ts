@@ -929,9 +929,14 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #markdown(source: string, options: Partial<MarkdownPolicy> = {}): TemplateResult {
+  #markdown(
+    source: string,
+    options: Partial<MarkdownPolicy> = {},
+    streaming = false,
+  ): TemplateResult {
     return html`<adroit-markdown
       .source=${source}
+      .streaming=${streaming}
       .policy=${{ ...this.#policy, ...options }}
       .host=${this.#host}
       theme=${this.#themeName}
@@ -1171,7 +1176,7 @@ export class AdroitChat extends LitElement {
   #agent(entry: MessageEntry, streaming: boolean): TemplateResult {
     const text = textOf(entry.content);
     return html`<div class="part message agent">
-      ${text.trim() ? this.#markdown(text) : nothing} ${this.#attachments(entry.content)}
+      ${text.trim() ? this.#markdown(text, {}, streaming) : nothing} ${this.#attachments(entry.content)}
       ${streaming ? html`<span class="streaming"></span>` : nothing}
       ${
         this.#replyTokens.has(entry.id)
@@ -1198,7 +1203,7 @@ export class AdroitChat extends LitElement {
           entry.thinkingTokens ? ` for ~${tokens(entry.thinkingTokens)} tokens` : ""
         }</span>
       </button>
-      ${open ? html`<div class="thinking-body">${this.#markdown(text)}</div>` : nothing}
+      ${open ? html`<div class="thinking-body">${this.#markdown(text, {}, now)}</div>` : nothing}
     </div>`;
   }
 

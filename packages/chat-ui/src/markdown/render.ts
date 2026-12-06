@@ -1,3 +1,5 @@
+import loader from "@tabler/icons/outline/loader-2.svg?raw";
+import { openFence } from "./fence.ts";
 import { base64Utf8 } from "./picture.ts";
 import type { Files, Library, RenderOptions, RenderResult } from "@arto-app/markdown/wasm";
 
@@ -88,12 +90,16 @@ export function callFor(
   };
 }
 
-/** `markdown` rendered under `policy`. */
+/**
+ * `markdown` rendered under `policy`. While it is `streaming`, a fenced
+ * block whose closing fence has not arrived is left undrawn.
+ */
 export function renderMarkdown(
   arto: ArtoRenderer,
   markdown: string,
   policy: MarkdownPolicy,
   host: MarkdownHost,
+  { streaming = false }: { streaming?: boolean } = {},
 ): Rendered {
   const call = callFor(policy, host);
   const base = call.options.deferredImageBaseUrl;
@@ -105,7 +111,8 @@ export function renderMarkdown(
   const result = call.detached
     ? webImagesNamed(run(arto.renderDetached), run(arto.render))
     : run(arto.render);
-  const html = result.html;
+  const html =
+    streaming && openFence(markdown) ? withBlockInProgress(result.html, policy) : result.html;
   const leftOut = (src: string): LeftOut | null => {
     if (src.startsWith("data:") || (base && src.startsWith(`${base}/`))) return null;
     if (/^https?:\/\//i.test(src)) return policy.remoteImages === "load" ? null : "remote";
@@ -115,6 +122,38 @@ export function renderMarkdown(
     html: withoutImages(policy.svg ? withSvgImages(html) : html, leftOut),
     libraries: librariesFor(result.libraries, policy),
   };
+}
+
+/** What stands for a diagram while its source is still being written. */
+const DIAGRAM_IN_PROGRESS = `<div class="diagram-drawing" role="status"><span class="icon" style="--icon:calc(16 * var(--px))" aria-hidden="true">${loader}</span><span class="label">Drawing diagram…</span></div>`;
+
+/**
+ * `html` with its last block, the fenced one still being written, left to
+ * be drawn once it is complete: a diagram as a placeholder, anything else as
+ * plain code no library colours or typesets. Left as it is when the last
+ * block is not a fenced one.
+ */
+function withBlockInProgress(html: string, policy: MarkdownPolicy): string {
+  const start = Math.max(html.lastIndexOf("<pre>"), html.lastIndexOf("<pre "));
+  const end = html.indexOf("</pre>", start) + "</pre>".length;
+  if (
+    start < 0 ||
+    end < start ||
+    !/^(?:\s*<\/(?:li|ul|ol|blockquote)>)*\s*$/.test(html.slice(end))
+  ) {
+    return html;
+  }
+  const block = html.slice(start, end);
+  const open = /^<pre[^>]*>/.exec(block)?.[0] ?? "";
+  let drawn: string;
+  if (open.includes("preprocessed-mermaid") && policy.mermaid) {
+    drawn = DIAGRAM_IN_PROGRESS;
+  } else if (open.includes("preprocessed-")) {
+    drawn = `<pre><code data-highlighted="yes">${block.slice(open.length, -"</pre>".length)}</code></pre>`;
+  } else {
+    drawn = block.replace(/^(<pre[^>]*><code\b[^>]*)>/, '$1 data-highlighted="yes">');
+  }
+  return html.slice(0, start) + drawn + html.slice(end);
 }
 
 /**
