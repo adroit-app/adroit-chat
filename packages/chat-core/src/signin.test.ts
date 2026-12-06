@@ -3,11 +3,12 @@ import type { PromptResponse, UpdateSessionNotification } from "./acp.ts";
 import type { AuthHandle, ChatClient, ChatConnection } from "./connection.ts";
 import { ChatController } from "./controller.ts";
 import { reduce } from "./reduce.ts";
-import { AUTH_REQUIRED, initialState } from "./state.ts";
+import { AUTH_REQUIRED, initialState, takesApiKey } from "./state.ts";
 
 const METHODS = [
   { id: "claude-login", name: "Log in with Claude", type: "terminal", args: ["auth", "login"] },
   { id: "api-key", name: "Use an API key" },
+  { id: "gemini-api-key", name: "Gemini API key", _meta: { "api-key": { provider: "google" } } },
 ];
 
 /** A connection whose agent side, and sign-in, the test plays by hand. */
@@ -22,11 +23,13 @@ class Wire implements ChatConnection {
     reject: (e: unknown) => void;
   }> = [];
   signedIn: string[] = [];
-  refuse = false;
+  metas: Array<Record<string, unknown> | undefined> = [];
+  refuse: string | null = null;
   readonly auth: AuthHandle = {
     methods: METHODS,
-    authenticate: (methodId) => {
-      if (this.refuse) return Promise.reject({ code: -32603, message: "wrong key" });
+    authenticate: (methodId, meta) => {
+      this.metas.push(meta);
+      if (this.refuse !== null) return Promise.reject({ code: -32603, message: this.refuse });
       this.signedIn.push(methodId);
       return Promise.resolve();
     },
@@ -76,7 +79,7 @@ describe("sign-in", () => {
 
   test("a failed sign-in stays asked for, with why", async () => {
     const wire = new Wire(true);
-    wire.refuse = true;
+    wire.refuse = "wrong key";
     const chat = new ChatController(wire);
     await chat.signIn("api-key");
     expect(chat.state.signIn).toMatchObject({ reason: "not_signed_in", error: "wrong key" });
@@ -121,6 +124,42 @@ describe("sign-in", () => {
     expect(chat.state.retry).toBeNull();
   });
 
+  test("a method the agent handles is sent with no _meta when given no key", async () => {
+    const wire = new Wire(true);
+    const chat = new ChatController(wire);
+    await chat.signIn("api-key");
+    expect(wire.metas).toEqual([undefined]);
+  });
+
+  test("an API key goes with the sign-in under _meta's api-key", async () => {
+    const wire = new Wire(true);
+    const chat = new ChatController(wire);
+    await chat.signIn("gemini-api-key", { apiKey: "AIza-secret" });
+    expect(wire.signedIn).toEqual(["gemini-api-key"]);
+    expect(wire.metas).toEqual([{ "api-key": "AIza-secret" }]);
+    expect(chat.state.signIn).toBeNull();
+  });
+
+  test("the API key is kept nowhere in the state, signed in or refused", async () => {
+    const wire = new Wire(true);
+    wire.refuse = "invalid key";
+    const chat = new ChatController(wire);
+    await chat.signIn("gemini-api-key", { apiKey: "AIza-secret" });
+    expect(JSON.stringify(chat.state)).not.toContain("AIza-secret");
+
+    wire.refuse = null;
+    await chat.signIn("gemini-api-key", { apiKey: "AIza-secret" });
+    expect(JSON.stringify(chat.state)).not.toContain("AIza-secret");
+  });
+
+  test("an agent's refusal that repeats the API key is shown without it", async () => {
+    const wire = new Wire(true);
+    wire.refuse = "API key AIza-secret is not valid";
+    const chat = new ChatController(wire);
+    await chat.signIn("gemini-api-key", { apiKey: "AIza-secret" });
+    expect(chat.state.signIn?.error).toBe("API key … is not valid");
+  });
+
   test("signing in elsewhere, as in a terminal, is confirmed by the user", () => {
     const chat = new ChatController(new Wire(true));
     chat.signedIn();
@@ -144,5 +183,27 @@ describe("the account", () => {
   test("is shown signed out as soon as the agent says so", () => {
     const state = reduce(initialState("s1"), { type: "auth-status", state: "unauthenticated" });
     expect(state.account).toEqual({ signedIn: false, label: null });
+  });
+});
+
+describe("a method that takes an API key", () => {
+  test("is one whose _meta names an api-key", () => {
+    expect(
+      takesApiKey({ id: "k", name: "Key", _meta: { "api-key": { provider: "google" } } }),
+    ).toBe(true);
+  });
+
+  test("is not one without _meta, or whose _meta names something else", () => {
+    expect(takesApiKey({ id: "login", name: "Log in" })).toBe(false);
+    expect(takesApiKey({ id: "login", name: "Log in", _meta: null })).toBe(false);
+    expect(
+      takesApiKey({ id: "gw", name: "Gateway", _meta: { gateway: { protocol: "google" } } }),
+    ).toBe(false);
+  });
+
+  test("is not one run in a terminal, which the agent is not given", () => {
+    expect(takesApiKey({ id: "t", name: "T", type: "terminal", _meta: { "api-key": {} } })).toBe(
+      false,
+    );
   });
 });

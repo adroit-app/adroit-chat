@@ -272,12 +272,19 @@ turn that failed for want of sign-in is recorded as such, and once signed
 in the prompt it failed on is offered again, sent under its own
 idempotency key.
 
+A way the agent marks with `api-key` in its `_meta` asks for an API key in
+a password field, and the key goes to the agent with that one sign-in, as
+`_meta["api-key"]`. The Chat never shows the key back, keeps it in no
+state, and leaves it out of why a sign-in failed; the host is given it only
+to pass on with the request.
+
 The header says "Signed out" as soon as the agent reports it
 (`auth/status_update`), and shows the account while signed in.
 
 A connection that offers sign-in carries `auth` (ACP's `authMethods` and
-`authenticate`) and, when the session could not open, `signInRequired`;
-its client hears `authStatus`.
+`authenticate`, given the request's `_meta` when there is one) and, when
+the session could not open, `signInRequired`; its client hears
+`authStatus`.
 
 ## Rendering policy
 

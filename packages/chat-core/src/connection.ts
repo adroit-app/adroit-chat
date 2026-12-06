@@ -22,8 +22,12 @@ export interface Abilities {
 export interface AuthHandle {
   /** The ways to sign in the agent offers (ACP's `authMethods`). */
   readonly methods: SignInMethod[];
-  /** ACP's `authenticate` with a method the agent handles itself. */
-  authenticate(methodId: string): Promise<void>;
+  /**
+   * ACP's `authenticate` (`auth/login` on v2) with a method the agent handles
+   * itself, and the request's `_meta` when there is one. `_meta` may hold a
+   * secret the user typed: send it with this request and keep it nowhere.
+   */
+  authenticate(methodId: string, meta?: Record<string, unknown>): Promise<void>;
 }
 
 /**

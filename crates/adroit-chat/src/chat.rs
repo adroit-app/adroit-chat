@@ -65,6 +65,9 @@ pub(crate) enum Command {
     Cancel,
     Authenticate {
         method_id: String,
+        /// The request's `_meta`, which may hold a key the user typed:
+        /// dropped once sent.
+        meta: Option<Value>,
         reply: oneshot::Sender<Result<SessionInfo, UiError>>,
     },
     QueueRemove {
@@ -306,9 +309,24 @@ impl Chat {
     /// handles, nothing more for one the user ran in a terminal. Then opens
     /// the session if it is not open yet, and resolves with it.
     pub async fn authenticate(&self, method_id: String) -> Result<SessionInfo, UiError> {
+        self.authenticate_with_meta(method_id, None).await
+    }
+
+    /// [`Chat::authenticate`] with `meta` as the request's `_meta`, such as
+    /// an API key under `api-key` for a method whose `_meta` names one.
+    /// `meta` goes to the agent with that one request and is kept nowhere.
+    pub async fn authenticate_with_meta(
+        &self,
+        method_id: String,
+        meta: Option<Value>,
+    ) -> Result<SessionInfo, UiError> {
         let (reply, replied) = oneshot::channel();
         self.commands
-            .send(Command::Authenticate { method_id, reply })
+            .send(Command::Authenticate {
+                method_id,
+                meta,
+                reply,
+            })
             .map_err(|_| UiError::closed())?;
         replied.await.map_err(|_| UiError::closed())?
     }
@@ -499,10 +517,14 @@ where
             let _ = opened.send(Some(Ok(info(session.as_ref(), &given))));
             while let Some(command) = commanded.recv().await {
                 match command {
-                    Command::Authenticate { method_id, reply } => {
+                    Command::Authenticate {
+                        method_id,
+                        meta,
+                        reply,
+                    } => {
                         if bridge::is_agent_method(&methods, &method_id) {
                             let request = serde_json::from_value::<AuthenticateRequest>(
-                                json!({ "methodId": method_id }),
+                                bridge::sign_in_params(&method_id, meta),
                             )
                             .map_err(|e| UiError::invalid(e.to_string()));
                             let signed = match request {

@@ -1366,7 +1366,27 @@ export const chatStyles = css`
     user-select: none;
   }
 
-  /* Sign-in: why it failed, and the prompt to send again once signed in. */
+  /* Sign-in: the key a method asks for, why it failed, and the prompt to send again once signed in. */
+  .signin-key {
+    display: flex;
+    flex-direction: column;
+    gap: calc(6 * var(--px));
+  }
+  .signin-key input {
+    width: 100%;
+    max-width: calc(360 * var(--px));
+    height: calc(24 * var(--px));
+    padding: 0 calc(6 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(4 * var(--px));
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+  }
+  .signin-key input:focus {
+    outline: none;
+    border-color: var(--run);
+  }
   .signin-error {
     font-size: calc(12 * var(--px));
     color: var(--fail);

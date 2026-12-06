@@ -155,15 +155,25 @@ export class ChatController {
     this.#answer(id, response, { type: "elicitation-answered", id, response });
   }
 
-  /** Signs in with a method the agent handles; a failure stays asked for, with why. */
-  async signIn(methodId: string): Promise<void> {
+  /**
+   * Signs in with a method the agent handles; a failure stays asked for, with
+   * why. `apiKey`, for a method that {@link takesApiKey}, goes with the request
+   * under `_meta["api-key"]` and is kept nowhere, not even in why it failed.
+   */
+  async signIn(methodId: string, { apiKey }: { apiKey?: string } = {}): Promise<void> {
     const auth = this.#connection.auth;
     if (!auth) return;
     try {
-      await auth.authenticate(methodId);
+      await (apiKey === undefined
+        ? auth.authenticate(methodId)
+        : auth.authenticate(methodId, { "api-key": apiKey }));
       this.#apply({ type: "signed-in" });
     } catch (error) {
-      this.#apply({ type: "sign-in-failed", error: messageOf(error) });
+      const message = messageOf(error);
+      this.#apply({
+        type: "sign-in-failed",
+        error: apiKey ? message.replaceAll(apiKey, "…") : message,
+      });
     }
   }
 

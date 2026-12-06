@@ -294,16 +294,21 @@ fn with_page(info: crate::chat::SessionInfo, page: &Value) -> Value {
     value
 }
 
-/// Signs in with `method_id` and resolves with the session, opened if it
-/// was waiting for the sign-in.
+/// Signs in with `method_id`, with `meta` as the request's `_meta` when the
+/// page gives one, and resolves with the session, opened if it was waiting
+/// for the sign-in.
 #[tauri::command]
 async fn authenticate<R: Runtime>(
     window: tauri::Window<R>,
     hosted: State<'_, Hosted>,
     method_id: String,
+    meta: Option<Value>,
 ) -> Result<Value, UiError> {
     let (chat, page) = hosted.bound(window.label())?;
-    Ok(with_page(chat.authenticate(method_id).await?, &page))
+    Ok(with_page(
+        chat.authenticate_with_meta(method_id, meta).await?,
+        &page,
+    ))
 }
 
 /// The paths completing `query` in the session's folder, for the Chat's `@`,

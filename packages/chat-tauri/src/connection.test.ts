@@ -216,6 +216,18 @@ describe("signing in", () => {
     expect(reopened).toEqual(["s2"]);
   });
 
+  test("a sign-in's _meta goes to the host with the method", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
+    host.replies.set("authenticate", { ...INFO, sessionId: "s2", signInRequired: false });
+    const { connection } = await tauriConnection(host);
+    await connection.auth?.authenticate("gemini-api-key", { "api-key": "AIza-secret" });
+    expect(host.calls).toContainEqual({
+      command: "authenticate",
+      args: { methodId: "gemini-api-key", meta: { "api-key": "AIza-secret" } },
+    });
+  });
+
   test("what the session signing in opens says before signing in ends reaches its own Chat", async () => {
     const host = new Host();
     host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });

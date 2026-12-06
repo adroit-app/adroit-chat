@@ -78,7 +78,10 @@ account in the browser, or by a code entered on another device. Either
 runs Codex's own login (`codex login`) in a terminal window.
 
 Gemini CLI asks with its own ways to sign in, such as a Google login,
-which it carries out itself when one is chosen. Qwen Code asks the same
+which it carries out itself when one is chosen, or a Gemini API key, which
+the window asks for and gives Gemini CLI with the sign-in. The window
+writes the key nowhere: not to its settings, its logs or the screen. Gemini
+CLI holds it in memory for that window's session. Qwen Code asks the same
 way with its sign-ins that run in a terminal window. Goose has no account:
 without a provider it asks to be set up, which runs `goose configure` in a
 terminal window. OpenCode and Pi are used as they are already signed in.

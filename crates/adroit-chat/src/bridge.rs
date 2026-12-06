@@ -112,6 +112,16 @@ pub fn is_agent_method(methods: &Value, method_id: &str) -> bool {
         .is_some_and(|m| m["type"].is_null() || m["type"] == "agent")
 }
 
+/// The params of a sign-in with `method_id` (`authenticate`, `auth/login`),
+/// with `meta` as its `_meta` when the page gave one.
+pub fn sign_in_params(method_id: &str, meta: Option<Value>) -> Value {
+    let mut params = json!({ "methodId": method_id });
+    if let Some(meta) = meta {
+        params["_meta"] = meta;
+    }
+    params
+}
+
 /// A v2 agent's `authMethods` in the shape the page and [`terminal_method`]
 /// read, which is v1's: each method's id as `id`, and a terminal method's
 /// `env` as an object of names to values.
@@ -481,6 +491,15 @@ mod tests {
         let (_, answered) = asks.ask();
         asks.drop_all();
         assert_eq!(answered.await.unwrap(), None);
+    }
+
+    #[test]
+    fn a_sign_in_carries_the_meta_it_was_given_and_none_without() {
+        assert_eq!(
+            sign_in_params("key", Some(json!({ "api-key": "AIza-secret" }))),
+            json!({ "methodId": "key", "_meta": { "api-key": "AIza-secret" } })
+        );
+        assert_eq!(sign_in_params("key", None), json!({ "methodId": "key" }));
     }
 
     #[test]

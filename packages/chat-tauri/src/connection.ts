@@ -212,11 +212,14 @@ export async function tauriConnection(
     ...(opened.modes ? { modes: opened.modes as V1.SessionModeState } : {}),
     auth: {
       methods: opened.authMethods ?? [],
-      async authenticate(methodId) {
+      async authenticate(methodId, meta) {
         reopening.begin(info.sessionId);
         let next: SessionInfo;
         try {
-          next = await transport.invoke<SessionInfo>("authenticate", { methodId });
+          next = await transport.invoke<SessionInfo>("authenticate", {
+            methodId,
+            ...(meta ? { meta } : {}),
+          });
         } catch (error) {
           giveBack();
           throw error;

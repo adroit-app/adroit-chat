@@ -254,12 +254,16 @@ where
                             let _ = reply.send(signed_out);
                         });
                     }
-                    Command::Authenticate { method_id, reply } => {
+                    Command::Authenticate {
+                        method_id,
+                        meta,
+                        reply,
+                    } => {
                         // A method the user ran elsewhere, as in a terminal, is
                         // not the agent's to handle: the session is only opened again.
                         if bridge::is_agent_method(&methods, &method_id) {
                             let signed = match request::<v2::LoginAuthRequest>(
-                                json!({ "methodId": method_id }),
+                                bridge::sign_in_params(&method_id, meta),
                             ) {
                                 Ok(login) => cx
                                     .send_request(login)

@@ -65,6 +65,7 @@ import {
   type Submission,
   sameInputState,
   sessionSettings,
+  takesApiKey,
   type ToolEntry,
   type Transcript,
   type TurnEntry,
@@ -233,8 +234,14 @@ export class AdroitChat extends LitElement {
    * answers. The Chat reads no files itself; paths come from a provider.
    */
   declare completionProviders: CompletionProvider[];
-  /** A terminal sign-in the user started, waiting for them to finish it. */
-  declare _signInStep: { method: SignInMethod; command: string | null } | null;
+  /**
+   * A sign-in the user started: a terminal one waiting for them to finish
+   * it, or one asking for an API key, which is only ever in its field.
+   */
+  declare _signInStep:
+    | { method: SignInMethod; command: string | null }
+    | { method: SignInMethod; key: true }
+    | null;
   /**
    * Runs a terminal sign-in method for the user, as in a terminal it opens;
    * resolves with the command for the user to run themselves when it could
@@ -1463,6 +1470,10 @@ export class AdroitChat extends LitElement {
     const methods = this.#controller?.auth?.methods ?? [];
     const step = this._signInStep;
     const run = async (method: SignInMethod) => {
+      if (takesApiKey(method)) {
+        this._signInStep = { method, key: true };
+        return;
+      }
       if (method.type !== "terminal") {
         await this.#controller?.signIn(method.id);
         return;
@@ -1485,8 +1496,10 @@ export class AdroitChat extends LitElement {
         }
       </div>
       ${
-        step
-          ? html`<div class="description">
+        step && "key" in step
+          ? this.#signInKey(step.method)
+          : step
+            ? html`<div class="description">
                 ${
                   step.command
                     ? html`Run this in a terminal to sign in, then continue:`
@@ -1503,7 +1516,7 @@ export class AdroitChat extends LitElement {
                   this._signInStep = null;
                 }}>Back</button>
               </div>`
-          : html`<div class="ask-answers">
+            : html`<div class="ask-answers">
               ${methods.map(
                 (method, n) => html`<button
                   class="ask-answer ${n === 0 ? "default" : ""}"
@@ -1518,6 +1531,42 @@ export class AdroitChat extends LitElement {
       }
       ${signIn.error ? html`<div class="signin-error">${signIn.error}</div>` : nothing}
     </section>`;
+  }
+
+  /**
+   * The field a method that takes an API key asks for it in. The key is read
+   * from the field when sent and the field emptied at once, so nothing the
+   * Chat renders or keeps holds it.
+   */
+  #signInKey(method: SignInMethod): unknown {
+    const submit = async (event: SubmitEvent) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      if (!(form instanceof HTMLFormElement)) return;
+      const field = form.elements.namedItem("api-key");
+      if (!(field instanceof HTMLInputElement) || field.value === "") return;
+      const apiKey = field.value;
+      field.value = "";
+      await this.#controller?.signIn(method.id, { apiKey });
+      if (!this.#controller?.state.signIn) this._signInStep = null;
+    };
+    return html`<form class="signin-key" @submit=${submit}>
+      <label class="description" for="signin-api-key">API key for ${method.name}</label>
+      <input
+        id="signin-api-key"
+        name="api-key"
+        type="password"
+        autocomplete="off"
+        spellcheck="false"
+        required
+      />
+      <div class="ask-answers">
+        <button type="submit" class="ask-answer primary default">Sign in</button>
+        <button type="button" class="ask-answer reject" @click=${() => {
+          this._signInStep = null;
+        }}>Back</button>
+      </div>
+    </form>`;
   }
 
   /** The prompt that failed for want of sign-in, offered again once signed in. */

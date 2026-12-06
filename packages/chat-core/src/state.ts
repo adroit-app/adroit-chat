@@ -175,6 +175,17 @@ export interface SignInMethod {
   type?: string;
   args?: string[];
   env?: Record<string, string>;
+  /** What the agent says of the method beyond ACP's fields (ACP's `_meta`). */
+  _meta?: Record<string, unknown> | null;
+}
+
+/**
+ * Whether signing in with `method` asks the user for an API key: its `_meta`
+ * names one under `api-key`, as Gemini CLI marks its key method. ACP has no
+ * field for it; the key goes back under the same name.
+ */
+export function takesApiKey(method: SignInMethod): boolean {
+  return method.type !== "terminal" && method._meta?.["api-key"] != null;
 }
 
 /** A prompt to send again as it was, under its own key. */
