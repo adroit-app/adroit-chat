@@ -112,6 +112,12 @@ impl Backend for Scripted {
                             stop: StopReason::Cancelled,
                         });
                     }
+                    AgentCommand::SetConfigOption { change, .. } => {
+                        let _ = events.send(AgentEvent::ConfigRefused {
+                            change,
+                            error: "no config options".into(),
+                        });
+                    }
                 }
             }
         });
@@ -124,6 +130,7 @@ impl Backend for Scripted {
                 history: Vec::new(),
                 prompts: Vec::new(),
                 session_id: None,
+                config_options: Vec::new(),
             })
         })
     }
