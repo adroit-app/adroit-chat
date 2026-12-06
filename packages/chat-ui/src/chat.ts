@@ -2001,6 +2001,8 @@ export class AdroitChat extends LitElement {
     this._draft = area.value;
     area.style.height = "auto";
     area.style.height = `${area.scrollHeight}px`;
+    // Only text taller than the field may be, at its cap, scrolls.
+    area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
     this.#complete(area);
   }
 
@@ -2123,7 +2125,10 @@ export class AdroitChat extends LitElement {
     this.#closeCompletion();
     this._draft = "";
     const area = this.renderRoot.querySelector("textarea");
-    if (area) area.style.height = "auto";
+    if (area) {
+      area.style.height = "auto";
+      area.style.overflowY = "";
+    }
     this.#follower?.toEnd();
   }
 

@@ -244,6 +244,24 @@ export const ComposerTyping: Story = {
   },
 };
 
+/** A line or two has no scrollbar; text taller than the field may grow scrolls. */
+export const ComposerScrolls: Story = {
+  name: "Composer: scrolls only when it must",
+  render: (args, { globals }) =>
+    frame(mount(scenario("reply"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    await userEvent.type(area, "/review");
+    expect(getComputedStyle(area).overflowY).toBe("hidden");
+    expect(area.scrollHeight).toBeLessThanOrEqual(area.clientHeight);
+    area.value = Array.from({ length: 60 }, (_, i) => `line ${i}`).join("\n");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    await waitFor(() => expect(getComputedStyle(area).overflowY).toBe("auto"));
+  },
+};
+
 /** While a turn runs: Stop, and the choice of when the next prompt goes. */
 export const ComposerRunning: Story = {
   name: "Composer: running",

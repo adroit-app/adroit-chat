@@ -1740,10 +1740,16 @@ export const chatStyles = css`
   }
   .composer textarea {
     display: block;
-    width: 100%;
+    /*
+     * Inset from the card's top right, so a scrollbar keeps clear of its
+     * rounded corner instead of being cut by it.
+     */
+    width: calc(100% - 6 * var(--px));
+    margin-top: calc(4 * var(--px));
     min-height: calc(24 * var(--px));
     max-height: 40vh;
-    padding: calc(12 * var(--px)) calc(14 * var(--px)) calc(4 * var(--px));
+    overflow-y: hidden;
+    padding: calc(8 * var(--px)) calc(8 * var(--px)) calc(4 * var(--px)) calc(14 * var(--px));
     border: 0;
     outline: none;
     resize: none;
