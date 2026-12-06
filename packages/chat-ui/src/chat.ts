@@ -2435,7 +2435,11 @@ function readOnlyChoice(
   label: string,
   hint: string | null = null,
 ): TemplateResult {
-  return html`<span class="ro-choice ${chosen ? "chosen" : ""}"
+  return html`<span
+    class="ro-choice ${chosen ? "chosen" : ""}"
+    role=${kind === "check" ? "checkbox" : "radio"}
+    aria-checked=${chosen ? "true" : "false"}
+    aria-disabled="true"
     ><span class="ro-mark ${kind}">${chosen ? (kind === "check" ? icon("check", 10) : html`<span class="dot"></span>`) : nothing}</span
     >${label}${hint ? html`<span class="hint">${hint}</span>` : nothing}</span
   >`;

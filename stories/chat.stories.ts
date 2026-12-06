@@ -106,7 +106,7 @@ export const ElicitationAnswered: Story = {
     expect(answered.querySelector("input, select")).toBeNull();
     const values = [...answered.querySelectorAll(".ro-value")].map((v) => v.textContent?.trim());
     expect(values).toEqual(["main", "Show the session's title", "High"]);
-    expect(answered.querySelector(".outcome")?.textContent).toBe("Submitted");
+    expect(answered.querySelector(".outcome")?.textContent?.trim()).toBe("Submitted");
   },
 };
 export const ParallelAsks = story("parallel-asks");
@@ -201,10 +201,10 @@ export const Questions: Story = {
     await waitFor(() => expect(root()?.querySelectorAll(".form.answers")).toHaveLength(3));
     // Laid out as the form that asked: one choice a radio, several checkboxes, the chosen checked.
     const first = root()?.querySelector(".form.answers") as HTMLElement;
-    const radios = [...first.querySelectorAll<HTMLInputElement>("input[type=radio]")];
-    expect(radios.map((r) => r.checked)).toEqual([true, false]);
+    const radios = [...first.querySelectorAll("[role=radio]")];
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     const second = root()?.querySelectorAll(".form.answers")[1] as HTMLElement;
-    expect(second.querySelectorAll("input[type=checkbox]:checked")).toHaveLength(2);
+    expect(second.querySelectorAll("[role=checkbox][aria-checked=true]")).toHaveLength(2);
     expect(second.textContent).toContain("Later, once the window settles");
     expect(root()?.querySelectorAll(".form.answers")[2]?.textContent).toContain("Cancelled");
   },
