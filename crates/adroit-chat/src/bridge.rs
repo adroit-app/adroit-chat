@@ -68,6 +68,20 @@ impl UiError {
         }
     }
 
+    /// As [`UiError::from_acp`], with the reason the error's data gives in
+    /// place of its message, as acp-adapter says why it refused a request
+    /// under JSON-RPC's generic message.
+    pub fn with_reason(error: &acp_adapter::acp::Error) -> Self {
+        let reason = serde_json::to_value(error).unwrap_or(Value::Null)["data"]
+            .as_str()
+            .map(str::to_string);
+        let error = Self::from_acp(error);
+        match reason {
+            Some(message) if !message.is_empty() => Self { message, ..error },
+            _ => error,
+        }
+    }
+
     /// ACP's `auth_required`: the agent needs the user to sign in.
     pub fn auth_required() -> Self {
         Self {
@@ -200,6 +214,22 @@ pub fn prompt_request(
     serde_json::from_value(request).map_err(|error| UiError::invalid(error.to_string()))
 }
 
+/// The params of `session/set_config_option` setting `config_id` to
+/// `value`: a boolean is typed as one; a value id is typed `id` on v2, and
+/// untyped on v1, which reads a value without a type as an id.
+pub fn config_change(session: &str, config_id: &str, value: Value, v2: bool) -> Value {
+    let typed = if value.is_boolean() {
+        Some("boolean")
+    } else {
+        v2.then_some("id")
+    };
+    let mut change = json!({ "sessionId": session, "configId": config_id, "value": value });
+    if let Some(typed) = typed {
+        change["type"] = json!(typed);
+    }
+    change
+}
+
 /// The Chat's answer, as the protocol's response `T`; `fallback` (a
 /// cancelling answer) when there is none or it is not one the Chat could
 /// have meant, so the agent never waits on it.
@@ -278,6 +308,35 @@ mod tests {
             { "id": "key", "name": "API key" },
             { "id": "agent", "name": "Agent", "type": "agent" }
         ])
+    }
+
+    #[test]
+    fn a_config_change_types_its_value_as_each_version_reads_it() {
+        assert_eq!(
+            config_change("s1", "model", json!("large"), true),
+            json!({ "sessionId": "s1", "configId": "model", "type": "id", "value": "large" })
+        );
+        assert_eq!(
+            config_change("s1", "model", json!("large"), false),
+            json!({ "sessionId": "s1", "configId": "model", "value": "large" })
+        );
+        for v2 in [true, false] {
+            assert_eq!(
+                config_change("s1", "fast", json!(true), v2),
+                json!({ "sessionId": "s1", "configId": "fast", "type": "boolean", "value": true })
+            );
+        }
+    }
+
+    #[test]
+    fn an_error_s_reason_in_its_data_stands_for_its_message() {
+        let refused = acp_adapter::acp::Error::invalid_params().data("the model is locked");
+        assert_eq!(
+            UiError::with_reason(&refused),
+            UiError::invalid("the model is locked")
+        );
+        let bare = acp_adapter::acp::Error::invalid_params();
+        assert_eq!(UiError::with_reason(&bare), UiError::from_acp(&bare));
     }
 
     #[test]

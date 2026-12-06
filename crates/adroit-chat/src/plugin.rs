@@ -215,7 +215,8 @@ where
             image_share,
             copy_image,
             copy_text,
-            set_title
+            set_title,
+            set_config_option
         ])
         .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
         .setup(move |app, _api| {
@@ -421,6 +422,21 @@ async fn set_title<R: Runtime>(
     title: String,
 ) -> Result<(), UiError> {
     hosted.chat(window.label())?.set_title(title).await
+}
+
+/// Sets one of the session's config options (`session/set_config_option`),
+/// resolving with every option as the agent then has them.
+#[tauri::command]
+async fn set_config_option<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    config_id: String,
+    value: Value,
+) -> Result<Value, UiError> {
+    hosted
+        .chat(window.label())?
+        .set_config_option(config_id, value)
+        .await
 }
 
 /// The image the viewer window `id` shows.

@@ -239,6 +239,31 @@ where
                             let _ = reply.send(renamed);
                         });
                     }
+                    Command::SetConfigOption {
+                        config_id,
+                        value,
+                        reply,
+                    } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Err(UiError::auth_required()));
+                            continue;
+                        };
+                        let sent = request::<v2::SetSessionConfigOptionRequest>(
+                            bridge::config_change(&id.0, &config_id, value, true),
+                        )
+                        .map(|change| cx.send_request(change));
+                        tokio::spawn(async move {
+                            let changed = match sent {
+                                Ok(sent) => sent
+                                    .block_task()
+                                    .await
+                                    .map(|r| ToUi::json(&r))
+                                    .map_err(|e| UiError::with_reason(&e)),
+                                Err(error) => Err(error),
+                            };
+                            let _ = reply.send(changed);
+                        });
+                    }
                     Command::Logout { reply } => {
                         let sent = request::<v2::LogoutAuthRequest>(json!({}))
                             .map(|logout| cx.send_request(logout));

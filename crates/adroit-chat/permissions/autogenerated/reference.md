@@ -1,6 +1,6 @@
 ## Default Permission
 
-Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, and renaming the session.
+Everything the Chat's page calls: the session, its messages, prompts, cancelling, withdrawing a held prompt, answering the agent, signing in, completing paths, opening what the user clicks, attaching, viewing, copying and sharing images, renaming the session, and changing its config options.
 
 #### This default permission set includes the following:
 
@@ -25,6 +25,7 @@ Everything the Chat's page calls: the session, its messages, prompts, cancelling
 - `allow-copy-image`
 - `allow-copy-text`
 - `allow-set-title`
+- `allow-set-config-option`
 
 ## Permission Table
 
@@ -525,6 +526,32 @@ Enables the session command without any pre-configured scope.
 <td>
 
 Denies the session command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:allow-set-config-option`
+
+</td>
+<td>
+
+Enables the set_config_option command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`adroit-chat:deny-set-config-option`
+
+</td>
+<td>
+
+Denies the set_config_option command without any pre-configured scope.
 
 </td>
 </tr>

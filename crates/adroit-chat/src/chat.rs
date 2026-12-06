@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use acp_adapter::acp::v1::schema::{
     AuthStatusUpdateNotification, AuthenticateRequest, CancelNotification,
     CreateElicitationRequest, InitializeRequest, NewSessionRequest, RequestPermissionRequest,
-    SessionId, SessionNotification,
+    SessionId, SessionNotification, SetSessionConfigOptionRequest,
 };
 use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
@@ -86,6 +86,13 @@ pub(crate) enum Command {
     SetTitle {
         title: String,
         reply: oneshot::Sender<Result<(), UiError>>,
+    },
+    /// Sets one of the session's config options (`session/set_config_option`)
+    /// to a value id, or to true or false.
+    SetConfigOption {
+        config_id: String,
+        value: Value,
+        reply: oneshot::Sender<Result<Value, UiError>>,
     },
 }
 
@@ -365,6 +372,26 @@ impl Chat {
         replied.await.map_err(|_| UiError::closed())?
     }
 
+    /// Sets the config option `config_id` to `value`, a value id or a
+    /// boolean (`session/set_config_option`). Resolves with the agent's
+    /// response, every option as it then stands; a change the agent refuses
+    /// is the error, with the reason it gave.
+    pub async fn set_config_option(
+        &self,
+        config_id: impl Into<String>,
+        value: Value,
+    ) -> Result<Value, UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::SetConfigOption {
+                config_id: config_id.into(),
+                value,
+                reply,
+            })
+            .map_err(|_| UiError::closed())?;
+        replied.await.map_err(|_| UiError::closed())?
+    }
+
     /// Signs the agent out (`auth/logout`); an agent that cannot answers
     /// that the method is not found.
     pub async fn logout(&self) -> Result<(), UiError> {
@@ -601,6 +628,33 @@ where
                     }
                     Command::SetTitle { reply, .. } => {
                         let _ = reply.send(Err(UiError::not_found("session/set_title")));
+                    }
+                    Command::SetConfigOption {
+                        config_id,
+                        value,
+                        reply,
+                    } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Err(UiError::auth_required()));
+                            continue;
+                        };
+                        let change = bridge::config_change(&id.0, &config_id, value, false);
+                        match serde_json::from_value::<SetSessionConfigOptionRequest>(change) {
+                            Ok(request) => {
+                                let sent = cx.send_request(request);
+                                tokio::spawn(async move {
+                                    let response = sent.block_task().await;
+                                    let _ = reply.send(
+                                        response
+                                            .map(|r| ToUi::json(&r))
+                                            .map_err(|e| UiError::with_reason(&e)),
+                                    );
+                                });
+                            }
+                            Err(error) => {
+                                let _ = reply.send(Err(UiError::invalid(error.to_string())));
+                            }
+                        }
                     }
                     Command::QueueRemove { prompt_id, reply } => {
                         let Some(id) = &session else {

@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "copy_image",
     "copy_text",
     "set_title",
+    "set_config_option",
 ];
 
 fn main() {

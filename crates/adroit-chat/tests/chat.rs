@@ -112,11 +112,20 @@ impl Backend for Scripted {
                             stop: StopReason::Cancelled,
                         });
                     }
-                    AgentCommand::SetConfigOption { change, .. } => {
-                        let _ = events.send(AgentEvent::ConfigRefused {
-                            change,
-                            error: "no config options".into(),
-                        });
+                    AgentCommand::SetConfigOption { change, value, .. } => {
+                        let value = serde_json::to_value(&value).unwrap();
+                        let event = if value["value"] == "locked" {
+                            AgentEvent::ConfigRefused {
+                                change,
+                                error: "the model is locked".into(),
+                            }
+                        } else {
+                            AgentEvent::ConfigOptions {
+                                options: models(value["value"].as_str().unwrap_or_default()),
+                                change: Some(change),
+                            }
+                        };
+                        let _ = events.send(event);
                     }
                 }
             }
@@ -130,10 +139,28 @@ impl Backend for Scripted {
                 history: Vec::new(),
                 prompts: Vec::new(),
                 session_id: None,
-                config_options: Vec::new(),
+                config_options: models("small"),
             })
         })
     }
+}
+
+/// The model the scripted agent offers, set to `current`: "locked" is
+/// listed, but the agent refuses it.
+fn models(current: &str) -> Vec<acp_adapter::acp::v1::schema::SessionConfigOption> {
+    serde_json::from_value(json!([{
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": current,
+        "options": [
+            { "value": "small", "name": "Small" },
+            { "value": "large", "name": "Large" },
+            { "value": "locked", "name": "Locked" },
+        ],
+    }]))
+    .unwrap()
 }
 
 /// The messages the webview has been sent, as JSON.
@@ -707,6 +734,69 @@ async fn an_agent_that_cannot_rename_its_session_says_so() {
         .unwrap()
         .unwrap_err();
     assert_eq!(error.code, -32601);
+}
+
+#[tokio::test]
+async fn the_session_opens_with_the_config_options_the_agent_offers() {
+    let info = tokio::time::timeout(TIMEOUT, start().info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.config_options[0]["configId"], "model");
+    assert_eq!(info.config_options[0]["currentValue"], "small");
+}
+
+#[tokio::test]
+async fn a_config_change_is_answered_with_every_option_as_the_agent_then_has_them() {
+    let chat = start();
+    let response = tokio::time::timeout(TIMEOUT, chat.set_config_option("model", json!("large")))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response["configOptions"][0]["configId"], "model");
+    assert_eq!(response["configOptions"][0]["currentValue"], "large");
+}
+
+#[tokio::test]
+async fn a_config_change_the_agent_refuses_says_why() {
+    let chat = start();
+    let error = tokio::time::timeout(TIMEOUT, chat.set_config_option("model", json!("locked")))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, -32602);
+    assert_eq!(error.message, "the model is locked");
+}
+
+#[tokio::test]
+async fn a_config_change_to_a_value_the_option_does_not_list_is_refused() {
+    let chat = start();
+    let error = tokio::time::timeout(TIMEOUT, chat.set_config_option("model", json!("huge")))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, -32602);
+}
+
+#[tokio::test]
+async fn a_v1_agent_s_config_change_is_answered_with_its_options_by_their_v1_id() {
+    let chat = start_v1();
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.config_options[0]["id"], "model");
+    let response = tokio::time::timeout(TIMEOUT, chat.set_config_option("model", json!("large")))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response["configOptions"][0]["id"], "model");
+    assert_eq!(response["configOptions"][0]["currentValue"], "large");
+    let error = tokio::time::timeout(TIMEOUT, chat.set_config_option("model", json!("locked")))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.message, "the model is locked");
 }
 
 #[tokio::test]
