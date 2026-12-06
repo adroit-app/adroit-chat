@@ -257,8 +257,8 @@ message unless the host loosens the policy.
 `toolRenderer` is shown each call — its ACP kind, title, status, content,
 locations, raw input and output, and their text — and returns how its input
 and output are drawn: `plain`, `code` in a language, `json`, `markdown`
-(under the policy, with options over it), `diff`, labelled `fields`, a
-`group` of these, `none`, or an `element` the host built. A rendering that
+(under the policy, with options over it), `diff`, labelled `fields`,
+questions and their `answers`, a `group` of these, `none`, or an `element` the host built. A rendering that
 takes text may bring its own in place of the part's.
 
 The Chat's own presentation is `defaultToolRenderer`, a renderer like any
@@ -275,8 +275,8 @@ call is drawn by its kind and what its input carries:
   patterns, options and URLs in labelled rows;
 - thinking and plans as their text;
 - questions asked of the user (Claude Code's AskUserQuestion, by its
-  `rawInput.questions`) as each question, its options with the chosen
-  marked and what was written, the row saying `? question → answer`, or
+  `rawInput.questions`) as the form that asked them, read only: each
+  question, its options with the chosen checked, and what was written; the row saying `? question → answer`, or
   that it was not answered or cancelled; the answers come from the call's
   `rawOutput.answers` or from the form the Chat answered for it;
 - any other input as labelled rows when it is flat and JSON when it is not;

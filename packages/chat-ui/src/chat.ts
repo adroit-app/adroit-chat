@@ -1,4 +1,5 @@
 import {
+  type AskedQuestions,
   type AskEntry,
   type AttachedImage,
   displayTitle,
@@ -1271,7 +1272,44 @@ export class AdroitChat extends LitElement {
         return drawn.parts.map((part) => this.#drawn(part, toolCallId));
       case "element":
         return drawn.element;
+      case "answers":
+        return this.#answers(drawn);
     }
+  }
+
+  /** Questions as the form that asked them laid them out, read only, with what was answered. */
+  #answers(asked: AskedQuestions): TemplateResult {
+    return html`<div class="form answers">
+      ${asked.questions.map((q, n) => {
+        const written = q.chosen.filter((c) => !q.options.some((o) => o.label === c));
+        return html`<span class="answer-label">${q.header ?? "Question"}</span>
+          <div class="field">
+            <span class="question">${q.question}</span>
+            <div class="choices" inert>
+              ${q.options.map(
+                (o) => html`<label class=${q.chosen.includes(o.label) ? "chosen" : ""}
+                  ><input
+                    type=${q.multiSelect ? "checkbox" : "radio"}
+                    name="answer-${n}"
+                    .checked=${q.chosen.includes(o.label)}
+                  />
+                  ${o.label}${o.description ? html`<span class="hint">${o.description}</span>` : nothing}</label
+                >`,
+              )}
+              ${[...written, ...(q.text ? [q.text] : [])].map(
+                (t) => html`<span class="written">${icon("filePencil", 11)}${t}</span>`,
+              )}
+            </div>
+          </div>`;
+      })}
+      ${
+        asked.status === "answered"
+          ? nothing
+          : html`<span class="answer-label"></span><span class="unanswered"
+              >${asked.status === "cancelled" ? "Cancelled" : "Not answered"}</span
+            >`
+      }
+    </div>`;
   }
 
   #turnEnd(turn: TurnEntry): TemplateResult {

@@ -1386,6 +1386,42 @@ export const chatStyles = css`
     padding: 0;
     color: var(--text);
   }
+  /* Questions answered, laid out as the form that asked them, in the accent rather than the ask's colour. */
+  .form.answers .answer-label {
+    padding-top: calc(1 * var(--px));
+    color: var(--text-2);
+  }
+  .form.answers .question {
+    color: var(--text);
+  }
+  .form.answers .choices {
+    flex-direction: column;
+    gap: calc(2 * var(--px));
+    padding-top: calc(2 * var(--px));
+  }
+  .form.answers .choices label {
+    color: var(--text-3);
+  }
+  .form.answers .choices label.chosen {
+    color: var(--text);
+  }
+  .form.answers input {
+    margin: 0;
+    accent-color: var(--run);
+  }
+  .form.answers .choices .hint {
+    margin-left: calc(4 * var(--px));
+  }
+  .form.answers .written {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(4 * var(--px));
+    color: var(--text);
+  }
+  .form.answers .unanswered {
+    color: var(--text-3);
+    font-style: italic;
+  }
 
   /* A subagent, as one card. */
   .subagent {

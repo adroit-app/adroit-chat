@@ -374,16 +374,22 @@ describe("defaultToolRenderer: questions asked of the user", () => {
     },
   });
 
-  test("lists each question with its options, the chosen marked, and what was written", () => {
+  test("draws the questions as the form they were asked in, with what was answered", () => {
     expect(drawnParts(asking, undefined)).toEqual({
       input: {
-        as: "group",
-        parts: [
-          { as: "fields", fields: [{ label: "UI tech", value: "Which UI tech?" }] },
+        as: "answers",
+        status: "answered",
+        questions: [
           {
-            as: "code",
-            language: "plaintext",
-            text: "● Tauri + TS — A webview\n○ Dioxus\n✎ for now",
+            question: "Which UI tech?",
+            header: "UI tech",
+            options: [
+              { label: "Tauri + TS", description: "A webview" },
+              { label: "Dioxus", description: null },
+            ],
+            multiSelect: false,
+            chosen: ["Tauri + TS"],
+            text: "for now",
           },
         ],
       },
@@ -393,10 +399,9 @@ describe("defaultToolRenderer: questions asked of the user", () => {
 
   test("says when the question was not answered", () => {
     const waiting = { ...asking, rawOutput: undefined, status: "cancelled" as const };
-    const parts = (drawnParts(waiting, undefined).input as { parts: unknown[] }).parts;
-    expect(parts.at(-1)).toEqual({
-      as: "fields",
-      fields: [{ label: "answer", value: "cancelled" }],
+    expect(drawnParts(waiting, undefined).input).toMatchObject({
+      as: "answers",
+      status: "cancelled",
     });
   });
 });

@@ -111,7 +111,22 @@ export const Usage = story("usage");
 export const LongConversation = story("long-conversation");
 export const ToolKinds = story("tool-kinds", { openTools: true });
 export const MixedTurn = story("mixed-turn");
-export const Questions = story("questions", { openTools: true });
+export const Questions: Story = {
+  ...story("questions", { openTools: true }),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot;
+    await waitFor(() => expect(root()?.querySelectorAll(".form.answers")).toHaveLength(3));
+    // Laid out as the form that asked: one choice a radio, several checkboxes, the chosen checked.
+    const first = root()?.querySelector(".form.answers") as HTMLElement;
+    const radios = [...first.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+    expect(radios.map((r) => r.checked)).toEqual([true, false]);
+    const second = root()?.querySelectorAll(".form.answers")[1] as HTMLElement;
+    expect(second.querySelectorAll("input[type=checkbox]:checked")).toHaveLength(2);
+    expect(second.textContent).toContain("Later, once the window settles");
+    expect(root()?.querySelectorAll(".form.answers")[2]?.textContent).toContain("Cancelled");
+  },
+};
 export const ToolOutput = story("tool-output", { openTools: true });
 
 /** One scenario in both themes, side by side. */

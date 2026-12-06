@@ -1,4 +1,5 @@
 import {
+  type AskedQuestions,
   type AskEntry,
   askedQuestions,
   type ContentOf,
@@ -47,6 +48,8 @@ export type Rendering =
   | { as: "diff"; text?: string }
   /** As labelled rows. */
   | { as: "fields"; fields: Field[] }
+  /** As the form questions were asked in, read only: each with its options, the chosen checked. */
+  | ({ as: "answers" } & AskedQuestions)
   /** As several renderings, one under another. */
   | { as: "group"; parts: Rendering[] }
   /** Not at all. */
@@ -69,6 +72,7 @@ export type Drawn =
   | { as: "code"; language: string; text: string }
   | { as: "markdown"; text: string; options: Partial<MarkdownPolicy> }
   | { as: "fields"; fields: Field[] }
+  | ({ as: "answers" } & AskedQuestions)
   | { as: "group"; parts: Drawn[] }
   | { as: "element"; element: HTMLElement };
 
@@ -131,6 +135,7 @@ export function drawnParts(
 function settle(rendering: Rendering | undefined, own: string | null): Drawn | null {
   switch (rendering?.as) {
     case "element":
+    case "answers":
       return rendering;
     case "none":
       return null;
@@ -231,26 +236,7 @@ function at(path: string, line: number | null | undefined): string {
 const questionRenderer: ToolRenderer = ({ call, ask }) => {
   const asked = askedQuestions(call, ask);
   if (!asked) return undefined;
-  const parts: Rendering[] = asked.questions.flatMap((q): Rendering[] => [
-    fieldsOf([field(q.header ?? "question", q.question)]),
-    {
-      as: "plain",
-      text: [
-        ...q.options.map(
-          (o) =>
-            `${q.chosen.includes(o.label) ? "●" : "○"} ${o.label}${o.description ? ` — ${o.description}` : ""}`,
-        ),
-        ...q.chosen.filter((c) => !q.options.some((o) => o.label === c)).map((c) => `● ${c}`),
-        ...(q.text ? [`✎ ${q.text}`] : []),
-      ].join("\n"),
-    },
-  ]);
-  if (asked.status !== "answered") {
-    parts.push(
-      fieldsOf([field("answer", asked.status === "cancelled" ? "cancelled" : "not answered")]),
-    );
-  }
-  return { input: together(...parts), output: { as: "none" } };
+  return { input: { as: "answers", ...asked }, output: { as: "none" } };
 };
 
 /** A command, whatever kind its call is, as shell. */
