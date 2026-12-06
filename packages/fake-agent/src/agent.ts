@@ -8,6 +8,7 @@ import type {
   CreateElicitationRequest,
   PromptResponse,
   RequestPermissionRequest,
+  SessionConfigOption,
   SessionUpdate,
   ToolCallContent,
   ToolKind,
@@ -94,6 +95,8 @@ export interface FakeAgentOptions {
   reply?: (text: string) => Step[];
   /** Sign-in: the ways it offers, and whether the session waits for one when it opens. */
   signIn?: { required?: boolean; methods: SignInMethod[] };
+  /** The session's settings, as the response that opened it gives them. */
+  configOptions?: SessionConfigOption[];
 }
 
 class Stopped extends Error {}
@@ -116,6 +119,7 @@ export class FakeAgent implements ChatConnection {
   readonly #takeIn: number | undefined;
   readonly #reply: (text: string) => Step[];
   readonly signInRequired: boolean;
+  readonly configOptions?: SessionConfigOption[];
   readonly auth?: AuthHandle;
   #signedOut: boolean;
 
@@ -125,6 +129,7 @@ export class FakeAgent implements ChatConnection {
     this.#whileWorking = options.whileWorking ?? "hold";
     this.#takeIn = options.takeIn;
     this.signInRequired = options.signIn?.required === true;
+    if (options.configOptions) this.configOptions = options.configOptions;
     this.#signedOut = this.signInRequired;
     if (options.signIn) {
       this.auth = {

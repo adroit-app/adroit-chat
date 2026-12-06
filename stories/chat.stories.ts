@@ -314,3 +314,38 @@ export const OpenLocations: Story = {
     expect(opened.at(-1)).toEqual({ url: "https://example.com/docs" });
   },
 };
+
+/** The header names the agent, then its model, effort and mode, kept current as the agent reports them. */
+export const Settings: Story = {
+  ...story("settings"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const about = () => chat.shadowRoot?.querySelector(".head .about");
+    await waitFor(() =>
+      expect([...(about()?.children ?? [])].map((e) => e.textContent)).toEqual([
+        "Claude Code",
+        "Opus 5.5",
+        "High",
+        "Accept edits",
+      ]),
+    );
+    expect(about()?.getAttribute("title")).toBe(
+      "Agent: Claude Code\nModel: Opus 5.5\nEffort: High\nPermission mode: Accept edits",
+    );
+  },
+};
+
+/** An agent that reports no settings, named with the model the host started it with. */
+export const SettingsStarted: Story = {
+  ...story("settings-started"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await waitFor(() =>
+      expect(
+        [...(chat.shadowRoot?.querySelector(".head .about")?.children ?? [])].map(
+          (e) => e.textContent,
+        ),
+      ).toEqual(["Codex", "gpt-5.5"]),
+    );
+  },
+};

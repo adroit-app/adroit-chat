@@ -46,6 +46,18 @@ export class ChatController {
         }),
       authStatus: (status) => this.#apply({ type: "auth-status", ...status }),
     });
+    if (connection.configOptions?.length) {
+      this.#apply({
+        type: "update",
+        notification: {
+          sessionId: connection.sessionId,
+          update: {
+            sessionUpdate: "config_option_update",
+            configOptions: connection.configOptions,
+          },
+        },
+      });
+    }
     if (connection.signInRequired)
       this.#apply({ type: "sign-in-required", reason: "not_signed_in" });
   }

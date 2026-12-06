@@ -4,6 +4,7 @@ import {
   fromV1,
   type HeldPrompt,
   type PromptResponse,
+  type SessionConfigOption,
 } from "@adroit-app/chat-core";
 import {
   pluginTransport,
@@ -85,6 +86,9 @@ export async function tauriChat(
     abilities: { steer: true, withdraw: true },
     ...(opened.signInRequired ? { signInRequired: true } : {}),
     promptCapabilities: { image: opened.images === true },
+    ...(opened.configOptions
+      ? { configOptions: opened.configOptions as SessionConfigOption[] }
+      : {}),
     ...(opened.canSetTitle
       ? { setTitle: (title: string) => transport.invoke<void>("set_title", { title }) }
       : {}),

@@ -20,8 +20,15 @@ export interface SessionInfo {
   extensions: boolean;
   /** What the host passes on to the page, such as the user's settings. */
   settings?: Record<string, unknown> | null;
-  /** How the host names the agent, for the window's title. */
+  /** How the host names the agent, for the window's title and the Chat's header. */
   label?: string;
+  /** The model and mode the host started the agent with, when it chose them. */
+  model?: string | null;
+  mode?: string | null;
+  /** The session's config options, as the response that opened it gave them. */
+  configOptions?: unknown[] | null;
+  /** The session's modes (ACP v1), as the response that opened it gave them. */
+  modes?: unknown;
   /** The session could not open until the user signs in; `sessionId` is empty until then. */
   signInRequired?: boolean;
   /** Prompts may carry images, as the agent said in its prompt capabilities. */
@@ -121,6 +128,10 @@ export async function tauriConnection(
     sessionId: opened.sessionId,
     ...(opened.signInRequired ? { signInRequired: true } : {}),
     promptCapabilities: { image: opened.images === true },
+    ...(opened.configOptions
+      ? { configOptions: opened.configOptions as V1.SessionConfigOption[] }
+      : {}),
+    ...(opened.modes ? { modes: opened.modes as V1.SessionModeState } : {}),
     auth: {
       methods: opened.authMethods ?? [],
       async authenticate(methodId) {

@@ -179,8 +179,18 @@ fn start<R: Runtime>(
     windows.remember(label, defaults_of(&agent, cwd.clone()));
     let title = cli::title(&cwd, &agent);
     let name = agent.label();
+    let (model, mode) = match &agent {
+        AgentSpec::Claude {
+            model,
+            permission_mode,
+            ..
+        } => (model.clone(), permission_mode.clone()),
+        AgentSpec::Codex { model, .. } => (model.clone(), None),
+        AgentSpec::Acp { .. } => (None, None),
+    };
     let chat = agent.start(cwd)?;
-    adroit_chat::plugin::bind(app, label, chat.clone(), json!({ "label": name }));
+    let page = json!({ "label": name, "model": model, "mode": mode });
+    adroit_chat::plugin::bind(app, label, chat.clone(), page);
     // About names the agent, and the ACP it speaks, once the session says.
     let handle = app.clone();
     let label = label.to_string();

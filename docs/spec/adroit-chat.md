@@ -21,6 +21,7 @@ the element, gives it a connection, and may set how it renders.
 | `fontScale` | `font-scale` | How large text is drawn, and the spacing that goes with it: 1 as designed; unset, the page's `--adroit-chat-font-scale` CSS property says, 1 when it does not |
 | `imageMaxDimension` | `image-max-dimension` | The longest side, in pixels, an attached image is sent at |
 | `titleEditable` | `title-editable` | The session's title can be renamed from the header; true by default |
+| `agent` | — | The agent the host runs, `{ name, model, mode }`: its name, and the model and mode the host started it with, for the header |
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 | `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path, moves it to a window of its own |
@@ -76,6 +77,14 @@ connection offers `setTitle`; otherwise a cancelable `rename-session`
 event carries the name for the host to keep. The header shows the new
 name either way, until the agent reports a title after it. `rename(title)`
 does the same for a host.
+
+Beside the title, the header names the agent, then the model, effort and
+mode the session runs with, as the agent names them in its config options
+(`configOptions` of the response that opened the session, then
+`config_option_update`), following them as they change; from a v1 agent
+that sends only modes, its current mode. Where the agent reports no model
+or mode, the one the host gave in `agent` stands in. A narrow header cuts
+them short; the full list shows on hover.
 
 ## The composer
 

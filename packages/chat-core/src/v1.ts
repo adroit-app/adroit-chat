@@ -1,6 +1,7 @@
 import type {
   ContentBlock,
   PromptResponse,
+  SessionConfigOption,
   SessionUpdate,
   ToolCallContent,
   ToolCallUpdate,
@@ -42,6 +43,10 @@ export interface V1Connection {
   readonly signInRequired?: boolean;
   /** ACP v1's `promptCapabilities`: what a prompt may carry besides text. */
   readonly promptCapabilities?: PromptCapabilities;
+  /** The session's config options, as the response that opened it gave them. */
+  readonly configOptions?: V1.SessionConfigOption[] | null;
+  /** The session's modes, as the response that opened it gave them: v1's settings before config options. */
+  readonly modes?: V1.SessionModeState | null;
   /** ACP's `authMethods` and `authenticate`, when the agent asks for sign-in. */
   readonly auth?: AuthHandle;
 }
@@ -90,6 +95,14 @@ export function fromV1(connection: V1Connection): ChatConnection {
   const ids = new MessageIds(() => `v1-${serial++}`);
   const emit = (update: Record<string, unknown>, sessionId = connection.sessionId) =>
     client?.sessionUpdate({ sessionId, update: update as SessionUpdate });
+  // An agent that sends config options has them stand for its modes, as v2 has only them.
+  const configured = (connection.configOptions?.length ?? 0) > 0;
+  let modes = configured ? null : (connection.modes ?? null);
+  const initialOptions = configured
+    ? (connection.configOptions ?? []).map(optionFromV1)
+    : modes
+      ? [modesOption(modes)]
+      : null;
 
   const start = (submission: Submission) => {
     running = submission;
@@ -144,6 +157,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
     ...(connection.signInRequired ? { signInRequired: true } : {}),
     ...(connection.promptCapabilities ? { promptCapabilities: connection.promptCapabilities } : {}),
     ...(connection.auth ? { auth: connection.auth } : {}),
+    ...(initialOptions ? { configOptions: initialOptions } : {}),
     prompt({ prompt, idempotencyKey, steer }) {
       return new Promise((resolve, reject) => {
         const submission: Submission = {
@@ -185,6 +199,13 @@ export function fromV1(connection: V1Connection): ChatConnection {
       client = next;
       const stop = connection.connect({
         sessionUpdate(notification) {
+          const u = notification.update as { sessionUpdate: string; currentModeId?: string };
+          if (u.sessionUpdate === "current_mode_update") {
+            if (!modes || notification.sessionId !== connection.sessionId) return;
+            modes = { ...modes, currentModeId: u.currentModeId ?? modes.currentModeId };
+            emit({ sessionUpdate: "config_option_update", configOptions: [modesOption(modes)] });
+            return;
+          }
           const update = updateFromV1(notification.update, notification.sessionId, ids);
           if (update) emit(update, notification.sessionId);
         },
@@ -282,11 +303,37 @@ function updateFromV1(
         })),
       };
     case "current_mode_update":
-    case "config_option_update":
       return null;
+    case "config_option_update":
+      return {
+        sessionUpdate: "config_option_update",
+        configOptions: (u.configOptions as V1.SessionConfigOption[]).map(optionFromV1),
+      };
     default:
       return u;
   }
+}
+
+/** A v1 config option as v2 names it: its `id` is v2's `configId`. */
+function optionFromV1(option: V1.SessionConfigOption): SessionConfigOption {
+  const { id, ...rest } = option;
+  return { ...rest, configId: id } as SessionConfigOption;
+}
+
+/** v1's modes as the mode setting v2 reports in config options. */
+function modesOption(modes: V1.SessionModeState): SessionConfigOption {
+  return {
+    type: "select",
+    configId: "mode",
+    name: "Mode",
+    category: "mode",
+    currentValue: modes.currentModeId,
+    options: modes.availableModes.map((m) => ({
+      value: m.id,
+      name: m.name,
+      ...(m.description ? { description: m.description } : {}),
+    })),
+  };
 }
 
 function toolCallFromV1(call: V1.ToolCallUpdate): ToolCallUpdate {

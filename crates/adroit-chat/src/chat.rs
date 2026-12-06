@@ -41,6 +41,12 @@ pub struct SessionInfo {
     pub images: bool,
     /// The session can be renamed (`session/set_title`): the agent said so.
     pub can_set_title: bool,
+    /// The session's config options (ACP's `configOptions`), as the
+    /// response that opened it gave them; null when it gave none.
+    pub config_options: Value,
+    /// The session's modes (ACP v1's `modes`), as the response that opened
+    /// it gave them; null from a v2 agent or one that gave none.
+    pub modes: Value,
 }
 
 /// Where messages for the webview go once it is attached.
@@ -448,7 +454,7 @@ where
             let images =
                 ToUi::json(&init.agent_capabilities)["promptCapabilities"]["image"] == true;
             let methods = ToUi::json(&init.auth_methods);
-            let info = |id: Option<&SessionId>| SessionInfo {
+            let info = |id: Option<&SessionId>, given: &Value| SessionInfo {
                 session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
                 cwd: cwd.clone(),
                 agent: ToUi::json(&init.agent_info),
@@ -459,20 +465,26 @@ where
                 acp: Value::Null,
                 images,
                 can_set_title: false,
+                config_options: given["configOptions"].clone(),
+                modes: given["modes"].clone(),
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.
             let mut session: Option<SessionId> = None;
+            let mut given = Value::Null;
             match cx
                 .send_request(NewSessionRequest::new(cwd.clone()))
                 .block_task()
                 .await
             {
-                Ok(opened) => session = Some(opened.session_id),
+                Ok(opened) => {
+                    given = ToUi::json(&opened);
+                    session = Some(opened.session_id);
+                }
                 Err(error) if bridge::is_auth_required(&error) => {}
                 Err(error) => return Err(error),
             }
-            let _ = opened.send(Some(Ok(info(session.as_ref()))));
+            let _ = opened.send(Some(Ok(info(session.as_ref(), &given))));
             while let Some(command) = commanded.recv().await {
                 match command {
                     Command::Authenticate { method_id, reply } => {
@@ -501,15 +513,18 @@ where
                                 .block_task()
                                 .await
                             {
-                                Ok(opened) => session = Some(opened.session_id),
+                                Ok(opened) => {
+                                    given = ToUi::json(&opened);
+                                    session = Some(opened.session_id);
+                                }
                                 Err(error) => {
                                     let _ = reply.send(Err(UiError::from_acp(&error)));
                                     continue;
                                 }
                             }
-                            let _ = opened.send(Some(Ok(info(session.as_ref()))));
+                            let _ = opened.send(Some(Ok(info(session.as_ref(), &given))));
                         }
-                        let _ = reply.send(Ok(info(session.as_ref())));
+                        let _ = reply.send(Ok(info(session.as_ref(), &given)));
                     }
                     Command::Prompt {
                         prompt,

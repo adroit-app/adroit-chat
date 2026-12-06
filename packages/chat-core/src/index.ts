@@ -1,6 +1,7 @@
 export * from "./acp.ts";
 export * from "./asks.ts";
 export * from "./completion.ts";
+export * from "./config.ts";
 export * from "./connection.ts";
 export * from "./controller.ts";
 export * from "./diff.ts";

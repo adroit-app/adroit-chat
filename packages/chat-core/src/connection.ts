@@ -4,6 +4,7 @@ import type {
   CreateElicitationRequest,
   CreateElicitationResponse,
   PromptResponse,
+  SessionConfigOption,
   RequestPermissionRequest,
   RequestPermissionResponse,
   UpdateSessionNotification,
@@ -43,6 +44,8 @@ export interface ChatConnection {
    * (ACP's prompt capabilities): images only when `image` is true.
    */
   readonly promptCapabilities?: PromptCapabilities;
+  /** The session's settings (ACP's config options) as the response that opened it gave them. */
+  readonly configOptions?: SessionConfigOption[];
   /**
    * Sends a prompt. Resolves with the user message's id once the agent has
    * inserted it, which may wait until work running ends; rejects with the

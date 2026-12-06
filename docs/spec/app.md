@@ -22,6 +22,9 @@ adroit-chat --acp -- <agent that speaks ACP>…
 - The window's title is the session's, as the Chat shows it, then the
   folder's name and the agent's; before the session opens, the folder's
   and the agent's.
+- The Chat's header names the agent, with the model and permission mode
+  it was started with (from the command line or the settings) until the
+  agent reports its own.
 - `--resume <session>` continues one of Claude Code's sessions in the
   folder, and `codex --resume <thread>` one of Codex's threads: the window
   shows what was said in it before it takes a prompt.

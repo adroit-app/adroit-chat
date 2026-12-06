@@ -26,6 +26,9 @@ async function main(): Promise<void> {
   });
   console.info("adroit-chat: ACP", info.protocol ?? 1, info.acp ?? "");
   chat.cwd = info.cwd;
+  // The header names the agent, with the model and mode the host started it with.
+  if (info.label)
+    chat.agent = { name: info.label, model: info.model ?? null, mode: info.mode ?? null };
   chat.terminalSignIn = terminalSignIn();
   // What the user clicks opens with the system: files in their app, links in the browser.
   const opener = systemOpener();

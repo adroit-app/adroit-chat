@@ -243,6 +243,11 @@ function applyUpdate(
         commands: (update as UpdateOf<"available_commands_update">).availableCommands,
         commandsReported: true,
       };
+    case "config_option_update":
+      return {
+        ...state,
+        configOptions: (update as UpdateOf<"config_option_update">).configOptions,
+      };
     case "session_info_update": {
       const { title } = update as UpdateOf<"session_info_update">;
       return title === undefined ? state : { ...state, title };

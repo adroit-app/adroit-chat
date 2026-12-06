@@ -675,3 +675,35 @@ describe("a turn's thinking tokens", () => {
     expect(lastTurn(state)?.thinkingTokens).toBe(30);
   });
 });
+
+describe("the session's settings", () => {
+  const options = (currentValue: string) => [
+    {
+      type: "select" as const,
+      configId: "model",
+      name: "Model",
+      category: "model",
+      currentValue,
+      options: [
+        { value: "opus", name: "Opus" },
+        { value: "sonnet", name: "Sonnet" },
+      ],
+    },
+  ];
+
+  test("a session starts with none, and takes the agent's latest config options", () => {
+    expect(play().configOptions).toEqual([]);
+    const state = play(
+      update({ sessionUpdate: "config_option_update", configOptions: options("opus") }),
+      update({ sessionUpdate: "config_option_update", configOptions: options("sonnet") }),
+    );
+    expect(state.configOptions).toEqual(options("sonnet"));
+  });
+
+  test("a subagent's config options are not the session's", () => {
+    const state = play(
+      update({ sessionUpdate: "config_option_update", configOptions: options("opus") }, "sub-1"),
+    );
+    expect(state.configOptions).toEqual([]);
+  });
+});

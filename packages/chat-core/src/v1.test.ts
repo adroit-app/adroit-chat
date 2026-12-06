@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { V1 } from "./acp.ts";
+import { sessionSettings } from "./config.ts";
 import { ChatController } from "./controller.ts";
 import { lastTurn } from "./reduce.ts";
 import { textOf } from "./text.ts";
@@ -360,5 +361,55 @@ describe("v1 thought tallies", () => {
     } as V1.PromptResponse);
     await settle();
     expect(lastTurn(chat.state)?.thinkingTokens).toBe(7);
+  });
+});
+
+describe("a v1 session's settings", () => {
+  const modes: V1.SessionModeState = {
+    currentModeId: "ask",
+    availableModes: [
+      { id: "ask", name: "Ask before edits" },
+      { id: "code", name: "Edit freely" },
+    ],
+  };
+
+  test("its modes are its mode setting, kept current as the agent switches", () => {
+    const wire = Object.assign(new V1Wire(false), { modes });
+    const chat = new ChatController(fromV1(wire));
+    expect(sessionSettings(chat.state.configOptions)).toEqual([
+      { category: "mode", label: "Mode", value: "Ask before edits" },
+    ]);
+
+    wire.update({ sessionUpdate: "current_mode_update", currentModeId: "code" });
+
+    expect(sessionSettings(chat.state.configOptions)).toEqual([
+      { category: "mode", label: "Mode", value: "Edit freely" },
+    ]);
+  });
+
+  test("its config options, when it sends them, stand in place of its modes", () => {
+    const configOptions: V1.SessionConfigOption[] = [
+      {
+        type: "select",
+        id: "model",
+        name: "Model",
+        category: "model",
+        currentValue: "m1",
+        options: [
+          { value: "m1", name: "Model One" },
+          { value: "m2", name: "Model Two" },
+        ],
+      },
+    ];
+    const wire = Object.assign(new V1Wire(false), { modes, configOptions });
+    const chat = new ChatController(fromV1(wire));
+    expect(sessionSettings(chat.state.configOptions).map((s) => s.value)).toEqual(["Model One"]);
+
+    wire.update({
+      sessionUpdate: "config_option_update",
+      configOptions: [{ ...configOptions[0], currentValue: "m2" } as V1.SessionConfigOption],
+    });
+
+    expect(sessionSettings(chat.state.configOptions).map((s) => s.value)).toEqual(["Model Two"]);
   });
 });

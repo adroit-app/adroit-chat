@@ -1,4 +1,4 @@
-import type { SessionUpdate, Usage } from "@adroit-app/chat-core";
+import type { SessionConfigOption, SessionUpdate, StartedWith, Usage } from "@adroit-app/chat-core";
 import type { FakeAgentOptions, Step, WhileWorking } from "./agent.ts";
 
 /** A session the fake agent plays from the start. */
@@ -12,6 +12,10 @@ export interface Scenario {
   takeIn?: number;
   /** Sign-in the agent offers, and whether the session waits for one. */
   signIn?: FakeAgentOptions["signIn"];
+  /** The agent as the host names it, with the model and mode it started it with. */
+  agent?: { name: string } & StartedWith;
+  /** The session's settings, as the response that opened it gives them. */
+  configOptions?: SessionConfigOption[];
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
@@ -156,7 +160,73 @@ const permissionThen = (status: string, reply: string): Step[] => [
   { type: "stop" },
 ];
 
+/** Claude Code's settings, as an agent that reports them gives them, on `mode`. */
+const settings = (mode: string): SessionConfigOption[] => [
+  {
+    type: "select",
+    configId: "model",
+    name: "Model",
+    category: "model",
+    currentValue: "opus",
+    options: [
+      { value: "opus", name: "Opus 5.5" },
+      { value: "sonnet", name: "Sonnet 5.5" },
+    ],
+  },
+  {
+    type: "select",
+    configId: "effort",
+    name: "Effort",
+    category: "thought_level",
+    currentValue: "high",
+    options: [
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+    ],
+  },
+  {
+    type: "select",
+    configId: "mode",
+    name: "Permission mode",
+    category: "mode",
+    currentValue: mode,
+    options: [
+      { value: "plan", name: "Plan" },
+      { value: "acceptEdits", name: "Accept edits" },
+    ],
+  },
+];
+
 export const SCENARIOS: Scenario[] = [
+  {
+    id: "settings",
+    title: "The agent, its model and its mode",
+    description:
+      "The header names the agent beside the title, with the model, effort and mode it reports; leaving plan mode, the mode changes there.",
+    agent: { name: "Claude Code" },
+    configOptions: settings("plan"),
+    steps: turn("Plan the move of the session store to IndexedDB, then do it.", [
+      {
+        type: "say",
+        text: "The plan: open the database, copy the entries, then switch the reads.",
+      },
+      update({ sessionUpdate: "config_option_update", configOptions: settings("acceptEdits") }),
+      { type: "say", text: "Plan accepted. Moving the store now." },
+    ]),
+  },
+  {
+    id: "settings-started",
+    title: "The agent as the host started it",
+    description:
+      "An agent that reports no settings: the header names it with the model the host started it with.",
+    agent: { name: "Codex", model: "gpt-5.5" },
+    steps: turn("Why does the build cache miss on CI?", [
+      {
+        type: "say",
+        text: "The cache key includes the runner's temp path, which changes each run.",
+      },
+    ]),
+  },
   {
     id: "empty",
     title: "Empty",

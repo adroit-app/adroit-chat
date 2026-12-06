@@ -20,6 +20,7 @@ export type {
   RequestPermissionOutcome,
   RequestPermissionRequest,
   RequestPermissionResponse,
+  SessionConfigOption,
   SessionUpdate,
   StateUpdate,
   TerminalExitStatus,

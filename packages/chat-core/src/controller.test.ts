@@ -188,3 +188,22 @@ describe("the controller", () => {
     expect(wire.client).toBeNull();
   });
 });
+
+describe("the session's settings", () => {
+  test("start as the session's response gave them", () => {
+    const wire = new Wire();
+    const configOptions = [
+      {
+        type: "select" as const,
+        configId: "mode",
+        name: "Mode",
+        category: "mode",
+        currentValue: "plan",
+        options: [{ value: "plan", name: "Plan" }],
+      },
+    ];
+    Object.assign(wire, { configOptions });
+    expect(new ChatController(wire).state.configOptions).toEqual(configOptions);
+    expect(new ChatController(new Wire()).state.configOptions).toEqual([]);
+  });
+});

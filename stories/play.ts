@@ -32,7 +32,9 @@ export function mount(
     whileWorking: scenario.whileWorking ?? "hold",
     ...(scenario.takeIn !== undefined ? { takeIn: scenario.takeIn } : {}),
     ...(scenario.signIn ? { signIn: scenario.signIn } : {}),
+    ...(scenario.configOptions ? { configOptions: scenario.configOptions } : {}),
   });
+  if (scenario.agent) chat.agent = scenario.agent;
   agent.driver = {
     send: (text) => chat.send(text),
     scrollUp: async () => {

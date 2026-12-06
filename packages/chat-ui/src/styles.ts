@@ -312,7 +312,7 @@ export const chatStyles = css`
     user-select: none;
   }
   .head .title {
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -353,6 +353,24 @@ export const chatStyles = css`
   }
   .head .spacer-title {
     flex: 1;
+  }
+  /* Which agent runs, and as what: the title keeps its room before it. */
+  .head .about {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: calc(11.5 * var(--px));
+    color: var(--text-3);
+  }
+  .head .about > span + span::before {
+    content: "·";
+    margin: 0 calc(5 * var(--px));
+    color: var(--text-4);
+  }
+  .head .about .agent {
+    color: var(--text-2);
   }
   .head .meta {
     flex: none;

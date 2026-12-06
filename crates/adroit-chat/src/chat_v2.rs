@@ -136,7 +136,7 @@ where
             if !revision.is_null() {
                 tracing::info!(%revision, "the agent speaks ACP v2");
             }
-            let info = |id: Option<&v2::SessionId>| SessionInfo {
+            let info = |id: Option<&v2::SessionId>, given: &Value| SessionInfo {
                 session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
                 cwd: cwd.clone(),
                 agent: ToUi::json(&init.info),
@@ -147,39 +147,44 @@ where
                 acp: revision.clone(),
                 images,
                 can_set_title,
+                config_options: given["configOptions"].clone(),
+                modes: Value::Null,
             };
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
-            let open = async || -> Result<Option<v2::SessionId>, acp_adapter::acp::Error> {
-                let opening = match &resume {
-                    None => {
-                        let new = request::<v2::NewSessionRequest>(json!({ "cwd": cwd }))
-                            .map_err(invalid)?;
-                        cx.send_request(new)
-                            .block_task()
-                            .await
-                            .map(|opened| opened.session_id)
-                    }
-                    Some(id) => {
-                        let resume = request::<v2::ResumeSessionRequest>(json!({
-                            "sessionId": id,
-                            "cwd": cwd,
-                            "replayFrom": { "type": "start" },
-                        }))
-                        .map_err(invalid)?;
-                        let resumed = cx.send_request(resume).block_task().await;
-                        if resumed.is_ok() {
-                            // Prompts wait until the history is all in the transcript.
-                            replayed.notified().await;
+            let open =
+                async || -> Result<Option<(v2::SessionId, Value)>, acp_adapter::acp::Error> {
+                    let opening = match &resume {
+                        None => {
+                            let new = request::<v2::NewSessionRequest>(json!({ "cwd": cwd }))
+                                .map_err(invalid)?;
+                            cx.send_request(new).block_task().await.map(|opened| {
+                                let given = ToUi::json(&opened);
+                                (opened.session_id, given)
+                            })
                         }
-                        resumed.map(|_| v2::SessionId::new(id.clone()))
+                        Some(id) => {
+                            let resume = request::<v2::ResumeSessionRequest>(json!({
+                                "sessionId": id,
+                                "cwd": cwd,
+                                "replayFrom": { "type": "start" },
+                            }))
+                            .map_err(invalid)?;
+                            let resumed = cx.send_request(resume).block_task().await;
+                            if resumed.is_ok() {
+                                // Prompts wait until the history is all in the transcript.
+                                replayed.notified().await;
+                            }
+                            resumed.map(|resumed| {
+                                (v2::SessionId::new(id.clone()), ToUi::json(&resumed))
+                            })
+                        }
+                    };
+                    match opening {
+                        Ok(opened) => Ok(Some(opened)),
+                        Err(error) if bridge::is_auth_required(&error) => Ok(None),
+                        Err(error) => Err(error),
                     }
                 };
-                match opening {
-                    Ok(id) => Ok(Some(id)),
-                    Err(error) if bridge::is_auth_required(&error) => Ok(None),
-                    Err(error) => Err(error),
-                }
-            };
             let close = async |id: &v2::SessionId| -> Result<(), UiError> {
                 let close = request::<v2::CloseSessionRequest>(json!({ "sessionId": id.0 }))?;
                 cx.send_request(close)
@@ -188,8 +193,11 @@ where
                     .map(|_| ())
                     .map_err(|e| UiError::from_acp(&e))
             };
-            let mut session = open().await?;
-            let _ = opened.send(Some(Ok(info(session.as_ref()))));
+            let (mut session, mut given) = match open().await? {
+                Some((id, given)) => (Some(id), given),
+                None => (None, Value::Null),
+            };
+            let _ = opened.send(Some(Ok(info(session.as_ref(), &given))));
             while let Some(command) = commanded.recv().await {
                 match command {
                     Command::Close { reply } => {
@@ -241,9 +249,10 @@ where
                         // as in a terminal, so the session is opened again.
                         if session.is_none() {
                             match open().await {
-                                Ok(Some(id)) => {
+                                Ok(Some((id, reopened))) => {
                                     session = Some(id);
-                                    let _ = opened.send(Some(Ok(info(session.as_ref()))));
+                                    given = reopened;
+                                    let _ = opened.send(Some(Ok(info(session.as_ref(), &given))));
                                 }
                                 Ok(None) => {
                                     let _ = reply.send(Err(UiError::auth_required()));
@@ -255,7 +264,7 @@ where
                                 }
                             }
                         }
-                        let _ = reply.send(Ok(info(session.as_ref())));
+                        let _ = reply.send(Ok(info(session.as_ref(), &given)));
                     }
                     Command::Prompt {
                         prompt,

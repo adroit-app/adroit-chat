@@ -9,6 +9,7 @@ import type {
   PlanUpdateContent,
   RequestPermissionOutcome,
   RequestPermissionRequest,
+  SessionConfigOption,
   TerminalExitStatus,
   ToolCallContent,
   ToolCallLocation,
@@ -213,6 +214,8 @@ export interface ChatState extends Transcript {
   commands: AvailableCommand[];
   /** The agent has sent a list of its commands, if an empty one. */
   commandsReported: boolean;
+  /** The session's settings as the agent reports them (ACP's config options), as last reported. */
+  configOptions: SessionConfigOption[];
   title: string | null;
   /**
    * Prompts sent and not yet inserted: the agent holds them while it works,
@@ -244,6 +247,7 @@ export function initialState(sessionId: string): ChatState {
     context: null,
     commands: [],
     commandsReported: false,
+    configOptions: [],
     title: null,
     pending: [],
     cancelling: false,

@@ -65,6 +65,8 @@ import {
   questionsLine,
   resourceLinks,
   sameInputState,
+  type StartedWith,
+  sessionSettings,
   textOf,
   toolDiffs,
   toolDetail,
@@ -128,6 +130,7 @@ export class AdroitChat extends LitElement {
     openLocationEnabled: { type: Boolean, attribute: "open-location-enabled" },
     linkifyPaths: { attribute: false },
     titleEditable: { type: Boolean, attribute: "title-editable" },
+    agent: { attribute: false },
     _renaming: { state: true },
     _localTitle: { state: true },
     fontScale: { type: Number, attribute: "font-scale" },
@@ -192,6 +195,12 @@ export class AdroitChat extends LitElement {
   declare fontScale: number | null;
   /** The session's title can be renamed from the header. */
   declare titleEditable: boolean;
+  /**
+   * The agent the host runs, named for the header, with the model and mode
+   * it started it with; what the agent itself reports of its settings
+   * stands over those.
+   */
+  declare agent: ({ name: string } & StartedWith) | null;
   /** The header's title is a text field, being renamed. */
   declare _renaming: boolean;
   /** The name the user gave the session here, until the agent reports a title after it. */
@@ -287,6 +296,7 @@ export class AdroitChat extends LitElement {
     this.linkifyPaths = true;
     this.fontScale = null;
     this.titleEditable = true;
+    this.agent = null;
     this._renaming = false;
     this._localTitle = null;
     this._state = null;
@@ -964,7 +974,23 @@ export class AdroitChat extends LitElement {
         e.preventDefault();
         void start();
       }}
-    >${title}</button><span class="spacer-title"></span>`;
+    >${title}</button>`;
+  }
+
+  /** Which agent runs the session, with its model, effort and mode as far as they are known. */
+  #about(state: ChatState | null): TemplateResult | typeof nothing {
+    const settings = sessionSettings(state?.configOptions ?? [], this.agent ?? {});
+    const name = this.agent?.name;
+    if (!name && settings.length === 0) return nothing;
+    const lines = [
+      ...(name ? [`Agent: ${name}`] : []),
+      ...settings.map((s) => `${s.label}: ${s.value}`),
+    ];
+    return html`<span class="about" title=${lines.join("\n")}
+      >${name ? html`<span class="agent">${name}</span>` : nothing}${settings.map(
+        (s) => html`<span class=${`setting ${s.category}`}>${s.value}</span>`,
+      )}</span
+    >`;
   }
 
   #head(state: ChatState | null): TemplateResult {
@@ -974,6 +1000,7 @@ export class AdroitChat extends LitElement {
     const context = state?.context;
     return html`<header class="head">
       ${this.#title()}
+      ${this._renaming ? nothing : html`${this.#about(state)}<span class="spacer-title"></span>`}
       ${
         state?.account
           ? state.account.signedIn
