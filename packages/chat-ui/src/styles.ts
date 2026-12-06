@@ -1439,11 +1439,17 @@ export const chatStyles = css`
   }
   .plan .item .mark {
     flex: none;
-    width: 1em;
+    display: inline-flex;
+    align-items: center;
+    width: calc(12 * var(--px));
+    height: 1.5em;
     color: var(--text-4);
   }
   .plan .item.doing .mark {
     color: var(--run);
+  }
+  .plan .item.doing .mark svg {
+    animation: spin 1s linear infinite;
   }
   .plan .item.doing {
     color: var(--text);

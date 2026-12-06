@@ -71,7 +71,21 @@ export const Thinking: Story = {
     expect(root()?.querySelector(".thinking .read-more")).toBeNull();
   },
 };
-export const Plan = story("plan");
+export const Plan: Story = {
+  ...story("plan"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const marks = () =>
+      [...(chat.shadowRoot?.querySelectorAll(".plan .item .mark") ?? [])].map(
+        (m) => m.getAttribute("data-mark") ?? "",
+      );
+    await waitFor(() => expect(marks()).toHaveLength(5));
+    // Marked as tool rows are: a check when done, a spinner while running, nothing before.
+    expect(marks()).toEqual(["done", "done", "doing", "todo", "todo"]);
+    const spinner = chat.shadowRoot?.querySelector(".plan .item.doing .mark svg") as Element;
+    expect(getComputedStyle(spinner).animationName).toBe("spin");
+  },
+};
 export const Subagent = story("subagent");
 export const Permission = story("permission");
 export const Elicitation = story("elicitation");

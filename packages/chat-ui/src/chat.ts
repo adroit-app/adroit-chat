@@ -1669,14 +1669,16 @@ export class AdroitChat extends LitElement {
       (plan as { entries?: Array<{ content: string; status: string }> }).entries ?? [];
     return html`<div class="plan">
       <div class="plan-head">${icon("listCheck", 12)} Plan</div>
-      ${entries.map(
-        (
-          item,
-        ) => html`<div class="item ${item.status === "completed" ? "done" : item.status === "in_progress" ? "doing" : ""}">
-          <span class="mark">${item.status === "completed" ? "●" : item.status === "in_progress" ? "◐" : "○"}</span
+      ${entries.map((item) => {
+        // Marked as a tool row's status is: done, running, or nothing yet.
+        const mark =
+          item.status === "completed" ? "done" : item.status === "in_progress" ? "doing" : "todo";
+        return html`<div class="item ${mark}">
+          <span class="mark" data-mark=${mark}
+            >${mark === "done" ? icon("check", 12) : mark === "doing" ? icon("loader", 12) : nothing}</span
           ><span class="text">${item.content}</span>
-        </div>`,
-      )}
+        </div>`;
+      })}
     </div>`;
   }
 
