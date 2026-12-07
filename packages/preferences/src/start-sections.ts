@@ -94,6 +94,8 @@ export class StartSections {
   #host: StartHost;
   /** The Add menu, of the kinds an agent can be added of, is open. */
   choosingKind = false;
+  /** The Add menu opens from the right edge of its button. */
+  kindsAtEnd = false;
   /** The place in the list of the agent selected; none while a draft is open, or none is listed. */
   selected: number | null = 0;
   open: Open | null = null;
@@ -119,6 +121,18 @@ export class StartSections {
   constructor(host: StartHost) {
     this.#host = host;
   }
+
+  /** Closes the Add menu at a press outside it and its button. */
+  #outside = (e: PointerEvent): void => {
+    const inside = e
+      .composedPath()
+      .some((t) => t instanceof Element && t.classList.contains("add-menu"));
+    if (inside && this.choosingKind) return;
+    document.removeEventListener("pointerdown", this.#outside, true);
+    if (!this.choosingKind) return;
+    this.choosingKind = false;
+    this.#update();
+  };
 
   #update(): void {
     this.#host.requestUpdate();
@@ -273,6 +287,22 @@ export class StartSections {
   }
 
   /** `selector` in the page once it is drawn, focused. */
+  /**
+   * Opens the Add menu from the button's left edge, or from its right edge
+   * when that would run past the area that scrolls, which clips it.
+   */
+  async #placeKinds(): Promise<void> {
+    await this.#host.updateComplete;
+    const root = this.#host.renderRoot;
+    const menu = root.querySelector<HTMLElement>(".kinds");
+    const area = root.querySelector<HTMLElement>("main");
+    if (!menu || !area) return;
+    const end = area.getBoundingClientRect().left + area.clientWidth;
+    if (menu.getBoundingClientRect().right <= end) return;
+    this.kindsAtEnd = true;
+    this.#update();
+  }
+
   async #focus(selector: string): Promise<void> {
     await this.#host.updateComplete;
     this.#host.renderRoot.querySelector<HTMLElement>(selector)?.focus();
@@ -512,21 +542,28 @@ export class StartSections {
     return html`<section class="agent-list" aria-labelledby="agents-title">
       <div class="list-head">
         <h1 id="agents-title">Agents</h1>
-        <button
-          class="add"
-          aria-label="Add an agent"
-          aria-haspopup="true"
-          aria-expanded=${this.choosingKind ? "true" : "false"}
-          ?disabled=${!writable}
-          @click=${() => {
-            this.choosingKind = !this.choosingKind;
-            this.#update();
-            if (this.choosingKind) void this.#focus(".kinds button");
-          }}
-        >
-          + Add
-        </button>
-        ${this.choosingKind ? this.#kinds() : nothing}
+        <span class="add-menu">
+          <button
+            class="add"
+            aria-label="Add an agent"
+            aria-haspopup="true"
+            aria-expanded=${this.choosingKind ? "true" : "false"}
+            ?disabled=${!writable}
+            @click=${() => {
+              this.choosingKind = !this.choosingKind;
+              this.kindsAtEnd = false;
+              this.#update();
+              if (this.choosingKind) {
+                document.addEventListener("pointerdown", this.#outside, true);
+                void this.#placeKinds();
+                void this.#focus(".kinds button");
+              }
+            }}
+          >
+            + Add
+          </button>
+          ${this.choosingKind ? this.#kinds() : nothing}
+        </span>
       </div>
       ${
         list.length > 0 || draft
@@ -563,7 +600,7 @@ export class StartSections {
     };
     this.#find(kindChoices().map((k) => ({ kind: k.kind })));
     return html`<div
-      class="kinds"
+      class=${this.kindsAtEnd ? "kinds end" : "kinds"}
       role="group"
       aria-labelledby="kinds-title"
       @keydown=${(e: KeyboardEvent) => {
@@ -1320,6 +1357,9 @@ export class StartSections {
       flex: 1;
       margin: 0;
     }
+    .add-menu {
+      position: relative;
+    }
     .start .add {
       padding: calc(3 * var(--px)) calc(10 * var(--px));
     }
@@ -1414,11 +1454,16 @@ export class StartSections {
       flex-direction: column;
       gap: calc(2 * var(--px));
       width: calc(300 * var(--px));
+      max-width: calc(100vw - 32 * var(--px));
       padding: calc(6 * var(--px));
       border: 1px solid var(--line-strong);
       border-radius: calc(10 * var(--px));
       background: var(--panel);
       box-shadow: var(--shadow);
+    }
+    .kinds.end {
+      right: 0;
+      left: auto;
     }
     .kinds-title {
       margin: 0;

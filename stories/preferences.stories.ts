@@ -349,6 +349,46 @@ export const ChoosingAKind: Story = {
     expect(names[0]).toBe("Claude Code");
     expect(names.at(-1)).toBe("Another ACP agent");
     await waitFor(() => expect(root.activeElement?.classList.contains("kind-choice")).toBe(true));
+    const add = button(root, "Add an agent").getBoundingClientRect();
+    const menu = (root.querySelector(".kinds") as HTMLElement).getBoundingClientRect();
+    expect(menu.top).toBeGreaterThanOrEqual(add.bottom);
+    expect(Math.round(menu.left)).toBe(Math.round(add.left));
+  },
+};
+
+/** In a narrow page, with no agent yet, the Add menu stays inside the page. */
+export const ChoosingAKindNarrow: Story = {
+  render: (_, { globals }) => {
+    const page = startPreferences(theme(globals), "agents", {});
+    page.style.width = "560px";
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { page, root } = await shadow(canvasElement);
+    await userEvent.click(button(root, "Add an agent"));
+    await waitFor(() => expect(root.querySelector(".kinds.end")).not.toBeNull());
+    const bounds = page.getBoundingClientRect();
+    const add = button(root, "Add an agent").getBoundingClientRect();
+    const menu = (root.querySelector(".kinds") as HTMLElement).getBoundingClientRect();
+    expect(menu.top).toBeGreaterThanOrEqual(add.bottom);
+    expect(Math.round(menu.right)).toBe(Math.round(add.right));
+    expect(menu.left).toBeGreaterThanOrEqual(bounds.left);
+    expect(menu.right).toBeLessThanOrEqual(bounds.right);
+  },
+};
+
+/** A press anywhere outside the Add menu closes it; one inside does not. */
+export const LeavingTheAddMenu: Story = {
+  render: (_, { globals }) => startPreferences(theme(globals), "agents"),
+  play: async ({ canvasElement }) => {
+    const { root } = await shadow(canvasElement);
+    await userEvent.click(button(root, "Add an agent"));
+    await waitFor(() => expect(root.querySelector(".kinds")).not.toBeNull());
+    await userEvent.click(root.querySelector(".kinds-title") as HTMLElement);
+    expect(root.querySelector(".kinds")).not.toBeNull();
+    await userEvent.click(root.querySelector(".editor h2") as HTMLElement);
+    await waitFor(() => expect(root.querySelector(".kinds")).toBeNull());
+    expect(button(root, "Add an agent").getAttribute("aria-expanded")).toBe("false");
   },
 };
 
