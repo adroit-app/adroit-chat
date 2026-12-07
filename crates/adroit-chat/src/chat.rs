@@ -592,6 +592,7 @@ fn initialize() -> InitializeRequest {
         "protocolVersion": 1,
         "clientCapabilities": {
             "subagents": {},
+            "session": { "compaction": {} },
             "elicitation": { "form": {} },
             "auth": { "terminal": true },
         },
@@ -889,6 +890,13 @@ mod tests {
         ToUi::Closed {
             error: Some(n.to_string()),
         }
+    }
+
+    #[test]
+    fn the_agent_is_told_the_chat_takes_compactions() {
+        let session = initialize().client_capabilities.session;
+
+        assert!(session.and_then(|session| session.compaction).is_some());
     }
 
     #[test]
