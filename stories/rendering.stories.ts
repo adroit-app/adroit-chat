@@ -68,6 +68,15 @@ export const DiagramAndCode: Story = {
     );
 
     const viewer = root().querySelector(".message.agent .markdown-viewer") as Element;
+    // The first draw ends with each block's copy button: a diagram gets its
+    // own back only once it is drawn.
+    await waitFor(() =>
+      expect(
+        [...viewer.querySelectorAll<HTMLElement>("pre")].every(
+          (pre) => pre.dataset.copyButtonAdded === "yes",
+        ),
+      ).toBe(true),
+    );
     const changed: string[] = [];
     const changes = new MutationObserver((records) => {
       for (const record of records) changed.push(record.attributeName ?? record.type);
