@@ -246,6 +246,7 @@ export const FolderSources: Story = {
       ["Personal site", "~/site"],
       ["Acme", "~/clients/acme"],
     ]);
+    await listedAll(root);
   },
 };
 
@@ -302,6 +303,8 @@ export const ACommandAgent: Story = {
     expect(page.started).toEqual([
       { agent: "acp", cwd: HERE, resume: null, command: "gemini --acp", fork: false },
     ]);
+    await listedAll(root);
+    expect(rows(root)).toHaveLength(5);
   },
 };
 
