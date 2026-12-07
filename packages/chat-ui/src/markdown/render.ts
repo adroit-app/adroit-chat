@@ -47,6 +47,20 @@ export interface MarkdownHost {
   deferredImageBaseUrl?: string | null;
 }
 
+/**
+ * Whether `a` and `b` hold the same value in every field: a policy or a host
+ * built afresh for each draw is new only when one of its fields is.
+ */
+export function sameFields<T extends object>(
+  a: T | null | undefined,
+  b: T | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keys = Object.keys(a) as (keyof T)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.is(a[key], b[key]));
+}
+
 /** The two entry points of arto-markdown's WebAssembly build the Chat uses. */
 export interface ArtoRenderer {
   render(

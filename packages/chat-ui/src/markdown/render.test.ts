@@ -9,6 +9,7 @@ import {
   type MarkdownPolicy,
   renderMarkdown,
   SAFE_MARKDOWN,
+  sameFields,
   servedPath,
   withoutImages,
 } from "./render.ts";
@@ -321,4 +322,33 @@ describe("a message still streaming", () => {
 test("a message that is not streaming draws a block whose fence never closed, as it is", () => {
   expect(rendered("```mermaid\ngraph TD\n  A-->").html).toContain("preprocessed-mermaid");
   expect(rendered("```ts\nlet").html).toBe('<pre><code class="language-ts">let</code></pre>\n');
+});
+
+describe("sameFields", () => {
+  test("a policy or a host built again with the same fields is the same", () => {
+    expect(sameFields({ ...SAFE_MARKDOWN }, { ...SAFE_MARKDOWN })).toBe(true);
+    const files = {};
+    expect(sameFields({ basePath: "/w/.chat.md", files }, { basePath: "/w/.chat.md", files })).toBe(
+      true,
+    );
+  });
+
+  test("one field that differs, by value or by identity, makes it new", () => {
+    expect(sameFields({ ...SAFE_MARKDOWN }, { ...SAFE_MARKDOWN, math: true })).toBe(false);
+    expect(sameFields({ basePath: "/w", files: {} }, { basePath: "/w", files: {} })).toBe(false);
+  });
+
+  test("a field one has and the other lacks makes it new", () => {
+    expect(
+      sameFields<{ basePath: string; files?: null }>(
+        { basePath: "/w" },
+        { basePath: "/w", files: null },
+      ),
+    ).toBe(false);
+  });
+
+  test("nothing is the same only as nothing", () => {
+    expect(sameFields(undefined, undefined)).toBe(true);
+    expect(sameFields(undefined, { basePath: "/w" })).toBe(false);
+  });
 });

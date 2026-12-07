@@ -48,7 +48,11 @@ export const Loosened: Story = {
   render: (args, { globals }) => frame(mount(MARKDOWN_SAMPLE, args, theme(globals))),
 };
 
-/** An answer under the safe policy: the diagram drawn, the code coloured. */
+/**
+ * An answer under the safe policy: the diagram drawn, the code coloured. The
+ * Chat drawing itself again leaves the answer as it is: a long transcript
+ * would otherwise render every message again at each word streamed in.
+ */
 export const DiagramAndCode: Story = {
   name: "Markdown: a diagram and code",
   render: (args, { globals }) => {
@@ -62,6 +66,18 @@ export const DiagramAndCode: Story = {
       () => expect(root().querySelector("pre.preprocessed-mermaid > svg")).not.toBeNull(),
       { timeout: 5000 },
     );
+
+    const viewer = root().querySelector(".message.agent .markdown-viewer") as Element;
+    const changed: string[] = [];
+    const changes = new MutationObserver((records) => {
+      for (const record of records) changed.push(record.attributeName ?? record.type);
+    });
+    changes.observe(viewer, { attributes: true, childList: true, subtree: true });
+    chat.requestUpdate();
+    await chat.updateComplete;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    changes.disconnect();
+    expect(changed).toEqual([]);
   },
 };
 

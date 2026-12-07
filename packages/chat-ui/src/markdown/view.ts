@@ -2,7 +2,7 @@ import type { Library } from "@arto-app/markdown/wasm";
 import { LitElement } from "lit";
 import { blockKey, kept, type Shown } from "./blocks.ts";
 import { draw, render } from "./frontend.ts";
-import type { MarkdownHost, MarkdownPolicy } from "./render.ts";
+import { type MarkdownHost, type MarkdownPolicy, sameFields } from "./render.ts";
 
 /** The blocks a library draws, each kept whole: a diagram, a formula, code, an SVG image. */
 const DRAWN_BLOCKS = "pre, .svg-block, .diagram-drawing";
@@ -14,8 +14,16 @@ const DRAWN_BLOCKS = "pre, .svg-block, .diagram-drawing";
 export class MarkdownView extends LitElement {
   static override properties = {
     source: { attribute: false },
-    policy: { attribute: false },
-    host: { attribute: false },
+    // The Chat builds both afresh at each of its draws; compared by identity,
+    // every message would render again at each word a reply streams in.
+    policy: {
+      attribute: false,
+      hasChanged: (a?: MarkdownPolicy, b?: MarkdownPolicy) => !sameFields(a, b),
+    },
+    host: {
+      attribute: false,
+      hasChanged: (a?: MarkdownHost, b?: MarkdownHost) => !sameFields(a, b),
+    },
     theme: {},
     streaming: { type: Boolean },
   };
