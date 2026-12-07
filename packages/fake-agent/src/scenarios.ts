@@ -906,6 +906,37 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "compacted-twice",
+    title: "Compacted twice",
+    description:
+      "Two compactions, each folding what came since the one before it; the second comes mid-turn, and that turn fails after it.",
+    steps: [
+      ...turn("What does the parser do?", [{ type: "say", text: "It reads the config file." }]),
+      ...turn("And the loader?", [{ type: "say", text: "It loads the plugins the config names." }]),
+      update({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+        summary: [{ type: "text", text: "The parser reads the config; the loader loads plugins." }],
+      }),
+      ...turn("What talks to the API?", [{ type: "say", text: "The client module." }]),
+      ...turn(
+        "Run its tests.",
+        [
+          { type: "say", text: "Running the client's tests." },
+          update({
+            sessionUpdate: "compaction_update",
+            compactionId: "c2",
+            status: "completed",
+            summary: [{ type: "text", text: "The client module talks to the API." }],
+          }),
+          { type: "say", text: "The suite needs a token." },
+        ],
+        { type: "stop", reason: "error", error: "The API token has expired." },
+      ),
+    ],
+  },
+  {
     id: "long-conversation",
     title: "Long conversation",
     description: "New output arrives while the user reads further up: a New mark and a way down.",

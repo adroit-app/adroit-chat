@@ -1,6 +1,6 @@
 import type { ToolCallStatus, ToolKind } from "./acp.ts";
 import { describe, expect, test } from "vitest";
-import { layOut } from "./layout.ts";
+import { compacted, layOut } from "./layout.ts";
 import type { Entry, ToolEntry } from "./state.ts";
 
 function tool(id: string, toolKind: ToolKind, status: ToolCallStatus = "completed"): ToolEntry {
@@ -88,5 +88,56 @@ describe("subagents", () => {
     const entries: Entry[] = [{ kind: "subagent", id: "child" }];
 
     expect(layOut(entries)).toEqual([{ type: "subagent", index: 0, sessionId: "child" }]);
+  });
+});
+
+describe("what each compaction folds", () => {
+  const ask = (id: string): Entry => ({ kind: "user", id, content: [{ type: "text", text: id }] });
+  const compaction = (id: string, status: string | null): Entry => ({
+    kind: "compaction",
+    id,
+    status,
+    summary: [],
+    error: null,
+  });
+
+  test("is what came since the compaction before it, with the prompts it holds", () => {
+    const entries = [
+      ask("p1"),
+      say("a1"),
+      compaction("c1", "completed"),
+      ask("p2"),
+      say("a2"),
+      ask("p3"),
+      compaction("c2", "completed"),
+      ask("p4"),
+    ];
+
+    expect(compacted(entries)).toEqual([
+      { compactionId: "c1", start: 0, end: 2, prompts: 1 },
+      { compactionId: "c2", start: 3, end: 6, prompts: 2 },
+    ]);
+  });
+
+  test("a compaction still running or failed folds nothing, and the next one folds across it", () => {
+    const entries = [
+      ask("p1"),
+      compaction("c1", "in_progress"),
+      ask("p2"),
+      compaction("c2", "failed"),
+      ask("p3"),
+      compaction("c3", "completed"),
+      ask("p4"),
+      compaction("c4", "in_progress"),
+    ];
+
+    expect(compacted(entries)).toEqual([{ compactionId: "c3", start: 0, end: 5, prompts: 3 }]);
+  });
+
+  test("a compaction with nothing since the one before it folds nothing", () => {
+    const entries = [compaction("c1", "completed"), compaction("c2", "completed"), ask("p1")];
+
+    expect(compacted(entries)).toEqual([]);
+    expect(compacted([ask("p1"), say("a1")])).toEqual([]);
   });
 });

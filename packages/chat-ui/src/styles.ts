@@ -617,6 +617,80 @@ export const chatStyles = css`
     color: var(--text-3);
     font-weight: normal;
   }
+  /* A prompt folds from its header; its chevron shows where the pointer or the keys are. */
+  .fold-prompt {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    padding: 0;
+    border: 0;
+    background: transparent;
+    letter-spacing: inherit;
+    cursor: pointer;
+  }
+  .fold-prompt .chevron {
+    opacity: 0;
+    transform: rotate(90deg);
+    transition:
+      opacity 0.12s,
+      transform 0.12s;
+  }
+  .fold-prompt:hover .chevron,
+  .fold-prompt:focus-visible .chevron,
+  .message.user.folded .fold-prompt .chevron {
+    opacity: 1;
+  }
+  .message.user.folded .fold-prompt .chevron {
+    transform: none;
+  }
+  .message.user .first-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+    font-size: calc(13 * var(--px));
+  }
+
+  /* What came before the last compaction: one line until it is opened. */
+  .earlier {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    width: 100%;
+    margin-bottom: calc(10 * var(--px));
+    padding: calc(4 * var(--px)) calc(10 * var(--px));
+    border: 1px dashed var(--line-strong);
+    background: transparent;
+    font-family: var(--sans);
+    font-size: calc(12 * var(--px));
+    color: var(--text-3);
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+  }
+  .earlier:hover {
+    color: var(--text-2);
+  }
+  .earlier:focus-visible,
+  .fold-prompt:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+  }
+  .earlier .status,
+  .earlier .kind {
+    flex: none;
+    display: inline-flex;
+    justify-content: center;
+    width: calc(16 * var(--px));
+  }
+  .earlier .kind {
+    color: var(--text-4);
+  }
+  .earlier .chevron {
+    transition: transform 0.12s;
+  }
+  .earlier.open .chevron {
+    transform: rotate(90deg);
+  }
   .message.from-parent {
     border-left-color: var(--coord);
     background: transparent;

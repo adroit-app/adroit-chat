@@ -185,7 +185,96 @@ export const FailedWithDetails: Story = {
     expect(details).toContain("ECONNREFUSED");
   },
 };
-export const Usage = story("usage");
+/** What came before the compaction folds to one line, and opens on a click. */
+export const Usage: Story = {
+  ...story("usage"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const fold = () => root().querySelector<HTMLElement>(".earlier");
+    const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
+    await waitFor(() => expect(prompts().join()).toContain("And how long does it take?"));
+    expect(fold()?.textContent).toContain("Earlier conversation · 1 prompt");
+    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+    expect(prompts().join()).not.toContain("Explain the build pipeline.");
+    expect(root().querySelector(".compaction")).not.toBeNull();
+
+    await userEvent.click(fold() as HTMLElement);
+    await waitFor(() => expect(prompts().join()).toContain("Explain the build pipeline."));
+    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+
+    await userEvent.click(fold() as HTMLElement);
+    await waitFor(() => expect(prompts().join()).not.toContain("Explain the build pipeline."));
+    fold()?.blur();
+    await userEvent.unhover(fold() as HTMLElement);
+  },
+};
+
+/**
+ * Each compaction folds what came since the one before it, and opens on its
+ * own; a turn compacted mid-way that then fails says so under what is shown.
+ */
+export const CompactedTwice: Story = {
+  ...story("compacted-twice"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const folds = () => [...root().querySelectorAll<HTMLElement>(".earlier")];
+    const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
+    const replies = () => [...root().querySelectorAll(".message.agent")].map((p) => p.textContent);
+    await waitFor(() => expect(replies().join()).toContain("The suite needs a token."));
+    expect(folds().map((f) => f.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Earlier conversation · 2 prompts",
+      "Earlier conversation · 2 prompts",
+    ]);
+    expect(root().querySelectorAll(".compaction")).toHaveLength(2);
+    expect(prompts()).toHaveLength(0);
+    await waitFor(() => expect(root().querySelector(".turn.failed")).not.toBeNull());
+
+    const second = folds()[1] as HTMLElement;
+    await userEvent.click(second);
+    await waitFor(() => expect(prompts().join()).toContain("What talks to the API?"));
+    expect(prompts().join()).not.toContain("What does the parser do?");
+    expect(root().querySelectorAll(".turn.failed")).toHaveLength(1);
+
+    await userEvent.click(second);
+    await waitFor(() => expect(prompts()).toHaveLength(0));
+    second.blur();
+    await userEvent.unhover(second);
+  },
+};
+
+/** A prompt folds to its first line from its header, and opens again from there. */
+export const FoldedPrompt: Story = {
+  ...story("reply"),
+  name: "A prompt folded",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const prompt = () => root().querySelector(".message.user") as HTMLElement;
+    const head = () => prompt().querySelector(".fold-prompt") as HTMLElement;
+    await waitFor(() => expect(prompt()?.querySelector(".markdown-body")).not.toBeNull());
+    const written = prompt().querySelector(".markdown-body")?.textContent?.trim() ?? "";
+
+    await userEvent.click(head());
+    await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    expect(prompt().querySelector(".markdown-body")).toBeNull();
+    expect(written.startsWith(prompt().querySelector(".first-line")?.textContent ?? "-")).toBe(
+      true,
+    );
+
+    head().focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(prompt().querySelector(".markdown-body")).not.toBeNull());
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+
+    await userEvent.click(head());
+    await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
+    head().blur();
+    await userEvent.unhover(head());
+  },
+};
 export const LongConversation: Story = {
   ...story("long-conversation"),
   play: async ({ canvasElement }) => {

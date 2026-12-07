@@ -19,6 +19,7 @@ import {
   type ChatError,
   type ChatState,
   type CompactionEntry,
+  type Compacted,
   Completer,
   type CompletionItem,
   type CompletionProvider,
@@ -45,6 +46,7 @@ import {
   isWorking,
   type Location,
   lastTurn,
+  compacted,
   layOut,
   linkTarget,
   looksLikePath,
@@ -322,6 +324,10 @@ export class AdroitChat extends LitElement {
   /** Thinking the user folded or opened, against `foldThinking`. */
   #thoughts = new Set<string>();
   #cards = new Set<string>();
+  /** Prompts the user folded to their first line. */
+  #prompts = new Set<string>();
+  /** The compactions whose folded conversation the user opened. */
+  #unfolded = new Set<string>();
   #completer = new Completer(80, (items) => {
     if (this._completion) this._completion = { ...this._completion, items, loading: false };
   });
@@ -1310,19 +1316,32 @@ export class AdroitChat extends LitElement {
     // A turn is drawn by how it went wrong, if it did, after its last line.
     const items: Array<{ key: string; draw: () => unknown }> = [];
     let turn: TurnEntry | null = null;
+    // The line goes after the row before it: folded with that row, shown with it.
+    let lastFolded = false;
     const ended = () => {
       const t = turn;
-      if (t && (t.outcome === "failed" || t.outcome === "cancelled")) {
+      if (t && !lastFolded && (t.outcome === "failed" || t.outcome === "cancelled")) {
         items.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
       }
     };
+    const folds = compacted(state.entries);
+    const folded = (index: number) =>
+      folds.some((f) => f.start <= index && index < f.end && !this.#unfolded.has(f.compactionId));
+    let next = 0;
     for (const row of rows) {
+      for (let fold = folds[next]; fold && fold.start <= row.index; fold = folds[++next]) {
+        const f = fold;
+        const open = this.#unfolded.has(f.compactionId);
+        items.push({ key: `compacted:${f.compactionId}`, draw: () => this.#compacted(f, open) });
+      }
       const entry = row.type === "entry" ? state.entries[row.index] : undefined;
       if (entry?.kind === "turn") {
         ended();
         turn = entry;
         continue;
       }
+      lastFolded = folded(row.index);
+      if (lastFolded) continue;
       items.push({ key: keyOf(row, state.entries), draw: () => this.#row(row, state, last) });
     }
     ended();
@@ -1368,7 +1387,7 @@ export class AdroitChat extends LitElement {
   #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Session): unknown {
     switch (entry.kind) {
       case "user":
-        return this.#user(entry.content);
+        return this.#user(entry.content, false, entry.id);
       case "agent":
         return this.#agent(entry, isWorking(transcript) && entry === last);
       case "thought":
@@ -1390,13 +1409,48 @@ export class AdroitChat extends LitElement {
     }
   }
 
-  #user(content: ContentBlock[], sending = false): TemplateResult {
-    return html`<div class="part message user ${sending ? "sending" : ""}">
+  /** A prompt; one in the transcript, by its `id`, folds to its first line. */
+  #user(content: ContentBlock[], sending = false, id?: string): TemplateResult {
+    const folded = id !== undefined && this.#prompts.has(id);
+    const text = this.#mentions(textOf(content));
+    const who = html`${icon("messageUp", 13)} You`;
+    return html`<div class="part message user ${sending ? "sending" : ""} ${folded ? "folded" : ""}">
       <div class="who">
-        ${icon("messageUp", 13)} You${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}
+        ${
+          id === undefined
+            ? who
+            : html`<button
+                class="fold-prompt"
+                aria-expanded=${folded ? "false" : "true"}
+                title=${folded ? "Show this prompt" : "Fold this prompt"}
+                @click=${() => this.#toggle(this.#prompts, id)}
+              >
+                ${who}<span class="chevron">${icon("chevronRight", 12)}</span>
+              </button>`
+        }${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}
       </div>
-      ${this.#markdown(this.#mentions(textOf(content)))} ${this.#attachments(content)}
+      ${
+        folded
+          ? html`<div class="first-line">${firstLine(text)}</div>`
+          : html`${this.#markdown(text)} ${this.#attachments(content)}`
+      }
     </div>`;
+  }
+
+  /** What a compaction folds, one line until opened. */
+  #compacted(fold: Compacted, open: boolean): TemplateResult {
+    const prompts = `${fold.prompts} ${fold.prompts === 1 ? "prompt" : "prompts"}`;
+    return html`<button
+      class="part earlier ${open ? "open" : ""}"
+      aria-expanded=${open ? "true" : "false"}
+      title=${open ? "Fold the earlier conversation" : "Show the earlier conversation"}
+      @click=${() => this.#toggle(this.#unfolded, fold.compactionId)}
+    >
+      <span class="status"><span class="chevron">${icon("chevronRight", 12)}</span></span
+      ><span class="kind">${icon("fold", 13)}</span><span class="title"
+        >Earlier conversation · ${prompts}</span
+      >
+    </button>`;
   }
 
   /** The user's `@path` mentions as links, when the host opens files. */

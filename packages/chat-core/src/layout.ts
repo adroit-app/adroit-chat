@@ -56,3 +56,36 @@ export function layOut(entries: readonly Entry[]): Row[] {
   });
   return rows;
 }
+
+/**
+ * What a finished compaction folds: what came since the one before it,
+ * drawn folded, since the agent works from its summary now.
+ */
+export interface Compacted {
+  /** The compaction it ends at. */
+  compactionId: string;
+  /** The index of its first entry. */
+  start: number;
+  /** The index of the compaction: the entries from `start` up to it are folded. */
+  end: number;
+  /** How many prompts the user sent in it. */
+  prompts: number;
+}
+
+/**
+ * What each finished compaction folds, in order. One still running, or
+ * that failed, folds nothing, and the next to finish folds what it would have.
+ */
+export function compacted(entries: readonly Entry[]): Compacted[] {
+  const folds: Compacted[] = [];
+  let start = 0;
+  entries.forEach((entry, end) => {
+    if (entry.kind !== "compaction" || entry.status !== "completed") return;
+    if (end > start) {
+      const prompts = entries.slice(start, end).filter((e) => e.kind === "user").length;
+      folds.push({ compactionId: entry.id, start, end, prompts });
+    }
+    start = end + 1;
+  });
+  return folds;
+}

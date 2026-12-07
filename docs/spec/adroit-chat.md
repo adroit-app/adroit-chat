@@ -433,7 +433,12 @@ call is drawn by its kind and what its input carries:
   output does.
 - The stop key, Ctrl+C by default, stops the work running.
 - A prompt is shown as it was written, every line break kept, its Markdown
-  drawn.
+  drawn. Each folds to its first line from its header and opens again on a
+  click or a key.
+- Once a compaction finishes, what came since the compaction before it folds
+  away, saying how many prompts it holds, and opens again on a click or a
+  key; the compaction itself, with its summary, stays in view. A session
+  loaded or forked from another folds the same way.
 - The agent's thinking is drawn fainter than its replies, and each block
   folds to its header and opens again on a click or a key.
   Thinking the agent only counted is no block of its own: the turn's count
