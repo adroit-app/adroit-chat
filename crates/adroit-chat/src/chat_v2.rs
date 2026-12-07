@@ -456,7 +456,7 @@ where
             if let Some(id) = session
                 && let Err(error) = close(&id).await
             {
-                tracing::warn!(error = %error.message, "could not close the session");
+                tracing::debug!(error = %error.message, "could not close the session");
             }
             Ok(Ran::Served)
         })

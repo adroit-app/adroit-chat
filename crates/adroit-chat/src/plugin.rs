@@ -585,7 +585,7 @@ async fn sign_in_terminal<R: Runtime>(
         Ok(true) => Ok(None),
         Ok(false) => Ok(Some(line)),
         Err(error) => {
-            tracing::warn!(%error, "could not open a terminal");
+            tracing::debug!(%error, "could not open a terminal");
             Ok(Some(line))
         }
     }
