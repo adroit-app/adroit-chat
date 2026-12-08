@@ -11,6 +11,7 @@ use acp_adapter::acp::schema::ProtocolVersion;
 use acp_adapter::acp::v1::schema::{InitializeRequest, ListSessionsRequest, SessionInfo};
 use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ListQuery;
+use acp_adapter::antigravity;
 use acp_adapter::claude::{self, ClaudeConfig};
 use acp_adapter::codex::{self, CodexConfig};
 use acp_adapter::command::{Env, LoginCommand};
@@ -375,10 +376,8 @@ impl AgentSpec {
     }
 
     pub(crate) fn antigravity_config(&self) -> WrapConfig {
-        let mut config = WrapConfig::new(
-            self.program(),
-            std::iter::once(OsString::from("acp")).chain(self.args()),
-        );
+        let mut config = antigravity::config(self.args());
+        config.program = self.program();
         config.env = self.env();
         config.login_methods = vec![
             acp_adapter::acp::v1::schema::AuthMethodTerminal::new(
@@ -549,7 +548,11 @@ impl AgentSpec {
                 listed_over_acp(Launching(qwen::adapter(self.qwen_config())), cwd).await
             }
             Kind::Antigravity => {
-                listed_over_acp(Launching(wrap::adapter(self.antigravity_config())), cwd).await
+                listed_over_acp(
+                    Launching(antigravity::adapter(self.antigravity_config())),
+                    cwd,
+                )
+                .await
             }
             Kind::Pi { .. } => listed_by(&pi::PiBackend::new(self.pi_config()), cwd).await,
             Kind::Acp { .. } => listed_over_acp(self.acp_agent(), cwd).await,
@@ -636,7 +639,7 @@ impl AgentSpec {
             Kind::Antigravity => {
                 let config = self.antigravity_config();
                 open(
-                    move || Launching(wrap::adapter(config.clone())),
+                    move || Launching(antigravity::adapter(config.clone())),
                     cwd,
                     resume,
                     fork,
@@ -770,16 +773,12 @@ pub fn run_goose_login(
 fn antigravity_login(
     args: &[OsString],
     set_up: impl Fn(&str) -> Option<Agent>,
-) -> Option<LoginCommand> {
+) -> Option<std::process::Command> {
     let agent = login_agent(args, ANTIGRAVITY_LOGIN, "antigravity", set_up)?;
-    Some(LoginCommand {
-        program: agent.program(),
-        args: std::iter::once("acp".to_string())
-            .chain(agent.agent.args.iter().cloned())
-            .chain(["--login".to_string()])
-            .collect(),
-        env: agent.env(),
-    })
+    let config = agent.antigravity_config();
+    let mut command = std::process::Command::new(config.program);
+    command.args(config.args).arg("--login").envs(config.env);
+    Some(command)
 }
 
 /// Runs Antigravity's terminal sign-in for the configured agent named in
@@ -790,7 +789,9 @@ pub fn run_antigravity_login(
     set_up: impl Fn(&str) -> Option<Agent>,
 ) -> std::io::Result<Option<i32>> {
     match antigravity_login(args, set_up) {
-        Some(login) => run_login(login),
+        Some(mut command) => command
+            .status()
+            .map(|status| Some(status.code().unwrap_or(1))),
         None => Ok(None),
     }
 }
@@ -1130,9 +1131,16 @@ mod tests {
             agents,
         )
         .unwrap();
-        assert_eq!(login.program, config.program);
-        assert_eq!(login.args, ["acp", "--sandbox", "--login"]);
-        assert_eq!(login.env, config.env);
+        assert_eq!(login.get_program(), config.program.as_os_str());
+        assert_eq!(
+            login.get_args().collect::<Vec<_>>(),
+            ["acp", "--sandbox", "--login"]
+        );
+        let env = login
+            .get_envs()
+            .map(|(key, value)| (key.to_owned(), value.unwrap().to_owned()))
+            .collect::<Vec<_>>();
+        assert_eq!(env, config.env);
     }
 
     #[test]
