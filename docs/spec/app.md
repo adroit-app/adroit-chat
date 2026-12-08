@@ -29,6 +29,9 @@ adroit-chat --acp -- <agent that speaks ACP>…
   chosen in the session.
 - `--acp -- <command>…` runs any agent that speaks ACP, as it is.
 - The agent works in the current folder, or in the one `--cwd <dir>` names.
+- Opened from the Dock, Finder or a launcher rather than a terminal, the
+  app finds agents and commands on the `PATH` the user's login shell sets,
+  as a terminal would.
 - The window's title is the session's, as the Chat shows it, then the
   folder's name and the agent's; before the session opens, the folder's
   and the agent's.

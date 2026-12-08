@@ -7,6 +7,8 @@ mod files;
 mod folders;
 mod held;
 mod link;
+#[cfg(unix)]
+mod login_path;
 mod menu;
 mod set_up;
 mod settings;
@@ -55,6 +57,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    #[cfg(unix)]
+    take_the_login_path();
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
@@ -65,6 +69,24 @@ fn main() -> ExitCode {
             eprintln!("adroit-chat: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Started outside a terminal, takes the `PATH` the user's login shell sets,
+/// so the agents and commands found are the ones the user runs.
+#[cfg(unix)]
+fn take_the_login_path() {
+    use std::io::IsTerminal;
+    if std::io::stdin().is_terminal() {
+        return;
+    }
+    let Some(shell) = std::env::var_os("SHELL") else {
+        return;
+    };
+    if let Some(path) = login_path::of(shell.as_ref(), std::time::Duration::from_secs(5)) {
+        // SAFETY: no other thread runs yet; the runtime and the window start
+        // after this.
+        unsafe { std::env::set_var("PATH", path) };
     }
 }
 
