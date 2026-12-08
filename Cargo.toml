@@ -13,7 +13,7 @@ adroit-chat = { path = "crates/adroit-chat" }
 arboard = "3.7.0"
 base64 = "0.23.1"
 # `session-title` serves `session/set_title`, which the Chat's rename sends.
-acp-adapter = { version = "0.5.0", features = ["v2", "session-title", "session-fork"] }
+acp-adapter = { version = "0.6.0", features = ["v2", "session-title", "session-fork"] }
 # Pinned exactly, with the same pin as acp-adapter: the SDK serves ACP v2
 # behind an unstable feature that may change in any minor release. Bumping it
 # moves acp-adapter, adroit-chat and the Adroit session host together.

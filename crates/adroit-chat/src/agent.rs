@@ -1211,6 +1211,7 @@ mod tests {
                 list_sessions: self.lists,
                 set_title: false,
                 fork_session: self.forks,
+                mcp_servers: false,
             }
         }
 
