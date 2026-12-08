@@ -12,6 +12,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@adroit-app/chat-core": "workspace:*",
     "@adroit-app/chat-ui": "workspace:*",
     "lit": "^3.3.3"
   }

@@ -387,7 +387,13 @@ export const NoSessions: Story = {
 export const ListingRefused: Story = {
   render: (_, { globals }) =>
     form(theme(globals), async (agent, cwd) => {
-      if (agent === "pi-gpt") throw "pi: no provider is signed in";
+      if (agent === "pi-gpt") {
+        throw {
+          code: -32000,
+          message: "Authentication required",
+          data: "pi: no provider is signed in",
+        };
+      }
       return cwd === HERE ? (listed()[agent] ?? []) : [];
     }),
   play: async ({ canvasElement }) => {
@@ -396,6 +402,16 @@ export const ListingRefused: Story = {
     expect(text(root, ".here .failure .line")).toEqual([
       "Pi with GPT: pi: no provider is signed in",
     ]);
+    expect(root.querySelector(".here .error-details pre")?.textContent).toContain('"code": -32000');
+    // Leave the existing plain failure for the visual comparison.
+    const { page } = await drawn(canvasElement);
+    page.listSessions = async (agent, cwd) => {
+      if (agent === "pi-gpt") throw "pi: no provider is signed in";
+      return cwd === HERE ? (listed()[agent] ?? []) : [];
+    };
+    await page.updateComplete;
+    await listedAll(root);
+    expect(root.querySelector(".here .error-details")).toBeNull();
     expect(rows(root)).toHaveLength(5);
   },
 };
@@ -408,9 +424,35 @@ export const Failed: Story = {
     return page;
   },
   play: async ({ canvasElement }) => {
-    const { root } = await drawn(canvasElement);
+    const { page, root } = await drawn(canvasElement);
     await listedAll(root);
     expect(root.querySelector(".problem")?.textContent).toBe("/Users/me/work/gone is no folder");
+    const problem = {
+      code: -32602,
+      message: "Invalid params",
+      data: { reason: "The session cannot be resumed", threadId: "thread-1" },
+    };
+    page.problem = problem;
+    await page.updateComplete;
+    expect(root.querySelector(".problem")?.textContent).toContain(problem.data.reason);
+    const details = root.querySelector(".error-details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    await userEvent.click(details.querySelector("summary") as HTMLElement);
+    expect(details.open).toBe(true);
+    expect(JSON.parse(details.querySelector("pre")?.textContent ?? "")).toEqual(problem);
+    page.problem = {
+      code: -32602,
+      message: "Invalid params",
+      data: "Codex has no thread t1: thread t1 already has an active writer",
+    };
+    await page.updateComplete;
+    expect(root.querySelector(".problem")?.textContent).toContain("choose Fork and continue");
+    expect(root.querySelector(".error-details pre")?.textContent).toContain(
+      "already has an active writer",
+    );
+    page.problem = "/Users/me/work/gone is no folder";
+    await page.updateComplete;
+    (root.querySelector("#filter") as HTMLInputElement).focus();
   },
 };
 

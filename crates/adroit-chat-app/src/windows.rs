@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::set_up::folders::{Folder, Group, Source};
+use adroit_chat::bridge::UiError;
 use adroit_chat::{AgentSpec, Chat, PastSession};
 use include_dir::{Dir, include_dir};
 use serde_json::{Value, json};
@@ -539,18 +540,19 @@ pub async fn list_sessions<R: Runtime>(
     window: WebviewWindow<R>,
     agent: String,
     cwd: PathBuf,
-) -> Result<ListedSessions, String> {
+) -> Result<ListedSessions, UiError> {
     let choice = Choice {
         agent,
         cwd,
         resume: None,
         fork: false,
     };
-    let (agent, cwd) = start::chosen(choice, &shared::start(), Vec::new())?;
+    let (agent, cwd) =
+        start::chosen(choice, &shared::start(), Vec::new()).map_err(UiError::invalid)?;
     let list = agent
         .session_list(cwd)
         .await
-        .map_err(|error| error.message)?;
+        .map_err(|error| UiError::from_acp(&error))?;
     let held = app.state::<Held>();
     let now = jiff::Timestamp::now();
     let sessions = list
@@ -609,15 +611,15 @@ pub async fn start_session<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     choice: Choice,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     let helper = app.state::<Windows>().helper.clone();
     let fork = choice.fork;
-    let (agent, cwd) = start::chosen(choice, &shared::start(), helper)?;
+    let (agent, cwd) = start::chosen(choice, &shared::start(), helper).map_err(UiError::invalid)?;
     let label = window.label().to_string();
     // A copy is a session of its own, claimed by its id once it opens.
     if !fork && let Err(holder) = claim(&app, &label, &agent) {
-        bring_forward(&app, &holder).map_err(|error| error.to_string())?;
-        return Err(HELD_ELSEWHERE.into());
+        bring_forward(&app, &holder).map_err(|error| UiError::invalid(error.to_string()))?;
+        return Err(UiError::invalid(HELD_ELSEWHERE));
     }
     let session = Session::of(&agent, &cwd);
     let release = || app.state::<Held>().release(&label);
@@ -628,21 +630,23 @@ pub async fn start_session<R: Runtime>(
     };
     let chat = started.map_err(|error| {
         release();
-        error.to_string()
+        UiError::invalid(error.to_string())
     })?;
     if let Err(error) = chat.info().await {
         release();
         let _ = chat.close().await;
-        return Err(error.message);
+        return Err(error);
     }
     let title = bind(&app, window.label(), chat, session);
     window
         .set_title(&title)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| UiError::invalid(error.to_string()))?;
     let WebviewUrl::CustomProtocol(url) = adroit_chat::plugin::page_url() else {
         unreachable!("the Chat's page is served under the plugin's scheme");
     };
-    window.navigate(url).map_err(|error| error.to_string())
+    window
+        .navigate(url)
+        .map_err(|error| UiError::invalid(error.to_string()))
 }
 
 /// The folders the agent chosen in the start form (its id) has sessions
