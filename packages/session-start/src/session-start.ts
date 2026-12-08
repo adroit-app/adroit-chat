@@ -1,3 +1,4 @@
+import { type ChatError, chatError, errorDetails } from "@adroit-app/chat-core";
 import { chatTokens } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import {
@@ -36,6 +37,7 @@ import {
   sessionRows,
   shortId,
   startChoice,
+  startError,
 } from "./model.ts";
 
 /** How long the folder or command rests before the sessions there are asked for. */
@@ -130,7 +132,7 @@ export class AdroitSessionStart extends LitElement {
   /** The home folder, which a folder may be written from as `~`. */
   declare home: string | null;
   /** Why the session the host was asked for did not start. */
-  declare problem: string | null;
+  declare problem: unknown;
   /** The host is starting the session. */
   declare starting: boolean;
   declare theme: "light" | "dark" | undefined;
@@ -345,7 +347,7 @@ export class AdroitSessionStart extends LitElement {
       for (const { agent, command } of asked) {
         list(agent.id, cwd, command).then(
           (listed) => answer(agent.id, { state: "listed", ...sessionList(listed) }),
-          (why: unknown) => answer(agent.id, { state: "refused", why: String(why) }),
+          (why: unknown) => answer(agent.id, { state: "refused", why }),
         );
       }
     }, SETTLE_MS);
@@ -543,7 +545,8 @@ export class AdroitSessionStart extends LitElement {
 
   #agentBox(): TemplateResult {
     const agent = this.agents.find((a) => a.id === this._fields.agent);
-    const said = this._shown ?? this.problem;
+    const problem = this._shown ?? this.problem;
+    const error = problem ? startError(problem) : null;
     const defaults = agent ? (agent.description ?? agentKind(agent)) : null;
     return html`<div class="box">
       ${
@@ -590,8 +593,17 @@ export class AdroitSessionStart extends LitElement {
           ${this.starting ? "Starting…" : "New session"}
         </button>
       </div>
-      ${said ? html`<p class="problem" role="alert">${said}</p>` : nothing}
+      ${error ? html`<p class="problem" role="alert">${error.summary}</p>` : nothing}
+      ${error ? this.#errorDetails(error) : nothing}
     </div>`;
+  }
+
+  #errorDetails(error: ChatError): TemplateResult | typeof nothing {
+    if (error.code === null && error.data === null) return nothing;
+    return html`<details class="error-details">
+      <summary>Error details</summary>
+      <pre>${errorDetails(error)}</pre>
+    </details>`;
   }
 
   #sessionRow(row: SessionRow, now: number): TemplateResult {
@@ -657,12 +669,14 @@ export class AdroitSessionStart extends LitElement {
               ${asking ? "Looking for sessions…" : "No sessions in this folder yet."}
             </p>`
       }
-      ${refused.map(
-        ({ agent, why }) => html`<p class="failure">
-          <span class="mark">Failed</span>
-          <span class="line">${agent.label}: ${why}</span>
-        </p>`,
-      )}
+      ${refused.map(({ agent, why }) => {
+        const error = chatError(why);
+        return html`<div class="failure">
+            <span class="mark">Failed</span>
+            <span class="line">${agent.label}: ${error.summary}</span>
+            ${this.#errorDetails(error)}
+          </div>`;
+      })}
     </section>`;
   }
 
@@ -996,6 +1010,20 @@ export class AdroitSessionStart extends LitElement {
         color: var(--fail);
       }
 
+      .error-details {
+        min-width: 0;
+        color: var(--fail);
+      }
+      .error-details summary {
+        cursor: pointer;
+      }
+      .error-details pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: inherit;
+        user-select: text;
+      }
+
       .here {
         display: flex;
         flex-direction: column;
@@ -1094,6 +1122,10 @@ export class AdroitSessionStart extends LitElement {
       }
       .here .failure {
         padding: 0;
+        flex-wrap: wrap;
+      }
+      .failure .error-details {
+        flex-basis: 100%;
       }
       .keys {
         display: flex;

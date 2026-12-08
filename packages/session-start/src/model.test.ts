@@ -28,6 +28,7 @@ import {
   sessionRows,
   shortId,
   startChoice,
+  startError,
 } from "./model.ts";
 
 const AGENTS: StartAgent[] = [
@@ -549,5 +550,27 @@ describe("folderName", () => {
     expect(folderName("/Users/me/work/adroit-chat")).toBe("adroit-chat");
     expect(folderName("~/work/archive/")).toBe("archive");
     expect(folderName("/")).toBe("/");
+  });
+});
+
+describe("a session that could not start", () => {
+  test("explains how to continue when Codex refuses a second writer, keeping its error whole", () => {
+    const raw = {
+      code: -32602,
+      message: "Invalid params",
+      data: "Codex has no thread t1: thread t1 already has an active writer",
+    };
+    const error = startError(raw);
+    expect(error.summary).toBe(
+      "This session is open elsewhere. Close it there before choosing Continue, or choose Fork and continue to open a copy.",
+    );
+    expect(error).toMatchObject(raw);
+  });
+
+  test("keeps another failure's own reason", () => {
+    expect(
+      startError({ code: -32602, message: "Invalid params", data: "no such session" }).summary,
+    ).toBe("no such session");
+    expect(startError("/work/gone is no folder").summary).toBe("/work/gone is no folder");
   });
 });

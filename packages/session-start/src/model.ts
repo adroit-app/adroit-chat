@@ -1,3 +1,18 @@
+import { type ChatError, chatError } from "@adroit-app/chat-core";
+
+/** Why starting failed, with a way forward when Codex holds the session elsewhere. */
+export function startError(raw: unknown): ChatError {
+  const error = chatError(raw);
+  if (error.code === -32602 && error.summary.includes("already has an active writer")) {
+    return {
+      ...error,
+      summary:
+        "This session is open elsewhere. Close it there before choosing Continue, or choose Fork and continue to open a copy.",
+    };
+  }
+  return error;
+}
+
 /**
  * An agent the host can start, as the start form offers it: one the user
  * set up, or a kind of agent as it runs by itself.
@@ -152,7 +167,7 @@ export function sessionList(listed: SessionChoice[] | SessionList): SessionList 
 export type Listing =
   | { state: "asking" }
   | ({ state: "listed" } & SessionList)
-  | { state: "refused"; why: string };
+  | { state: "refused"; why: unknown };
 
 /**
  * How a session is offered: bring forward the window that holds it,
@@ -241,7 +256,7 @@ export function folderSessionCount(listings: ReadonlyMap<string, Listing>): numb
 export function refusals(
   agents: readonly StartAgent[],
   listings: ReadonlyMap<string, Listing>,
-): { agent: StartAgent; why: string }[] {
+): { agent: StartAgent; why: unknown }[] {
   return agents.flatMap((agent) => {
     const listing = listings.get(agent.id);
     return listing?.state === "refused" ? [{ agent, why: listing.why }] : [];

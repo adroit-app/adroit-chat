@@ -59,7 +59,7 @@ async function main(): Promise<void> {
     // Started, the window leaves this page for the Chat's.
     invoke("start_session", { choice: { agent, cwd, resume, fork } }).catch((problem: unknown) => {
       page.starting = false;
-      page.problem = String(problem);
+      page.problem = problem;
     });
   });
   document.body.append(page);
