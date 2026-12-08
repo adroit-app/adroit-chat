@@ -65,6 +65,7 @@ describe("KINDS", () => {
       ["qwen", [["model", false]]],
       ["opencode", []],
       ["goose", []],
+      ["antigravity", []],
       ["pi", [["model", true]]],
       ["acp", [["command", true]]],
     ]);

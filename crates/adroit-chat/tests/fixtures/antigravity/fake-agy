@@ -1,0 +1,29 @@
+#!/usr/bin/env perl
+# Replays Antigravity 1.5.26's initialization, with scripted sessions.
+use strict;
+use warnings;
+use FindBin;
+use IO::Handle;
+$| = 1;
+die "expected acp" unless shift(@ARGV) eq 'acp';
+open my $out, '>>', $ENV{FAKE_LOG} or die $!;
+$out->autoflush(1);
+print {$out} join(' ', 'acp', @ARGV), "\t", ($ENV{ACCOUNT} // ''), "\n";
+if (grep { $_ eq '--login' } @ARGV) { exit 0; }
+open my $fixture, '<', "$FindBin::Bin/initialize.json" or die $!;
+my $init = do { local $/; <$fixture> };
+$init =~ s/\n//g;
+while (my $line = <STDIN>) {
+    my ($id) = $line =~ /"id"\s*:\s*(\d+|"[^"]*")/;
+    my ($method) = $line =~ /"method"\s*:\s*"([^"]*)"/;
+    next unless defined $id && defined $method;
+    my $result = '{}';
+    if ($method eq 'initialize') { $result = $init; }
+    elsif ($method eq 'session/list') {
+        $result = '{"sessions":[{"sessionId":"saved","cwd":"/work","title":"Saved work"}]}';
+    } elsif ($method eq 'session/new' || $method eq 'session/fork') {
+        $result = '{"sessionId":"new","configOptions":[]}';
+    } elsif ($method eq 'session/prompt') { $result = '{"stopReason":"end_turn"}'; }
+    print {$out} "$method\n";
+    print qq({"jsonrpc":"2.0","id":$id,"result":$result}\n);
+}

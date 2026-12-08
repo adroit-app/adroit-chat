@@ -144,6 +144,12 @@ export const KINDS: Kind[] = [
     values: [],
   },
   {
+    kind: "antigravity",
+    label: "Antigravity CLI",
+    description: "Your own Antigravity CLI, with your settings and sign-in",
+    values: [],
+  },
+  {
     kind: "pi",
     label: "Pi",
     description: "Your own Pi, with one of the models its providers offer",

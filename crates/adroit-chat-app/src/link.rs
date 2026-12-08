@@ -152,7 +152,15 @@ mod tests {
             )))
         };
         for agent in [
-            "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi", "work",
+            "claude",
+            "codex",
+            "gemini",
+            "opencode",
+            "goose",
+            "qwen",
+            "pi",
+            "antigravity",
+            "work",
         ] {
             assert!(with(agent).is_ok(), "{agent}");
         }

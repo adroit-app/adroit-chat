@@ -93,14 +93,14 @@ then the agent for a new session or one of the sessions already there:
 adroit-chat claude [--model <model>] [--resume <session>]
 adroit-chat codex [--model <model>] [--resume <thread>]
 adroit-chat gemini|qwen|pi [--model <model>] [--resume <session>]
-adroit-chat opencode|goose [--resume <session>]
+adroit-chat opencode|goose|antigravity [--resume <session>]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
 Adroit Chat, started as `adroit-chat`, opens a window with the Chat on one agent's session, in the
 current folder (or `--cwd <dir>`). `claude` runs your own Claude Code,
-`codex` your own Codex, and `gemini`, `opencode`, `goose`, `qwen` and `pi`
-your own Gemini CLI, OpenCode, Goose, Qwen Code and Pi, installed and set
+`codex` your own Codex, and `gemini`, `opencode`, `goose`, `qwen`, `antigravity` and `pi`
+your own Gemini CLI, OpenCode, Goose, Qwen Code, Antigravity CLI and Pi, installed and set
 up as you use them, through
 [acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;
 `--acp` runs any agent that speaks ACP. Started with no agent, as from Finder,

@@ -4,6 +4,13 @@ Adroit Chat, started as `adroit-chat`, opens windows that each hold one
 coding agent's session in the Chat, working in a folder. The agent runs inside the program through acp-adapter;
 nothing else needs to be installed but the agent itself.
 
+Antigravity CLI runs the user's `agy acp` behind the shared adapter,
+with the user's settings and cached credentials. Its session options select
+the model. Its ACP sign-in methods are available in the window; terminal
+sign-in runs `agy acp --login` with the agent's configured arguments and
+environment. Sessions can be listed, continued and forked when the running
+agent advertises those capabilities.
+
 ## Starting it
 
 ```sh
@@ -11,7 +18,7 @@ adroit-chat <agent set up> [--resume <session> [--fork]]
 adroit-chat claude [--model <model>] [--resume <session> [--fork]]
 adroit-chat codex [--model <model>] [--resume <thread> [--fork]]
 adroit-chat gemini|qwen|pi [--model <model>] [--resume <session> [--fork]]
-adroit-chat opencode|goose [--resume <session> [--fork]]
+adroit-chat opencode|goose|antigravity [--resume <session> [--fork]]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
@@ -71,7 +78,7 @@ window continuing that session, as `adroit-chat <agent> --cwd <folder>
 --resume <session id>` would, or brings forward the window that already
 holds it. Each value is percent-encoded. `agent` is one the command line
 names: the `id` of an agent set up, or a kind it names by itself
-(`claude`, `codex`, `gemini`, `opencode`, `goose`, `qwen` or `pi`), `cwd` an absolute path to a folder that exists, and `session`
+(`claude`, `codex`, `gemini`, `opencode`, `goose`, `qwen`, `antigravity` or `pi`), `cwd` an absolute path to a folder that exists, and `session`
 a session id of letters, digits, `-`, `_`, `.` and `:`. A link that holds
 anything else, or leaves one out, starts nothing: it opens a window with
 the start form saying why. The installed app is registered for these
@@ -309,7 +316,8 @@ Code this way calls
 first thing in `main`, since Claude Code's sign-in and its permission asks
 start the program again; one that runs Codex calls
 `adroit_chat::run_codex_login`, Goose `adroit_chat::run_goose_login` and
-Qwen Code `adroit_chat::run_qwen_login`, since their terminal sign-ins do.
+Qwen Code `adroit_chat::run_qwen_login` and Antigravity CLI
+`adroit_chat::run_antigravity_login`, since their terminal sign-ins do.
 Each takes a lookup that gives the agent the host has set up under an id:
 a sign-in names the agent it was offered for by its `id`, and runs that
 agent's login as it is set up, or the kind's own as it runs by itself when

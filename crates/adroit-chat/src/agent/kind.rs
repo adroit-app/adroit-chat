@@ -56,6 +56,7 @@ pub enum Kind {
     #[serde(rename = "opencode")]
     OpenCode,
     Goose,
+    Antigravity,
     Pi {
         /// A model as Pi names it.
         model: String,
@@ -75,6 +76,7 @@ pub const BY_THEMSELVES: &[(&str, &str, &str)] = &[
     ("qwen", "qwen", "Qwen Code"),
     ("opencode", "opencode", "OpenCode"),
     ("goose", "goose", "Goose"),
+    ("antigravity", "agy", "Antigravity CLI"),
 ];
 
 impl Kind {
@@ -87,6 +89,7 @@ impl Kind {
             Self::Qwen { .. } => "qwen",
             Self::OpenCode => "opencode",
             Self::Goose => "goose",
+            Self::Antigravity => "antigravity",
             Self::Pi { .. } => "pi",
             Self::Acp { .. } => "acp",
         }
@@ -130,6 +133,7 @@ impl Kind {
             "qwen" => Self::Qwen { model: None },
             "opencode" => Self::OpenCode,
             "goose" => Self::Goose,
+            "antigravity" => Self::Antigravity,
             _ => return None,
         })
     }
@@ -189,6 +193,14 @@ pub fn expanded(path: impl AsRef<str>, home: Option<&Path>) -> PathBuf {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn antigravity_runs_agy_without_required_configuration() {
+        let agent = Agent::by_itself("antigravity").unwrap();
+        assert_eq!(agent.label(), "Antigravity CLI");
+        assert_eq!(agent.program(), Some(PathBuf::from("agy")));
+        assert_eq!(serde_json::to_value(agent).unwrap()["kind"], "antigravity");
+    }
 
     #[test]
     fn a_leading_tilde_is_the_home_folder() {

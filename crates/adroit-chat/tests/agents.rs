@@ -19,7 +19,7 @@ fn agents() -> Vec<AgentSpec> {
         },
         ..Agent::by_itself("goose").expect("goose runs by itself")
     };
-    ["gemini", "opencode", "goose", "qwen"]
+    ["gemini", "opencode", "goose", "qwen", "antigravity"]
         .into_iter()
         .filter_map(Agent::by_itself)
         .chain([pi])

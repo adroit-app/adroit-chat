@@ -4,7 +4,7 @@
 //! - [`chat::Chat`] runs an agent and is its ACP client, with one session.
 //! - [`bridge`] is what crosses between that client and the webview.
 //! - [`agent::AgentSpec`] names the agent: Claude Code, Codex, Gemini CLI,
-//!   OpenCode, Goose, Qwen Code, Pi, or any ACP agent.
+//!   OpenCode, Goose, Qwen Code, Antigravity CLI, Pi, or any ACP agent.
 //! - [`plugin`] is the Tauri plugin a window shows the Chat with: its
 //!   commands, and the Chat's page served under `adroit-chat://`.
 
@@ -22,6 +22,7 @@ mod windows;
 
 pub use agent::{
     Agent, AgentSpec, Kind, PastSession, SessionFolder, SessionList, SignIn, permission_helper,
-    run_claude_login, run_codex_login, run_goose_login, run_qwen_login, serve_permission_tool,
+    run_antigravity_login, run_claude_login, run_codex_login, run_goose_login, run_qwen_login,
+    serve_permission_tool,
 };
 pub use chat::{Chat, SessionInfo};

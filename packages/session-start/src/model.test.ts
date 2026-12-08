@@ -363,6 +363,7 @@ describe("agentKind", () => {
   test("names the kind of an agent the user named otherwise, and nothing when the name is the kind's", () => {
     expect(agentKind(SET_UP[0] as StartAgent)).toBe("Claude Code");
     expect(agentKind(SET_UP[1] as StartAgent)).toBeNull();
+    expect(agentKind({ id: "work", kind: "antigravity", label: "Work" })).toBe("Antigravity CLI");
     expect(agentKind({ id: "x", kind: "something new", label: "X" })).toBe("something new");
     expect(agentKind({ id: "x", label: "X" })).toBeNull();
   });
