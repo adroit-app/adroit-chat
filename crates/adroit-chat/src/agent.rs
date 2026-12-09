@@ -11,6 +11,7 @@ use acp_adapter::acp::schema::ProtocolVersion;
 use acp_adapter::acp::v1::schema::{InitializeRequest, ListSessionsRequest, SessionInfo};
 use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ListQuery;
+use acp_adapter::antigravity;
 use acp_adapter::claude::{self, ClaudeConfig};
 use acp_adapter::codex::{self, CodexConfig};
 use acp_adapter::command::{Env, LoginCommand};
@@ -209,6 +210,9 @@ pub const CODEX_LOGIN: &str = "--acp-codex-login";
 /// [`run_goose_login`].
 pub const GOOSE_LOGIN: &str = "--acp-goose-login";
 
+/// The argument that starts this program as Antigravity's terminal login.
+pub const ANTIGRAVITY_LOGIN: &str = "--acp-antigravity-login";
+
 /// The argument after which this program runs one of Qwen Code's terminal
 /// sign-ins, named by the `--login=<id>` after it; see [`run_qwen_login`].
 pub const QWEN_LOGIN: &str = "--acp-qwen-login";
@@ -371,6 +375,25 @@ impl AgentSpec {
         config
     }
 
+    pub(crate) fn antigravity_config(&self) -> WrapConfig {
+        let mut config = antigravity::config(self.args());
+        config.program = self.program();
+        config.env = self.env();
+        config.login_methods = vec![
+            acp_adapter::acp::v1::schema::AuthMethodTerminal::new(
+                "terminal-login",
+                "Log in from the terminal",
+            )
+            .args(
+                self.login_prefix(ANTIGRAVITY_LOGIN)
+                    .into_iter()
+                    .chain(["--login".to_string()])
+                    .collect::<Vec<_>>(),
+            ),
+        ];
+        config
+    }
+
     pub(crate) fn pi_config(&self) -> PiConfig {
         let mut config = PiConfig::new();
         config.program = self.program();
@@ -524,6 +547,13 @@ impl AgentSpec {
             Kind::Qwen { .. } => {
                 listed_over_acp(Launching(qwen::adapter(self.qwen_config())), cwd).await
             }
+            Kind::Antigravity => {
+                listed_over_acp(
+                    Launching(antigravity::adapter(self.antigravity_config())),
+                    cwd,
+                )
+                .await
+            }
             Kind::Pi { .. } => listed_by(&pi::PiBackend::new(self.pi_config()), cwd).await,
             Kind::Acp { .. } => listed_over_acp(self.acp_agent(), cwd).await,
         }
@@ -600,6 +630,16 @@ impl AgentSpec {
                 let config = self.qwen_config();
                 open(
                     move || Launching(qwen::adapter(config.clone())),
+                    cwd,
+                    resume,
+                    fork,
+                    defaults,
+                )?
+            }
+            Kind::Antigravity => {
+                let config = self.antigravity_config();
+                open(
+                    move || Launching(antigravity::adapter(config.clone())),
                     cwd,
                     resume,
                     fork,
@@ -726,6 +766,32 @@ pub fn run_goose_login(
 ) -> std::io::Result<Option<i32>> {
     match goose_login(args, set_up) {
         Some(login) => run_login(login),
+        None => Ok(None),
+    }
+}
+
+fn antigravity_login(
+    args: &[OsString],
+    set_up: impl Fn(&str) -> Option<Agent>,
+) -> Option<std::process::Command> {
+    let agent = login_agent(args, ANTIGRAVITY_LOGIN, "antigravity", set_up)?;
+    let config = agent.antigravity_config();
+    let mut command = std::process::Command::new(config.program);
+    command.args(config.args).arg("--login").envs(config.env);
+    Some(command)
+}
+
+/// Runs Antigravity's terminal sign-in for the configured agent named in
+/// `args`, as [`run_claude_login`] does. Hosts call this before opening any
+/// window, so `agy acp --login` inherits the terminal.
+pub fn run_antigravity_login(
+    args: &[OsString],
+    set_up: impl Fn(&str) -> Option<Agent>,
+) -> std::io::Result<Option<i32>> {
+    match antigravity_login(args, set_up) {
+        Some(mut command) => command
+            .status()
+            .map(|status| Some(status.code().unwrap_or(1))),
         None => Ok(None),
     }
 }
@@ -1046,6 +1112,38 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_runs_acp_with_its_program_arguments_environment_and_terminal_login() {
+        let spec = set_up(json!({
+            "id": "work", "kind": "antigravity", "program": "/opt/agy",
+            "args": ["--sandbox"], "env": { "ACCOUNT": "work" }
+        }));
+        let config = spec.antigravity_config();
+        assert_eq!(config.program, PathBuf::from("/opt/agy"));
+        assert_eq!(config.args, ["acp", "--sandbox"]);
+        assert_eq!(config.env, env(&[("ACCOUNT", "work")]));
+        assert_eq!(
+            config.login_methods[0].args,
+            [ANTIGRAVITY_LOGIN, "--agent=work", "--login"]
+        );
+        let agents = |id: &str| (id == "work").then(|| spec.agent.clone());
+        let login = antigravity_login(
+            &args(&["app", ANTIGRAVITY_LOGIN, "--agent=work", "--login"]),
+            agents,
+        )
+        .unwrap();
+        assert_eq!(login.get_program(), config.program.as_os_str());
+        assert_eq!(
+            login.get_args().collect::<Vec<_>>(),
+            ["acp", "--sandbox", "--login"]
+        );
+        let env = login
+            .get_envs()
+            .map(|(key, value)| (key.to_owned(), value.unwrap().to_owned()))
+            .collect::<Vec<_>>();
+        assert_eq!(env, config.env);
+    }
+
+    #[test]
     fn pi_with_no_model_of_the_user_s_leaves_it_to_pi() {
         let pi = AgentSpec::new(Agent {
             kind: Kind::Pi {
@@ -1064,11 +1162,13 @@ mod tests {
         assert_eq!(run_codex_login(&started, unread).unwrap(), None);
         assert_eq!(run_goose_login(&started, unread).unwrap(), None);
         assert_eq!(run_qwen_login(&started, unread).unwrap(), None);
+        assert_eq!(run_antigravity_login(&started, unread).unwrap(), None);
         let markers = [
             CLAUDE_LOGIN,
             CODEX_LOGIN,
             GOOSE_LOGIN,
             QWEN_LOGIN,
+            ANTIGRAVITY_LOGIN,
             PERMISSION_TOOL,
         ];
         let distinct: std::collections::BTreeSet<_> = markers.iter().collect();

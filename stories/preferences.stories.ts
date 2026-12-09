@@ -469,7 +469,7 @@ const INSTALLED = ["claude", "codex", "gemini", "pi"];
 
 /** Where the host finds each program, as it would on that user's PATH. */
 async function findPrograms(agents: Runs[]): Promise<FoundProgram[]> {
-  const own: Record<string, string> = { qwen: "qwen" };
+  const own: Record<string, string> = { qwen: "qwen", antigravity: "agy" };
   return agents.map(({ kind, program, command }) => {
     const runs = program ?? (kind === "acp" ? command?.[0] : (own[kind] ?? kind));
     if (!runs) return { program: null, path: null };

@@ -32,11 +32,12 @@ type Login = fn(&[OsString], fn(&str) -> Option<Agent>) -> std::io::Result<Optio
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     // A terminal sign-in method starts this program again to run the agent's own login.
-    let logins: [Login; 4] = [
+    let logins: [Login; 5] = [
         adroit_chat::run_claude_login,
         adroit_chat::run_codex_login,
         adroit_chat::run_goose_login,
         adroit_chat::run_qwen_login,
+        adroit_chat::run_antigravity_login,
     ];
     for login in logins {
         match login(&args, shared::agent) {

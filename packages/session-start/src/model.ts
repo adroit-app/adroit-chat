@@ -39,6 +39,7 @@ export const KIND_LABELS: Readonly<Record<string, string>> = {
   qwen: "Qwen Code",
   opencode: "OpenCode",
   goose: "Goose",
+  antigravity: "Antigravity CLI",
   pi: "Pi",
   acp: "ACP agent",
 };

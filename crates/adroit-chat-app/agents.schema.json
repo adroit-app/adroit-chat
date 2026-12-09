@@ -30,7 +30,17 @@
         "id": { "$ref": "#/$defs/id" },
         "name": { "type": "string", "minLength": 1 },
         "kind": {
-          "enum": ["claude", "codex", "gemini", "qwen", "opencode", "goose", "pi", "acp"]
+          "enum": [
+            "claude",
+            "codex",
+            "gemini",
+            "qwen",
+            "opencode",
+            "goose",
+            "antigravity",
+            "pi",
+            "acp"
+          ]
         },
         "defaults": {
           "description": "The values a session starts with that it can change once it runs, by the id of the session option.",

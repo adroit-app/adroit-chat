@@ -47,6 +47,11 @@ pub struct Resuming {
 /// or an agent set up in `agents.toml` by its id.
 #[derive(Debug, Subcommand)]
 pub enum Named {
+    /// The user's own Antigravity CLI; its model is chosen in the session.
+    Antigravity {
+        #[command(flatten)]
+        resuming: Resuming,
+    },
     /// The user's own Claude Code, signed in as it is.
     Claude {
         /// The model Claude Code uses; the agent set up as `claude` decides when left out.
@@ -118,7 +123,14 @@ struct SetUpCli {
 
 /// The kinds of agent the command line names by themselves, as subcommands.
 const KINDS: &[&str] = &[
-    "claude", "codex", "gemini", "opencode", "goose", "qwen", "pi",
+    "claude",
+    "codex",
+    "gemini",
+    "opencode",
+    "goose",
+    "qwen",
+    "pi",
+    "antigravity",
 ];
 
 /// Where in `args` (the program's name first) the agent is named by an id
@@ -312,6 +324,7 @@ pub fn launch(
         (false, Some(Named::Codex { model, resuming })) => kind("codex", model, resuming)?,
         (false, Some(Named::Gemini { model, resuming })) => kind("gemini", model, resuming)?,
         (false, Some(Named::OpenCode { resuming })) => kind("opencode", None, resuming)?,
+        (false, Some(Named::Antigravity { resuming })) => kind("antigravity", None, resuming)?,
         (false, Some(Named::Goose { resuming })) => kind("goose", None, resuming)?,
         (false, Some(Named::Qwen { model, resuming })) => kind("qwen", model, resuming)?,
         (false, Some(Named::Pi { model, resuming })) => kind("pi", model, resuming)?,

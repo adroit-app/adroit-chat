@@ -189,6 +189,14 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_is_loaded_from_the_shared_agents_file() {
+        let (_dir, path) = written("[[agents]]\nid = \"work\"\nkind = \"antigravity\"\n");
+        let loaded = load(&path);
+        assert!(loaded.problems.is_empty());
+        assert_eq!(loaded.agents[0].kind, Kind::Antigravity);
+    }
+
+    #[test]
     fn no_file_sets_nothing_up() {
         let dir = tempfile::tempdir().unwrap();
         let loaded = load(&dir.path().join("agents.toml"));

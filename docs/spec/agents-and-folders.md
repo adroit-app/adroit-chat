@@ -67,6 +67,7 @@ and the values its kind is started with:
 | `qwen` | Qwen Code | `model` |
 | `opencode` | OpenCode | — |
 | `goose` | Goose | — |
+| `antigravity` | Antigravity CLI (`agy acp`) | — |
 | `pi` | Pi | `model`, required: a model as Pi names it |
 | `acp` | Any agent that speaks ACP | `command`, required: the program and its arguments, as a list |
 

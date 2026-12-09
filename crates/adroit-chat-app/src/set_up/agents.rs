@@ -100,7 +100,14 @@ mod tests {
         let offered = offered(&Start::default(), |command| command != "goose");
         assert_eq!(
             ids(&offered),
-            ["claude", "codex", "gemini", "qwen", "opencode"]
+            [
+                "claude",
+                "codex",
+                "gemini",
+                "qwen",
+                "opencode",
+                "antigravity"
+            ]
         );
         assert_eq!(offered[0].kind, Kind::Claude { config_dir: None });
     }
