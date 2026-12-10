@@ -848,9 +848,17 @@ export const chatStyles = css`
   .thinking.open .thinking-head .chevron {
     transform: rotate(90deg);
   }
-  .thinking .markdown-viewer .markdown-body {
+  /*
+   * Led by .chat to outrank documentTokens' size for every document, which
+   * loads after this sheet. Codex sets each thought's heading in bold, so bold
+   * here weighs no more than the text: it would outshout the reply.
+   */
+  .chat .thinking .markdown-viewer .markdown-body {
     font-size: calc(12 * var(--px));
     font-style: italic;
+  }
+  .chat .thinking .markdown-viewer .markdown-body :is(strong, b) {
+    font-weight: inherit;
   }
 
   /* A tool call: one line saying what it does, opened into a box holding the rest. */
