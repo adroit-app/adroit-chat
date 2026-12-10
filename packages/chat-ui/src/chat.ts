@@ -106,6 +106,12 @@ import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
+import { PromptRecall, promptTexts } from "./prompt-recall.ts";
+
+/** The unfinished text after a change in the composer or by its host. */
+export interface DraftChange {
+  text: string;
+}
 import { markdownSheet } from "./markdown/frontend.ts";
 import { svgElementImage } from "./markdown/picture.ts";
 import {
@@ -249,6 +255,9 @@ export class AdroitChat extends LitElement {
   declare _localTitle: string | null;
   declare _state: ChatState | null;
   declare _draft: string;
+  #recall = new PromptRecall();
+  #resolveEpoch = 0;
+  #sizedInput: HTMLTextAreaElement | null = null;
   /** Which of the open asks is shown, when there are several. */
   declare _askIndex: number;
   /** The composer is shown though the agent waits on an answer. */
@@ -333,6 +342,7 @@ export class AdroitChat extends LitElement {
   });
   /** Items accepted in the draft, sent beside it while still written. */
   #accepted = new Mentions();
+  #unrecalledMentions: Mentions | null = null;
   #inputState: InputState = inputStateOf(null, {});
   #asking = false;
   #askFocused = false;
@@ -383,6 +393,43 @@ export class AdroitChat extends LitElement {
     this._rejected = [];
     this._dropping = false;
     this._lightbox = null;
+  }
+
+  /** Unfinished composer text, for the host to keep with its conversation. */
+  get draft(): string {
+    return this._draft;
+  }
+
+  set draft(text: string) {
+    if (text === this._draft) return;
+    this.#resetRecall();
+    this.#cancelDraftResolution();
+    this.#accepted.clear();
+    this.#closeCompletion();
+    this.#changeDraft(text);
+  }
+
+  #changeDraft(text: string): void {
+    if (text === this._draft) return;
+    this._draft = text;
+    this.dispatchEvent(
+      new CustomEvent<DraftChange>("draft-change", {
+        detail: { text },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  #resetRecall(): void {
+    this.#recall.reset();
+    this.#unrecalledMentions = null;
+  }
+
+  #cancelDraftResolution(): void {
+    this.#resolveEpoch++;
+    this.#accepted.abort();
+    this._resolving = false;
   }
 
   /** The Chat's own provider, the agent's `/` commands, then the host's. */
@@ -672,6 +719,8 @@ export class AdroitChat extends LitElement {
     if (changed.has("_composeInstead")) this.#inputChanged();
     if (changed.has("_state") || changed.has("_localTitle")) this.#titleChanged();
     if (changed.has("connection")) {
+      this.#resetRecall();
+      this.#cancelDraftResolution();
       this.#unsubscribe?.();
       this.#controller?.dispose();
       this.#controller = this.connection ? new ChatController(this.connection) : null;
@@ -686,6 +735,9 @@ export class AdroitChat extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    const input = this.renderRoot.querySelector<HTMLTextAreaElement>(".composer textarea");
+    if (input && (changed.has("_draft") || input !== this.#sizedInput)) this.#sizeInput(input);
+    this.#sizedInput = input;
     this.toggleAttribute("data-can-open", this.#canOpen);
     // A menu of files opens with its first one focused, for the keys to move from.
     if (changed.has("_pick") && this._pick && !changed.get("_pick")) {
@@ -2600,12 +2652,17 @@ export class AdroitChat extends LitElement {
   }
 
   #input(area: HTMLTextAreaElement): void {
-    this._draft = area.value;
+    this.#resetRecall();
+    this.#changeDraft(area.value);
+    this.#sizeInput(area);
+    this.#complete(area);
+  }
+
+  #sizeInput(area: HTMLTextAreaElement): void {
     area.style.height = "auto";
     area.style.height = `${area.scrollHeight}px`;
     // Only text taller than the field may be, at its cap, scrolls.
     area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
-    this.#complete(area);
   }
 
   /** Opens, follows or closes the completion the caret is in. */
@@ -2641,7 +2698,8 @@ export class AdroitChat extends LitElement {
     if (!completion || !area) return;
     const done = accept(this._draft, completion.range, item);
     this.#accepted.accept(item, this.#completer.sourceOf(item));
-    this._draft = done.text;
+    this.#resetRecall();
+    this.#changeDraft(done.text);
     area.value = done.text;
     area.setSelectionRange(done.caret, done.caret);
     area.focus();
@@ -2679,7 +2737,19 @@ export class AdroitChat extends LitElement {
       this.#closeCompletion();
       return true;
     }
-    if (count === 0) return false;
+    if (count === 0) {
+      if (
+        e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        ["p", "n"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault();
+        return true;
+      }
+      return false;
+    }
     const moved = movedSelection(completion.selected, count, e);
     if (moved !== null) {
       e.preventDefault();
@@ -2709,6 +2779,30 @@ export class AdroitChat extends LitElement {
     if (this.#tokenKey(e, area)) return;
     if (this.#completionKey(e)) return;
     switch (actionOf(e, this.effectiveKeymap)) {
+      case "previousPrompt":
+      case "nextPrompt": {
+        e.preventDefault();
+        const recalling = this.#recall.active;
+        const text =
+          actionOf(e, this.effectiveKeymap) === "previousPrompt"
+            ? this.#recall.previous(this._draft, promptTexts(this._state?.entries ?? []))
+            : this.#recall.next();
+        if (text !== undefined) {
+          this.#cancelDraftResolution();
+          if (!recalling) this.#unrecalledMentions = this.#accepted;
+          if (this.#recall.active) this.#accepted = new Mentions();
+          else {
+            this.#accepted = this.#unrecalledMentions ?? new Mentions();
+            this.#unrecalledMentions = null;
+          }
+          this.#closeCompletion();
+          this.#changeDraft(text);
+          void this.updateComplete.then(() => {
+            if (this._draft === text) area.setSelectionRange(text.length, text.length);
+          });
+        }
+        return;
+      }
       case "send":
       case "steer":
         e.preventDefault();
@@ -2751,10 +2845,12 @@ export class AdroitChat extends LitElement {
       return;
     }
     this._resolving = true;
+    const epoch = ++this.#resolveEpoch;
     const resolved = await this.#accepted.resolve(
       text,
       this.#controller?.closed ?? new AbortController().signal,
     );
+    if (epoch !== this.#resolveEpoch) return;
     this._resolving = false;
     if (resolved.type === "refused") this._unsent = resolved.reasons;
     if (resolved.type === "resolved") this.#sendDraft(text, chosen, resolved.blocks);
@@ -2767,7 +2863,8 @@ export class AdroitChat extends LitElement {
     });
     this._delivery = "after";
     this.#accepted.clear();
-    this._draft = "";
+    this.#resetRecall();
+    this.#changeDraft("");
     const area = this.renderRoot.querySelector("textarea");
     if (area) {
       area.style.height = "auto";
