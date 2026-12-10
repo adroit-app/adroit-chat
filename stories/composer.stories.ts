@@ -199,6 +199,17 @@ export const MultilinePrompt: Story = {
     expect(chat.shadowRoot?.querySelectorAll(".message.user .markdown-body li code")).toHaveLength(
       2,
     );
+    // A nested list keeps its items line to line: the newlines between its tags draw nothing.
+    chat.send("Steps:\n\n1. Shorten\n   - write the note\n   - stop\n2. Check");
+    const nested = () =>
+      chat.shadowRoot?.querySelectorAll<HTMLElement>(".message.user .markdown-body ol li li");
+    await waitFor(() => expect(nested()).toHaveLength(2));
+    const [first, second] = [...(nested() ?? [])];
+    const lineHeight = Number.parseFloat(getComputedStyle(first as Element).lineHeight);
+    const gap =
+      (second as Element).getBoundingClientRect().top -
+      (first as Element).getBoundingClientRect().bottom;
+    expect(gap).toBeLessThan(lineHeight / 2);
     // The agent's replies keep Markdown's soft breaks.
     const reply = chat.shadowRoot?.querySelector<HTMLElement>(".message.agent .markdown-body p");
     if (reply) expect(getComputedStyle(reply).whiteSpace).not.toBe("pre-line");
