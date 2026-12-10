@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { actionOf, chordLabel, chordOf, defaultKeymap, type KeyLike, keymapOf } from "./keymap.ts";
 
+test("prompt recall uses configurable keys without replacing completion selection", () => {
+  expect(actionOf(key("p", { ctrlKey: true }), defaultKeymap(false))).toBe("previousPrompt");
+  expect(actionOf(key("n", { ctrlKey: true }), defaultKeymap(false))).toBe("nextPrompt");
+});
+
 const key = (k: string, mods: Partial<KeyLike> = {}): KeyLike => ({
   key: k,
   ctrlKey: false,

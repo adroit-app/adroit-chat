@@ -16,6 +16,7 @@ the element, gives it a connection, and may set how it renders.
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
 | `openTools` | `open-tools` | Tool calls start opened |
 | `keymap` | — | The composer's keys for sending, a new line, sending now and stopping, over the defaults |
+| `draft` | — | The unfinished text in the built-in composer, readable and writable by the host |
 | `foldThinking` | `fold-thinking` | Thinking starts folded to its header |
 | `toolWrap` | `tool-wrap` | `wrap` (the default) or `scroll`: how long lines in a tool's box start; each section switches with its own button |
 | `fontScale` | `font-scale` | How large text is drawn, and the spacing that goes with it: 1 as designed; unset, the page's `--adroit-chat-font-scale` CSS property says, 1 when it does not |
@@ -78,6 +79,22 @@ and leaves: a completion list, an ask's text field. `keymap` changes any of thes
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
 elsewhere); `effectiveKeymap` is the keymap in effect, and the composer spells out
 the keys that apply under its text, unless it is too narrow.
+
+Ctrl+P recalls an earlier recorded user prompt and Ctrl+N a later one, in
+conversation order. Going forward
+past the latest returns to the unfinished text from before recalling. Typing
+into a recalled prompt makes that edit the unfinished text for the next
+recall. An open completion list keeps these keys for its own selection.
+The `previousPrompt` and `nextPrompt` keymap actions change the recall keys;
+omitting those actions from a complete older keymap remains supported.
+
+The host can retain the composer's text with `draft`. A change dispatches
+`draft-change` with `{ text }`, including typing, accepting a completion,
+recalling a prompt, a host replacement and clearing after sending. The host
+owns persistence; the Chat itself stores nothing outside its element.
+Replacing the text cancels any unfinished mention resolution so it cannot
+later send the text that was replaced. Recalled prompts carry text alone;
+they do not recreate images or file attachments from the old prompt.
 
 ## The session's title
 

@@ -1,5 +1,7 @@
 /** What a key in the composer does. */
-export type KeyAction = "send" | "newline" | "steer" | "stop";
+type ComposerAction = "send" | "newline" | "steer" | "stop";
+type RecallAction = "previousPrompt" | "nextPrompt";
+export type KeyAction = ComposerAction | RecallAction;
 
 /**
  * The keys of each action, as chords such as `Ctrl+Enter`: modifiers
@@ -7,7 +9,7 @@ export type KeyAction = "send" | "newline" | "steer" | "stop";
  * `KeyboardEvent.key` names it. `keymapOf` also reads `Mod`: Cmd on macOS,
  * Ctrl elsewhere.
  */
-export type Keymap = Record<KeyAction, string[]>;
+export type Keymap = Record<ComposerAction, string[]> & Partial<Record<RecallAction, string[]>>;
 
 /** What a keymap is matched against: a keydown's key and modifiers. */
 export interface KeyLike {
@@ -29,6 +31,8 @@ export function defaultKeymap(mac: boolean = isMac): Keymap {
     newline: ["Enter", "Shift+Enter"],
     steer: mac ? ["Meta+Shift+Enter", "Ctrl+Shift+Enter"] : ["Ctrl+Shift+Enter"],
     stop: ["Ctrl+c"],
+    previousPrompt: ["Ctrl+p"],
+    nextPrompt: ["Ctrl+n"],
   };
 }
 
@@ -41,6 +45,8 @@ export function keymapOf(chosen: Partial<Keymap> | null | undefined, mac: boolea
     newline: keymap.newline.map(own),
     steer: keymap.steer.map(own),
     stop: keymap.stop.map(own),
+    previousPrompt: keymap.previousPrompt?.map(own) ?? [],
+    nextPrompt: keymap.nextPrompt?.map(own) ?? [],
   };
 }
 
@@ -76,11 +82,11 @@ function matches(e: KeyLike, chord: Chord): boolean {
   );
 }
 
-const ORDER: KeyAction[] = ["steer", "send", "stop", "newline"];
+const ORDER: KeyAction[] = ["steer", "send", "stop", "newline", "previousPrompt", "nextPrompt"];
 
 /** The action `e` is bound to in `keymap`; none when it is bound to nothing. */
 export function actionOf(e: KeyLike, keymap: Keymap): KeyAction | null {
-  return ORDER.find((action) => keymap[action].some((c) => matches(e, parse(c)))) ?? null;
+  return ORDER.find((action) => keymap[action]?.some((c) => matches(e, parse(c)))) ?? null;
 }
 
 /** How `chord` is written in a hint: every key a word, joined by `+`; Meta is Cmd on macOS. */
