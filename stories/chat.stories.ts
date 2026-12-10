@@ -63,6 +63,13 @@ export const Thinking: Story = {
     }
     const reply = root()?.querySelector(".message.agent .markdown-body p, .agent .markdown-body p");
     expect(colour(reply)).not.toBe(expected);
+    // Thinking is set smaller than the reply, and its bold is no heavier than its text.
+    const body = root()?.querySelector(".thinking .markdown-body") as Element;
+    expect(Number.parseFloat(getComputedStyle(body).fontSize)).toBeCloseTo(12, 1);
+    const weight = (el: Element | null | undefined) => (el ? getComputedStyle(el).fontWeight : "");
+    expect(weight(root()?.querySelector(".thinking .markdown-body strong"))).toBe(
+      weight(root()?.querySelector(".thinking .markdown-body p")),
+    );
     // Opened, a thought is there whole: nothing cuts it to its first lines.
     expect(root()?.querySelector(".thinking .read-more")).toBeNull();
   },
