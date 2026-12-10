@@ -267,6 +267,43 @@ test("code is fenced longer than any backticks it holds", () => {
   expect(fenced("plaintext", "x")).toBe("```plaintext\nx\n```\n");
 });
 
+describe("Markdown whose every line break is kept", () => {
+  const kept = (markdown: string) =>
+    renderMarkdown(arto, markdown, SAFE_MARKDOWN, host, { lineBreaks: true }).html;
+
+  test("breaks the line where a paragraph's text breaks", () => {
+    expect(kept("one\ntwo")).toBe("<p>one<br>\ntwo</p>\n");
+  });
+
+  test("breaks it between two inline elements too", () => {
+    expect(kept("**a**\n*b*")).toContain("</strong><br>\n<em>");
+  });
+
+  test("breaks it inside a list item's text", () => {
+    expect(kept("- one\n  more")).toContain("one<br>\nmore");
+  });
+
+  test("adds no break between blocks, however deep the list or loose its items", () => {
+    for (const markdown of [
+      "1. one\n   - a\n   - b\n2. two\n   - c",
+      "1. one\n\n   - a\n\n   - b\n\n2. two",
+      "> quoted\n\n| a | b |\n| - | - |\n| 1 | 2 |",
+    ]) {
+      expect(kept(markdown), markdown).toBe(rendered(markdown).html);
+    }
+  });
+
+  test("leaves code as written", () => {
+    for (const markdown of ["```sh\na\nb\n```", "`a\nb`", "    a\n    b"]) {
+      expect(kept(markdown), markdown).toBe(rendered(markdown).html);
+    }
+  });
+
+  test("is not the default: Markdown joins a single newline into the line before", () => {
+    expect(rendered("one\ntwo").html).toBe("<p>one\ntwo</p>\n");
+  });
+});
+
 describe("a message still streaming", () => {
   const live = (markdown: string, policy: Partial<MarkdownPolicy> = {}) =>
     renderMarkdown(arto, markdown, { ...SAFE_MARKDOWN, ...policy }, host, { streaming: true });

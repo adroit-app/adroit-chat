@@ -26,6 +26,7 @@ export class MarkdownView extends LitElement {
     },
     theme: {},
     streaming: { type: Boolean },
+    lineBreaks: { type: Boolean, attribute: "line-breaks" },
   };
 
   declare source: string;
@@ -34,6 +35,8 @@ export class MarkdownView extends LitElement {
   declare theme: "light" | "dark";
   /** Whether the source is still being written, so a block it has not finished waits. */
   declare streaming: boolean;
+  /** Whether every newline in the text breaks the line, as in what a user wrote. */
+  declare lineBreaks: boolean;
   #viewer: HTMLElement | null = null;
   #html = "";
   #libraries: Library[] = [];
@@ -54,7 +57,10 @@ export class MarkdownView extends LitElement {
       this.append(this.#viewer);
     }
     const theme = this.theme ?? "dark";
-    const rendered = render(this.source ?? "", this.policy, this.host, this.streaming ?? false);
+    const rendered = render(this.source ?? "", this.policy, this.host, {
+      streaming: this.streaming ?? false,
+      lineBreaks: this.lineBreaks ?? false,
+    });
     if (rendered.html !== this.#html) {
       this.#html = rendered.html;
       this.#libraries = rendered.libraries;

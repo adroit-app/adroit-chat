@@ -1127,10 +1127,12 @@ export class AdroitChat extends LitElement {
     source: string,
     options: Partial<MarkdownPolicy> = {},
     streaming = false,
+    lineBreaks = false,
   ): TemplateResult {
     return html`<adroit-markdown
       .source=${source}
       .streaming=${streaming}
+      .lineBreaks=${lineBreaks}
       .policy=${{ ...this.#policy, ...options }}
       .host=${this.#host}
       theme=${this.#themeName}
@@ -1432,7 +1434,7 @@ export class AdroitChat extends LitElement {
       ${
         folded
           ? html`<div class="first-line">${firstLine(text)}</div>`
-          : html`${this.#markdown(text)} ${this.#attachments(content)}`
+          : html`${this.#markdown(text, {}, false, true)} ${this.#attachments(content)}`
       }
     </div>`;
   }

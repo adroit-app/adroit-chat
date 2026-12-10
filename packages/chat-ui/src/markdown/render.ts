@@ -77,6 +77,14 @@ export interface ArtoRenderer {
   ): RenderResult;
 }
 
+/** How one piece of Markdown is drawn, whoever's policy it is under. */
+export interface MarkdownRendering {
+  /** It is still being written. */
+  streaming?: boolean;
+  /** A single newline breaks the line, as in what a user wrote, instead of joining it to the one before. */
+  lineBreaks?: boolean;
+}
+
 export interface Rendered {
   html: string;
   /** The frontend bundles the HTML needs under the policy, in the order to load them. */
@@ -106,14 +114,15 @@ export function callFor(
 
 /**
  * `markdown` rendered under `policy`. While it is `streaming`, a fenced
- * block whose closing fence has not arrived is left undrawn.
+ * block whose closing fence has not arrived is left undrawn. With
+ * `lineBreaks`, every newline in its text breaks the line.
  */
 export function renderMarkdown(
   arto: ArtoRenderer,
   markdown: string,
   policy: MarkdownPolicy,
   host: MarkdownHost,
-  { streaming = false }: { streaming?: boolean } = {},
+  { streaming = false, lineBreaks = false }: MarkdownRendering = {},
 ): Rendered {
   const call = callFor(policy, host);
   const base = call.options.deferredImageBaseUrl;
@@ -125,8 +134,8 @@ export function renderMarkdown(
   const result = call.detached
     ? webImagesNamed(run(arto.renderDetached), run(arto.render))
     : run(arto.render);
-  const html =
-    streaming && openFence(markdown) ? withBlockInProgress(result.html, policy) : result.html;
+  const broken = lineBreaks ? withLineBreaks(result.html) : result.html;
+  const html = streaming && openFence(markdown) ? withBlockInProgress(broken, policy) : broken;
   const leftOut = (src: string): LeftOut | null => {
     if (src.startsWith("data:") || (base && src.startsWith(`${base}/`))) return null;
     if (/^https?:\/\//i.test(src)) return policy.remoteImages === "load" ? null : "remote";
@@ -276,6 +285,48 @@ function attribute(tag: string, name: string): string | null {
   const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
   if (!match) return null;
   return match[1] ?? match[2] ?? match[3] ?? null;
+}
+
+const TAG = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+/** Where a newline ends no line of text: its neighbour starts or ends a block, or is a break already. */
+const BLOCK =
+  /^(?:address|article|aside|blockquote|br|details|dd|div|dl|dt|figcaption|figure|h[1-6]|hr|li|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/i;
+/** Where a newline is the text's own. */
+const VERBATIM = /^(?:code|math|pre|script|style|svg|textarea)$/i;
+
+/**
+ * `html` with each newline inside a line of text drawn as a line break, as a
+ * soft break in what a user wrote means one. Done here rather than with
+ * `white-space: pre-line`, which would also draw the newlines the renderer
+ * puts between blocks, a blank line between every two list items.
+ */
+export function withLineBreaks(html: string): string {
+  type Token = { tag: string; close: boolean; raw: string } | { text: string };
+  const tokens: Token[] = [];
+  let at = 0;
+  for (const match of html.matchAll(TAG)) {
+    if (match.index > at) tokens.push({ text: html.slice(at, match.index) });
+    tokens.push({ tag: match[2] ?? "", close: match[1] === "/", raw: match[0] });
+    at = match.index + match[0].length;
+  }
+  if (at < html.length) tokens.push({ text: html.slice(at) });
+  const edge = (token: Token | undefined) => !token || ("tag" in token && BLOCK.test(token.tag));
+  let verbatim = 0;
+  return tokens
+    .map((token, i) => {
+      if ("tag" in token) {
+        if (VERBATIM.test(token.tag)) verbatim += token.close ? -1 : 1;
+        return token.raw;
+      }
+      if (verbatim > 0) return token.text;
+      const lead = edge(tokens[i - 1]) ? (/^\n*/.exec(token.text)?.[0] ?? "") : "";
+      const trail = edge(tokens[i + 1])
+        ? (/\n*$/.exec(token.text.slice(lead.length))?.[0] ?? "")
+        : "";
+      const middle = token.text.slice(lead.length, token.text.length - trail.length);
+      return lead + middle.replaceAll("\n", "<br>\n") + trail;
+    })
+    .join("");
 }
 
 /** `text` as a fenced code block of `language`, whatever backticks it holds. */

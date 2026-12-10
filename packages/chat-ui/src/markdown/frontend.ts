@@ -18,7 +18,13 @@ import hljsCommon from "@arto-app/markdown/bundles/page-hljs-common.iife.js?url"
 import math from "@arto-app/markdown/bundles/page-math.iife.js?url";
 import mermaid from "@arto-app/markdown/bundles/page-mermaid.iife.js?url";
 import type { Library } from "@arto-app/markdown/wasm";
-import { type MarkdownHost, type MarkdownPolicy, type Rendered, renderMarkdown } from "./render.ts";
+import {
+  type MarkdownHost,
+  type MarkdownPolicy,
+  type MarkdownRendering,
+  type Rendered,
+  renderMarkdown,
+} from "./render.ts";
 
 let ready = false;
 
@@ -40,9 +46,9 @@ export function render(
   markdown: string,
   policy: MarkdownPolicy,
   host: MarkdownHost,
-  streaming = false,
+  rendering: MarkdownRendering = {},
 ): Rendered {
-  const rendered = renderMarkdown(arto(), markdown, policy, host, { streaming });
+  const rendered = renderMarkdown(arto(), markdown, policy, host, rendering);
   // A diagram is drawn by whichever Chat loaded the library first; one whose
   // policy leaves diagrams out keeps the fence as code.
   return policy.mermaid
