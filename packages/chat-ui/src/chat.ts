@@ -2302,7 +2302,7 @@ export class AdroitChat extends LitElement {
     return html`<div class="queued-list">
       ${
         waiting.length > 0
-          ? html`<div class="queued-head">${icon("progress", 12)} Waiting for this turn to end · ${waiting.length}</div>`
+          ? html`<div class="queued-head">${icon("progress", 12)} Waiting for the agent to read · ${waiting.length}</div>`
           : nothing
       }
       ${waiting.map((p) => this.#submission(p))}
