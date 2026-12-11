@@ -138,6 +138,8 @@ impl Backend for Scripted {
                         };
                         let _ = events.send(event);
                     }
+                    // Never receptive, so it is handed no prompt to take back.
+                    AgentCommand::Withdraw { .. } => {}
                 }
             }
         });
