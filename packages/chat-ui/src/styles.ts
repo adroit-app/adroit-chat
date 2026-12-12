@@ -467,8 +467,16 @@ export const chatStyles = css`
   /* A prompt sent while the agent works waits where it will land, last in the
      conversation: the user's card, hollow and faint, with no sender, only how
      it stands and its buttons at its top right. A press turns its buttons off
-     until the agent side answers, so it cannot go twice. */
+     until the agent side answers, so it cannot go twice.
+     Laid out right to left so that the state and buttons come first: the text
+     sits beside them while it keeps a readable width and wraps below them
+     when it would not, and images or an error take rows of their own below,
+     so nothing runs under the buttons at any width or text size. */
   .message.user.queued-msg {
+    display: flex;
+    flex-flow: row-reverse wrap;
+    align-items: flex-start;
+    column-gap: calc(12 * var(--px));
     margin-top: calc(28 * var(--px));
     padding: calc(10 * var(--px)) calc(14 * var(--px));
     background: transparent;
@@ -479,24 +487,25 @@ export const chatStyles = css`
     margin-top: calc(6 * var(--px));
   }
   .message.user.queued-msg .who {
-    position: absolute;
-    top: calc(6 * var(--px));
-    right: calc(6 * var(--px));
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: calc(2 * var(--px));
-    margin: 0;
+    /* Out into the padding, nearer the corner than the text, as the mock has it. */
+    margin: calc(-4 * var(--px)) calc(-8 * var(--px)) 0 0;
     color: var(--text-4);
     font-weight: 400;
     letter-spacing: 0;
     font-variant-numeric: tabular-nums;
   }
   .message.user.queued-msg > :not(.who) {
+    flex: 1 0 100%;
+    min-width: 0;
     opacity: 0.55;
   }
-  .message.user.queued-msg > adroit-markdown {
+  .message.user.queued-msg > adroit-markdown:not(.who) {
     display: block;
-    padding-right: calc(220 * var(--px));
+    flex: 1 1 calc(200 * var(--px));
   }
   .queued-state {
     display: inline-flex;

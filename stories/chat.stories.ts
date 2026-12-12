@@ -8,7 +8,7 @@ import {
 } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, labelled, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, labelled, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Scenarios",
@@ -158,7 +158,9 @@ export const Queued: Story = {
     const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
     await waitFor(() => expect(ghosts()).toHaveLength(2));
     for (const ghost of ghosts()) {
-      expect(ghost.querySelector(".queued-state")?.textContent?.trim()).toBe("Queued · 09:00");
+      expect(ghost.querySelector(".queued-state")?.textContent?.trim()).toBe(
+        `Queued · ${clockNow()}`,
+      );
       const labels = [...ghost.querySelectorAll(".queued-btn")].map((b) =>
         b.getAttribute("aria-label"),
       );

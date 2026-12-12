@@ -132,3 +132,13 @@ export function mountV1(scenario: V1Scenario, args: ChatArgs, theme: "light" | "
   void chat.updateComplete.then(() => agent.play(scenario.steps));
   return chat;
 }
+
+/**
+ * The time a prompt written now shows, as the Chat writes it: hours and
+ * minutes in local time, so a story reads the same in any time zone.
+ */
+export function clockNow(): string {
+  const date = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(date.getHours())}:${two(date.getMinutes())}`;
+}

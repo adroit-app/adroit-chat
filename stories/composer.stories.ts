@@ -12,7 +12,7 @@ import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { css } from "lit";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Host input",
@@ -505,16 +505,16 @@ export const ComposerRunning: Story = {
     await waitFor(() => expect(ghosts()).toHaveLength(2));
     expect(root().querySelector(".parts-inner")?.lastElementChild).toBe(ghosts()[1]);
     expect(root().querySelector(".foot")).toBeNull();
-    expect(state(ghosts()[0])).toBe("Queued · 09:00");
+    expect(state(ghosts()[0])).toBe(`Queued · ${clockNow()}`);
 
     await userEvent.click(button(ghosts()[0], "Send now") as HTMLButtonElement);
-    await waitFor(() => expect(state(ghosts()[0])).toBe("Sending… · 09:00"));
+    await waitFor(() => expect(state(ghosts()[0])).toBe(`Sending… · ${clockNow()}`));
     for (const label of ["Send now", "Send after this turn", "Don't send"]) {
       expect(button(ghosts()[0], label)?.disabled).toBe(true);
     }
 
     await userEvent.click(button(ghosts()[1], "Send after this turn") as HTMLButtonElement);
-    await waitFor(() => expect(state(ghosts()[1])).toBe("After this turn · 09:00"));
+    await waitFor(() => expect(state(ghosts()[1])).toBe(`After this turn · ${clockNow()}`));
     expect(button(ghosts()[1], "Send after this turn")?.disabled).toBe(true);
     expect(button(ghosts()[1], "Send now")?.disabled).toBe(false);
     expect(button(ghosts()[1], "Don't send")?.disabled).toBe(false);
@@ -543,8 +543,53 @@ export const ComposerRunningOnCodex: Story = {
     await waitFor(() => expect(ghosts()).toHaveLength(2));
     for (const ghost of ghosts()) {
       expect(ghost.querySelectorAll(".queued-btn")).toHaveLength(0);
-      expect(ghost.querySelector(".queued-state")?.textContent?.trim()).toBe("Queued · 09:00");
+      expect(ghost.querySelector(".queued-state")?.textContent?.trim()).toBe(
+        `Queued · ${clockNow()}`,
+      );
     }
+  },
+};
+
+/** A small picture to attach, drawn rather than shipped. */
+function swatch(): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 100;
+  const g = canvas.getContext("2d") as CanvasRenderingContext2D;
+  g.fillStyle = "hsl(200 70% 50%)";
+  g.fillRect(0, 0, 160, 100);
+  return canvas.toDataURL("image/png").split(",")[1] as string;
+}
+
+/**
+ * Narrow, a ghost keeps its text readable: its state and buttons take a row of
+ * their own above it. A prompt of images alone shows them clear of the buttons.
+ */
+export const ComposerQueuedNarrow: Story = {
+  name: "Composer: queued, narrow and images alone",
+  render: (args, { globals }) => {
+    const chat = mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark");
+    const box = frame(chat);
+    box.style.gridTemplateColumns = "320px";
+    return box;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    chat.send("", { images: [{ data: swatch(), mimeType: "image/png" }] });
+    await waitFor(() => expect(ghosts()).toHaveLength(3));
+    await waitFor(() => expect(ghosts()[2]?.querySelector(".attachments img")).toBeTruthy());
+
+    const box = (el: Element | null | undefined) => (el as Element).getBoundingClientRect();
+    for (const ghost of ghosts().slice(0, 2)) {
+      const text = box(ghost.querySelector("adroit-markdown"));
+      expect(text.width).toBeGreaterThan(200);
+      expect(text.top).toBeGreaterThanOrEqual(box(ghost.querySelector(".who")).bottom - 1);
+    }
+    const images = box(ghosts()[2]?.querySelector(".attachments"));
+    expect(images.top).toBeGreaterThanOrEqual(box(ghosts()[2]?.querySelector(".who")).bottom - 1);
   },
 };
 
