@@ -230,6 +230,19 @@ export const SubagentSheet: Story = {
     );
     const body = sheet.querySelector(".view-body") as HTMLElement;
     expect(body.firstElementChild?.classList.contains("from-parent")).toBe(true);
+    // The task reads as a prompt does: the same quiet card, Task in its corner, no colour of its own.
+    const task = body.firstElementChild as Element;
+    const prompt = chat.shadowRoot?.querySelector(".parts .message.user") as Element;
+    expect(task.querySelector(".who")?.textContent).toBe("Task");
+    expect(task.querySelector(".who svg")).toBeNull();
+    for (const side of [
+      "borderLeftWidth",
+      "borderLeftColor",
+      "backgroundColor",
+      "borderTopLeftRadius",
+    ] as const) {
+      expect(getComputedStyle(task)[side]).toBe(getComputedStyle(prompt)[side]);
+    }
     expect(body.querySelectorAll(".tool")).toHaveLength(5);
     const parts = chat.shadowRoot?.querySelector(".parts") as Element;
     expect(getComputedStyle(parts).opacity).toBe("0.32");

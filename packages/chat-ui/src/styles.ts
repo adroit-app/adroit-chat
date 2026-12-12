@@ -587,14 +587,18 @@ export const chatStyles = css`
   .fold-prompt:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
   }
+  /* The task a subagent was given: its prompt, said so in the corner a prompt keeps its meta in. */
   .message.from-parent {
-    border-left: calc(3 * var(--px)) solid var(--coord);
-    border-radius: 0;
-    background: transparent;
     margin-top: 0;
+    padding-right: calc(56 * var(--px));
   }
   .message.from-parent .who {
-    color: var(--coord);
+    position: absolute;
+    top: calc(9 * var(--px));
+    right: calc(12 * var(--px));
+    margin: 0;
+    font-weight: 400;
+    color: var(--text-4);
   }
 
   /* The agent's words: what the transcript is read for. */

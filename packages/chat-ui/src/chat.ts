@@ -1637,7 +1637,7 @@ export class AdroitChat extends LitElement {
 
   #fromParent(entry: SessionMessageEntry): TemplateResult {
     return html`<div class="part message user from-parent">
-      <div class="who">${icon("usersGroup", 13)} Task</div>
+      <div class="who">Task</div>
       ${this.#markdown(textOf(entry.content))}
     </div>`;
   }
