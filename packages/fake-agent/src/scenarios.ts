@@ -272,6 +272,42 @@ const settings = (mode: string): SessionConfigOption[] => [
   },
 ];
 
+/** A subagent sent to sweep the codebase, up to its last step. */
+const exploring: Step[] = [
+  { type: "user", text: "Find every place we parse dates by hand." },
+  { type: "start" },
+  { type: "say", text: "I'll have a subagent sweep the codebase." },
+  update({
+    sessionUpdate: "subagent_update",
+    sessionId: "explore-1",
+    title: "Explore",
+    description: "Find hand-written date parsing",
+    state: { state: "running" },
+  }),
+  update(
+    {
+      sessionUpdate: "session_message",
+      messageId: "task",
+      senderSessionId: "fake-session",
+      content: [
+        {
+          type: "text",
+          text: "Find every place that parses dates without the date library.",
+        },
+      ],
+    },
+    "explore-1",
+  ),
+  { type: "start", session: "explore-1" },
+  {
+    ...search("new Date\\(", "src/report.ts:12\nsrc/export/csv.ts:40\nsrc/import.ts:88"),
+    session: "explore-1",
+  },
+  { ...read("src/report.ts"), session: "explore-1" },
+  { ...read("src/export/csv.ts"), session: "explore-1" },
+  { ...search('split\\("-"\\)', "src/import.ts:91"), session: "explore-1" },
+];
+
 export const SCENARIOS: Scenario[] = [
   {
     id: "settings",
@@ -496,41 +532,32 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "subagent",
     title: "Subagent",
-    description: "Work handed to a subagent, shown as one card with its latest steps.",
+    description: "Work handed to a subagent, shown as a row with its latest steps under it.",
+    steps: [...exploring, { ...read("src/import.ts"), session: "explore-1", open: true }],
+  },
+  {
+    id: "subagent-finished",
+    title: "Subagent finished",
+    description: "A subagent that has done its work, its row with the first lines of its report.",
     steps: [
-      { type: "user", text: "Find every place we parse dates by hand." },
-      { type: "start" },
-      { type: "say", text: "I'll have a subagent sweep the codebase." },
+      ...exploring,
+      { ...read("src/import.ts"), session: "explore-1" },
+      {
+        type: "say",
+        session: "explore-1",
+        text: "Three places parse dates by hand: `src/report.ts:12` builds a `Date` from a string, `src/export/csv.ts:40` formats one with string concatenation, and `src/import.ts:91` splits an ISO date on `-`. All three can use `parseISO` and `format` from the date library; the import one also drops the time zone.",
+      },
+      { type: "stop", session: "explore-1" },
       update({
         sessionUpdate: "subagent_update",
         sessionId: "explore-1",
-        title: "Explore",
-        description: "Find hand-written date parsing",
-        state: { state: "running" },
+        state: { state: "idle" },
       }),
-      update(
-        {
-          sessionUpdate: "session_message",
-          messageId: "task",
-          senderSessionId: "fake-session",
-          content: [
-            {
-              type: "text",
-              text: "Find every place that parses dates without the date library.",
-            },
-          ],
-        },
-        "explore-1",
-      ),
-      { type: "start", session: "explore-1" },
       {
-        ...search("new Date\\(", "src/report.ts:12\nsrc/export/csv.ts:40\nsrc/import.ts:88"),
-        session: "explore-1",
+        type: "say",
+        text: "The subagent found three places; I'll move them onto the date library next.",
       },
-      { ...read("src/report.ts"), session: "explore-1" },
-      { ...read("src/export/csv.ts"), session: "explore-1" },
-      { ...search('split\\("-"\\)', "src/import.ts:91"), session: "explore-1" },
-      { ...read("src/import.ts"), session: "explore-1", open: true },
+      { type: "stop" },
     ],
   },
   {

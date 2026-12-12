@@ -1997,82 +1997,125 @@ export const chatStyles = css`
     font-size: calc(11.5 * var(--px));
   }
 
-  /* A subagent, as one card. */
-  .subagent {
-    margin: calc(6 * var(--px)) 0;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: calc(6 * var(--px));
-    overflow: hidden;
-  }
-  .subagent.running {
-    border-color: var(--run);
-  }
-  .subagent.failed {
-    border-color: var(--fail);
-  }
+  /*
+   * A subagent, a row on the tool rows' grid: its mark, a robot, its name and
+   * task, its steps counted at the right. Under it, behind a thin rule, its
+   * latest steps while it runs, or the first lines of its report once done.
+   */
   .subagent-head {
     display: flex;
     align-items: center;
-    gap: calc(8 * var(--px));
-    width: 100%;
+    gap: calc(6 * var(--px));
+    width: calc(100% + 8 * var(--px));
     min-width: 0;
-    padding: calc(4 * var(--px)) calc(10 * var(--px));
+    margin: 0 calc(-4 * var(--px));
+    padding: 1px calc(4 * var(--px));
     border: 0;
-    background: var(--raised);
-    font-size: calc(12.5 * var(--px));
+    border-radius: calc(4 * var(--px));
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    font-size: calc(12 * var(--px));
     text-align: left;
     cursor: pointer;
     user-select: none;
   }
+  .subagent-head:hover {
+    background: var(--raised);
+  }
+  .subagent-head :is(.status, .kind) {
+    flex: none;
+    justify-content: center;
+    width: calc(16 * var(--px));
+  }
   .subagent-head .status {
     color: var(--done);
   }
+  .subagent.running .subagent-head .status {
+    color: var(--run);
+  }
+  .subagent.running .subagent-head .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .subagent.failed .subagent-head .status {
+    color: var(--fail);
+  }
+  .subagent-head :is(.kind, .chevron) {
+    color: var(--text-4);
+  }
   .subagent-head .name {
     flex: none;
+    max-width: 30%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-weight: 600;
+    color: var(--text-2);
   }
   .subagent-head .description {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-2);
+    color: var(--text-3);
   }
   .subagent-head .count {
     flex: none;
-    font-family: var(--mono);
+    margin-left: auto;
     font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
     color: var(--text-4);
   }
   .subagent-head .chevron {
-    color: var(--text-4);
     transition: transform 0.12s;
   }
   .subagent.opened .subagent-head .chevron {
     transform: rotate(90deg);
   }
+  .subagent-steps,
+  .subagent-result {
+    margin: calc(1 * var(--px)) 0 calc(4 * var(--px)) calc(7.5 * var(--px));
+    padding-left: calc(14.5 * var(--px));
+    border-left: 1px solid var(--line);
+  }
   .subagent-steps {
-    padding: calc(4 * var(--px)) calc(8 * var(--px)) calc(4 * var(--px)) calc(14 * var(--px));
-    border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: calc(2 * var(--px));
   }
-  .subagent-steps:empty {
-    display: none;
+  .subagent-steps > .part {
+    padding-left: 0;
+    padding-right: 0;
   }
   .subagent-more {
-    padding: 0 calc(10 * var(--px));
-    font-size: calc(11 * var(--px));
+    align-self: flex-start;
+    padding: 1px calc(4 * var(--px)) 1px calc(22 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: none;
     color: var(--text-4);
+    font: inherit;
+    font-size: calc(11 * var(--px));
+    cursor: pointer;
+  }
+  .subagent-more:hover {
+    background: var(--raised);
+    color: var(--text-3);
   }
   .subagent-result {
-    padding: calc(6 * var(--px)) calc(10 * var(--px));
-    border-top: 1px solid var(--line);
-    max-height: 16em;
-    overflow: auto;
+    padding-top: calc(2 * var(--px));
+    padding-bottom: calc(2 * var(--px));
+    color: var(--text-3);
+    font-size: calc(12 * var(--px));
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .subagent-result.whole {
+    display: block;
+    color: var(--text-2);
+    font-size: inherit;
   }
 
   /* Under the transcript: the plan. */

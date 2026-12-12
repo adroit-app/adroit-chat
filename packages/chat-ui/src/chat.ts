@@ -133,11 +133,10 @@ import "./viewer.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { composerSettings } from "./composer-settings.ts";
+import { earlierSteps, stepsShown } from "./subagent-row.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
-/** How many of its latest steps a running subagent shows while its card is closed. */
-const LATEST_STEPS = 3;
 /** How long the composer says the agent takes no images, in ms. */
 const NO_IMAGES_FOR = 4000;
 
@@ -2464,7 +2463,7 @@ export class AdroitChat extends LitElement {
     const status = running ? "running" : failed ? "failed" : "done";
     const steps = (subagent?.entries ?? []).filter((e): e is ToolEntry => e.kind === "tool");
     const opened = this.#cards.has(sessionId);
-    const shown = opened ? steps : running ? steps.slice(-LATEST_STEPS) : [];
+    const { shown, earlier } = stepsShown(steps, { running, all: opened });
     const task = subagent?.entries.find((e) => e.kind === "session-message");
     const description =
       subagent?.description ?? (task ? firstLine(textOf(task.content)) : (starter?.title ?? ""));
@@ -2472,37 +2471,39 @@ export class AdroitChat extends LitElement {
       !running && subagent
         ? lastMessage(subagent.entries.filter((e) => e.kind === "agent"))
         : undefined;
+    const toggle = () => this.#toggle(this.#cards, sessionId);
     return html`<div class="part subagent ${status} ${opened ? "opened" : ""}">
       <button
         class="subagent-head"
         tabindex="-1"
         title=${opened ? "Show only its latest steps" : "Show every step"}
-        @click=${() => this.#toggle(this.#cards, sessionId)}
+        @click=${toggle}
       >
-        <span class="status"
-          >${
-            running
-              ? html`<span class="dots"><span></span><span></span><span></span></span>`
-              : icon(failed ? "x" : "check", 12)
-          }</span
-        >
-        <span class="name">${subagent?.title ?? starter?.title ?? "Subagent"}</span>
-        <span class="description">${description}</span>
-        <span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span>
-        <span class="chevron">${icon("chevronRight", 12)}</span>
+        <span class="status">${icon(running ? "loader" : failed ? "x" : "check", 13)}</span
+        ><span class="kind">${icon("robot", 13)}</span
+        ><span class="name ${running ? "shimmer" : ""}">${subagent?.title ?? starter?.title ?? "Subagent"}</span
+        ><span class="description ${running ? "shimmer" : ""}">${description}</span
+        ><span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
+        ><span class="chevron">${icon("chevronRight", 12)}</span>
       </button>
-      <div class="subagent-steps">${
+      ${
         shown.length > 0
-          ? html`${
-              steps.length > shown.length
-                ? html`<div class="subagent-more">${steps.length - shown.length} earlier</div>`
-                : nothing
-            }${shown.map((s) => this.#tool(s, subagent ?? state))}`
+          ? html`<div class="subagent-steps">
+              ${
+                earlier > 0
+                  ? html`<button class="subagent-more" tabindex="-1" @click=${toggle}>
+                      ${earlierSteps(earlier)}
+                    </button>`
+                  : nothing
+              }${shown.map((s) => this.#tool(s, subagent ?? state))}
+            </div>`
           : nothing
-      }</div>
+      }
       ${
         result && result.kind === "agent"
-          ? html`<div class="subagent-result">${this.#markdown(textOf(result.content))}</div>`
+          ? opened
+            ? html`<div class="subagent-result whole">${this.#markdown(textOf(result.content))}</div>`
+            : html`<div class="subagent-result">${inline(textOf(result.content))}</div>`
           : nothing
       }
     </div>`;

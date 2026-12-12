@@ -33,6 +33,7 @@ import playerPause from "@tabler/icons/outline/player-pause.svg?raw";
 import playerStop from "@tabler/icons/outline/player-stop.svg?raw";
 import progress from "@tabler/icons/outline/progress.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
+import robot from "@tabler/icons/outline/robot.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
 import toggleLeft from "@tabler/icons/outline/toggle-left.svg?raw";
 import trash from "@tabler/icons/outline/trash.svg?raw";
@@ -88,6 +89,7 @@ const ICONS = {
   playerStop,
   progress,
   refresh,
+  robot,
   search,
   terminal,
   toggleLeft,

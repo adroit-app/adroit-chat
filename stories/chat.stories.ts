@@ -146,7 +146,67 @@ export const Plan: Story = {
     expect(getComputedStyle(spinner).animationName).toBe("spin");
   },
 };
-export const Subagent = story("subagent");
+/**
+ * A subagent at work: a row on the tool rows' grid, its mark spinning blue,
+ * its name and task flowing, and its latest three steps under a thin rule
+ * with the earlier ones counted; the count opens them all.
+ */
+export const Subagent: Story = {
+  ...story("subagent"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const row = () => root().querySelector(".subagent") as HTMLElement;
+    await waitFor(() => expect(row()?.querySelectorAll(".subagent-steps .tool")).toHaveLength(3));
+    expect(row().classList.contains("running")).toBe(true);
+    const head = row().querySelector(".subagent-head") as HTMLElement;
+    expect(head.querySelector(".name")?.textContent).toBe("Explore");
+    expect(head.querySelector(".description")?.textContent).toBe("Find hand-written date parsing");
+    expect(head.querySelector(".count")?.textContent).toBe("5 steps");
+    expect(head.querySelector(".kind svg")).not.toBeNull();
+    const status = head.querySelector(".status svg") as Element;
+    expect(getComputedStyle(status).animationName).toBe("spin");
+    expect(getComputedStyle(head.querySelector(".status") as Element).color).toBe(
+      tokenColour(chat, "--run"),
+    );
+    expect(head.querySelector(".name")?.classList.contains("shimmer")).toBe(true);
+    // A row, not a framed card.
+    expect(getComputedStyle(row()).borderTopWidth).toBe("0px");
+    const more = row().querySelector(".subagent-more") as HTMLElement;
+    expect(more.textContent?.trim()).toBe("2 earlier steps");
+    expect(
+      getComputedStyle(row().querySelector(".subagent-steps") as Element).borderLeftWidth,
+    ).toBe("1px");
+    await userEvent.click(more);
+    await waitFor(() => expect(row().querySelectorAll(".subagent-steps .tool")).toHaveLength(5));
+    expect(row().querySelector(".subagent-more")).toBeNull();
+    await userEvent.click(head);
+    await waitFor(() => expect(row().querySelectorAll(".subagent-steps .tool")).toHaveLength(3));
+    head.blur();
+  },
+};
+
+/** A subagent done: its row checked, and under it the first two lines of its report, its steps folded away. */
+export const SubagentFinished: Story = {
+  ...story("subagent-finished"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const row = () => root().querySelector(".subagent") as HTMLElement;
+    await waitFor(() => expect(row()?.querySelector(".subagent-result") ?? null).not.toBeNull());
+    expect(row().classList.contains("done")).toBe(true);
+    expect(row().querySelector(".subagent-head .count")?.textContent).toBe("5 steps");
+    expect(row().querySelector(".subagent-steps")).toBeNull();
+    expect(row().querySelector(".subagent-head .name")?.classList.contains("shimmer")).toBe(false);
+    const report = row().querySelector(".subagent-result") as HTMLElement;
+    expect(report.textContent).toContain("Three places parse dates by hand");
+    const style = getComputedStyle(report);
+    expect(style.webkitLineClamp).toBe("2");
+    // Two lines of a report long enough for more, and not a third.
+    expect(report.clientHeight).toBeLessThan(parseFloat(style.fontSize) * 4);
+    expect(report.clientHeight).toBeGreaterThan(parseFloat(style.fontSize) * 2);
+  },
+};
 export const Permission: Story = {
   ...story("permission"),
   play: async ({ canvasElement }) => {
