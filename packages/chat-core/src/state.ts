@@ -184,6 +184,8 @@ export interface TerminalView {
   times?: Span;
   /** How long it ran, as the agent timed it (`_meta.acpAdapter.durationMs`). */
   durationMs?: number;
+  /** The bytes at the output's end of a character not yet whole, base64-encoded, for the next chunk to complete. */
+  undecoded?: string;
   /** How it ended, as the agent told it (`_meta.acpAdapter.status`): `completed`, `failed`, `stopped`, `killed`. */
   ended?: string;
 }

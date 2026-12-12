@@ -598,9 +598,9 @@ function changed(
         terminals: {
           ...terminals,
           [u.terminalId]: {
-            ...known,
+            ...(u.output != null ? withoutHeld(known) : known),
             ...(u.command !== undefined ? { command: u.command } : {}),
-            ...(u.output != null ? { output: decoded(u.output.data) } : {}),
+            ...(u.output != null ? snapshot(u.output.data) : {}),
             ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
             ...(times ? { times } : {}),
             ...(typeof told.durationMs === "number" ? { durationMs: told.durationMs } : {}),
@@ -621,7 +621,7 @@ function changed(
         ...transcript,
         terminals: {
           ...terminals,
-          [u.terminalId]: { ...known, output: known.output + decoded(u.data) },
+          [u.terminalId]: chunked(known, u.data),
         },
       };
     }
@@ -1012,13 +1012,49 @@ function withSubagentTimes(
 }
 
 /**
- * Terminal output bytes, which ACP sends base64-encoded, as UTF-8 text. Each
- * chunk is decoded on its own: a character split across two chunks reads as
- * a replacement character rather than holding back the text after it.
+ * Terminal output bytes, which ACP sends base64-encoded, as UTF-8 text, and
+ * the bytes at their end of a character not yet whole, base64-encoded.
  */
-function decoded(data: string): string {
+function decoded(data: string): { text: string; rest: string } {
   const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
+  const whole = wholeLength(bytes);
+  return {
+    text: new TextDecoder().decode(bytes.subarray(0, whole)),
+    rest: btoa(String.fromCharCode(...bytes.subarray(whole))),
+  };
+}
+
+/** How many of `bytes` end on a whole UTF-8 character: all but the start of one cut off. */
+function wholeLength(bytes: Uint8Array): number {
+  for (let back = 1; back <= Math.min(3, bytes.length); back++) {
+    const byte = bytes[bytes.length - back] as number;
+    if ((byte & 0xc0) === 0x80) continue;
+    const size = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return size > back ? bytes.length - back : bytes.length;
+  }
+  return bytes.length;
+}
+
+/** What a terminal holds after a snapshot of its whole output. */
+function snapshot(data: string): Pick<TerminalView, "output" | "undecoded"> {
+  const { text, rest } = decoded(data);
+  return { output: text, ...(rest !== "" ? { undecoded: rest } : {}) };
+}
+
+function withoutHeld(terminal: TerminalView): TerminalView {
+  const { undecoded: _, ...rest } = terminal;
+  return rest;
+}
+
+/** `terminal` with the chunk `data` after what it held, a character it completes joined whole. */
+function chunked(terminal: TerminalView, data: string): TerminalView {
+  const held = terminal.undecoded ? atob(terminal.undecoded) : "";
+  const { text, rest } = decoded(btoa(held + atob(data)));
+  return {
+    ...withoutHeld(terminal),
+    output: terminal.output + text,
+    ...(rest !== "" ? { undecoded: rest } : {}),
+  };
 }
 
 function untimed(terminal: TerminalView): TerminalView {

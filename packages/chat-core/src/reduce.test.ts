@@ -549,6 +549,20 @@ describe("tool calls", () => {
     });
   });
 
+  test("a character split across two chunks reads whole once both came", () => {
+    const first = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "5A==" }),
+    );
+    const both = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "5A==" }),
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "uIAK" }),
+    );
+
+    expect(first.terminals.t1?.output).toBe("");
+    expect(both.terminals.t1?.output).toBe("一\n");
+    expect(both.terminals.t1).not.toHaveProperty("undecoded");
+  });
+
   test("a terminal's output snapshot replaces what it held", () => {
     const state = play(
       update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2sK" }),
