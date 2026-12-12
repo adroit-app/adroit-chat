@@ -37,11 +37,6 @@ describe("the default keymap", () => {
     expect(actionOf(key("Enter", { metaKey: true }), other)).toBeNull();
   });
 
-  test("Ctrl+Shift+Enter sends now, and Cmd+Shift+Enter on macOS", () => {
-    expect(actionOf(key("Enter", { ctrlKey: true, shiftKey: true }), other)).toBe("steer");
-    expect(actionOf(key("Enter", { metaKey: true, shiftKey: true }), mac)).toBe("steer");
-  });
-
   test("Ctrl+C stops, on macOS too", () => {
     expect(actionOf(key("c", { ctrlKey: true }), other)).toBe("stop");
     expect(actionOf(key("c", { ctrlKey: true }), mac)).toBe("stop");
@@ -71,8 +66,8 @@ describe("a host's keymap", () => {
   });
 
   test("reads modifiers in any order and case, with Cmd for Meta", () => {
-    const map = keymapOf({ steer: ["shift+cmd+enter"] }, true);
-    expect(actionOf(key("Enter", { metaKey: true, shiftKey: true }), map)).toBe("steer");
+    const map = keymapOf({ send: ["shift+cmd+enter"] }, true);
+    expect(actionOf(key("Enter", { metaKey: true, shiftKey: true }), map)).toBe("send");
   });
 
   test("Mod is Cmd on macOS and Ctrl elsewhere", () => {
@@ -109,7 +104,7 @@ describe("chordOf", () => {
     const pressed = key("Enter", { metaKey: true, shiftKey: true });
     const chord = chordOf(pressed);
     expect(chord).toBe("Meta+Shift+Enter");
-    expect(actionOf(pressed, keymapOf({ steer: [chord ?? ""] }, true))).toBe("steer");
+    expect(actionOf(pressed, keymapOf({ send: [chord ?? ""] }, true))).toBe("send");
   });
 
   test("writes a letter in lower case, whatever Shift made of it", () => {

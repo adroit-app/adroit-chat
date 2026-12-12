@@ -23,7 +23,6 @@
       "properties": {
         "send": { "$ref": "#/$defs/chords" },
         "newline": { "$ref": "#/$defs/chords" },
-        "steer": { "$ref": "#/$defs/chords" },
         "stop": { "$ref": "#/$defs/chords" }
       },
       "additionalProperties": false

@@ -26,9 +26,10 @@ the element, gives it a connection, and may set how it renders.
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 | `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path, moves it to a window of its own |
 
-`send(text, { delivery, images })` sends a prompt, with any images, as the
-composer does: `after` (the default) lets the agent take it in when it can,
-`steer` stops the work running and runs it first when the agent side can.
+`send(text, { images })` sends a prompt, with any images, as the composer
+does. One sent while the agent works asks to go `next`: into the work under
+way, at its next step, where the agent takes one in during a turn, and
+otherwise when the turn ends.
 `stop()` stops the work running, as the stop key does, and answers the
 session's own open permission asks as cancelled; a subagent's are left to
 it.
@@ -36,11 +37,11 @@ it.
 ```ts
 interface ChatConnection {
   readonly sessionId: string;
-  readonly abilities?: { steer?: boolean; withdraw?: boolean; delivery?: boolean };
-  prompt(request: { prompt: ContentBlock[]; idempotencyKey: string; steer?: boolean }): Promise<{ messageId: string }>;
+  readonly abilities?: { withdraw?: boolean; delivery?: Delivering };
+  prompt(request: { prompt: ContentBlock[]; idempotencyKey: string; delivery?: Delivery }): Promise<{ messageId: string }>;
   cancel(): Promise<void>;
   withdraw?(idempotencyKey: string): Promise<boolean>;
-  deliver?(idempotencyKey: string, delivery: "now" | "next" | "later"): Promise<"changed" | "taken" | "kept" | "absent">;
+  deliver?(idempotencyKey: string, delivery: Delivery): Promise<"changed" | "taken" | "kept" | "absent">;
   setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   connect(client: ChatClient): () => void;
 }
@@ -50,8 +51,18 @@ interface ChatClient {
   requestPermission(request: RequestPermissionRequest, signal?: AbortSignal): Promise<RequestPermissionResponse>;
   createElicitation(request: CreateElicitationRequest, signal?: AbortSignal): Promise<CreateElicitationResponse>;
   closed?(error: string | null): void;
+  queueChanged?(queue: { idempotencyKey: string; delivery: Delivery }[]): void;
 }
+
+type Delivery = "now" | "next" | "later";
+
+// What the agent makes of each delivery, and whether it gives back a prompt
+// it was given (`now` or `next`), as acp-adapter's initialize says.
+interface Delivering { now: Delivery; next: Delivery; recall: boolean }
 ```
+
+A connection that knows how the agent holds each queued prompt tells the
+Chat through `queueChanged`, every time it changes.
 
 A connection may pass a signal with an ask and abort it once the agent no
 longer waits on it: when the agent cancels the request, or another client
@@ -130,12 +141,9 @@ agent reports a title after it.
 ## The composer
 
 The built-in composer is one card: what is attached, the text, and a
-toolbar. While a turn runs and the agent side can steer, the toolbar
-chooses when the next prompt goes, after this turn or at once, stopping
-the work; the send key sends as chosen and the steer key always steers.
-While a turn runs, or the prompt's mentions are being read, a stop button
+toolbar. While a turn runs, or the prompt's mentions are being read, a stop button
 stops them as `stop()` does; while a turn runs, the send button stays beside
-it only when there is something to send, and sends as chosen. Otherwise the
+it only when there is something to send. Otherwise the
 send button stands alone, disabled with nothing to send. An ask or a
 sign-in that takes the composer's place takes the same card.
 
@@ -175,7 +183,6 @@ it changes:
 | Property | What it is |
 | --- | --- |
 | `working` | The agent works in the foreground, or waits on the user |
-| `canSteer` | A prompt sent with `delivery: "steer"` would stop the work and run first |
 | `commands` | The slash commands the agent offers |
 
 `focusInput()` and `focusTranscript()` move the focus between the input and
@@ -463,8 +470,11 @@ call is drawn by its kind and what its input carries:
   can (`abilities.withdraw`), each can be taken back, which puts its
   text and images back in the composer, after what is written there. Where
   it delivers per prompt (`abilities.delivery`, through `deliver`), each
-  can be sent now, into the work under way, or held until the turn ends;
-  `steer` does not stand in for it. A press turns the prompt's buttons off
+  shows how it will go, and offers only what the agent honours: sending it
+  now, which ends the turn where the agent does that and otherwise sends it
+  into the work under way, and holding it until the turn ends. A prompt the
+  agent was given and cannot give back offers neither, nor taking it back.
+  A press turns the prompt's buttons off
   until the agent side answers, so it is never sent twice. A prompt the
   agent did not take in waits there with why, to send again or take back.
 - Whatever fails, a turn, a prompt, a sign-in or a change to a setting,

@@ -26,10 +26,13 @@ adroit-chat --acp -- <agent that speaks ACP>…
   by its `id`, as it is set up; a kind's name that is not the id of an
   agent set up runs that kind as it runs by itself.
 - `claude` runs the user's own Claude Code, signed in as it is, with what
-  acp-adapter adds: prompts written while it works are held and can be
-  withdrawn or sent at once, and its permission asks come to the window.
+  acp-adapter adds: prompts written while it works go into the work at its
+  next step and can be sent now, held until the turn ends or withdrawn,
+  and its permission asks come to the window.
 - `codex` runs the user's own Codex the same way, with the user's Codex
-  configuration; its approvals come to the window as permission asks.
+  configuration: prompts written while it works go into the work at its
+  next step, where Codex cannot give them back, and its approvals come to
+  the window as permission asks.
 - `gemini`, `opencode`, `goose`, `qwen` and `pi` run the user's own Gemini
   CLI, OpenCode, Goose, Qwen Code and Pi the same way, with their own
   settings; OpenCode's and Goose's models are their own configuration's, or
@@ -243,7 +246,7 @@ and ignored.
 | --- | --- |
 | `theme` | `"system"` (the default), `"light"` or `"dark"` |
 | `fontScale` | How large the Chat's text is drawn: 0.5 to 2, 1 as designed |
-| `keymap` | The composer's keys: an object with any of `send`, `newline`, `steer` and `stop`, each a list of chords as `<adroit-chat>`'s `keymap` takes them |
+| `keymap` | The composer's keys: an object with any of `send`, `newline` and `stop`, each a list of chords as `<adroit-chat>`'s `keymap` takes them |
 | `foldThinking` | `true` starts the agent's thinking folded to its header; it is open by default |
 | `toolWrap` | `"scroll"` starts long lines in tool boxes scrolling; they wrap by default |
 | `linkifyPaths` | `false` leaves inline code in replies that names a file as plain code |

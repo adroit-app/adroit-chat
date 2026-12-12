@@ -203,8 +203,7 @@ describe("tauriChat over ACP v2", () => {
     expect(listed).toEqual([[{ idempotencyKey: "kA", delivery: "next" }]]);
   });
 
-  test("a sign-in's _meta goes to the host with the method"
-, async () => {
+  test("a sign-in's _meta goes to the host with the method", async () => {
     const host = new Host();
     host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
     host.replies.set("authenticate", { ...INFO, sessionId: "s2", signInRequired: false });

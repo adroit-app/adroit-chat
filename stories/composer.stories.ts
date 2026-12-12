@@ -424,7 +424,6 @@ export const ComposerIdle: Story = {
     const root = chat.shadowRoot as ShadowRoot;
     expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(true);
     expect(root.querySelector(".composer-button.stop")).toBeNull();
-    expect(root.querySelector(".delivery")).toBeNull();
   },
 };
 
@@ -465,38 +464,18 @@ export const ComposerScrolls: Story = {
   },
 };
 
-/** While a turn runs and the agent side can steer: the choice of when the next prompt goes. */
-export const ComposerSteering: Story = {
-  name: "Composer: steering",
-  render: (args, { globals }) => {
-    const chat = mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark");
-    // An agent side that can stop its work for a prompt, as acp-adapter's.
-    Object.assign(chat.connection as object, { abilities: { steer: true, withdraw: true } });
-    return frame(chat);
-  },
-  play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = () => chat.shadowRoot as ShadowRoot;
-    await waitFor(() => expect(root().querySelector(".delivery")).not.toBeNull());
-    expect(root().querySelector(".composer-button.stop")).not.toBeNull();
-    const [after, steer] = [...root().querySelectorAll<HTMLButtonElement>(".delivery button")];
-    expect(after?.getAttribute("aria-checked")).toBe("true");
-    await userEvent.click(steer as HTMLButtonElement);
-    await waitFor(() => expect(steer?.getAttribute("aria-checked")).toBe("true"));
-  },
-};
-
 /**
  * While a turn runs: prompts sent meanwhile wait last in the conversation, as
- * faint copies of the user's message, each with its own buttons. The first
- * was sent now, and the agent side has yet to answer; the second is held
- * until the turn ends.
+ * faint copies of the user's message, each with its own buttons. On Claude
+ * Code each goes next and can be sent now, held or taken back: the first is
+ * sent now, and the agent side has yet to answer; the second is held until
+ * the turn ends.
  */
 export const ComposerRunning: Story = {
   name: "Composer: running",
   render: (args, { globals }) => {
     const chat = mount(
-      { ...scenario("queued"), delivery: true },
+      { ...scenario("queued"), delivery: { now: "now", next: "next", recall: true } },
       args,
       globals.theme === "light" ? "light" : "dark",
     );
@@ -533,6 +512,33 @@ export const ComposerRunning: Story = {
     expect(button(ghosts()[1], "Send after this turn")?.disabled).toBe(true);
     expect(button(ghosts()[1], "Send now")?.disabled).toBe(false);
     expect(button(ghosts()[1], "Don't send")?.disabled).toBe(false);
+  },
+};
+
+/**
+ * On Codex, which takes a prompt sent now as one for its next step and cannot
+ * give back one it was given: a prompt sent during a turn goes next and offers
+ * no buttons, and one still held offers to send it into the turn.
+ */
+export const ComposerRunningOnCodex: Story = {
+  name: "Composer: running on Codex",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        { ...scenario("queued"), delivery: { now: "next", next: "next", recall: false } },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    for (const ghost of ghosts()) {
+      expect(ghost.querySelectorAll(".queued-btn")).toHaveLength(0);
+      expect(ghost.querySelector(".queued-state")?.textContent?.trim()).toBe("Queued · 09:00");
+    }
   },
 };
 

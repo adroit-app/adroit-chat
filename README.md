@@ -40,7 +40,7 @@ The repository is <https://github.com/adroit-app/adroit-chat>.
 - Puts what the agent asks in the composer's place, a permission or a form,
   answered by its buttons or their numbers; a rejection can say why.
 - Keeps the plan and the prompts sent while the agent works below the
-  transcript, and lets a prompt steer the work running when the agent can.
+  transcript, and sends a prompt into the work running when the agent can.
 - Attaches images to a prompt, and comes in light and dark.
 
 <table>

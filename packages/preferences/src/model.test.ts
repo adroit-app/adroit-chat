@@ -69,7 +69,6 @@ describe("the sections", () => {
       "fontScale",
       "keymap.send",
       "keymap.newline",
-      "keymap.steer",
       "keymap.stop",
       "foldThinking",
       "toolWrap",

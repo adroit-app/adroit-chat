@@ -1,4 +1,4 @@
-import type { Abilities, AttachedImage, Submission } from "@adroit-app/chat-core";
+import type { Abilities, AttachedImage, PromptDelivery, Submission } from "@adroit-app/chat-core";
 
 /** What a ghost button does: send now, hold until the turn ends, take back, or send again. */
 export type GhostAction = "now" | "later" | "back" | "retry";
@@ -8,8 +8,17 @@ export interface Ghost {
   state: "queued" | "later" | "sending" | "failed";
   time: string;
   buttons: Array<{ action: GhostAction; disabled: boolean }>;
+  /** What sending it now comes to with this agent: `now`, or `next` where now is taken as next. */
+  now?: PromptDelivery;
 }
 
+/**
+ * The ghost of `prompt` as the agent side delivers: a prompt it was given can
+ * be changed or taken back only where the agent gives one back (`recall`);
+ * sending now is offered where the agent takes a prompt in during a turn and
+ * it would change how this one goes, and holding until the turn ends where
+ * the agent takes any prompt in during a turn.
+ */
 export function ghostOf(prompt: Submission, abilities: Abilities): Ghost {
   const time = clockTime(prompt.at);
   if (prompt.error !== null) {
@@ -22,16 +31,24 @@ export function ghostOf(prompt: Submission, abilities: Abilities): Ghost {
       ],
     };
   }
+  const delivering = abilities.delivery;
+  const given = prompt.delivery === "now" || prompt.delivery === "next";
+  const changeable = !given || delivering?.recall !== false;
   const sending = prompt.delivery === "now";
   const off = prompt.asking || sending;
   const buttons: Ghost["buttons"] = [];
-  if (abilities.delivery) {
-    buttons.push({ action: "now", disabled: off });
+  const offersNow =
+    delivering !== undefined &&
+    changeable &&
+    delivering.now !== "later" &&
+    (delivering.now === "now" || prompt.delivery !== delivering.now);
+  if (offersNow) buttons.push({ action: "now", disabled: off });
+  if (delivering !== undefined && changeable && delivering.next !== "later") {
     buttons.push({ action: "later", disabled: off || prompt.delivery === "later" });
   }
-  if (abilities.withdraw) buttons.push({ action: "back", disabled: off });
+  if (abilities.withdraw && changeable) buttons.push({ action: "back", disabled: off });
   const state = sending ? "sending" : prompt.delivery === "later" ? "later" : "queued";
-  return { state, time, buttons };
+  return { state, time, buttons, ...(offersNow ? { now: delivering.now } : {}) };
 }
 
 /** `at` as the hour and minute on a 24-hour clock, in local time. */

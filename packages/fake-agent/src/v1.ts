@@ -223,9 +223,7 @@ export class FakeV1Agent implements V1Connection {
         if (u.stopReason === "error") turn.reject(u.error);
         else
           turn.resolve({
-            stopReason: endedForNow
-              ? "end_turn"
-              : ((u.stopReason as V1.StopReason) ?? "end_turn"),
+            stopReason: endedForNow ? "end_turn" : ((u.stopReason as V1.StopReason) ?? "end_turn"),
             ...(u.usage ? { usage: u.usage as V1.Usage } : {}),
           });
         const next = this.#held.shift();

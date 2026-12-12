@@ -91,7 +91,7 @@ function files(): CompletionProvider & { queries: string[] } {
 
 interface Host extends ComposerHost {
   drafts: string[];
-  submitted: Array<"steer" | undefined>;
+  submitted: number;
   attached: File[][];
   stopped: number;
   closed: number;
@@ -109,7 +109,7 @@ function host(
 ): Host {
   const h: Host = {
     drafts: [],
-    submitted: [],
+    submitted: 0,
     attached: [],
     stopped: 0,
     closed: 0,
@@ -121,7 +121,7 @@ function host(
     attachmentCount: () => options.attachments ?? 0,
     removeLastAttachment: () => {},
     attach: (f) => h.attached.push(f),
-    submit: (delivery) => h.submitted.push(delivery),
+    submit: () => h.submitted++,
     stopKey: () => {
       if (!options.stops) return false;
       h.stopped++;
@@ -263,17 +263,15 @@ describe("recall through a prompt input", () => {
 });
 
 describe("the keys the composer takes from a prompt input", () => {
-  test("the send key is prevented and sends; the steer key steers", () => {
+  test("the send key is prevented and sends", () => {
     const h = host();
     const { input } = composerOver(h);
     input.type("hello");
 
     const send = input.press("Enter", { ctrlKey: true });
-    const steer = input.press("Enter", { ctrlKey: true, shiftKey: true });
 
     expect(send.defaultPrevented).toBe(true);
-    expect(steer.defaultPrevented).toBe(true);
-    expect(h.submitted).toEqual([undefined, "steer"]);
+    expect(h.submitted).toBe(1);
   });
 
   test("a key the composer does not act on is left to the input", () => {
@@ -321,7 +319,7 @@ describe("the keys the composer takes from a prompt input", () => {
     const send = input.press("Enter", { ctrlKey: true, isComposing: true });
 
     expect(send.defaultPrevented).toBe(false);
-    expect(h.submitted).toEqual([]);
+    expect(h.submitted).toBe(0);
   });
 
   test("the stop key the host acts on is prevented", () => {
@@ -341,7 +339,7 @@ describe("the keys the composer takes from a prompt input", () => {
     expect(h.stopped).toBe(0);
   });
 
-  test("while the input is not inserting text only the send, steer and stop keys act", async () => {
+  test("while the input is not inserting text only the send and stop keys act", async () => {
     const h = host({ history: ["first"], stops: true });
     const { composer, input } = composerOver(h);
     input.state = { text: "", caret: 0, anchor: 0, inserting: false };
@@ -350,7 +348,7 @@ describe("the keys the composer takes from a prompt input", () => {
     expect(composer.draft).toBe("");
     expect(input.press("Enter", { ctrlKey: true }).defaultPrevented).toBe(true);
     expect(input.press("c", { ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(h.submitted).toEqual([undefined]);
+    expect(h.submitted).toBe(1);
     expect(h.stopped).toBe(1);
   });
 

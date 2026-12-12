@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { deliveryOf, emptyCompletionText, movedSelection, placeholderOf } from "./composer.ts";
+import { emptyCompletionText, movedSelection, placeholderOf } from "./composer.ts";
 
 describe("the composer's placeholder", () => {
   test("names the completions there are", () => {
@@ -20,18 +20,6 @@ describe("the composer's placeholder", () => {
     expect(placeholderOf(true, ["/"], "Enter")).toBe(
       "Write on; the agent takes it in when it can · Enter sends",
     );
-  });
-});
-
-describe("the delivery the send key sends with", () => {
-  test("is the one chosen while the agent works and can steer", () => {
-    expect(deliveryOf("steer", { working: true, canSteer: true })).toBe("steer");
-    expect(deliveryOf("after", { working: true, canSteer: true })).toBe("after");
-  });
-
-  test("is after this turn when there is no turn to steer", () => {
-    expect(deliveryOf("steer", { working: false, canSteer: false })).toBe("after");
-    expect(deliveryOf("steer", { working: true, canSteer: false })).toBe("after");
   });
 });
 

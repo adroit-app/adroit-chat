@@ -54,6 +54,7 @@ import {
   type PermissionOption,
   type PlanUpdateContent,
   parseLocation,
+  type PromptDelivery,
   promptOf,
   questionsLine,
   queued,
@@ -86,7 +87,7 @@ import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
-import { type Delivery, deliveryOf, emptyCompletionText, placeholderOf } from "./composer.ts";
+import { emptyCompletionText, placeholderOf } from "./composer.ts";
 import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
@@ -168,7 +169,6 @@ export class AdroitChat extends LitElement {
     _signInStep: { state: true },
     _resolving: { state: true },
     _unsent: { state: true },
-    _delivery: { state: true },
     _openPick: { state: true },
     completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
@@ -247,8 +247,6 @@ export class AdroitChat extends LitElement {
   declare _askIndex: number;
   /** The composer is shown though the agent waits on an answer. */
   declare _composeInstead: boolean;
-  /** When the next prompt is sent, as the composer's toolbar chose. */
-  declare _delivery: Delivery;
   /** The setting whose choices the composer's pick shows open. */
   declare _openPick: string | null;
   /**
@@ -313,7 +311,7 @@ export class AdroitChat extends LitElement {
   #prompts = new Set<string>();
   /** The compactions whose folded conversation the user opened. */
   #unfolded = new Set<string>();
-  #inputState: InputState = inputStateOf(null, {});
+  #inputState: InputState = inputStateOf(null);
   #asking = false;
   #askFocused = false;
   /** The thinking tokens of each turn, by the turn's last reply. */
@@ -347,7 +345,6 @@ export class AdroitChat extends LitElement {
     this._composeInstead = false;
     this._resolving = false;
     this._unsent = [];
-    this._delivery = "after";
     this._openPick = null;
     this.completionProviders = [];
     this._signInStep = null;
@@ -393,7 +390,7 @@ export class AdroitChat extends LitElement {
       if (last) this.removeAttachment(last.id);
     },
     attach: (files) => void this.attach(files),
-    submit: (delivery) => void this.#submit(delivery),
+    submit: () => void this.#submit(),
     stopKey: (e) => this.#stopKey(e),
     cancelResolution: () => this.#cancelDraftResolution(),
     draftChanged: (text) => {
@@ -458,9 +455,8 @@ export class AdroitChat extends LitElement {
   }
 
   /**
-   * Sends `text`, with any images, as a prompt, as the composer does.
-   * Delivered with `steer`, it stops the work running and runs first when
-   * `canSteer`; otherwise the agent takes it in when it can.
+   * Sends `text`, with any images, as a prompt, as the composer does. Sent
+   * while the agent works, it goes to be taken into the work under way.
    */
   send(text: string, options: SendOptions = {}): void {
     // Without images of its own, a prompt takes the ones attached in the composer.
@@ -470,8 +466,8 @@ export class AdroitChat extends LitElement {
       this.send(text, { ...options, images });
       return;
     }
-    const sent = promptOf(text, options, this.#inputState);
-    if (sent) this.#controller?.send(sent.prompt, { steer: sent.steer });
+    const prompt = promptOf(text, options);
+    if (prompt) this.#controller?.send(prompt);
   }
 
   /** Stops the work running, as the stop key does in the Chat. */
@@ -580,11 +576,6 @@ export class AdroitChat extends LitElement {
   /** The agent is working in the foreground, or waiting on the user. */
   get working(): boolean {
     return this.#inputState.working;
-  }
-
-  /** A prompt sent now with `delivery: "steer"` stops the work running and runs first. */
-  get canSteer(): boolean {
-    return this.#inputState.canSteer;
   }
 
   /** How many asks the agent waits on the user's answer to. */
@@ -1050,7 +1041,7 @@ export class AdroitChat extends LitElement {
 
   /** Tells the host, by `input-state-change`, when what an input needs has changed. */
   #inputChanged(): void {
-    const next = inputStateOf(this._state, this.#controller?.abilities ?? {});
+    const next = inputStateOf(this._state);
     const asking = this._state?.signIn != null || (next.openAsks > 0 && !this._composeInstead);
     if (sameInputState(next, this.#inputState) && asking === this.#asking) return;
     this.#inputState = next;
@@ -1314,7 +1305,7 @@ export class AdroitChat extends LitElement {
         <span class="queued-controls">
           <span class="queued-state" title=${p.error?.summary ?? ""}
             >${icon(mark[ghost.state], 11)}${label[ghost.state]} · ${ghost.time}</span
-          >${ghost.buttons.map(({ action, disabled }) => this.#ghostButton(p, action, disabled))}
+          >${ghost.buttons.map(({ action, disabled }) => this.#ghostButton(p, action, disabled, ghost.now))}
         </span>
       </div>
       ${this.#markdown(text, {}, false, true)} ${this.#attachments(p.prompt)}
@@ -1322,9 +1313,25 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #ghostButton(p: Submission, action: GhostAction, disabled: boolean): TemplateResult {
+  #ghostButton(
+    p: Submission,
+    action: GhostAction,
+    disabled: boolean,
+    now: PromptDelivery = "now",
+  ): TemplateResult {
     const looks: Record<GhostAction, { icon: IconName; title: string; label: string }> = {
-      now: { icon: "arrowUp", title: "Send now, into the work under way", label: "Send now" },
+      now:
+        now === "now"
+          ? {
+              icon: "arrowUp",
+              title: "Send now: end this turn at its next step and run it",
+              label: "Send now",
+            }
+          : {
+              icon: "arrowUp",
+              title: "Send it into the work under way, at its next step",
+              label: "Send into this turn",
+            },
       later: {
         icon: "hourglass",
         title: "Hold it until this turn ends",
@@ -2285,8 +2292,6 @@ export class AdroitChat extends LitElement {
     const working = state ? isWorking(state) : false;
     const completion = this.#composer.completion;
     const empty = this.#composer.draft.trim() === "";
-    const steerable = working && this.canSteer;
-    const delivery = deliveryOf(this._delivery, { working, canSteer: this.canSteer });
     return html`<form class="composer" ?hidden=${this.#asking} @submit=${(e: Event) => {
       e.preventDefault();
       void this.#submit();
@@ -2296,30 +2301,6 @@ export class AdroitChat extends LitElement {
       ${this.#input.element}
       <div class="composer-foot">
         <span class="tools">${this.#composerTools(state)}</span>
-        ${
-          steerable
-            ? html`<span class="delivery" role="radiogroup" aria-label="When the next prompt is sent">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked=${delivery === "after" ? "true" : "false"}
-                  title="The agent takes it in when this turn allows"
-                  @click=${() => {
-                    this._delivery = "after";
-                  }}
-                >After this turn</button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked=${delivery === "steer" ? "true" : "false"}
-                  title="Stop the work running and send it first${this.#chordHint("steer")}"
-                  @click=${() => {
-                    this._delivery = "steer";
-                  }}
-                >Steer now</button>
-              </span>`
-            : nothing
-        }
         <span class="spacer"></span>
         ${this.#contextUse(state)}
         ${
@@ -2337,12 +2318,12 @@ export class AdroitChat extends LitElement {
         }
         ${
           // Beside Stop, a Send with nothing to send would only be a disabled twin; with a
-          // draft it is how a touch user, who has no keys, queues or steers.
+          // draft it is how a touch user, who has no keys, sends into the work.
           (working && this.#canSend(empty) && !this._resolving) || !(working || this._resolving)
             ? html`<button
                 type="submit"
                 class="composer-button send"
-                title="Send${delivery === "steer" ? " now" : ""}${this.#chordHint("send")}"
+                title="Send${this.#chordHint("send")}"
                 aria-label="Send"
                 ?disabled=${!this.#canSend(empty) || !state}
               >
@@ -2540,7 +2521,7 @@ export class AdroitChat extends LitElement {
   }
 
   /** ` (Cmd+Enter)`: the first key of `action`, spelled out, for a tooltip. */
-  #chordHint(action: "send" | "newline" | "steer" | "stop"): string {
+  #chordHint(action: "send" | "newline" | "stop"): string {
     const chord = this.#chord(action);
     return chord ? ` (${chord})` : "";
   }
@@ -2577,7 +2558,7 @@ export class AdroitChat extends LitElement {
   }
 
   /** How the first key of `action` is written. */
-  #chord(action: "send" | "newline" | "steer" | "stop"): string {
+  #chord(action: "send" | "newline" | "stop"): string {
     const chord = this.effectiveKeymap[action][0];
     return chord ? chordLabel(chord) : "";
   }
@@ -2587,17 +2568,15 @@ export class AdroitChat extends LitElement {
    * a read that fails, runs too long or brings too much keeps the draft, and
    * says why; one stopped keeps it as well.
    */
-  async #submit(delivery?: Delivery): Promise<void> {
+  async #submit(): Promise<void> {
     if (this._resolving) return;
     const text = this.#composer.draft;
     if (!text.trim() && this._attachments.length === 0) return;
-    const chosen =
-      delivery ?? deliveryOf(this._delivery, { working: this.working, canSteer: this.canSteer });
     this._unsent = [];
     this.#composer.closeCompletion();
     const mentions = this.#composer.mentions;
     if (!mentions.needsResolving(text)) {
-      this.#sendDraft(text, chosen, mentions.links(text));
+      this.#sendDraft(text, mentions.links(text));
       return;
     }
     this._resolving = true;
@@ -2609,15 +2588,11 @@ export class AdroitChat extends LitElement {
     if (epoch !== this.#resolveEpoch) return;
     this._resolving = false;
     if (resolved.type === "refused") this._unsent = resolved.reasons;
-    if (resolved.type === "resolved") this.#sendDraft(text, chosen, resolved.blocks);
+    if (resolved.type === "resolved") this.#sendDraft(text, resolved.blocks);
   }
 
-  #sendDraft(text: string, delivery: Delivery, resources: ContentBlock[]): void {
-    this.send(text, {
-      delivery,
-      ...(resources.length > 0 ? { resources } : {}),
-    });
-    this._delivery = "after";
+  #sendDraft(text: string, resources: ContentBlock[]): void {
+    this.send(text, resources.length > 0 ? { resources } : {});
     this.#composer.sent();
     this.#follower?.toEnd();
   }

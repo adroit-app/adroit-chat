@@ -2141,7 +2141,7 @@ export const chatStyles = css`
   .ghost .hint {
     color: var(--text-4);
   }
-  /* The toolbar: its tools, the picks and the delivery on the left; the context use, stop and send on the right. */
+  /* The toolbar: its tools, and the picks on the left; the context use, stop and send on the right. */
   .composer-foot {
     display: flex;
     align-items: center;
@@ -2182,31 +2182,6 @@ export const chatStyles = css`
     color: var(--text-4);
     cursor: default;
   }
-  /* After this turn, or steer now: the chosen one raised from its track. */
-  .delivery {
-    display: inline-flex;
-    padding: calc(2 * var(--px));
-    border: 1px solid var(--line);
-    border-radius: calc(8 * var(--px));
-    background: var(--panel);
-  }
-  .delivery button {
-    padding: calc(3 * var(--px)) calc(10 * var(--px));
-    border: 0;
-    border-radius: calc(6 * var(--px));
-    background: transparent;
-    color: var(--text-3);
-    font: inherit;
-    cursor: pointer;
-  }
-  .delivery button[aria-checked="true"] {
-    background: var(--raised);
-    color: var(--text);
-    box-shadow: 0 1px calc(3 * var(--px)) var(--shadow);
-  }
-  .delivery button[aria-checked="true"]:last-child {
-    color: var(--wait);
-  }
   .composer-button {
     display: inline-flex;
     align-items: center;
@@ -2231,8 +2206,7 @@ export const chatStyles = css`
   }
   .composer-button:focus-visible,
   .composer-tool:focus-visible,
-  .composer-pick > button:focus-visible,
-  .delivery button:focus-visible {
+  .composer-pick > button:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: 1px;
   }
