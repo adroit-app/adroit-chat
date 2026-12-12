@@ -256,7 +256,8 @@ export function lastTurn(transcript: Transcript): TurnEntry | undefined {
 }
 
 function appendAsk(state: ChatState, ask: AskEntry): ChatState {
-  return { ...state, entries: [...state.entries, ask] };
+  const entries = [...state.entries, ask];
+  return { ...state, entries: ask.at === undefined ? entries : closeThought(entries, ask.at) };
 }
 
 function answer(state: ChatState, id: string, answer: AskEntry["answer"]): ChatState {
@@ -307,7 +308,7 @@ function applyUpdate(
       ...applyToTranscript(subagent, update, `e${state.serial}`, at),
     };
     const next = withSubagentTimes(subagent, moved, null, liveFor(state, subagent, at));
-    return withSubagent(known ? state : announce(state, sessionId), next, serial);
+    return withSubagent(known ? state : announce(state, sessionId, at), next, serial);
   }
   switch (update.sessionUpdate) {
     case "plan_update": {
@@ -362,7 +363,7 @@ function applyUpdate(
       // A subagent that stops after its parent did still ended now: judge by how it was.
       const live = liveFor(state, isWorking(before) ? before : moved, at);
       const subagent = withSubagentTimes(known ? before : null, moved, u._meta, live);
-      return withSubagent(known ? state : announce(state, u.sessionId), subagent, serial);
+      return withSubagent(known ? state : announce(state, u.sessionId, at), subagent, serial);
     }
     default: {
       const transcript = applyToTranscript(state, update, `e${state.serial}`, at);
@@ -418,8 +419,9 @@ function newSubagent(sessionId: string): Subagent {
   };
 }
 
-function announce(state: ChatState, sessionId: string): ChatState {
-  return { ...state, entries: [...state.entries, { kind: "subagent", id: sessionId }] };
+function announce(state: ChatState, sessionId: string, at?: number): ChatState {
+  const entries: Entry[] = [...state.entries, { kind: "subagent", id: sessionId }];
+  return { ...state, entries: at === undefined ? entries : closeThought(entries, at) };
 }
 
 function withSubagent(state: ChatState, subagent: Subagent, serial: number): ChatState {
@@ -900,21 +902,20 @@ function stamped(message: MessageEntry, meta: Meta, live: number | undefined): M
 /**
  * `entries` with each thought timed here ended at `at` once something follows
  * it or its turn is over: a thought has no update of its own that says it
- * ended. Every update closes what it can, so only the thoughts since the last
- * closed one can still be open.
+ * ended, and a late chunk can open one again behind others.
  */
 function closeThought(entries: Entry[], at: number): Entry[] {
   const running = lastTurnOf(entries)?.outcome === "running";
-  const closing = new Set<number>();
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i] as Entry;
-    if (e.kind !== "thought" || e.times?.agent) continue;
-    if (!e.times || e.times.endedAt !== null) break;
-    if (i < entries.length - 1 || !running) closing.add(i);
-  }
-  if (closing.size === 0) return entries;
+  const last = entries.length - 1;
+  const open = (e: Entry, i: number) =>
+    e.kind === "thought" &&
+    e.times !== undefined &&
+    !e.times.agent &&
+    e.times.endedAt === null &&
+    (i < last || !running);
+  if (!entries.some(open)) return entries;
   return entries.map((e, i) =>
-    closing.has(i) && e.kind === "thought" && e.times
+    open(e, i) && e.kind === "thought" && e.times
       ? { ...e, times: { ...e.times, endedAt: at } }
       : e,
   );

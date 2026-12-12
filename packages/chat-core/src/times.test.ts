@@ -185,6 +185,89 @@ describe("how long the agent thought", () => {
       { startedAt: 2_500, endedAt: null, agent: true },
     ]);
   });
+
+  test("ends again, live, after a late chunk of it comes behind a thought that followed", () => {
+    const thought = (ms: number, messageId: string) =>
+      at(ms, { sessionUpdate: "agent_thought_chunk", messageId, content: text("Hmm") });
+    const state = play(
+      running(1_000),
+      thought(2_000, "a"),
+      thought(3_000, "b"),
+      at(3_200, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("Ok") }),
+      thought(3_500, "a"),
+      idle(4_000),
+    );
+    const ends = state.entries.flatMap((e) => (e.kind === "thought" ? [e.times?.endedAt] : []));
+
+    expect(ends).toEqual([3_500, 3_200]);
+  });
+
+  test("ends, live, when what follows it comes after a thought with no times", () => {
+    const untimed: ChatEvent = {
+      type: "update",
+      notification: {
+        sessionId: SESSION,
+        update: { sessionUpdate: "agent_thought_chunk", messageId: "b", content: text("…") },
+      },
+    };
+    const state = play(
+      running(1_000),
+      thoughtChunk(2_000),
+      untimed,
+      at(3_000, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: text("Ok") }),
+    );
+
+    expect(find(state, "thought").times?.endedAt).toBe(3_000);
+  });
+
+  test("ends, live, when a subagent is announced after it", () => {
+    const state = play(
+      running(1_000),
+      thoughtChunk(2_000),
+      at(3_000, { sessionUpdate: "subagent_update", sessionId: "child", title: "Explore" }),
+    );
+
+    expect(find(state, "thought").times?.endedAt).toBe(3_000);
+  });
+
+  test("ends, live, when a subagent's own first update announces it after it", () => {
+    const state = play(
+      running(1_000),
+      thoughtChunk(2_000),
+      at(3_000, { sessionUpdate: "state_update", state: "running" }, "child"),
+    );
+
+    expect(find(state, "thought").times?.endedAt).toBe(3_000);
+  });
+
+  test("ends, live, when the agent asks something after it", () => {
+    const request = {
+      sessionId: SESSION,
+      title: "Run rm -rf build?",
+      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" as const }],
+    };
+    const elicitation = {
+      sessionId: SESSION,
+      mode: "form" as const,
+      message: "Which?",
+      requestedSchema: { type: "object" as const, properties: {} },
+    };
+    const permission = play(running(1_000), thoughtChunk(2_000), {
+      type: "permission-asked",
+      id: "a1",
+      request,
+      at: 3_000,
+    });
+    const asked = play(running(1_000), thoughtChunk(2_000), {
+      type: "elicitation-asked",
+      id: "a1",
+      request: elicitation,
+      at: 3_000,
+    });
+
+    expect(find(permission, "thought").times?.endedAt).toBe(3_000);
+    expect(find(asked, "thought").times?.endedAt).toBe(3_000);
+  });
 });
 
 describe("how long a compaction ran", () => {
