@@ -1389,11 +1389,20 @@ export class StartSections {
       border: 1px dashed var(--wait);
       background: var(--wait-tint-soft);
     }
+    /* The whole outline, never a bar down one side, which would bend round the corners. */
     .agent.invalid {
-      box-shadow: inset 3px 0 0 var(--fail);
+      border-color: var(--fail);
     }
-    .agent.drop {
-      box-shadow: 0 -2px 0 var(--run);
+    /* Where a dragged agent would land: a line of its own above the card, clear of its corners. */
+    .agent.drop::before {
+      content: "";
+      position: absolute;
+      top: calc(-3 * var(--px));
+      left: calc(7 * var(--px));
+      right: calc(7 * var(--px));
+      height: calc(2 * var(--px));
+      border-radius: 1px;
+      background: var(--run);
     }
     .agent[draggable="true"] {
       cursor: grab;
@@ -1431,9 +1440,10 @@ export class StartSections {
     .start .agent .pick:focus-visible {
       outline: none;
     }
+    /* Over the card's border, so a selected or failing card still shows a single outline. */
     .agent:has(.pick:focus-visible) {
       outline: 2px solid var(--run);
-      outline-offset: 1px;
+      outline-offset: -1px;
     }
     .none {
       margin: 0;

@@ -226,6 +226,19 @@ const pick = (root: ShadowRoot, name: string) =>
     (b) => b.querySelector(".name")?.textContent === name,
   ) as HTMLButtonElement;
 
+/** The colour token `name` resolves to inside the page, as computed styles give colours. */
+const token = (root: ShadowRoot, name: string) => {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${name})`;
+  root.append(probe);
+  const colour = getComputedStyle(probe).color;
+  probe.remove();
+  return colour;
+};
+
+/** The card of agent `name` in the list. */
+const card = (root: ShadowRoot, name: string) => pick(root, name).closest(".agent") as HTMLElement;
+
 /** The agents set up, each with what sets it apart, beside the first of them open in the editor. */
 export const Agents: Story = {
   render: (_, { globals }) => startPreferences(theme(globals), "agents"),
@@ -670,6 +683,25 @@ export const AgentProblems: Story = {
       ),
     );
     expect(field(root, "agent-model").getAttribute("aria-invalid")).toBe("true");
+    // A card that does not hold is outlined in red all round, with no bar on one side to bend
+    // round its corners; selected and focused, it still shows one outline.
+    for (const name of ["Pi with GPT", "Not an agent"]) {
+      const style = getComputedStyle(card(root, name));
+      expect(style.boxShadow).toBe("none");
+      expect(style.borderLeftColor).toBe(token(root, "--fail"));
+      expect(style.borderTopColor).toBe(token(root, "--fail"));
+      expect(style.borderLeftWidth).toBe(style.borderTopWidth);
+    }
+    // Focused after a key, as from the keyboard, the way focus-visible is meant.
+    await userEvent.keyboard("{Shift}");
+    pick(root, "Pi with GPT").focus();
+    await waitFor(() =>
+      expect(card(root, "Pi with GPT").matches(":has(.pick:focus-visible)")).toBe(true),
+    );
+    const focused = getComputedStyle(card(root, "Pi with GPT"));
+    expect(focused.outlineStyle).toBe("solid");
+    // Drawn over the border, not as a second ring around it.
+    expect(parseFloat(focused.outlineOffset)).toBeLessThan(0);
   },
 };
 
