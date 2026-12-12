@@ -297,10 +297,6 @@ export const chatStyles = css`
     font-size: calc(13 * var(--px));
     line-height: 1.55;
   }
-  /* A host's own input takes the composer's place, below the queue and the plan. */
-  ::slotted([slot="composer"]) {
-    flex: none;
-  }
   /* Focused to take the keys, as focusTranscript() does; the view shows no ring. */
   .parts:focus {
     outline: none;
@@ -2069,7 +2065,7 @@ export const chatStyles = css`
   .composer:focus-within {
     border-color: var(--focus-border);
   }
-  .composer textarea {
+  .draft textarea {
     display: block;
     position: relative;
     /*
@@ -2091,7 +2087,7 @@ export const chatStyles = css`
     font-size: calc(13.5 * var(--px));
     line-height: 1.5;
   }
-  .composer textarea::placeholder {
+  .draft textarea::placeholder {
     color: var(--text-4);
   }
   /*
