@@ -729,56 +729,111 @@ export const ThinkingFolded: Story = {
 };
 
 /** Signed out mid-session, signed in again with a method the agent handles, and the prompt sent again. */
-export const RetryAfterSignIn: Story = {
-  name: "Retry after sign-in",
-  render: (args, { globals }) =>
-    frame(mount(scenario("signed-out"), args, globals.theme === "light" ? "light" : "dark")),
+const signedOut: Story["render"] = (args, { globals }) =>
+  frame(mount(scenario("signed-out"), args, globals.theme === "light" ? "light" : "dark"));
+
+/** Signs in to the signed-out scenario and waits for the offer to send the failed prompt again. */
+async function signInAgain(canvasElement: HTMLElement): Promise<AdroitChat> {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  await waitFor(() => expect(root().querySelector(".signin")).not.toBeNull());
+  const method = [...root().querySelectorAll<HTMLButtonElement>(".signin .ask-answer")].find((b) =>
+    b.textContent?.includes("API key"),
+  );
+  method?.click();
+  await waitFor(() => expect(root().querySelector(".retry")).not.toBeNull());
+  return chat;
+}
+
+/**
+ * Signed in again after being signed out: the prompt that failed is offered
+ * to send again, as an ask over the composer.
+ */
+export const RetryOffered: Story = {
+  name: "Signed in, retry offered",
+  render: signedOut,
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = () => chat.shadowRoot;
-    await waitFor(() => expect(root()?.querySelector(".signin")).not.toBeNull());
-    const agent = [
-      ...(root()?.querySelectorAll<HTMLButtonElement>(".signin .ask-answer") ?? []),
-    ].find((b) => b.textContent?.includes("API key"));
-    agent?.click();
-    await waitFor(() => expect(root()?.querySelector(".retry")).not.toBeNull());
-    root()?.querySelector<HTMLButtonElement>(".retry .ask-answer.primary")?.click();
-    await waitFor(() => expect(root()?.querySelector(".retry")).toBeNull());
-    await waitFor(() =>
-      expect(
-        [...(root()?.querySelectorAll(".message.user") ?? [])].map((m) => m.textContent).join(),
-      ).toContain("Now add a test for it."),
+    const chat = await signInAgain(canvasElement);
+    const offer = chat.shadowRoot?.querySelector(".retry") as Element;
+    expect(offer.classList.contains("asking")).toBe(true);
+    expect(offer.querySelector(".ask-head .what")?.textContent).toBe("Send again?");
+    expect(offer.querySelector(".ask-head .title")?.textContent).toBe("Now add a test for it.");
+    const answers = [...offer.querySelectorAll<HTMLElement>(".ask-answer")];
+    expect(answers.map((a) => a.textContent?.trim())).toEqual(["Send again", "Dismiss"]);
+    expect(getComputedStyle(answers[0] as Element).backgroundColor).toBe(
+      tokenColour(chat, "--wait"),
     );
   },
 };
 
-/**
- * A way to sign in that takes an API key asks for it in a password field;
- * the key reaches the agent with the sign-in and is left nowhere on the page.
- */
+/** The offer taken: the prompt that failed goes again, in its place after the sign-in. */
+export const RetrySent: Story = {
+  name: "Signed in, prompt sent again",
+  render: signedOut,
+  play: async ({ canvasElement }) => {
+    const chat = await signInAgain(canvasElement);
+    const root = () => chat.shadowRoot as ShadowRoot;
+    root().querySelector<HTMLButtonElement>(".retry .ask-answer.default")?.click();
+    await waitFor(() => expect(root().querySelector(".retry")).toBeNull());
+    await waitFor(() =>
+      expect(
+        [...root().querySelectorAll(".message.user")].map((m) => m.textContent).join(),
+      ).toContain("Now add a test for it."),
+    );
+    await waitFor(() => expect(chat.working).toBe(false));
+  },
+};
+
+const apiKeyScenario: Story["render"] = (args, { globals }) =>
+  frame(mount(scenario("api-key-sign-in"), args, globals.theme === "light" ? "light" : "dark"));
+
+/** Chooses the API key way to sign in and types a key, which stays masked. */
+async function typeKey(canvasElement: HTMLElement): Promise<AdroitChat> {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  await waitFor(() => expect(root().querySelector(".signin")).not.toBeNull());
+  const key = [...root().querySelectorAll<HTMLButtonElement>(".signin .ask-answer")].find((b) =>
+    b.textContent?.includes("Gemini API key"),
+  );
+  await userEvent.click(key as HTMLElement);
+  await waitFor(() => expect(root().querySelector(".signin-key input")).not.toBeNull());
+  await userEvent.type(root().querySelector(".signin-key input") as HTMLElement, "AIza-story-key");
+  return chat;
+}
+
+/** A way to sign in that takes an API key asks for it in a password field, the key masked. */
 export const ApiKeySignIn: Story = {
   name: "API key sign-in",
-  render: (args, { globals }) =>
-    frame(mount(scenario("api-key-sign-in"), args, globals.theme === "light" ? "light" : "dark")),
+  render: apiKeyScenario,
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = () => chat.shadowRoot;
-    await waitFor(() => expect(root()?.querySelector(".signin")).not.toBeNull());
-    const key = [
-      ...(root()?.querySelectorAll<HTMLButtonElement>(".signin .ask-answer") ?? []),
-    ].find((b) => b.textContent?.includes("Gemini API key"));
-    await userEvent.click(key as HTMLElement);
-    await waitFor(() => expect(root()?.querySelector(".signin-key input")).not.toBeNull());
-    const field = root()?.querySelector(".signin-key input") as HTMLInputElement;
+    const chat = await typeKey(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    expect(root.querySelector(".signin .ask-head .what")?.textContent).toBe("Sign in?");
+    const field = root.querySelector(".signin-key input") as HTMLInputElement;
     expect(field.type).toBe("password");
-    await userEvent.type(field, "AIza-story-key");
-    await userEvent.click(root()?.querySelector(".signin-key button[type=submit]") as HTMLElement);
-    await waitFor(() => expect(root()?.querySelector(".signin")).toBeNull());
+    expect(field.value).toBe("AIza-story-key");
+    const submit = root.querySelector(".signin-key button[type=submit]") as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    expect(getComputedStyle(submit).backgroundColor).toBe(tokenColour(chat, "--wait"));
+    // A field of an open ask takes the yellow of waiting on the user, not the blue of working.
+    expect(getComputedStyle(field).borderTopColor).toBe(tokenColour(chat, "--wait"));
+  },
+};
+
+/** The key goes with the sign-in, and is left nowhere on the page. */
+export const ApiKeySent: Story = {
+  name: "API key sent with the sign-in",
+  render: apiKeyScenario,
+  play: async ({ canvasElement }) => {
+    const chat = await typeKey(canvasElement);
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await userEvent.click(root().querySelector(".signin-key button[type=submit]") as HTMLElement);
+    await waitFor(() => expect(root().querySelector(".signin")).toBeNull());
     const agent = chat.connection as FakeAgent;
     expect(agent.signIns).toEqual([
       { methodId: "gemini-api-key", meta: { "api-key": "AIza-story-key" } },
     ]);
-    expect(root()?.innerHTML).not.toContain("AIza-story-key");
+    expect(root().innerHTML).not.toContain("AIza-story-key");
   },
 };
 

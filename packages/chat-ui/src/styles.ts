@@ -1657,6 +1657,17 @@ export const chatStyles = css`
   .asking .ask-reason:focus {
     border-color: var(--wait);
   }
+  /* An open ask's fields drop their frames as its reason does, and take the yellow of waiting on the user. */
+  .asking :is(.form input[type="text"], .form input[type="number"], .form select, .signin-key input) {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .asking :is(.form input, .form select, .signin-key input):focus {
+    border-color: var(--wait);
+  }
+  .asking :is(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--wait);
+  }
   .asking .ask-answer:focus-visible {
     outline: calc(2 * var(--px)) solid var(--wait);
     outline-offset: 1px;
@@ -1730,22 +1741,6 @@ export const chatStyles = css`
     gap: calc(4 * var(--px));
     font-size: calc(12 * var(--px));
     color: var(--fail);
-  }
-  .retry {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: calc(8 * var(--px));
-    margin: 0 calc(14 * var(--px)) calc(6 * var(--px));
-    font-size: calc(12 * var(--px));
-    color: var(--text-2);
-  }
-  .retry .first {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   /* Paths the host can open: links only when it can, and only under the pointer. */
   a.loc {

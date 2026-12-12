@@ -2033,7 +2033,7 @@ export class AdroitChat extends LitElement {
     };
     return html`<section class="part ask open asking signin" tabindex="-1" aria-label="Sign in">
       <div class="ask-head">
-        ${icon("lock", 13)}<span class="what">Sign in</span
+        ${icon("lock", 13)}<span class="what">Sign in?</span
         ><span class="title"
           >${signIn.reason === "signed_out" ? "You were signed out" : "The agent needs you to sign in"}</span
         >
@@ -2130,16 +2130,21 @@ export class AdroitChat extends LitElement {
   #retry(state: ChatState): unknown {
     const retry = state.retry;
     if (!retry || state.signIn) return nothing;
-    return html`<div class="retry">
-      ${icon("refresh", 12)}
-      <span class="first">Signed in. Send again: ${firstLine(textOf(retry.prompt))}</span>
-      <button class="ask-answer primary" @click=${() => this.#controller?.retrySignedOut()}>
-        Retry
-      </button>
-      <button class="ask-answer reject" @click=${() => this.#controller?.dismissRetry()}>
-        Dismiss
-      </button>
-    </div>`;
+    return html`<section class="part ask open asking retry" aria-label="Send again">
+      <div class="ask-head">
+        ${icon("refresh", 13)}<span class="what">Send again?</span
+        ><span class="title">${firstLine(textOf(retry.prompt))}</span>
+      </div>
+      <div class="description">Signed in. The prompt that failed for want of it can go again.</div>
+      <div class="ask-answers">
+        <button class="ask-answer primary default" @click=${() => this.#controller?.retrySignedOut()}>
+          Send again
+        </button>
+        <button class="ask-answer reject" @click=${() => this.#controller?.dismissRetry()}>
+          Dismiss
+        </button>
+      </div>
+    </section>`;
   }
 
   /** The open asks, one at a time, in the composer's place; or a note that one waits. */
