@@ -1,4 +1,5 @@
 import type {
+  BackgroundWork,
   ContentBlock,
   CreateElicitationRequest,
   CreateElicitationResponse,
@@ -15,6 +16,7 @@ import { type ChatError, chatError } from "./errors.ts";
 import {
   type AskEntry,
   AUTH_REQUIRED,
+  type BackgroundEndEntry,
   type ChatState,
   type Entry,
   type Instant,
@@ -24,6 +26,7 @@ import {
   type Span,
   type Subagent,
   type Submission,
+  type TerminalView,
   type ToolEntry,
   type Transcript,
   type TurnEntry,
@@ -389,11 +392,17 @@ function applyUpdate(
               Object.entries(state.subagents).map(([k, s]) => [k, withoutOwnTimes(s)]),
             )
           : state.subagents;
+      const ends =
+        update.sessionUpdate === "state_update" && state.background && background
+          ? endsOf(state.background, background, `e${state.serial}`, at)
+          : [];
       return {
         ...state,
         ...transcript,
+        ...(ends.length > 0 ? { entries: [...transcript.entries, ...ends] } : {}),
         subagents,
         background,
+
         cancelling: settled ? false : state.cancelling,
         serial,
       };
@@ -479,7 +488,13 @@ function changed(
     }
     case "replay_complete": {
       // Everything before the marker was history: a time taken here is not when it happened.
-      return { ...transcript, entries: entries.map(withoutOwnTimes) };
+      return {
+        ...transcript,
+        entries: entries.map(withoutOwnTimes),
+        terminals: Object.fromEntries(
+          Object.entries(terminals).map(([k, t]) => [k, t.times?.agent === false ? untimed(t) : t]),
+        ),
+      };
     }
     case "user_message_chunk":
     case "agent_message_chunk":
@@ -569,6 +584,15 @@ function changed(
         output: "",
         exitStatus: null,
       };
+      const told = (u._meta?.acpAdapter ?? {}) as { status?: unknown; durationMs?: unknown };
+      const exits = u.exitStatus != null && known.exitStatus === null;
+      const times = known.times
+        ? exits && at !== undefined && !known.times.agent
+          ? { ...known.times, endedAt: at }
+          : known.times
+        : terminals[u.terminalId] === undefined && live !== undefined
+          ? { startedAt: live, endedAt: null, agent: false }
+          : undefined;
       return {
         ...transcript,
         terminals: {
@@ -578,6 +602,9 @@ function changed(
             ...(u.command !== undefined ? { command: u.command } : {}),
             ...(u.output != null ? { output: decoded(u.output.data) } : {}),
             ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
+            ...(times ? { times } : {}),
+            ...(typeof told.durationMs === "number" ? { durationMs: told.durationMs } : {}),
+            ...(typeof told.status === "string" ? { ended: told.status } : {}),
           },
         },
       };
@@ -992,4 +1019,40 @@ function withSubagentTimes(
 function decoded(data: string): string {
   const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
   return new TextDecoder().decode(bytes);
+}
+
+function untimed(terminal: TerminalView): TerminalView {
+  const { times: _, ...rest } = terminal;
+  return rest;
+}
+
+/** Where each subagent and terminal `before` listed and `after` does not left the background. */
+function endsOf(
+  before: readonly BackgroundWork[],
+  after: readonly BackgroundWork[],
+  id: string,
+  at: number | undefined,
+): BackgroundEndEntry[] {
+  const still = new Set(after.map(workOf).map((w) => w && `${w.type}:${w.id}`));
+  return before.flatMap((listed) => {
+    const work = workOf(listed);
+    if (!work || still.has(`${work.type}:${work.id}`)) return [];
+    return [
+      {
+        kind: "background-end" as const,
+        id: `${id}:${work.type}:${work.id}`,
+        work,
+        ...(at !== undefined ? { at: { time: at, agent: false } } : {}),
+      },
+    ];
+  });
+}
+
+/** A subagent or terminal the agent lists as background work; none for work of another kind. */
+export function workOf(work: BackgroundWork): { type: "subagent" | "terminal"; id: string } | null {
+  if (work.type === "subagent")
+    return { type: "subagent", id: (work as { sessionId: string }).sessionId };
+  if (work.type === "terminal")
+    return { type: "terminal", id: (work as { terminalId: string }).terminalId };
+  return null;
 }

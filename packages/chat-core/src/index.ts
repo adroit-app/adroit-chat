@@ -20,3 +20,4 @@ export * from "./title.ts";
 export * from "./status.ts";
 export * from "./errors.ts";
 export * from "./mentions.ts";
+export * from "./background.ts";
