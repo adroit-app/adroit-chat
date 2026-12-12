@@ -307,7 +307,10 @@ where they go while they are dragged over it, and by pasting. PNG, JPEG,
 GIF and WebP are taken; any other file is listed as refused, saying why,
 until dismissed. An image larger than `imageMaxDimension` on its longer
 side (1568 by default) is scaled down before it is sent. When the agent
-takes no images, the attach button is turned off and says so.
+takes no images, the attach button is turned off and says so, files dragged
+over the Chat are told so, and an image dropped or pasted, or given to
+`attach`, is not attached: the composer says for a few seconds that the
+agent takes no images.
 
 The attached images are shown under the text, each with its name and
 size and a way to take it off, in one row that never grows past five

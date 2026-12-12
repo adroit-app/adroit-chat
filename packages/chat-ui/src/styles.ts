@@ -2678,6 +2678,14 @@ export const chatStyles = css`
   .composer-foot .tools:empty {
     display: none;
   }
+  /* Nothing failed and nothing waits on the user: said muted, beside the button it is about. */
+  .composer-foot .no-images {
+    align-self: center;
+    margin-left: calc(6 * var(--px));
+    font-size: calc(11 * var(--px));
+    color: var(--text-4);
+    white-space: nowrap;
+  }
   .composer-foot .spacer {
     flex: 1;
   }

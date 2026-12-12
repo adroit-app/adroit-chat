@@ -189,16 +189,35 @@ export const Dropping: Story = {
   },
 };
 
-/** An agent that takes no images: attaching is turned off, and says why. */
+/**
+ * An agent that takes no images: attaching is turned off, and an image dropped
+ * on the Chat is not attached; the composer says why, muted, for a moment.
+ */
 export const NotTaken: Story = {
-  name: "Not taken",
+  name: "Images refused by the agent: dropping says why",
   render: (args, { globals }) => frame(mount(scenario("reply"), args, theme(globals))),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    await chat.updateComplete;
-    const attach = chat.shadowRoot?.querySelector<HTMLButtonElement>(".attach");
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".message.agent")).not.toBeNull());
+    const root = chat.shadowRoot as ShadowRoot;
+    const attach = root.querySelector<HTMLButtonElement>(".attach");
     expect(attach?.disabled).toBe(true);
     expect(attach?.title).toBe("The agent takes no images");
+    const transfer = new DataTransfer();
+    transfer.items.add(file("photo.png", picture(200, 200, 30, "Photo")));
+    const area = root.querySelector(".chat") as Element;
+    area.dispatchEvent(new DragEvent("dragenter", { dataTransfer: transfer, bubbles: true }));
+    await waitFor(() =>
+      expect(root.querySelector(".drop-target")?.textContent).toContain(
+        "The agent takes no images",
+      ),
+    );
+    area.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, bubbles: true }));
+    await waitFor(() =>
+      expect(root.querySelector(".no-images")?.textContent).toBe("This agent takes no images"),
+    );
+    expect(chat.attachments).toHaveLength(0);
+    expect(root.querySelector(".refused")).toBeNull();
   },
 };
 

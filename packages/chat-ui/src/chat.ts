@@ -136,6 +136,8 @@ import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
 /** How many of its latest steps a running subagent shows while its card is closed. */
 const LATEST_STEPS = 3;
+/** How long the composer says the agent takes no images, in ms. */
+const NO_IMAGES_FOR = 4000;
 
 /** How long the note that a clicked path names no file stays. */
 const UNFOUND_NOTE_MS = 3000;
@@ -189,6 +191,7 @@ export class AdroitChat extends LitElement {
     _attachments: { state: true },
     _rejected: { state: true },
     _dropping: { state: true },
+    _noImages: { state: true },
     _lightbox: { state: true },
     _imageList: { state: true },
   };
@@ -302,6 +305,9 @@ export class AdroitChat extends LitElement {
   declare _rejected: Array<{ id: string; text: string }>;
   /** Files are dragged over the Chat. */
   declare _dropping: boolean;
+  /** Images were offered to an agent that takes none, and the composer says so for a moment. */
+  declare _noImages: boolean;
+  #noImagesTimer: ReturnType<typeof setTimeout> | null = null;
   /** The image shown over the Chat, when the host does not open it, and those it came with. */
   declare _lightbox: { image: OpenImage; images: readonly OpenImage[] } | null;
   /** Every image of a prompt laid out over the Chat: a sent one's, or those attached to the next. */
@@ -372,6 +378,7 @@ export class AdroitChat extends LitElement {
     this._attachments = [];
     this._rejected = [];
     this._dropping = false;
+    this._noImages = false;
     this._lightbox = null;
     this._imageList = null;
     this.#composer.bind(this.#builtIn);
@@ -500,20 +507,24 @@ export class AdroitChat extends LitElement {
 
   /**
    * Attaches `files` to the next prompt: each image scaled down to
-   * `imageMaxDimension`; a file that is no image the agent takes, or any
-   * file while the agent takes none, is listed as refused instead. A host that read
-   * a file and could not take it passes `{ refused }` with why.
+   * `imageMaxDimension`; a file that is no image the agent takes is listed as
+   * refused instead. While the agent takes no images, none is attached and the
+   * composer says so for a moment. A host that read a file and could not take
+   * it passes `{ refused }` with why.
    */
   async attach(files: Iterable<Blob | { refused: string }>): Promise<void> {
-    for (const file of files) {
+    const offered = [...files];
+    if (!this.imagesAllowed && offered.some((f) => f instanceof Blob)) {
+      this.#sayNoImages();
+      return;
+    }
+    for (const file of offered) {
       if (!(file instanceof Blob)) {
         this._rejected = [...this._rejected, { id: crypto.randomUUID(), text: file.refused }];
         continue;
       }
       const name = file instanceof File ? file.name : "image";
-      const refusal = this.imagesAllowed
-        ? imageRefusal({ name, type: file.type, size: file.size })
-        : `${name}: the agent takes no images`;
+      const refusal = imageRefusal({ name, type: file.type, size: file.size });
       if (refusal) {
         this._rejected = [...this._rejected, { id: crypto.randomUUID(), text: refusal }];
         continue;
@@ -527,6 +538,16 @@ export class AdroitChat extends LitElement {
       }
     }
     this.#attachmentsChanged();
+  }
+
+  /** Says in the composer, for a few seconds, that the agent takes no images. */
+  #sayNoImages(): void {
+    this._noImages = true;
+    if (this.#noImagesTimer) clearTimeout(this.#noImagesTimer);
+    this.#noImagesTimer = setTimeout(() => {
+      this._noImages = false;
+      this.#noImagesTimer = null;
+    }, NO_IMAGES_FOR);
   }
 
   /** Takes the attached image `id` off the next prompt. */
@@ -2711,6 +2732,7 @@ export class AdroitChat extends LitElement {
       >
         ${icon("photo", 15)}
       </button>
+      ${this._noImages ? html`<span class="no-images" role="status">This agent takes no images</span>` : nothing}
       <input
         class="pick"
         type="file"
