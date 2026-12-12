@@ -1,11 +1,20 @@
 /** How a prompt sent from the composer is delivered. */
 export type Delivery = "after" | "steer";
 
-/** What the composer's empty text area says, by whether the agent works and what completes. */
-export function placeholderOf(working: boolean, triggers: Array<string | RegExp>): string {
-  if (working) return "Write on; the agent takes it in when it can";
+/**
+ * What the composer's empty text area says, by whether the agent works and
+ * what completes, then the key that sends, when there is one.
+ */
+export function placeholderOf(
+  working: boolean,
+  triggers: Array<string | RegExp>,
+  sendChord: string | null,
+): string {
   const files = triggers.some((t) => t === "@") ? ", @ for files" : "";
-  return `Ask anything, / for commands${files}`;
+  const what = working
+    ? "Write on; the agent takes it in when it can"
+    : `Ask anything, / for commands${files}`;
+  return sendChord ? `${what} · ${sendChord} sends` : what;
 }
 
 /** The delivery the send key sends with: the one chosen, while there is a turn it can steer. */

@@ -3,12 +3,23 @@ import { deliveryOf, emptyCompletionText, movedSelection, placeholderOf } from "
 
 describe("the composer's placeholder", () => {
   test("names the completions there are", () => {
-    expect(placeholderOf(false, ["/"])).toBe("Ask anything, / for commands");
-    expect(placeholderOf(false, ["/", "@"])).toBe("Ask anything, / for commands, @ for files");
+    expect(placeholderOf(false, ["/"], null)).toBe("Ask anything, / for commands");
+    expect(placeholderOf(false, ["/", "@"], null)).toBe(
+      "Ask anything, / for commands, @ for files",
+    );
   });
 
   test("says a prompt written while the agent works waits for it", () => {
-    expect(placeholderOf(true, ["/"])).toBe("Write on; the agent takes it in when it can");
+    expect(placeholderOf(true, ["/"], null)).toBe("Write on; the agent takes it in when it can");
+  });
+
+  test("names the send key, as the keymap spells it", () => {
+    expect(placeholderOf(false, ["/"], "Cmd+Enter")).toBe(
+      "Ask anything, / for commands · Cmd+Enter sends",
+    );
+    expect(placeholderOf(true, ["/"], "Enter")).toBe(
+      "Write on; the agent takes it in when it can · Enter sends",
+    );
   });
 });
 

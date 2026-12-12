@@ -1,6 +1,7 @@
 # Leave the session's header to the host
 
-Status: Accepted
+Status: Accepted. Superseded in part by
+20261212-pick-the-session-s-settings-and-show-its-context-use-in-the-composer.md.
 
 ## Context
 

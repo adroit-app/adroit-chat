@@ -1,13 +1,10 @@
 // The adroit-chat window's header over the Chat: the session's name, the
-// agent with its settings, how its work stands, and what it has used.
+// agent, how its work stands, and what it has used. The settings the agent
+// offers, and the context window's use, are the Chat's composer's to show.
 import {
   type ChatController,
   type ChatState,
-  contextShare,
   money,
-  type SessionSetting,
-  type SettingChoice,
-  type SettingOption,
   type StartedWith,
   sessionSettings,
   type TurnStatus,
@@ -22,19 +19,6 @@ import {
   fontScaleProperty,
 } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
-import { live } from "lit/directives/live.js";
-import { unsafeHTML } from "lit/directives/unsafe-html.js";
-import alertCircle from "@tabler/icons/outline/alert-circle.svg?raw";
-import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
-import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
-import x from "@tabler/icons/outline/x.svg?raw";
-
-/** A Tabler icon, outline style, `size` pixels at the Chat's scale, as the Chat draws them. */
-function icon(svg: string, size: number): TemplateResult {
-  return html`<span class="icon" style="--icon:calc(${size} * var(--px))" aria-hidden="true"
-    >${unsafeHTML(svg)}</span
-  >`;
-}
 
 /** The agent the window runs, with the model and mode it was started with. */
 export type HeadAgent = { name: string } & StartedWith;
@@ -48,7 +32,6 @@ export class AdroitChatHead extends LitElement {
     _state: { state: true },
     _title: { state: true },
     _renaming: { state: true },
-    _details: { state: true },
   };
 
   /** The Chat this header names: its title, its session's state, and renaming it. */
@@ -61,8 +44,6 @@ export class AdroitChatHead extends LitElement {
   declare _state: ChatState | null;
   declare _title: string;
   declare _renaming: boolean;
-  /** The whole error of a refused change is open under its line. */
-  declare _details: boolean;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -76,7 +57,6 @@ export class AdroitChatHead extends LitElement {
     this._state = null;
     this._title = "";
     this._renaming = false;
-    this._details = false;
   }
 
   override disconnectedCallback(): void {
@@ -138,8 +118,7 @@ export class AdroitChatHead extends LitElement {
         ${this._renaming ? nothing : html`${this.#about(state)}<span class="spacer"></span>`}
         ${this.#account(state)} ${this.#status(state ? turnStatus(state) : null)}
         ${this.#usage(state)}
-      </header>
-      ${this.#configError(state)}`;
+      </header>`;
   }
 
   /** The session's name: renamed in place on a click, Enter or F2. */
@@ -189,58 +168,28 @@ export class AdroitChatHead extends LitElement {
     >${title}</button>`;
   }
 
-  /** Which agent runs the session, with its model, effort and mode as far as they are known. */
+  /**
+   * Which agent runs the session, with the model, effort and mode it runs
+   * with where the agent offers none to change: those it offers are picked
+   * in the Chat's composer.
+   */
   #about(state: ChatState | null): TemplateResult | typeof nothing {
-    const change = state?.configChange ?? null;
-    const settings = sessionSettings(state?.configOptions ?? [], this.agent ?? {}, change);
+    const settings = sessionSettings(
+      state?.configOptions ?? [],
+      this.agent ?? {},
+      state?.configChange ?? null,
+    ).filter((s) => !s.option);
     const name = this.agent?.name;
     if (!name && settings.length === 0) return nothing;
     const lines = [
       ...(name ? [`Agent: ${name}`] : []),
       ...settings.map((s) => `${s.label}: ${s.value}`),
     ];
-    const changeable = this.#controller?.canSetConfigOption === true;
     return html`<span class="about" title=${lines.join("\n")}
-      >${name ? html`<span class="agent">${name}</span>` : nothing}${settings.map((s) =>
-        s.option && changeable
-          ? this.#settingSelect(s, s.option, change?.configId === s.option.configId)
-          : html`<span class=${`setting ${s.category}`}><span class="value">${s.value}</span></span>`,
+      >${name ? html`<span class="agent">${name}</span>` : nothing}${settings.map(
+        (s) =>
+          html`<span class=${`setting ${s.category}`}><span class="value">${s.value}</span></span>`,
       )}</span
-    >`;
-  }
-
-  /**
-   * A setting the agent reports, as a select over its value: the value reads
-   * as the header's text, and the select, laid over it unseen, takes the
-   * click and the keys, so it is reached with Tab and changed as any select.
-   */
-  #settingSelect(
-    setting: SessionSetting,
-    option: SettingOption,
-    changing: boolean,
-  ): TemplateResult {
-    const groups = new Map<string | null, SettingChoice[]>();
-    for (const choice of option.choices) {
-      groups.set(choice.group, [...(groups.get(choice.group) ?? []), choice]);
-    }
-    const choices = (list: SettingChoice[]) =>
-      list.map(
-        (c) =>
-          html`<option value=${c.value} ?selected=${c.value === option.current} title=${c.description ?? ""}>${c.name}</option>`,
-      );
-    return html`<span class=${`setting ${setting.category} changeable${changing ? " changing" : ""}`}
-      ><span class="value">${setting.value}</span>${icon(chevronDown, 9)}<select
-        aria-label=${setting.label}
-        aria-busy=${changing ? "true" : "false"}
-        .value=${live(option.current)}
-        @change=${(e: Event) => {
-          this.#controller?.setConfigOption(option.configId, (e.target as HTMLSelectElement).value);
-          // A change not sent, as while another waits, leaves the select on the value shown.
-          this.requestUpdate();
-        }}
-      >${[...groups].map(([group, list]) =>
-        group === null ? choices(list) : html`<optgroup label=${group}>${choices(list)}</optgroup>`,
-      )}</select></span
     >`;
   }
 
@@ -274,59 +223,21 @@ export class AdroitChatHead extends LitElement {
     }
   }
 
+  /** What the last turn used and what the session has cost; how full the context is, the composer shows. */
   #usage(state: ChatState | null): TemplateResult {
     const usage = state ? turnUsage(state) : null;
-    const context = state?.context;
+    const cost = state?.context?.cost;
     return html`${
       usage
         ? html`<span class="meta">${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out</span>`
         : nothing
     }${
-      context
-        ? html`<span class="sep"></span
-            ><span class="meta context" title="${context.used} of ${context.size} tokens"
-              >${contextShare(context)} of context${context.cost ? html` · ${money(context.cost)}` : nothing}</span
-            >`
+      cost
+        ? html`<span class="sep"></span><span class="meta cost" title="What the session has cost"
+            >${money(cost)}</span
+          >`
         : nothing
     }`;
-  }
-
-  /** Why the last change to a setting did not take, until the user lets it go or changes one again. */
-  #configError(state: ChatState | null): TemplateResult | typeof nothing {
-    const failed = state?.configError;
-    if (!failed) return nothing;
-    const option = state.configOptions.find((o) => o.configId === failed.configId);
-    return html`<div class="config-error" role="alert">
-        ${icon(alertCircle, 12)}
-        <span class="why">Could not change ${option?.name ?? failed.configId}: ${failed.error.summary}</span>
-        <button
-          class="details"
-          aria-expanded=${this._details ? "true" : "false"}
-          @click=${() => {
-            this._details = !this._details;
-          }}
-        >
-          <span class="chevron">${icon(chevronRight, 11)}</span>Details
-        </button>
-        <button
-          class="dismiss"
-          @click=${() => {
-            this._details = false;
-            this.#controller?.dismissConfigError();
-          }}
-        >
-          ${icon(x, 11)} Dismiss
-        </button>
-      </div>
-      ${
-        this._details
-          ? html`<adroit-error-details
-              flush
-              .error=${failed.error}
-              theme=${this.theme ?? nothing}
-            ></adroit-error-details>`
-          : nothing
-      }`;
   }
 
   static override styles = [
@@ -343,23 +254,6 @@ export class AdroitChatHead extends LitElement {
       }
       * {
         box-sizing: border-box;
-      }
-      .icon {
-        display: inline-flex;
-        flex: none;
-        align-items: center;
-        justify-content: center;
-      }
-      .icon svg {
-        width: var(--icon, calc(14 * var(--px)));
-        height: var(--icon, calc(14 * var(--px)));
-        stroke-width: 1.75;
-      }
-      .chevron {
-        display: inline-flex;
-        flex: none;
-        align-items: center;
-        align-self: center;
       }
       button {
         font: inherit;
@@ -424,12 +318,6 @@ export class AdroitChatHead extends LitElement {
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: calc(11.5 * var(--px));
-        /*
-         * A setting's box fills the line, so what marks its hover and focus
-         * clears the text. Odd, as the header's height inside its line is, so
-         * the box sits on whole pixels: half a pixel blurs the mark's edges.
-         */
-        line-height: calc(21 * var(--px));
         color: var(--text-3);
       }
       .about > span + span::before {
@@ -439,48 +327,6 @@ export class AdroitChatHead extends LitElement {
       }
       .about .agent {
         color: var(--text-2);
-      }
-      .setting.changeable {
-        position: relative;
-        display: inline-block;
-        vertical-align: top;
-        padding: 0 calc(4 * var(--px));
-        border-radius: calc(4 * var(--px));
-        cursor: pointer;
-      }
-      /* The separator stays outside what a hover or a focus marks. */
-      .about > span + span.changeable {
-        margin-left: calc(11 * var(--px));
-      }
-      .about > span + span.changeable::before {
-        position: absolute;
-        right: 100%;
-        margin: 0 calc(4 * var(--px)) 0 0;
-      }
-      .setting.changeable:hover {
-        background: var(--raised);
-        color: var(--text-2);
-      }
-      .setting.changeable:has(select:focus-visible) {
-        box-shadow: inset 0 0 0 calc(1.5 * var(--px)) var(--run);
-        color: var(--text-2);
-      }
-      .setting.changeable svg {
-        margin-left: calc(2 * var(--px));
-        vertical-align: middle;
-        opacity: 0.7;
-      }
-      .setting.changing {
-        color: var(--run);
-      }
-      .setting select {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        opacity: 0;
-        font: inherit;
-        cursor: pointer;
       }
       .meta {
         flex: none;
@@ -519,42 +365,6 @@ export class AdroitChatHead extends LitElement {
         width: 1px;
         height: calc(14 * var(--px));
         background: var(--line-strong);
-      }
-      /* Why a change to a setting did not take, under the header. */
-      .config-error {
-        display: flex;
-        align-items: center;
-        gap: calc(6 * var(--px));
-        padding: calc(5 * var(--px)) calc(16 * var(--px));
-        border-bottom: 1px solid var(--line);
-        background: var(--fail-tint);
-        font-size: calc(12 * var(--px));
-        color: var(--fail);
-      }
-      .config-error .why {
-        flex: 1;
-        min-width: 0;
-      }
-      .config-error button {
-        display: inline-flex;
-        align-items: center;
-        gap: calc(3 * var(--px));
-        padding: 0 calc(6 * var(--px));
-        border: 1px solid var(--line-strong);
-        border-radius: calc(4 * var(--px));
-        background: transparent;
-        font-size: calc(11 * var(--px));
-        color: var(--text-2);
-        cursor: pointer;
-      }
-      .config-error button.details {
-        border: 0;
-      }
-      .config-error .details .chevron {
-        transition: transform 0.12s;
-      }
-      .config-error .details[aria-expanded="true"] .chevron {
-        transform: rotate(90deg);
       }
     `,
   ];

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   attachmentsOf,
   briefly,
+  contextFill,
   contextShare,
   cut,
   firstLine,
@@ -72,6 +73,16 @@ describe("short forms", () => {
   test("the share of the context window used is a whole percentage", () => {
     expect(contextShare({ used: 45_000, size: 200_000, cost: null })).toBe("23%");
     expect(contextShare({ used: 1, size: 0, cost: null })).toBe("");
+  });
+
+  test("how full the context window is, as a fraction from empty to full", () => {
+    expect(contextFill({ used: 50_000, size: 200_000, cost: null })).toBe(0.25);
+    expect(contextFill({ used: 0, size: 200_000, cost: null })).toBe(0);
+  });
+
+  test("a window reported past full is full, and one of unknown size is not known", () => {
+    expect(contextFill({ used: 210_000, size: 200_000, cost: null })).toBe(1);
+    expect(contextFill({ used: 1, size: 0, cost: null })).toBeNull();
   });
 });
 
