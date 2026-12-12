@@ -13,11 +13,11 @@ adroit-chat = { path = "crates/adroit-chat" }
 arboard = "3.7.0"
 base64 = "0.23.1"
 # `session-title` serves `session/set_title`, which the Chat's rename sends.
-acp-adapter = { version = "0.16.0", features = ["v2", "session-title", "session-fork"] }
+acp-adapter = { version = "0.17.0", features = ["v2", "session-title", "session-fork", "turn-usage"] }
 # Pinned exactly, with the same pin as acp-adapter: the SDK serves ACP v2
 # behind an unstable feature that may change in any minor release. Bumping it
 # moves acp-adapter, adroit-chat and the Adroit session host together.
-agent-client-protocol = { version = "=5.6.1", features = ["unstable_auth_status", "unstable_protocol_v2", "unstable_session_fork", "unstable_session_set_title"] }
+agent-client-protocol = { version = "=5.6.1", features = ["unstable_auth_status", "unstable_end_turn_token_usage", "unstable_protocol_v2", "unstable_session_fork", "unstable_session_set_title"] }
 clap = { version = "4.6.10", features = ["derive"] }
 dirs = "7.0.0"
 futures = "0.3.34"

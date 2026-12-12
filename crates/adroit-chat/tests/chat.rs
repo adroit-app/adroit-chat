@@ -24,8 +24,9 @@ use tokio::sync::{Notify, mpsc};
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An agent that echoes each prompt, asks permission when told "ask",
-/// holds its turn when told "hold" until the next prompt is withdrawn, and
-/// fails its turn when told "fail". It is handed prompts during a turn, next
+/// holds its turn when told "hold" until the next prompt is withdrawn,
+/// fails its turn when told "fail", and counts the tokens its turn spent
+/// when told "usage". It is handed prompts during a turn, next
 /// or now, though it takes none in, and gives each back when asked.
 struct Scripted;
 
@@ -106,6 +107,22 @@ impl Backend for Scripted {
                             "fail" => {
                                 let _ = events.send(AgentEvent::TurnFailed {
                                     error: "the model is overloaded".into(),
+                                });
+                            }
+                            "usage" => {
+                                let _ = events.send(AgentEvent::TurnUsage {
+                                    usage: serde_json::from_value(json!({
+                                        "totalTokens": 1_350,
+                                        "inputTokens": 1_200,
+                                        "outputTokens": 150,
+                                        "thoughtTokens": 40,
+                                        "cachedReadTokens": 900,
+                                        "cachedWriteTokens": 300,
+                                    }))
+                                    .unwrap(),
+                                });
+                                let _ = events.send(AgentEvent::TurnEnded {
+                                    stop: StopReason::EndTurn,
                                 });
                             }
                             // Ends when the Chat cancels it.
@@ -473,6 +490,34 @@ async fn a_failed_turn_reaches_the_page_with_the_reason_the_agent_gave() {
         .expect("the turn ended in error");
     assert_eq!(failed["error"]["code"], -32603);
     assert_eq!(failed["error"]["data"], "the model is overloaded");
+}
+
+#[tokio::test]
+async fn the_tokens_a_turn_spent_reach_the_page_with_its_end() {
+    let chat = start();
+    let seen = attach(&chat);
+    tokio::time::timeout(TIMEOUT, chat.prompt(text("usage"), None, Some("k1".into())))
+        .await
+        .unwrap()
+        .unwrap();
+    until(|| ended(&seen).is_some()).await;
+    let seen = seen.lock().unwrap();
+    let idle = seen
+        .iter()
+        .map(|m| &m["notification"]["update"])
+        .rfind(|u| u["sessionUpdate"] == "state_update" && u["state"] == "idle")
+        .expect("the turn went idle");
+    assert_eq!(
+        idle["usage"],
+        json!({
+            "totalTokens": 1_350,
+            "inputTokens": 1_200,
+            "outputTokens": 150,
+            "thoughtTokens": 40,
+            "cachedReadTokens": 900,
+            "cachedWriteTokens": 300,
+        })
+    );
 }
 
 #[tokio::test]
