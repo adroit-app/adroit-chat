@@ -21,6 +21,7 @@ import {
   type SessionMessageEntry,
   type SignIn,
   type Subagent,
+  type Submission,
   type ToolEntry,
   type Transcript,
   type TurnEntry,
@@ -30,7 +31,8 @@ import {
 export type ChatEvent =
   /** What the agent sent, and when it came (ms since the epoch), which times its tool calls. */
   | { type: "update"; notification: UpdateSessionNotification; at?: number }
-  | { type: "prompt-sent"; id: string; prompt: ContentBlock[]; idempotencyKey: string }
+  /** A prompt the user sent, and when they did (ms since the epoch). */
+  | { type: "prompt-sent"; id: string; prompt: ContentBlock[]; idempotencyKey: string; at: number }
   | { type: "prompt-inserted"; id: string; messageId: string }
   | { type: "prompt-failed"; id: string; error: ChatError }
   | { type: "sign-in-required"; reason: SignIn["reason"] }
@@ -39,6 +41,11 @@ export type ChatEvent =
   | { type: "retry-done" }
   | ({ type: "auth-status" } & AuthStatus)
   | { type: "prompt-dismissed"; id: string }
+  | { type: "prompt-delivery-asked"; id: string; delivery: "now" | "later" }
+  /** The agent side answered a change of delivery: how the prompt goes now. */
+  | { type: "prompt-delivery-answered"; id: string; delivery: "now" | "later" | null }
+  | { type: "prompt-withdraw-asked"; id: string }
+  | { type: "prompt-withdraw-refused"; id: string }
   | { type: "cancel-requested" }
   | { type: "permission-asked"; id: string; request: RequestPermissionRequest }
   | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
@@ -61,14 +68,18 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       return applyNotification(state, event.notification, event.at);
     case "prompt-sent": {
       const ahead = state.pending.some((p) => p.id !== event.id && p.error === null);
+      const before = state.pending.find((p) => p.id === event.id);
       const submission = {
         id: event.id,
         prompt: event.prompt,
         idempotencyKey: event.idempotencyKey,
+        at: before?.at ?? event.at,
+        delivery: null,
+        asking: false,
         error: null,
         sending: !isWorking(state) && !ahead,
       };
-      const known = state.pending.some((p) => p.id === event.id);
+      const known = before !== undefined;
       return {
         ...state,
         pending: known
@@ -147,6 +158,14 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
     }
     case "prompt-dismissed":
       return { ...state, pending: state.pending.filter((p) => p.id !== event.id) };
+    case "prompt-delivery-asked":
+      return withSubmission(state, event.id, { delivery: event.delivery, asking: true });
+    case "prompt-delivery-answered":
+      return withSubmission(state, event.id, { delivery: event.delivery, asking: false });
+    case "prompt-withdraw-asked":
+      return withSubmission(state, event.id, { asking: true });
+    case "prompt-withdraw-refused":
+      return withSubmission(state, event.id, { asking: false });
     case "cancel-requested":
       return isWorking(state) ? { ...state, cancelling: true } : state;
     case "permission-asked": {
@@ -181,6 +200,20 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
 /** Whether the agent reports foreground work, running or waiting on the user. */
 export function isWorking(transcript: Transcript): boolean {
   return transcript.activity === "running" || transcript.activity === "requires_action";
+}
+
+/**
+ * The prompts waiting at the foot of the conversation, in the order they were
+ * written: those sent while the agent worked, or behind one not yet taken in,
+ * and those it did not take in. One on its way while nothing ran reads as the
+ * user's message instead.
+ */
+export function queued(state: ChatState): Submission[] {
+  return state.pending.filter((p) => !p.sending);
+}
+
+function withSubmission(state: ChatState, id: string, patch: Partial<Submission>): ChatState {
+  return { ...state, pending: state.pending.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
 }
 
 /** The latest stretch of foreground work, running or not. */

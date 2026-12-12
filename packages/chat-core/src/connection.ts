@@ -16,7 +16,23 @@ export interface Abilities {
   steer?: boolean;
   /** A prompt sent and not yet taken in can be withdrawn. */
   withdraw?: boolean;
+  /** A prompt sent and not yet taken in can be sent now, or held until the turn ends (`deliver`). */
+  delivery?: boolean;
 }
+
+/**
+ * How a prompt sent during a turn reaches the agent: `now` ends the turn at
+ * its next step and starts one with it, `next` is taken into the turn at its
+ * next step, `later` waits for the turn to end.
+ */
+export type PromptDelivery = "now" | "next" | "later";
+
+/**
+ * How the agent side answered a change of delivery: `changed` it now goes as
+ * asked, `taken` the agent already took it in, `kept` it could not be given
+ * back and stays as it was, `absent` it is no longer queued.
+ */
+export type DeliveryOutcome = "changed" | "taken" | "kept" | "absent";
 
 /** Signing in to the agent, when it can ask for it. */
 export interface AuthHandle {
@@ -64,6 +80,8 @@ export interface ChatConnection {
   cancel(): Promise<void>;
   /** Withdraws a prompt not yet taken in; resolves whether it was. */
   withdraw?(idempotencyKey: string): Promise<boolean>;
+  /** Changes how a prompt not yet taken in reaches the agent. */
+  deliver?(idempotencyKey: string, delivery: PromptDelivery): Promise<DeliveryOutcome>;
   /**
    * Renames the session (`session/set_title`), when the agent can; the agent
    * then reports the title it took.

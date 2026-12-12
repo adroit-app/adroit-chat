@@ -12,6 +12,7 @@ test("history follows recorded messages through delayed insertion and retries", 
           id,
           idempotencyKey: text,
           prompt: [{ type: "text", text }],
+          at: 0,
         });
       };
       const report = (id: string, text: string) => {

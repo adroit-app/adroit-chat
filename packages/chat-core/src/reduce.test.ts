@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ContentBlock, SessionUpdate } from "./acp.ts";
 import { chatError } from "./errors.ts";
-import { type ChatEvent, isWorking, lastTurn, reduce } from "./reduce.ts";
+import { type ChatEvent, isWorking, lastTurn, queued, reduce } from "./reduce.ts";
 import { type ChatState, type Entry, initialState } from "./state.ts";
 
 const SESSION = "s1";
@@ -228,14 +228,22 @@ describe("messages", () => {
 
 describe("prompts", () => {
   const prompt = [text("fix it")];
-  const sent: ChatEvent = { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1" };
+  const sent: ChatEvent = { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1", at: 1000 };
+  const queued = {
+    id: "p1",
+    prompt,
+    idempotencyKey: "k1",
+    at: 1000,
+    error: null,
+    sending: false,
+    delivery: null,
+    asking: false,
+  };
 
   test("a prompt sent waits until the agent inserts it", () => {
     const state = play(sent);
 
-    expect(state.pending).toEqual([
-      { id: "p1", prompt, idempotencyKey: "k1", error: null, sending: true },
-    ]);
+    expect(state.pending).toEqual([{ ...queued, sending: true }]);
     expect(state.entries).toEqual([]);
   });
 
@@ -254,7 +262,13 @@ describe("prompts", () => {
   });
 
   test("a prompt sent behind one not yet taken in is queued", () => {
-    const state = play(sent, { type: "prompt-sent", id: "p2", prompt, idempotencyKey: "k2" });
+    const state = play(sent, {
+      type: "prompt-sent",
+      id: "p2",
+      prompt,
+      idempotencyKey: "k2",
+      at: 1000,
+    });
 
     expect(state.pending.map((p) => p.sending)).toEqual([true, false]);
   });
@@ -263,7 +277,7 @@ describe("prompts", () => {
     const state = play(
       sent,
       { type: "prompt-failed", id: "p1", error: chatError("boom") },
-      { type: "prompt-sent", id: "p2", prompt, idempotencyKey: "k2" },
+      { type: "prompt-sent", id: "p2", prompt, idempotencyKey: "k2", at: 1000 },
     );
 
     expect(state.pending.map((p) => p.sending)).toEqual([false, true]);
@@ -297,27 +311,17 @@ describe("prompts", () => {
       error: chatError("Request cancelled"),
     });
 
-    expect(state.pending).toEqual([
-      {
-        id: "p1",
-        prompt,
-        idempotencyKey: "k1",
-        error: chatError("Request cancelled"),
-        sending: false,
-      },
-    ]);
+    expect(state.pending).toEqual([{ ...queued, error: chatError("Request cancelled") }]);
   });
 
   test("sending it again keeps its key and clears the error", () => {
     const state = play(
       sent,
       { type: "prompt-failed", id: "p1", error: chatError("boom") },
-      { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1" },
+      { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1", at: 1000 },
     );
 
-    expect(state.pending).toEqual([
-      { id: "p1", prompt, idempotencyKey: "k1", error: null, sending: true },
-    ]);
+    expect(state.pending).toEqual([{ ...queued, sending: true }]);
   });
 
   test("sending it again while a turn runs queues it", () => {
@@ -330,6 +334,7 @@ describe("prompts", () => {
         id: "p1",
         prompt,
         idempotencyKey: "k1",
+        at: 1000,
       },
     );
 
@@ -347,6 +352,88 @@ describe("prompts", () => {
     );
 
     expect(state.pending).toEqual([]);
+  });
+
+  test("sending it again keeps the time it was first written", () => {
+    const state = play(
+      sent,
+      { type: "prompt-failed", id: "p1", error: chatError("boom") },
+      { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1", at: 9000 },
+    );
+
+    expect(state.pending[0]?.at).toBe(1000);
+  });
+
+  test("a delivery asked for reads as asked, and holds the prompt until the agent side answers", () => {
+    const asked = play(running, sent, { type: "prompt-delivery-asked", id: "p1", delivery: "now" });
+    const answered = play(
+      running,
+      sent,
+      { type: "prompt-delivery-asked", id: "p1", delivery: "now" },
+      { type: "prompt-delivery-answered", id: "p1", delivery: "now" },
+    );
+
+    expect(asked.pending[0]).toMatchObject({ delivery: "now", asking: true });
+    expect(answered.pending[0]).toMatchObject({ delivery: "now", asking: false });
+  });
+
+  test("an answer may put the delivery back as it was", () => {
+    const state = play(
+      running,
+      sent,
+      { type: "prompt-delivery-asked", id: "p1", delivery: "later" },
+      { type: "prompt-delivery-answered", id: "p1", delivery: null },
+    );
+
+    expect(state.pending[0]).toMatchObject({ delivery: null, asking: false });
+  });
+
+  test("a prompt being taken back is held until the agent side answers", () => {
+    const asked = play(running, sent, { type: "prompt-withdraw-asked", id: "p1" });
+    const refused = play(
+      running,
+      sent,
+      { type: "prompt-withdraw-asked", id: "p1" },
+      { type: "prompt-withdraw-refused", id: "p1" },
+    );
+
+    expect(asked.pending[0]?.asking).toBe(true);
+    expect(refused.pending[0]?.asking).toBe(false);
+  });
+});
+
+describe("the queue", () => {
+  const prompt = [text("fix it")];
+  const send = (id: string): ChatEvent => ({
+    type: "prompt-sent",
+    id,
+    prompt,
+    idempotencyKey: id,
+    at: 1000,
+  });
+
+  test("holds the prompts sent while the agent works, in the order they were written", () => {
+    expect(queued(play(running, send("p1"), send("p2"))).map((p) => p.id)).toEqual(["p1", "p2"]);
+  });
+
+  test("leaves out a prompt on its way while nothing ran, which reads as the user's message", () => {
+    expect(queued(play(send("p1"), send("p2"))).map((p) => p.id)).toEqual(["p2"]);
+  });
+
+  test("keeps a prompt the agent did not take in where it was", () => {
+    const state = play(running, send("p1"), send("p2"), {
+      type: "prompt-failed",
+      id: "p1",
+      error: chatError("boom"),
+    });
+
+    expect(queued(state).map((p) => p.id)).toEqual(["p1", "p2"]);
+  });
+
+  test("lets go of a prompt once the agent takes it in", () => {
+    const state = play(running, send("p1"), { type: "prompt-inserted", id: "p1", messageId: "u1" });
+
+    expect(queued(state)).toEqual([]);
   });
 });
 

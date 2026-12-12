@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type {
   CreateElicitationResponse,
   PromptResponse,
@@ -7,7 +7,7 @@ import type {
   UpdateSessionNotification,
 } from "./acp.ts";
 import { openAsks } from "./asks.ts";
-import type { ChatClient, ChatConnection } from "./connection.ts";
+import type { ChatClient, ChatConnection, DeliveryOutcome, PromptDelivery } from "./connection.ts";
 import { ChatController } from "./controller.ts";
 
 /** A connection whose agent side the test plays by hand. */
@@ -506,6 +506,149 @@ describe("changing a setting", () => {
     chat.setConfigOption("model", "sonnet");
     expect(chat.state.configChange).toBeNull();
     expect(configurable().chat.canSetConfigOption).toBe(true);
+  });
+});
+
+/** An agent side that holds prompts sent during a turn, and gives back or redelivers them when asked. */
+class HoldingWire extends Wire {
+  withdrawals: Array<{ key: string; resolve: (withdrawn: boolean) => void }> = [];
+  deliveries: Array<{
+    key: string;
+    delivery: PromptDelivery;
+    resolve: (outcome: DeliveryOutcome) => void;
+    reject: (e: unknown) => void;
+  }> = [];
+
+  withdraw(idempotencyKey: string): Promise<boolean> {
+    return new Promise((resolve) => this.withdrawals.push({ key: idempotencyKey, resolve }));
+  }
+
+  deliver(idempotencyKey: string, delivery: PromptDelivery): Promise<DeliveryOutcome> {
+    return new Promise((resolve, reject) =>
+      this.deliveries.push({ key: idempotencyKey, delivery, resolve, reject }),
+    );
+  }
+}
+
+describe("a queued prompt", () => {
+  function queuedOne(wire: Wire = new HoldingWire()) {
+    const chat = new ChatController(wire);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+    chat.send("later, please");
+    const id = chat.state.pending[0]?.id ?? "";
+    return { chat, id };
+  }
+
+  test("keeps the time it was written", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T09:00:00Z") });
+    try {
+      const { chat } = queuedOne();
+
+      expect(chat.state.pending[0]?.at).toBe(Date.parse("2026-12-01T09:00:00Z"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("taken back, leaves the queue once the agent side gave it back", async () => {
+    const wire = new HoldingWire();
+    const { chat, id } = queuedOne(wire);
+
+    const taken = chat.withdraw(id);
+    expect(chat.state.pending[0]?.asking).toBe(true);
+    wire.withdrawals[0]?.resolve(true);
+
+    expect(await taken).toBe(true);
+    expect(chat.state.pending).toEqual([]);
+  });
+
+  test("one the agent side would not give back stays, free to be pressed again", async () => {
+    const wire = new HoldingWire();
+    const { chat, id } = queuedOne(wire);
+
+    const taken = chat.withdraw(id);
+    wire.withdrawals[0]?.resolve(false);
+
+    expect(await taken).toBe(false);
+    expect(chat.state.pending[0]?.asking).toBe(false);
+  });
+
+  test("a connection that cannot take prompts back is asked nothing", async () => {
+    const { chat, id } = queuedOne(new Wire());
+
+    expect(await chat.withdraw(id)).toBe(false);
+    expect(chat.state.pending[0]?.asking).toBe(false);
+  });
+
+  test("sent now, asks the agent side under its key and reads as going at once", async () => {
+    const wire = new HoldingWire();
+    const { chat, id } = queuedOne(wire);
+
+    void chat.deliver(id, "now");
+    expect(wire.deliveries.map((d) => [d.key, d.delivery])).toEqual([
+      [wire.prompts[0]?.idempotencyKey, "now"],
+    ]);
+    expect(chat.state.pending[0]).toMatchObject({ delivery: "now", asking: true });
+    wire.deliveries[0]?.resolve("changed");
+    await settle();
+
+    expect(chat.state.pending[0]).toMatchObject({ delivery: "now", asking: false });
+  });
+
+  test("held until the turn ends, reads so once the agent side changed it", async () => {
+    const wire = new HoldingWire();
+    const { chat, id } = queuedOne(wire);
+
+    void chat.deliver(id, "later");
+    wire.deliveries[0]?.resolve("changed");
+    await settle();
+
+    expect(chat.state.pending[0]).toMatchObject({ delivery: "later", asking: false });
+  });
+
+  test.each(["kept", "absent"] as const)(
+    "a delivery the agent side answers %s leaves the prompt as it was",
+    async (outcome) => {
+      const wire = new HoldingWire();
+      const { chat, id } = queuedOne(wire);
+
+      void chat.deliver(id, "now");
+      wire.deliveries[0]?.resolve(outcome);
+      await settle();
+
+      expect(chat.state.pending[0]).toMatchObject({ delivery: null, asking: false });
+    },
+  );
+
+  test("a delivery that fails leaves the prompt as it was", async () => {
+    const wire = new HoldingWire();
+    const { chat, id } = queuedOne(wire);
+
+    void chat.deliver(id, "later");
+    wire.deliveries[0]?.reject({ code: -32603, message: "Internal error" });
+    await settle();
+
+    expect(chat.state.pending[0]).toMatchObject({ delivery: null, asking: false });
+  });
+
+  test("a press while another waits on the agent side is not passed on, so nothing goes twice", () => {
+    const wire = new HoldingWire();
+    const { chat, id } = queuedOne(wire);
+
+    void chat.deliver(id, "now");
+    void chat.deliver(id, "now");
+    void chat.withdraw(id);
+
+    expect(wire.deliveries).toHaveLength(1);
+    expect(wire.withdrawals).toHaveLength(0);
+  });
+
+  test("a connection that does not deliver per prompt is asked nothing", async () => {
+    const { chat, id } = queuedOne(new Wire());
+
+    await chat.deliver(id, "now");
+
+    expect(chat.state.pending[0]).toMatchObject({ delivery: null, asking: false });
   });
 });
 
