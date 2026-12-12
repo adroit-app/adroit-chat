@@ -184,14 +184,42 @@ export const WithdrawnAsk: Story = {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
     await waitFor(() => expect(root().querySelector(".ask-record")).not.toBeNull());
-    expect(root().querySelector(".ask-record .title")?.textContent).toBe(
-      "No longer asked · rm -rf dist",
-    );
+    // Laid out as a tool's row: what was asked as the title, how it stands at the right.
+    expect(root().querySelector(".ask-record .title")?.textContent).toBe("rm -rf dist");
+    expect(root().querySelector(".ask-record .ask-state")?.textContent).toBe("No longer asked");
     expect(chat.asking).toBe(false);
     expect(chat.openAsks).toBe(0);
   },
 };
-export const Elicitation = story("elicitation");
+/**
+ * A form waiting: its row laid out as a tool's, the question as the title and
+ * Waiting for you at the right; its box leads with Answer? and the question,
+ * as a permission's leads with Allow?, and its Submit is the answer Enter takes.
+ */
+export const Elicitation: Story = {
+  ...story("elicitation"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".ask-record.running")).not.toBeNull());
+    const row = root().querySelector(".ask-record") as Element;
+    expect(row.querySelector(".kind svg")).not.toBeNull();
+    expect(row.querySelector(".title")?.textContent).toBe("How should the pull request be opened?");
+    expect(row.querySelector(".waiting")?.textContent).toBe("Waiting for you");
+    expect(getComputedStyle(row.querySelector(".status svg") as Element).animationName).toBe(
+      "spin",
+    );
+    const head = root().querySelector(".asking .ask-head") as Element;
+    expect(head.querySelector(".what")?.textContent).toBe("Answer?");
+    expect(head.querySelector(".title")?.textContent).toBe(
+      "How should the pull request be opened?",
+    );
+    const submit = [...root().querySelectorAll<HTMLButtonElement>(".asking button")].find(
+      (b) => b.textContent?.trim() === "Submit",
+    ) as HTMLButtonElement;
+    expect(getComputedStyle(submit).backgroundColor).toBe(tokenColour(chat, "--wait"));
+  },
+};
 
 /** A form once answered: each field as it was asked, read only, with what was entered and the button pressed. */
 export const ElicitationAnswered: Story = {
@@ -220,6 +248,14 @@ export const ElicitationAnswered: Story = {
     const values = [...answered.querySelectorAll(".ro-value")].map((v) => v.textContent?.trim());
     expect(values).toEqual(["main", "Show the session's title", "High"]);
     expect(answered.querySelector(".outcome")?.textContent?.trim()).toBe("Submitted");
+    // The row keeps the question as its title, what was sent after it, and Sent at the right;
+    // the box opens as a tool's input does, without the question again.
+    const row = root().querySelector(".ask-form > summary") as Element;
+    expect(row.querySelector(".title")?.textContent).toBe("How should the pull request be opened?");
+    expect(row.querySelector(".note")?.textContent).toContain("Base branch: main");
+    expect(row.querySelector(".ask-state")?.textContent).toBe("Sent");
+    expect(root().querySelector(".ask-form .tool-box .label")?.textContent).toBe("Answer");
+    expect(answered.querySelector(".question")).toBeNull();
   },
 };
 export const ParallelAsks = story("parallel-asks");
@@ -541,6 +577,18 @@ export const Questions: Story = {
     expect(second.querySelectorAll("[role=checkbox][aria-checked=true]")).toHaveLength(2);
     expect(second.textContent).toContain("Later, once the window settles");
     expect(root()?.querySelectorAll(".form.answers")[2]?.textContent).toContain("Cancelled");
+    // Each row is titled by its questions, its answers after them, how it went at the right.
+    const rows = [...(root()?.querySelectorAll(".tool > summary") ?? [])];
+    expect(rows.map((r) => r.querySelector(".title")?.textContent)).toEqual([
+      "Which UI tech should adroit-chat use?",
+      "2 questions · Which platforms first? · Ship a CLI too?",
+      "Which licence?",
+    ]);
+    expect(rows.map((r) => r.querySelector(".ask-state")?.textContent)).toEqual([
+      "Answered",
+      "Answered",
+      "Cancelled",
+    ]);
   },
 };
 export const ToolOutput = story("tool-output", { openTools: true });

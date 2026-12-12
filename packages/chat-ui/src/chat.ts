@@ -8,7 +8,6 @@ import {
   answeredForm,
   askedQuestions,
   askFor,
-  askRecord,
   askSubject,
   askTool,
   attachmentsOf,
@@ -56,7 +55,6 @@ import {
   parseLocation,
   type PromptDelivery,
   promptOf,
-  questionsLine,
   queued,
   relativeTo,
   resolveLocation,
@@ -92,6 +90,7 @@ import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
+import { askLine, questionsAskLine } from "./ask-line.ts";
 import { composerCue } from "./attention.ts";
 import { tileRow } from "./gallery.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
@@ -1723,6 +1722,7 @@ export class AdroitChat extends LitElement {
     const waiting = this._state
       ? waitingTools(this._state, transcript.sessionId).has(tool.id)
       : false;
+    const asks = asked ? questionsAskLine(asked, waiting) : null;
     return html`<details class="part tool ${state}" ?open=${open}>
       <summary
         title=${tool.name ?? tool.title}
@@ -1733,9 +1733,15 @@ export class AdroitChat extends LitElement {
       >
         <span class="status">${icon(statusIcon(tool.status), 13)}</span>
         <span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span>
-        <span class="title">${asked ? questionsLine(asked) : inline(tool.title || tool.name || tool.toolKind)}</span>
-        <span class=${detail?.code ? "told" : "note"}>${detail?.text ?? ""}</span>
-        ${waiting ? html`<span class="waiting">Waiting for you</span>` : nothing}
+        <span class="title">${asks ? asks.title : inline(tool.title || tool.name || tool.toolKind)}</span>
+        <span class=${detail?.code ? "told" : "note"}>${asks ? asks.detail : (detail?.text ?? "")}</span>
+        ${
+          waiting
+            ? html`<span class="waiting">Waiting for you</span>`
+            : asks
+              ? html`<span class="ask-state">${asks.outcome}</span>`
+              : nothing
+        }
         ${took !== null ? html`<span class="duration" title="How long it took">${formatDuration(took)}</span>` : nothing}
         <span class="chevron">${icon("chevronRight", 12)}</span>
       </summary>
@@ -1891,7 +1897,6 @@ export class AdroitChat extends LitElement {
   /** A form the user answered, read only: each field with what was entered, and the button pressed. */
   #answeredForm(form: AnsweredForm): TemplateResult {
     return html`<div class="form answers">
-      ${form.message ? html`<span class="answer-label"></span><span class="question">${form.message}</span>` : nothing}
       ${form.fields.map(
         (f) => html`<span class="answer-label">${f.label}</span>
           <div class="field">
@@ -1959,40 +1964,42 @@ export class AdroitChat extends LitElement {
   #ask(entry: AskEntry, state: ChatState): unknown {
     // An ask about a tool call is told in that call's row.
     if (askTool(entry) !== null && entry.ask.type === "elicitation") return nothing;
+    if (askTool(entry) !== null && entry.answer === null) return nothing;
+    const line = askLine(entry, state);
+    const kind = icon(entry.ask.type === "permission" ? "lock" : "listCheck", 13);
+    const parts = (status: TemplateResult) =>
+      html`<span class="status">${status}</span><span class="kind">${kind}</span
+        ><span class="title">${inline(line.title)}</span><span class="note">${line.detail}</span
+        ><span class=${entry.answer === null ? "waiting" : "ask-state"}>${line.outcome}</span>`;
     const form = answeredForm(entry);
     if (form) {
       const key = `ask:${entry.id}`;
       const open = this.openTools !== this.#tools.has(key);
       return html`<details class="part tool ask-form ${form.action === "accept" ? "done" : "cancelled"}" ?open=${open}>
         <summary
-          @click=${(e: Event) => {
+          =${(e: Event) => {
             e.preventDefault();
             this.#toggle(this.#tools, key);
           }}
         >
-          <span class="status">${icon(form.action === "accept" ? "check" : "ban", 13)}</span>
-          <span class="kind">${icon("listCheck", 13)}</span>
-          <span class="title">${askRecord(entry, state)}</span>
+          ${parts(icon(form.action === "accept" ? "check" : "ban", 13))}
           <span class="chevron">${icon("chevronRight", 12)}</span>
         </summary>
-        ${open ? html`<div class="tool-box">${this.#answeredForm(form)}</div>` : nothing}
+        ${
+          open
+            ? html`<div class="tool-box">
+                <div class="section"><div class="label"><span>Answer</span></div>${this.#answeredForm(form)}</div>
+              </div>`
+            : nothing
+        }
       </details>`;
     }
-    if (entry.answer !== null) {
-      return html`<div class="part row ask-record">
-        <span class="status">${icon(entry.answer.type === "withdrawn" ? "ban" : "check", 13)}</span
-        ><span class="kind">${icon(entry.ask.type === "permission" ? "lock" : "listCheck", 13)}</span
-        ><span class="title">${askRecord(entry, state)}</span>
-      </div>`;
-    }
-    if (askTool(entry) !== null) return nothing;
-    const title =
-      entry.ask.type === "permission"
-        ? entry.ask.request.title
-        : (entry.ask.request as { message: string }).message;
-    return html`<div class="part row ask-record waiting">
-      <span class="status">${icon("alertTriangle", 13)}</span><span class="kind"></span
-      ><span class="title">Waiting for you · ${inline(firstLine(title))}</span>
+    const status =
+      entry.answer === null
+        ? icon("loader", 13)
+        : icon(entry.answer.type === "withdrawn" ? "ban" : "check", 13);
+    return html`<div class="part row ask-record ${entry.answer === null ? "running" : ""}">
+      ${parts(status)}
     </div>`;
   }
 
@@ -2251,10 +2258,13 @@ export class AdroitChat extends LitElement {
         required?: string[] | null;
       };
     };
+    const [lead = "", ...rest] = request.message.split("\n");
+    const more = rest.join("\n").trim();
     return html`<div class="ask-head">
-        ${icon("alertTriangle", 13)}<span class="what">Asks</span>${pager}
+        ${icon("alertTriangle", 13)}<span class="what">Answer?</span
+        ><span class="title">${inline(lead)}</span>${pager}
       </div>
-      <div class="description">${request.message}</div>
+      ${more ? html`<div class="description">${more}</div>` : nothing}
       <div class="ask-body">
         ${
           request.mode === "form"
@@ -2319,7 +2329,7 @@ export class AdroitChat extends LitElement {
         })}
       </div>
       <div class="ask-answers" style="margin-top:calc(8 * var(--px))">
-        <button class="ask-answer primary" type="submit">Submit</button>
+        <button class="ask-answer primary default" type="submit">Submit</button>
         <button
           class="ask-answer reject"
           type="button"

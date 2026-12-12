@@ -973,7 +973,8 @@ export const chatStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tool .note {
+  .tool .note,
+  .row .note {
     flex: 1;
     min-width: 0;
     font-size: calc(12 * var(--px));
@@ -1787,13 +1788,25 @@ export const chatStyles = css`
   }
 
   /* An ask's trace in the transcript: where it waits, then how it was answered. */
-  .ask-record.waiting,
-  .tool .waiting {
-    color: var(--wait);
-  }
-  .tool .waiting {
+  /* How an ask stands, at the right of its row where a tool's row says how long it took. */
+  :is(.row, .tool > summary) > :is(.waiting, .ask-state) {
     flex: none;
     font-size: calc(11.5 * var(--px));
+    color: var(--text-4);
+  }
+  :is(.row, .tool > summary) > .waiting {
+    color: var(--wait);
+  }
+  .ask-record .title {
+    flex: none;
+    max-width: 60%;
+    color: var(--text-2);
+  }
+  .ask-record.running .status {
+    color: var(--run);
+  }
+  .ask-record.running .status svg {
+    animation: spin 1s linear infinite;
   }
   .form {
     display: grid;

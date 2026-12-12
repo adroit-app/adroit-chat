@@ -357,9 +357,11 @@ scrolls when it is taller than the space it has. Several open asks are shown one
 
 The composer's draft is kept while an ask is shown, and "Write a message
 instead" shows the composer without answering. The transcript keeps a
-trace: the tool call an open ask is about is marked as waiting, an
-answered ask leaves one line saying how it was answered, and an ask the
-agent no longer waits on leaves one saying it is no longer asked. An
+trace, laid out as a tool's row: what the ask is about as its title, and
+how it stands at the right. The tool call an open ask is about, or the
+ask's own row, says it is waiting for you; an answered ask says how it was
+answered, with the answers or the reason after the title; and an ask the
+agent no longer waits on says it is no longer asked. An
 answered form opens to the form as it was asked, read only: what was
 entered in each field, and whether it was submitted, declined or
 cancelled.
@@ -441,8 +443,8 @@ call is drawn by its kind and what its input carries:
 - questions asked of the user (Claude Code's AskUserQuestion, by its
   `rawInput.questions`) as the form that asked them, read only: each
   question, its options with the chosen checked, what was written, and whether it was
-  submitted; the row saying `? question → answer`, or
-  that it was not answered or cancelled; the answers come from the call's
+  submitted; the row titled by the questions, with the answers after them
+  and, at its right, whether they were answered, not answered or cancelled; the answers come from the call's
   `rawOutput.answers` or from the form the Chat answered for it;
 - any other input as labelled rows when it is flat and JSON when it is not;
 - what a read gave back as the file it read, by the file's name: code
