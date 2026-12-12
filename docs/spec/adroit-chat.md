@@ -309,17 +309,19 @@ until dismissed. An image larger than `imageMaxDimension` on its longer
 side (1568 by default) is scaled down before it is sent. When the agent
 takes no images, the attach button is turned off and says so.
 
-The attached images are shown above the text, each with its name and
-size and a way to take it off; Backspace in an empty text takes the last
-one off. They are sent as ACP image content after the text, and taken off
+The attached images are shown under the text, each with its name and
+size and a way to take it off, in one row that never grows past five
+images: past that, the last place stands for the rest; Backspace in an
+empty text takes the last one off. They are sent as ACP image content
+after the text, and taken off
 once sent. `attachments`, `attach(files)`, `removeAttachment(id)` and
 `clearAttachments()` reach them for the host, and
 `attachments-change` says when they change; `send(text)` sends them as
 the composer does, unless `images` are given.
 
-Images in the user's messages, in the agent's and in a tool's content are
-drawn as thumbnails. An image clicked there, an attached one, one the
-Markdown policy let into a message, or a diagram drawn in one goes to the
+Images in the agent's messages and in a tool's content are drawn as
+thumbnails; those in the user's, as the composer lays them out. An image
+clicked there, an attached one, one the Markdown policy let into a message, or a diagram drawn in one goes to the
 host as an `open-image` event, or `openImage(image)`: its `data` and
 `mimeType` (a diagram as SVG, in the colours it was drawn in), or its `src`,
 with `path` when it is a local image the host serves, `name` when known and `source` (`attachment`, `message`, `tool` or

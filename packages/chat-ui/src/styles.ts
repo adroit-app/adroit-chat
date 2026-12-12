@@ -689,6 +689,64 @@ export const chatStyles = css`
     max-height: calc(160 * var(--px));
     object-fit: contain;
   }
+  /* A prompt's images: tiles of one size under its text, in one row that never grows past five. */
+  .prompt-images {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    min-width: 0;
+    margin: calc(14 * var(--px)) calc(48 * var(--px)) calc(2 * var(--px)) 0;
+  }
+  .prompt-images .image-thumb {
+    position: relative;
+    flex: none;
+    width: calc(72 * var(--px));
+    height: calc(72 * var(--px));
+    border-color: var(--line);
+    border-radius: calc(8 * var(--px));
+    background: var(--raised);
+  }
+  .prompt-images .image-thumb:hover {
+    border-color: var(--line-strong);
+  }
+  .prompt-images .image-thumb img {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    object-fit: cover;
+  }
+  .prompt-images .fold-tile {
+    position: relative;
+    display: flex;
+    flex: none;
+  }
+  /* The last tile of a row that does not fit: how many more, over the image it starts with. */
+  .prompt-images .more,
+  .strip .more {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--ground) 64%, transparent);
+    color: var(--text);
+    font: inherit;
+    font-size: calc(13 * var(--px));
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .prompt-images .more:hover,
+  .strip .more-thumb .thumb-image:hover .more {
+    background: color-mix(in srgb, var(--ground) 48%, transparent);
+  }
+  .prompt-images .more:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: 1px;
+  }
   .tool-images {
     margin: calc(6 * var(--px)) 0;
   }
@@ -2076,18 +2134,18 @@ export const chatStyles = css`
   .composer-top:empty {
     display: none;
   }
-  /* What is attached to the next prompt, above its text. */
+  /* What is attached to the next prompt, under its text, its tiles in line with the text. */
   .strip {
     display: flex;
     flex-wrap: wrap;
-    gap: calc(8 * var(--px));
-    padding: calc(12 * var(--px)) calc(12 * var(--px)) 0;
+    gap: calc(6 * var(--px));
+    padding: calc(6 * var(--px)) calc(12 * var(--px)) calc(2 * var(--px)) calc(14 * var(--px));
   }
   .thumb {
     position: relative;
     display: grid;
     grid-template-columns: calc(64 * var(--px));
-    gap: calc(2 * var(--px));
+    flex: none;
     font-size: calc(10.5 * var(--px));
     color: var(--text-3);
   }
@@ -2095,7 +2153,8 @@ export const chatStyles = css`
     width: calc(64 * var(--px));
     height: calc(64 * var(--px));
     padding: 0;
-    border: 1px solid var(--line-strong);
+    position: relative;
+    border: 1px solid var(--line);
     border-radius: calc(8 * var(--px));
     background: var(--panel);
     overflow: hidden;
@@ -2106,6 +2165,9 @@ export const chatStyles = css`
     height: 100%;
     object-fit: cover;
   }
+  .thumb-image:hover {
+    border-color: var(--line-strong);
+  }
   .thumb-name,
   .thumb-size {
     overflow: hidden;
@@ -2115,22 +2177,44 @@ export const chatStyles = css`
   .thumb-name {
     color: var(--text-2);
   }
+  .thumb-name {
+    margin-top: calc(4 * var(--px));
+    line-height: 1.35;
+  }
+  .thumb-size {
+    color: var(--text-4);
+    font-size: calc(10 * var(--px));
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .more-thumb .thumb-image {
+    cursor: pointer;
+  }
+  .more-thumb .thumb-name {
+    color: var(--text);
+  }
+  /* Inside the tile's corner, so a row of tiles keeps its edge. */
   .thumb-remove {
     position: absolute;
-    top: calc(-6 * var(--px));
-    right: calc(-6 * var(--px));
+    top: calc(3 * var(--px));
+    right: calc(3 * var(--px));
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: calc(20 * var(--px));
-    height: calc(20 * var(--px));
+    width: calc(18 * var(--px));
+    height: calc(18 * var(--px));
     padding: 0;
-    border: 1px solid var(--line-strong);
+    border: 0;
     border-radius: 999px;
-    background: var(--raised);
+    background: color-mix(in srgb, var(--ground) 72%, transparent);
+    -webkit-backdrop-filter: blur(calc(4 * var(--px)));
+    backdrop-filter: blur(calc(4 * var(--px)));
     color: var(--text);
     cursor: pointer;
     opacity: 0;
+  }
+  .thumb-remove:hover {
+    background: var(--ground);
   }
   .thumb:hover .thumb-remove,
   .thumb:focus-within .thumb-remove {

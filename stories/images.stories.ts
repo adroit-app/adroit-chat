@@ -104,14 +104,31 @@ export const Attached: Story = {
   },
 };
 
-/** More images than fit on one line wrap onto the next. */
+/**
+ * More images than a row holds: four lie whole, and the fifth says how many
+ * more there are, so the composer is never pushed up however many are attached.
+ */
 export const ManyAttached: Story = {
   name: "Many attached",
   ...attaching(() =>
-    Array.from({ length: 9 }, (_, n) =>
-      file(`screenshot-${n + 1}.png`, picture(320, 200, n * 40, `#${n + 1}`)),
+    Array.from({ length: 20 }, (_, n) =>
+      file(`breakpoint-${n + 1}.png`, picture(320, 200, n * 18, `#${n + 1}`)),
     ),
   ),
+  play: async ({ canvasElement }) => {
+    const chat = await attached(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    expect(chat.attachments).toHaveLength(20);
+    const tiles = [...root.querySelectorAll(".strip .thumb")];
+    expect(tiles).toHaveLength(5);
+    const last = tiles[4] as Element;
+    expect(last.querySelector(".more")?.textContent).toBe("+16");
+    expect(last.querySelector(".thumb-name")?.textContent).toBe("Show all");
+    expect(last.querySelector(".thumb-size")?.textContent).toBe("20 images");
+    // One row: every tile sits on the first's line.
+    const top = (el: Element) => el.getBoundingClientRect().top;
+    expect(tiles.every((t) => top(t) === top(tiles[0] as Element))).toBe(true);
+  },
 };
 
 /** A file that is no image the agent takes is refused, saying why, beside what was attached. */
@@ -513,5 +530,67 @@ export const LeftOut: Story = {
       "allow web images",
     );
     expect(root.querySelector('img[src^="https:"]')).toBeNull();
+  },
+};
+
+/** A prompt sent with `count` images, and the agent's reply to it. */
+function sentImages(count: number): Scenario {
+  const images = Array.from({ length: count }, (_, n) => picture(480, 300, n * 18, `#${n + 1}`));
+  return {
+    id: `sent-${count}-images`,
+    title: `${count} images sent`,
+    description: `A prompt sent with ${count} images.`,
+    steps: [
+      {
+        type: "update",
+        update: {
+          sessionUpdate: "user_message_chunk",
+          messageId: "u1",
+          content: {
+            type: "text",
+            text: "These screens changed after the redesign. Check each one.",
+          },
+        } as SessionUpdate,
+      },
+      ...images.map((data): Scenario["steps"][number] => ({
+        type: "update",
+        update: {
+          sessionUpdate: "user_message_chunk",
+          messageId: "u1",
+          content: { type: "image", mimeType: "image/png", data },
+        } as SessionUpdate,
+      })),
+      { type: "start" },
+      { type: "say", text: "They all keep the old layout's spacing." },
+      { type: "stop", reason: "end_turn" },
+    ],
+  };
+}
+
+/** Five images sent with a prompt lie under its text whole, as tiles of one size. */
+export const SentImages: Story = {
+  name: "Sent images",
+  render: (args, { globals }) => frame(seeing(sentImages(5), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const tiles = () => [...root.querySelectorAll<HTMLElement>(".message.user .prompt-images > *")];
+    await waitFor(() => expect(tiles()).toHaveLength(5));
+    expect(root.querySelector(".message.user .more")).toBeNull();
+    const sizes = new Set(tiles().map((t) => `${t.offsetWidth}x${t.offsetHeight}`));
+    expect(sizes.size).toBe(1);
+  },
+};
+
+/** Twenty images sent with a prompt: four tiles, and a fifth saying how many more. */
+export const SentManyImages: Story = {
+  name: "Sent many images",
+  render: (args, { globals }) => frame(seeing(sentImages(20), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const tiles = () => [...root.querySelectorAll<HTMLElement>(".message.user .prompt-images > *")];
+    await waitFor(() => expect(tiles()).toHaveLength(5));
+    expect(root.querySelector(".message.user .more")?.textContent).toBe("+16");
   },
 };

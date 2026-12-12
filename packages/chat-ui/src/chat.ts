@@ -92,6 +92,7 @@ import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
+import { tileRow } from "./gallery.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { picksTemplate } from "./picks.ts";
 import { type Completion, Composer } from "./prompt-composer.ts";
@@ -1468,7 +1469,7 @@ export class AdroitChat extends LitElement {
       ${
         folded
           ? html`<div class="first-line">${firstLine(text)}</div>`
-          : html`${this.#markdown(text, {}, false, true)} ${this.#attachments(content)}`
+          : html`${this.#markdown(text, {}, false, true)} ${this.#attachments(content, true)}`
       }
     </div>`;
   }
@@ -1530,15 +1531,67 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #attachments(content: ContentBlock[]): unknown {
+  /** What a message carries; a prompt lays its images out as tiles, `tileRow` of them. */
+  #attachments(content: ContentBlock[], tiles = false): unknown {
     const all = attachmentsOf(content);
     if (all.length === 0) return nothing;
-    return html`<div class="attachments">
-      ${all.map((a) =>
-        a.type === "image"
-          ? this.#imageThumb(a, "message")
-          : html`<span class="link" title=${a.uri}>${a.label}</span>`,
-      )}
+    if (!tiles) {
+      return html`<div class="attachments">
+        ${all.map((a) =>
+          a.type === "image"
+            ? this.#imageThumb(a, "message")
+            : html`<span class="link" title=${a.uri}>${a.label}</span>`,
+        )}
+      </div>`;
+    }
+    const images = all.flatMap((a) => (a.type === "image" ? [a] : []));
+    const links = all.flatMap((a) => (a.type === "image" ? [] : [a]));
+    return html`${images.length > 0 ? this.#promptImages(images) : nothing}${
+      links.length > 0
+        ? html`<div class="attachments">
+            ${links.map((a) => html`<span class="link" title=${a.uri}>${a.label}</span>`)}
+          </div>`
+        : nothing
+    }`;
+  }
+
+  /** A sent prompt's images: tiles of one size, the last standing for those past the row. */
+  #promptImages(images: ReadonlyArray<{ data: string; mimeType: string }>): TemplateResult {
+    const { shown, more } = tileRow(images.length);
+    const open = (index: number) => {
+      const image = images[index];
+      if (image) this.#showImage({ data: image.data, mimeType: image.mimeType, source: "message" });
+    };
+    const tile = (index: number) => {
+      const image = images[index] as { data: string; mimeType: string };
+      return html`<button
+        type="button"
+        class="image-thumb"
+        title="Show the image"
+        aria-label="Show image ${index + 1} of ${images.length}"
+        @click=${() => open(index)}
+      >
+        <img alt="" src="data:${image.mimeType};base64,${image.data}" />
+      </button>`;
+    };
+    return html`<div class="prompt-images">
+      ${images.slice(0, shown).map((_, index) => tile(index))}
+      ${
+        more > 0
+          ? html`<span class="fold-tile">
+              <span class="image-thumb" aria-hidden="true"
+                ><img alt="" src="data:${images[shown]?.mimeType};base64,${images[shown]?.data}"
+              /></span>
+              <button
+                type="button"
+                class="more"
+                title="Show all ${images.length} images"
+                aria-label="Show all ${images.length} images"
+                @click=${() => open(shown)}
+              >+${more}</button>
+            </span>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -2353,7 +2406,7 @@ export class AdroitChat extends LitElement {
     }}>
       ${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
-      ${this.#input.element}
+      ${this.#input.element}${this.#attachmentStrip()}
       <div class="composer-foot">
         <span class="tools">${this.#composerTools(state)}</span>
         <span class="spacer"></span>
@@ -2390,9 +2443,9 @@ export class AdroitChat extends LitElement {
     </form>`;
   }
 
-  /** What sits above the text area: why a setting did not change, the prompt not sent, attachments. */
+  /** What sits above the text area: why a setting did not change, and the prompt not sent. */
   #composerTop(): unknown {
-    return html`${this.#configError()}${this.#sending()}${this.#attachmentStrip()}`;
+    return html`${this.#configError()}${this.#sending()}`;
   }
 
   /** The mentions being read before the draft is sent, or why it was not sent. */
@@ -2433,35 +2486,54 @@ export class AdroitChat extends LitElement {
           >${icon("x", 11)}</button>
         </span>`,
       )}
-      ${this._attachments.map(
-        (a) => html`<span class="thumb" role="listitem">
-          <button
-            type="button"
-            class="thumb-image"
-            title="${a.name}, ${formatBytes(a.size)}"
-            aria-label="Show ${a.name}"
-            @click=${() =>
-              this.#showImage({
-                data: a.data,
-                mimeType: a.mimeType,
-                name: a.name,
-                source: "attachment",
-              })}
-          >
-            <img alt="" src="data:${a.mimeType};base64,${a.data}" />
-          </button>
-          <span class="thumb-name">${a.name}</span>
-          <span class="thumb-size">${formatBytes(a.size)}</span>
-          <button
-            type="button"
-            class="thumb-remove"
-            title="Remove ${a.name}"
-            aria-label="Remove ${a.name}"
-            @click=${() => this.removeAttachment(a.id)}
-          >${icon("x", 11)}</button>
-        </span>`,
-      )}
+      ${this.#attachedTiles()}
     </div>`;
+  }
+
+  /** The images on the next prompt, as tiles: no more than `tileRow` lets into one row. */
+  #attachedTiles(): unknown {
+    const attached = this._attachments;
+    const { shown, more } = tileRow(attached.length);
+    const show = (a: AttachedImage) =>
+      this.#showImage({ data: a.data, mimeType: a.mimeType, name: a.name, source: "attachment" });
+    const tiles = attached.slice(0, shown).map(
+      (a) => html`<span class="thumb" role="listitem">
+        <button
+          type="button"
+          class="thumb-image"
+          title="${a.name}, ${formatBytes(a.size)}"
+          aria-label="Show ${a.name}"
+          @click=${() => show(a)}
+        >
+          <img alt="" src="data:${a.mimeType};base64,${a.data}" />
+        </button>
+        <span class="thumb-name">${a.name}</span>
+        <span class="thumb-size">${formatBytes(a.size)}</span>
+        <button
+          type="button"
+          class="thumb-remove"
+          title="Remove ${a.name}"
+          aria-label="Remove ${a.name}"
+          @click=${() => this.removeAttachment(a.id)}
+        >${icon("x", 11)}</button>
+      </span>`,
+    );
+    const next = attached[shown];
+    if (more === 0 || !next) return tiles;
+    return html`${tiles}<span class="thumb more-thumb" role="listitem">
+        <button
+          type="button"
+          class="thumb-image"
+          title="Show all ${attached.length} images"
+          aria-label="Show all ${attached.length} images"
+          @click=${() => show(next)}
+        >
+          <img alt="" src="data:${next.mimeType};base64,${next.data}" />
+          <span class="more">+${more}</span>
+        </button>
+        <span class="thumb-name">Show all</span>
+        <span class="thumb-size">${attached.length} images</span>
+      </span>`;
   }
 
   /** The toolbar's own tools, left of the delivery. */
