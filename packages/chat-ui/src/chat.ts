@@ -2482,10 +2482,6 @@ export class AdroitChat extends LitElement {
     const running = status === "running";
     const opened = this.#cards.has(sessionId);
     const { shown, earlier } = stepsShown(steps, { running, all: opened });
-    const result =
-      !running && subagent
-        ? lastMessage(subagent.entries.filter((e) => e.kind === "agent"))
-        : undefined;
     const toggle = () => this.#toggle(this.#cards, sessionId);
     return html`<div class="part subagent ${status} ${opened ? "opened" : ""}">
       <button
@@ -2510,13 +2506,6 @@ export class AdroitChat extends LitElement {
                   : nothing
               }${shown.map((s) => this.#tool(s, subagent ?? state))}
             </div>`
-          : nothing
-      }
-      ${
-        result && result.kind === "agent"
-          ? opened
-            ? html`<div class="subagent-result whole">${this.#markdown(textOf(result.content))}</div>`
-            : html`<div class="subagent-result">${inline(textOf(result.content))}</div>`
           : nothing
       }
     </div>`;

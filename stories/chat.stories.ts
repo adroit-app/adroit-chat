@@ -255,10 +255,7 @@ export const SubagentSheetFinished: Story = {
   ...story("subagent-finished"),
   name: "Subagent sheet, finished",
   play: async ({ canvasElement }) => {
-    const { sheet } = await openSheet(
-      canvasElement,
-      (row) => row.querySelector(".subagent-result") !== null,
-    );
+    const { sheet } = await openSheet(canvasElement, (row) => row.classList.contains("done"));
     expect(sheet.classList.contains("done")).toBe(true);
     expect(sheet.querySelector(".view-state")?.textContent).toBe("Finished");
     const body = sheet.querySelector(".view-body") as HTMLElement;
@@ -274,25 +271,20 @@ export const SubagentSheetFinished: Story = {
   },
 };
 
-/** A subagent done: its row checked, and under it the first two lines of its report, its steps folded away. */
+/** A subagent done: its one row, checked, its steps and its report left to its sheet. */
 export const SubagentFinished: Story = {
   ...story("subagent-finished"),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
     const row = () => root().querySelector(".subagent") as HTMLElement;
-    await waitFor(() => expect(row()?.querySelector(".subagent-result") ?? null).not.toBeNull());
-    expect(row().classList.contains("done")).toBe(true);
+    await waitFor(() => expect(row()?.classList.contains("done") ?? false).toBe(true));
     expect(row().querySelector(".subagent-head .count")?.textContent).toBe("5 steps");
     expect(row().querySelector(".subagent-steps")).toBeNull();
     expect(row().querySelector(".subagent-head .name")?.classList.contains("shimmer")).toBe(false);
-    const report = row().querySelector(".subagent-result") as HTMLElement;
-    expect(report.textContent).toContain("Three places parse dates by hand");
-    const style = getComputedStyle(report);
-    expect(style.webkitLineClamp).toBe("2");
-    // Two lines of a report long enough for more, and not a third.
-    expect(report.clientHeight).toBeLessThan(parseFloat(style.fontSize) * 4);
-    expect(report.clientHeight).toBeGreaterThan(parseFloat(style.fontSize) * 2);
+    expect(row().querySelector(".subagent-head .status svg")).not.toBeNull();
+    expect(row().textContent).not.toContain("Three places parse dates by hand");
+    expect(row().children).toHaveLength(1);
   },
 };
 export const Permission: Story = {

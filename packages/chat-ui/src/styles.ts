@@ -1995,7 +1995,7 @@ export const chatStyles = css`
   /*
    * A subagent, a row on the tool rows' grid: its mark, a robot, its name and
    * task, its steps counted at the right. Under it, behind a thin rule, its
-   * latest steps while it runs, or the first lines of its report once done.
+   * latest steps while it runs; once done, the row alone.
    */
   .subagent-head {
     display: flex;
@@ -2062,13 +2062,10 @@ export const chatStyles = css`
     font-variant-numeric: tabular-nums;
     color: var(--text-4);
   }
-  .subagent-steps,
-  .subagent-result {
+  .subagent-steps {
     margin: calc(1 * var(--px)) 0 calc(4 * var(--px)) calc(7.5 * var(--px));
     padding-left: calc(14.5 * var(--px));
     border-left: 1px solid var(--line);
-  }
-  .subagent-steps {
     display: flex;
     flex-direction: column;
   }
@@ -2090,21 +2087,6 @@ export const chatStyles = css`
   .subagent-more:hover {
     background: var(--raised);
     color: var(--text-3);
-  }
-  .subagent-result {
-    padding-top: calc(2 * var(--px));
-    padding-bottom: calc(2 * var(--px));
-    color: var(--text-3);
-    font-size: calc(12 * var(--px));
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-  }
-  .subagent-result.whole {
-    display: block;
-    color: var(--text-2);
-    font-size: inherit;
   }
   /*
    * A subagent's sheet: its own transcript laid over the conversation, which

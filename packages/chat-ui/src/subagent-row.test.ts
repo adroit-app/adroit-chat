@@ -24,13 +24,13 @@ describe("the steps under a subagent's row", () => {
     });
   });
 
-  test("are none once it is done, its report standing in their place", () => {
-    expect(stepsShown(steps, { running: false, all: false })).toEqual({ shown: [], earlier: 0 });
+  test("are every step once they are all opened while it runs", () => {
+    expect(stepsShown(steps, { running: true, all: true })).toEqual({ shown: steps, earlier: 0 });
   });
 
-  test("are every step once they are all opened, running or done", () => {
-    expect(stepsShown(steps, { running: true, all: true })).toEqual({ shown: steps, earlier: 0 });
-    expect(stepsShown(steps, { running: false, all: true })).toEqual({ shown: steps, earlier: 0 });
+  test("are none once it is done, opened or not: its sheet holds them", () => {
+    expect(stepsShown(steps, { running: false, all: false })).toEqual({ shown: [], earlier: 0 });
+    expect(stepsShown(steps, { running: false, all: true })).toEqual({ shown: [], earlier: 0 });
   });
 });
 
