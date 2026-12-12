@@ -493,8 +493,9 @@ call is drawn by its kind and what its input carries:
   output does.
 - The stop key, Ctrl+C by default, stops the work running.
 - A prompt is shown as it was written, every line break kept, its Markdown
-  drawn. Each folds to its first line from its header and opens again on a
-  click or a key.
+  drawn. Each folds to its first line from the chevron in its corner, which
+  then says how many lines and images it holds; the folded prompt opens
+  again on a click anywhere on it or a key.
 - A compaction under way shows as a moving line where it will end. Once it
   finishes, what came since the compaction before it folds into that line,
   which says how many prompts it holds; a click or a key opens it on that

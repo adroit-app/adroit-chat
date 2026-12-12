@@ -460,44 +460,89 @@ export const CompactedTwice: Story = {
 };
 
 /** A prompt folds to its first line from its header, and opens again from there. */
-export const FoldedPrompt: Story = {
-  ...story("reply"),
-  name: "A prompt folded",
-  play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = () => chat.shadowRoot as ShadowRoot;
-    const prompt = () => root().querySelector(".message.user") as HTMLElement;
-    const head = () => prompt().querySelector(".fold-prompt") as HTMLElement;
-    await waitFor(() => expect(prompt()?.querySelector(".markdown-body")).not.toBeNull());
-    const written = prompt().querySelector(".markdown-body")?.textContent?.trim() ?? "";
-    // A quiet card: no label, and none of the blue that says the agent works.
-    expect(prompt().querySelector(".who")?.textContent?.trim()).toBe("");
-    const card = getComputedStyle(prompt());
-    const run = tokenColour(chat, "--run");
-    for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
-      expect(card[`border${side}Color`]).not.toBe(run);
-    }
-    expect(card.borderLeftWidth).toBe(card.borderTopWidth);
+const BRIEF = [
+  "Split the session view in two:",
+  "",
+  "- the transcript keeps its rows and its scroll;",
+  "- the composer moves into its own element, with the picks;",
+  "- both read the same state, and neither owns the other.",
+  "",
+  "Keep the stories as they are, and run the visual tests in the VM.",
+].join("\n");
 
-    await userEvent.click(head());
-    await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
-    expect(head().getAttribute("aria-expanded")).toBe("false");
-    expect(prompt().querySelector(".markdown-body")).toBeNull();
-    expect(written.startsWith(prompt().querySelector(".first-line")?.textContent ?? "-")).toBe(
-      true,
-    );
-
-    head().focus();
-    await userEvent.keyboard("{Enter}");
-    await waitFor(() => expect(prompt().querySelector(".markdown-body")).not.toBeNull());
-    expect(head().getAttribute("aria-expanded")).toBe("true");
-
-    await userEvent.click(head());
-    await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
-    head().blur();
-    await userEvent.unhover(head());
-  },
+/** A scenario whose prompt is a brief of several lines, worth folding. */
+const briefed: Scenario = {
+  id: "briefed",
+  title: "A brief",
+  description: "A prompt of several lines, and the agent's reply.",
+  steps: [
+    { type: "user", text: BRIEF },
+    { type: "start" },
+    {
+      type: "say",
+      text: "I'll start with the composer, since the transcript only reads the state.",
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
 };
+
+const briefStory = (name: string, play: Story["play"]): Story => ({
+  name,
+  render: (args, { globals }) =>
+    frame(mount(briefed, args, globals.theme === "light" ? "light" : "dark")),
+  play,
+});
+
+/**
+ * A prompt folded: still the user's card, in its text's colour, its first line
+ * fading at the right, and the corner saying how much it holds; the whole card
+ * opens it.
+ */
+export const FoldedPrompt: Story = briefStory("A prompt folded", async ({ canvasElement }) => {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  const prompt = () => root().querySelector(".message.user") as HTMLElement;
+  const head = () => prompt().querySelector(".fold-prompt") as HTMLElement;
+  await waitFor(() => expect(prompt()?.querySelector(".markdown-body")).not.toBeNull());
+  const written = prompt().querySelector(".markdown-body")?.textContent?.trim() ?? "";
+  const colour = getComputedStyle(prompt().querySelector(".markdown-body p") as Element).color;
+  // A quiet card: no label, and none of the blue that says the agent works.
+  expect(prompt().querySelector(".who .amount")).toBeNull();
+  const card = getComputedStyle(prompt());
+  const run = tokenColour(chat, "--run");
+  for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+    expect(card[`border${side}Color`]).not.toBe(run);
+  }
+  expect(card.borderLeftWidth).toBe(card.borderTopWidth);
+
+  await userEvent.click(head());
+  await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
+  expect(head().getAttribute("aria-expanded")).toBe("false");
+  expect(prompt().querySelector(".markdown-body")).toBeNull();
+  expect(written.startsWith(prompt().querySelector(".first-line")?.textContent ?? "-")).toBe(true);
+  expect(getComputedStyle(prompt().querySelector(".first-line") as Element).color).toBe(colour);
+  expect(prompt().querySelector(".who .amount")?.textContent).toBe("7 lines");
+
+  // The whole card opens it, and its button folds it again by the keys.
+  await userEvent.click(prompt().querySelector(".first-line") as HTMLElement);
+  await waitFor(() => expect(prompt().querySelector(".markdown-body")).not.toBeNull());
+  expect(head().getAttribute("aria-expanded")).toBe("true");
+  head().focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
+  head().blur();
+  await userEvent.unhover(head());
+});
+
+/** A prompt open: the chevron that folds it stays in the same corner, turned. */
+export const PromptOpened: Story = briefStory("A prompt open", async ({ canvasElement }) => {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  await waitFor(() => expect(root().querySelector(".message.user .markdown-body")).not.toBeNull());
+  const chevron = root().querySelector(".message.user .fold-prompt .chevron") as Element;
+  expect(getComputedStyle(chevron).opacity).toBe("1");
+  expect(getComputedStyle(chevron).transform).not.toBe("none");
+});
 export const LongConversation: Story = {
   ...story("long-conversation"),
   play: async ({ canvasElement }) => {

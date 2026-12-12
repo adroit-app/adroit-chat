@@ -445,7 +445,10 @@ export const chatStyles = css`
     color: var(--text-3);
     font-weight: normal;
   }
-  /* A prompt folds from its corner; its chevron shows where the pointer or the keys are. */
+  /*
+   * A prompt folds from its corner, where a tool row keeps its chevron; folded,
+   * the corner says how much it holds, in the muted words of a row's time.
+   */
   .fold-prompt {
     display: inline-flex;
     align-items: center;
@@ -454,34 +457,41 @@ export const chatStyles = css`
     border: 0;
     background: transparent;
     color: inherit;
+    font-size: calc(11 * var(--px));
     letter-spacing: inherit;
     cursor: pointer;
   }
-  .fold-prompt:hover {
+  .fold-prompt:hover,
+  .message.user.folded:hover .fold-prompt {
     color: var(--text-2);
   }
-  .message.user.prompt:hover .fold-prompt .chevron,
   .fold-prompt .chevron {
-    opacity: 0;
+    display: inline-flex;
     transform: rotate(90deg);
-    transition:
-      opacity 0.12s,
-      transform 0.12s;
-  }
-  .fold-prompt:hover .chevron,
-  .fold-prompt:focus-visible .chevron,
-  .message.user.folded .fold-prompt .chevron {
-    opacity: 1;
+    transition: transform 0.12s;
   }
   .message.user.folded .fold-prompt .chevron {
     transform: none;
   }
+  /* Folded, the card is one line to open: its text in the card's own colour, fading out at the right. */
+  .message.user.folded {
+    cursor: pointer;
+  }
+  .message.user.folded:hover {
+    border-color: var(--line-strong);
+  }
+  .message.user.prompt.folded .who {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .message.user.prompt.folded > .first-line {
+    padding-right: calc(120 * var(--px));
+  }
   .message.user .first-line {
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-3);
-    font-size: calc(13 * var(--px));
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 120 * var(--px) - 32 * var(--px)), transparent calc(100% - 120 * var(--px)));
+    mask-image: linear-gradient(90deg, #000 calc(100% - 120 * var(--px) - 32 * var(--px)), transparent calc(100% - 120 * var(--px)));
   }
 
   /* A prompt sent while the agent works waits where it will land, last in the

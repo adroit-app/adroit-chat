@@ -99,6 +99,7 @@ import { type Completion, Composer } from "./prompt-composer.ts";
 import { type PromptInput, selectionOf } from "./prompt-input.ts";
 import { promptTexts } from "./prompt-recall.ts";
 import { registerAnimatedProperties } from "./properties.ts";
+import { foldedAmount } from "./prompt-fold.ts";
 import { thinkingOpen } from "./thinking.ts";
 import { TextareaPromptInput } from "./textarea-input.ts";
 
@@ -1563,7 +1564,12 @@ export class AdroitChat extends LitElement {
   #user(content: ContentBlock[], sending = false, id?: string): TemplateResult {
     const folded = id !== undefined && this.#prompts.has(id);
     const text = this.#mentions(textOf(content));
-    return html`<div class="part message user prompt ${sending ? "sending" : ""} ${folded ? "folded" : ""}">
+    const images = content.filter((c) => c.type === "image").length;
+    // Folded, the whole card opens it; open, only its corner folds it, so the text stays to select.
+    return html`<div
+      class="part message user prompt ${sending ? "sending" : ""} ${folded ? "folded" : ""}"
+      @click=${folded && id !== undefined ? () => this.#toggle(this.#prompts, id) : nothing}
+    >
       <div class="who">
         ${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}${
           id === undefined
@@ -1573,8 +1579,12 @@ export class AdroitChat extends LitElement {
                 aria-label="Your prompt"
                 aria-expanded=${folded ? "false" : "true"}
                 title=${folded ? "Show this prompt" : "Fold this prompt"}
-                @click=${() => this.#toggle(this.#prompts, id)}
+                @click=${(e: Event) => {
+                  e.stopPropagation();
+                  this.#toggle(this.#prompts, id);
+                }}
               >
+                ${folded ? html`<span class="amount">${foldedAmount(textOf(content), images)}</span>` : nothing}
                 <span class="chevron">${icon("chevronRight", 12)}</span>
               </button>`
         }
