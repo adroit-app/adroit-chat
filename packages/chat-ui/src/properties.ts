@@ -6,6 +6,9 @@
 export const ANIMATED_PROPERTIES: readonly PropertyDefinition[] = [
   /** Where the light running round the composer while the agent works has got to. */
   { name: "--orbit", syntax: "<angle>", inherits: false, initialValue: "0deg" },
+  /** How far a long draft fades out at its top and its bottom, where more of it lies. */
+  { name: "--fade-top", syntax: "<length>", inherits: false, initialValue: "0px" },
+  { name: "--fade-bottom", syntax: "<length>", inherits: false, initialValue: "0px" },
 ];
 
 /** What of `CSS` the registration needs. */

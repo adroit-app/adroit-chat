@@ -2277,6 +2277,47 @@ export const chatStyles = css`
   .draft {
     position: relative;
   }
+  /*
+   * A draft past its cap: the text itself fades out at an edge where more lies,
+   * so the fade never parts from it, while the strip the scrollbar runs in is
+   * kept clear. The scrollbar is a slim bar with no groove, in the text's own
+   * colour so it never reads as a state, shown while the draft moves or under
+   * the pointer.
+   */
+  .draft.long textarea {
+    --fade-top: 0;
+    --fade-bottom: 0;
+    --fade: linear-gradient(
+      transparent,
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-bottom)),
+      transparent
+    );
+    --keep: linear-gradient(#000, #000);
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    -webkit-mask:
+      var(--fade) 0 0 / 100% 100% no-repeat,
+      var(--keep) right 0 / calc(12 * var(--px)) 100% no-repeat;
+    mask:
+      var(--fade) 0 0 / 100% 100% no-repeat,
+      var(--keep) right 0 / calc(12 * var(--px)) 100% no-repeat;
+    transition:
+      --fade-top 0.2s,
+      --fade-bottom 0.2s;
+  }
+  .draft.long.above textarea {
+    --fade-top: calc(28 * var(--px));
+  }
+  .draft.long.below textarea {
+    --fade-bottom: calc(28 * var(--px));
+  }
+  .draft.long:is(.scrolling, :hover) textarea {
+    scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent;
+  }
+  .draft.long textarea:hover {
+    scrollbar-color: color-mix(in srgb, var(--text) 42%, transparent) transparent;
+  }
   .ghost {
     position: absolute;
     top: 0;

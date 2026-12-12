@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { anchorOf, caretOf, segments } from "./textarea-input.ts";
+import { anchorOf, caretOf, overflowEdges, segments } from "./textarea-input.ts";
 
 describe("the built-in input's tokens", () => {
   test("cut the text into plain runs and the marked ranges", () => {
@@ -51,5 +51,35 @@ describe("the built-in input's anchor", () => {
       5,
     );
     expect(anchorOf({ selectionStart: 3, selectionEnd: 3, selectionDirection: "none" })).toBe(3);
+  });
+});
+
+describe("the built-in input's overflow", () => {
+  test("is on neither side when the whole draft shows", () => {
+    expect(overflowEdges({ scrollTop: 0, scrollHeight: 120, clientHeight: 120 })).toEqual({
+      above: false,
+      below: false,
+    });
+  });
+
+  test("lies below a long draft scrolled to its start", () => {
+    expect(overflowEdges({ scrollTop: 0, scrollHeight: 900, clientHeight: 300 })).toEqual({
+      above: false,
+      below: true,
+    });
+  });
+
+  test("lies on both sides of a long draft scrolled to its middle", () => {
+    expect(overflowEdges({ scrollTop: 300, scrollHeight: 900, clientHeight: 300 })).toEqual({
+      above: true,
+      below: true,
+    });
+  });
+
+  test("lies above a long draft scrolled to its end, a fraction of a pixel short counting as the end", () => {
+    expect(overflowEdges({ scrollTop: 599.5, scrollHeight: 900, clientHeight: 300 })).toEqual({
+      above: true,
+      below: false,
+    });
   });
 });

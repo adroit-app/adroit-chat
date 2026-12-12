@@ -41,6 +41,19 @@ export function anchorOf(area: {
   return area.selectionDirection === "backward" ? area.selectionEnd : area.selectionStart;
 }
 
+/** Which sides of a scrolled box more of its content lies beyond. */
+export function overflowEdges(box: {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}): { above: boolean; below: boolean } {
+  // Scrolled to the end, the top is often a fraction short of the height left.
+  return {
+    above: box.scrollTop >= 1,
+    below: box.scrollHeight - box.clientHeight - box.scrollTop >= 1,
+  };
+}
+
 /**
  * The Chat's built-in input: a text area that grows with its text up to a
  * height, the tokens drawn under its text and the hint after it, each laid
@@ -59,6 +72,7 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
   #hintText: string | null = null;
   #told: { text: string; caret: number; anchor: number } = { text: "", caret: 0, anchor: 0 };
   #width = -1;
+  #scrolling: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
@@ -90,6 +104,11 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
     this.#area.addEventListener("select", () => this.#tell(false));
     this.#area.addEventListener("scroll", () => {
       this.#tokens.scrollTop = this.#area.scrollTop;
+      this.#edges();
+      // The scrollbar shows while the draft moves, and a moment after.
+      this.element.classList.add("scrolling");
+      clearTimeout(this.#scrolling);
+      this.#scrolling = setTimeout(() => this.element.classList.remove("scrolling"), 800);
     });
     // Wrapping changes with the width, and the height with it; the first layout sizes it too.
     new ResizeObserver(() => {
@@ -171,6 +190,16 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
     // Only text taller than the field may be, at its cap, scrolls.
     area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
     this.#tokens.scrollTop = area.scrollTop;
+    this.#edges();
+  }
+
+  /** Marks a draft past its cap as long, and the sides more of it lies beyond. */
+  #edges(): void {
+    const area = this.#area;
+    const { above, below } = overflowEdges(area);
+    this.element.classList.toggle("long", above || below);
+    this.element.classList.toggle("above", above);
+    this.element.classList.toggle("below", below);
   }
 
   #drawTokens(): void {
