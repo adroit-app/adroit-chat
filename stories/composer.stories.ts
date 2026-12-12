@@ -12,7 +12,7 @@ import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { css } from "lit";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, mount, tokenColour } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Host input",
@@ -430,6 +430,11 @@ export const ComposerIdle: Story = {
     const root = chat.shadowRoot as ShadowRoot;
     expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(true);
     expect(root.querySelector(".composer-button.stop")).toBeNull();
+    // Nothing to send: an outline in the faintest text colour, no fill.
+    const send = getComputedStyle(root.querySelector(".composer-button.send") as Element);
+    expect(send.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(send.color).toBe(tokenColour(chat, "--text-4"));
+    expect(send.boxShadow).toContain("inset");
   },
 };
 
@@ -449,6 +454,10 @@ export const ComposerTyping: Story = {
     ) as HTMLButtonElement;
     await waitFor(() => expect(send.disabled).toBe(false));
     expect(send.title).toMatch(/^Send \((Cmd|Ctrl)\+Enter\)$/);
+    // Something to send: filled with the text colour, its arrow in the ground's, never blue.
+    expect(getComputedStyle(send).backgroundColor).toBe(tokenColour(chat, "--text"));
+    expect(getComputedStyle(send).color).toBe(tokenColour(chat, "--ground"));
+    expect(getComputedStyle(send).backgroundColor).not.toBe(tokenColour(chat, "--run"));
   },
 };
 

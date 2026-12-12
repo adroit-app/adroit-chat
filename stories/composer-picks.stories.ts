@@ -2,7 +2,7 @@ import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount, tokenColour } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Composer",
@@ -241,6 +241,8 @@ export const Context: Story = {
     expect(context()?.querySelector(".ring")).toBeTruthy();
     expect(context()?.getAttribute("title")).toBe("61,000 of 200,000 tokens of context used");
     expect(context()?.textContent).not.toContain("$");
+    const fill = context()?.querySelector(".ring-fill") as Element;
+    expect(getComputedStyle(fill).stroke).toBe(tokenColour(chatOf(canvasElement), "--text-3"));
     const send = root(canvasElement).querySelector(".composer-button") as HTMLElement;
     expect(context()?.nextElementSibling).toBe(send);
   },
@@ -292,6 +294,11 @@ export const SendingWhileWorking: Story = {
     const area = root(canvasElement).querySelector("textarea") as HTMLTextAreaElement;
     await userEvent.type(area, "Also check the retry.");
     await waitFor(() => expect(labels()).toEqual(["Stop", "Send"]));
+    const look = (name: string) =>
+      getComputedStyle(root(canvasElement).querySelector(`.composer-button.${name}`) as Element)
+        .backgroundColor;
+    expect(look("send")).toBe(tokenColour(chat, "--text"));
+    expect(look("stop")).toBe(tokenColour(chat, "--select"));
 
     await userEvent.click(
       root(canvasElement).querySelector(".composer-button.send") as HTMLElement,

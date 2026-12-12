@@ -2851,12 +2851,14 @@ export const chatStyles = css`
     padding: 0;
     border: 0;
     border-radius: calc(8 * var(--px));
-    background: var(--run);
-    color: #fff;
+    background: var(--text);
+    color: var(--ground);
     cursor: pointer;
   }
+  /* Send stands out only once there is something to send; blue is the working orbit's. */
   .composer-button:disabled {
-    background: var(--select);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text-4);
     cursor: default;
   }
@@ -2970,7 +2972,7 @@ export const chatStyles = css`
     color: var(--text);
   }
   .pick-choice .icon {
-    color: var(--run);
+    color: var(--text-2);
   }
   /* How full the context window is, beside the send button. */
   .composer-context {
@@ -2990,10 +2992,10 @@ export const chatStyles = css`
     stroke-width: 2.5;
   }
   .ring .ring-track {
-    stroke: var(--line-strong);
+    stroke: var(--select);
   }
   .ring .ring-fill {
-    stroke: var(--run);
+    stroke: var(--text-3);
   }
   /* A refused setting's whole error, under the line that says why. */
   .composer-top > .error-box {
@@ -3019,15 +3021,12 @@ export const chatStyles = css`
     text-align: left;
     cursor: pointer;
   }
-  /* The chosen item, which Tab or Enter takes, in the accent; the one under the pointer, quieter. */
+  /* The chosen item, which Tab or Enter takes, filled; the one under the pointer, fainter. */
   .command:hover {
-    background: var(--select);
+    background: color-mix(in srgb, var(--select) 50%, transparent);
   }
   .command.selected {
-    background: var(--run-tint);
-  }
-  .command.selected .name {
-    color: var(--run);
+    background: var(--select);
   }
   .command .name {
     font-family: var(--mono);
@@ -3042,7 +3041,7 @@ export const chatStyles = css`
   }
   .command.directory .icon,
   .command.skill .icon {
-    color: var(--run);
+    color: var(--text-3);
   }
   .command .hint {
     font-family: var(--mono);

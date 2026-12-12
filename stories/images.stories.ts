@@ -9,7 +9,7 @@ import type { OpenImage, SessionUpdate } from "@adroit-app/chat-core";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount, tokenColour } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Images",
@@ -97,6 +97,9 @@ export const Attached: Story = {
     const root = chat.shadowRoot as ShadowRoot;
     // Something to send: the images alone are.
     expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(false);
+    expect(
+      getComputedStyle(root.querySelector(".composer-button.send") as Element).backgroundColor,
+    ).toBe(tokenColour(chat, "--text"));
     // Backspace in the empty text takes the last one off.
     root.querySelector("textarea")?.focus();
     await userEvent.keyboard("{Backspace}");
