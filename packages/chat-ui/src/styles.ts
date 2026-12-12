@@ -465,28 +465,38 @@ export const chatStyles = css`
   }
 
   /* A prompt sent while the agent works waits where it will land, last in the
-     conversation: the user's message, hollow and faint. A press turns its
-     buttons off until the agent side answers, so it cannot go twice. */
+     conversation: the user's card, hollow and faint, with no sender, only how
+     it stands and its buttons at its top right. A press turns its buttons off
+     until the agent side answers, so it cannot go twice. */
   .message.user.queued-msg {
+    margin-top: calc(28 * var(--px));
+    padding: calc(10 * var(--px)) calc(14 * var(--px));
     background: transparent;
-    border-style: dashed;
-    border-color: var(--line-strong);
+    border: 1px dashed var(--line-strong);
+    border-radius: calc(10 * var(--px));
   }
   .message.user.queued-msg + .message.user.queued-msg {
     margin-top: calc(6 * var(--px));
   }
   .message.user.queued-msg .who {
-    color: var(--text-3);
+    position: absolute;
+    top: calc(6 * var(--px));
+    right: calc(6 * var(--px));
+    display: inline-flex;
+    align-items: center;
+    gap: calc(2 * var(--px));
+    margin: 0;
+    color: var(--text-4);
+    font-weight: 400;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
   }
   .message.user.queued-msg > :not(.who) {
     opacity: 0.55;
   }
-  .queued-controls {
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: calc(2 * var(--px));
-    font-weight: normal;
+  .message.user.queued-msg > adroit-markdown {
+    display: block;
+    padding-right: calc(220 * var(--px));
   }
   .queued-state {
     display: inline-flex;

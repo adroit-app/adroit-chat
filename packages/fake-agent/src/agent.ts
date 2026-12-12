@@ -77,6 +77,8 @@ export type Step =
   | { type: "elicitation"; request: Without<CreateElicitationRequest, "sessionId">; after?: Step[] }
   /** The user sends a prompt through the Chat. */
   | { type: "send"; text: string }
+  /** The agent reaches its next step and takes in the prompts it was given to go next. */
+  | { type: "next-step" }
   /** The user scrolls the transcript up to read. */
   | { type: "scroll-up" }
   /** The user is signed out: prompts fail for want of sign-in until they sign in again. */
@@ -85,7 +87,7 @@ export type Step =
   | ({ type: "auth-status" } & AuthStatus);
 
 /** How a fake agent treats a prompt that arrives while it works. */
-export type WhileWorking = "hold" | "steer";
+export type WhileWorking = "hold" | "take-in";
 
 /** What the fake agent can ask of the page it plays in. */
 export interface Driver {
@@ -499,6 +501,14 @@ export class FakeAgent implements ChatConnection {
         this.driver?.send(step.text);
         await this.#wait(0, generation);
         return;
+      case "next-step": {
+        const next = this.#held.filter((h) => h.delivery === "next");
+        if (next.length === 0) return;
+        this.#held = this.#held.filter((h) => h.delivery !== "next");
+        this.#listQueue();
+        for (const held of next) held.resolve({ messageId: this.#insert(held.prompt) });
+        return;
+      }
       case "scroll-up":
         await this.driver?.scrollUp();
         await this.#wait(50, generation);

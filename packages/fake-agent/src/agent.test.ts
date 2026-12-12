@@ -74,8 +74,8 @@ describe("the fake agent", () => {
     expect(chat.state.entries).toEqual([]);
   });
 
-  test("inserts a prompt at once when it steers the work running", async () => {
-    const { agent, chat } = setup({ whileWorking: "steer" });
+  test("inserts a prompt at once when it takes prompts in as they come", async () => {
+    const { agent, chat } = setup({ whileWorking: "take-in" });
 
     await agent.play([{ type: "start" }, { type: "send", text: "also this" }]);
     await settle();
@@ -124,6 +124,32 @@ describe("the fake agent", () => {
     await agent.play([{ type: "start" }, { type: "send", text: "then this" }]);
 
     expect(chat.state.pending[0]?.delivery).toBe("next");
+  });
+
+  test("takes the prompts it was given to go next into the turn at its next step", async () => {
+    const { agent, chat } = setup({ delivery: CLAUDE });
+    await agent.play([{ type: "start" }, { type: "send", text: "then this" }]);
+    const queued = chat.state.pending.length;
+
+    await agent.play([{ type: "next-step" }]);
+    await settle();
+
+    expect(queued).toBe(1);
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.activity).toBe("running");
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users).toHaveLength(1);
+  });
+
+  test("holds a prompt held until the turn ends past its next step", async () => {
+    const { agent, chat } = setup({ delivery: CLAUDE });
+    await agent.play([{ type: "start" }, { type: "send", text: "then this" }]);
+    await chat.deliver(chat.state.pending[0]?.id ?? "", "later");
+
+    await agent.play([{ type: "next-step" }]);
+    await settle();
+
+    expect(chat.state.pending.map((p) => p.delivery)).toEqual(["later"]);
   });
 
   test("keeps a prompt it was given when it cannot give one back", async () => {

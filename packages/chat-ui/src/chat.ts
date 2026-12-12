@@ -1278,7 +1278,8 @@ export class AdroitChat extends LitElement {
 
   /**
    * A prompt not yet taken in, where it will land: the user's message, faint
-   * and hollow, with how it stands and the buttons the agent side allows.
+   * and hollow, with no sender, only how it stands and the buttons the agent
+   * side allows.
    */
   #ghost(p: Submission): TemplateResult {
     const ghost = ghostOf(p, this.#controller?.abilities ?? {});
@@ -1301,12 +1302,9 @@ export class AdroitChat extends LitElement {
       aria-label="Queued prompt, not sent yet"
     >
       <div class="who">
-        ${icon("messageUp", 13)} You
-        <span class="queued-controls">
-          <span class="queued-state" title=${p.error?.summary ?? ""}
-            >${icon(mark[ghost.state], 11)}${label[ghost.state]} · ${ghost.time}</span
-          >${ghost.buttons.map(({ action, disabled }) => this.#ghostButton(p, action, disabled, ghost.now))}
-        </span>
+        <span class="queued-state" title=${p.error?.summary ?? ""}
+          >${icon(mark[ghost.state], 11)}${label[ghost.state]} · ${ghost.time}</span
+        >${ghost.buttons.map(({ action, disabled }) => this.#ghostButton(p, action, disabled, ghost.now))}
       </div>
       ${this.#markdown(text, {}, false, true)} ${this.#attachments(p.prompt)}
       ${p.error ? this.#errorBox(`pending:${p.id}`, p.error) : nothing}

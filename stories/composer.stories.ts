@@ -29,6 +29,12 @@ function scenario(id: string): Scenario {
   return found;
 }
 
+/** `s` played by an agent that delivers no prompt per prompt. */
+function withoutDelivery(s: Scenario): Scenario {
+  const { delivery: _, ...rest } = s;
+  return rest;
+}
+
 /**
  * An input a host gives the Chat in `promptInput`: here one line, with the
  * mentions it is told of listed under it, as an embedded editor might draw
@@ -549,7 +555,13 @@ export const ComposerRunningOnCodex: Story = {
 export const ComposerTakesBack: Story = {
   name: "Composer: a queued prompt taken back",
   render: (args, { globals }) =>
-    frame(mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark")),
+    frame(
+      mount(
+        withoutDelivery(scenario("queued")),
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
