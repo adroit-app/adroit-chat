@@ -28,7 +28,6 @@ import {
   commandProvider,
   completeAll,
   completionAsks,
-  contextShare,
   displayTitle,
   type ElicitationPropertySchema,
   errorDetails,
@@ -52,7 +51,6 @@ import {
   looksLikePath,
   type MessageEntry,
   Mentions,
-  money,
   type NoticeEntry,
   type OpenImage,
   openAsks,
@@ -67,16 +65,11 @@ import {
   type Row,
   type SendOptions,
   type SessionMessageEntry,
-  type SessionSetting,
-  type SettingChoice,
-  type SettingOption,
   type SignInMethod,
-  type StartedWith,
   type Subagent,
   type Submission,
   sameInputState,
   sessionFiles,
-  sessionSettings,
   takesApiKey,
   type ToolEntry,
   tokenEdit,
@@ -92,7 +85,6 @@ import {
 } from "@adroit-app/chat-core";
 import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
-import { live } from "lit/directives/live.js";
 import { repeat } from "lit/directives/repeat.js";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import {
@@ -164,9 +156,6 @@ export class AdroitChat extends LitElement {
     _pick: { state: true },
     _unfound: { state: true },
     linkifyPaths: { attribute: false },
-    titleEditable: { type: Boolean, attribute: "title-editable" },
-    agent: { attribute: false },
-    _renaming: { state: true },
     _localTitle: { state: true },
     fontScale: { type: Number, attribute: "font-scale" },
     _state: { state: true },
@@ -241,16 +230,6 @@ export class AdroitChat extends LitElement {
    * as designed. Unset, the page's `--adroit-chat-font-scale` says, if it does.
    */
   declare fontScale: number | null;
-  /** The session's title can be renamed from the header. */
-  declare titleEditable: boolean;
-  /**
-   * The agent the host runs, named for the header, with the model and mode
-   * it started it with; what the agent itself reports of its settings
-   * stands over those.
-   */
-  declare agent: ({ name: string } & StartedWith) | null;
-  /** The header's title is a text field, being renamed. */
-  declare _renaming: boolean;
   /** The name the user gave the session here, until the agent reports a title after it. */
   declare _localTitle: string | null;
   declare _state: ChatState | null;
@@ -370,9 +349,6 @@ export class AdroitChat extends LitElement {
     this._unfound = null;
     this.linkifyPaths = true;
     this.fontScale = null;
-    this.titleEditable = true;
-    this.agent = null;
-    this._renaming = false;
     this._localTitle = null;
     this._state = null;
     this._draft = "";
@@ -448,7 +424,10 @@ export class AdroitChat extends LitElement {
     return completeAll(asks, signal ?? new AbortController().signal);
   }
 
-  /** The controller of the session shown; none before a connection is set. */
+  /**
+   * The controller of the session shown; none before a connection is set.
+   * `controller-change` is dispatched when a new connection replaces it.
+   */
   get controller(): ChatController | null {
     return this.#controller;
   }
@@ -594,8 +573,8 @@ export class AdroitChat extends LitElement {
   }
 
   /**
-   * The session's title as the header shows it: the name given here, the
-   * agent's, the first prompt's first line, or "New session".
+   * The session's title: the name given here, the agent's, the first
+   * prompt's first line, or "New session".
    */
   get sessionTitle(): string {
     return displayTitle(this._state ?? { title: null, entries: [] }, this._localTitle);
@@ -604,7 +583,7 @@ export class AdroitChat extends LitElement {
   /**
    * Renames the session to `title`: through the agent (`session/set_title`)
    * when it can; otherwise a cancelable `rename-session` event tells the
-   * host, which may keep the name itself. The header shows the name either
+   * host, which may keep the name itself. `sessionTitle` is the name either
    * way, until the agent reports a title after it.
    */
   async rename(title: string): Promise<void> {
@@ -731,6 +710,7 @@ export class AdroitChat extends LitElement {
           this._state = state;
           this.#inputChanged();
         }) ?? null;
+      this.dispatchEvent(new CustomEvent("controller-change", { bubbles: true, composed: true }));
     }
   }
 
@@ -1073,8 +1053,6 @@ export class AdroitChat extends LitElement {
       }}
       @drop=${this.#onDrop}
     >
-      ${this.#head(state)}
-      ${this.#configError(state)}
       <div class="parts-wrap">
         <div
           class="parts"
@@ -1193,166 +1171,6 @@ export class AdroitChat extends LitElement {
 
   #code(language: string, text: string): TemplateResult {
     return this.#markdown(fenced(language, text));
-  }
-
-  /** The header's title: renamed in place on a click, Enter or F2. */
-  #title(): TemplateResult {
-    const title = this.sessionTitle;
-    if (this._renaming) {
-      const done = (save: boolean, input: HTMLInputElement) => {
-        if (!this._renaming) return;
-        this._renaming = false;
-        if (save) void this.rename(input.value);
-      };
-      return html`<input
-        class="title-field"
-        aria-label="The session's title"
-        .value=${title}
-        @keydown=${(e: KeyboardEvent) => {
-          if (e.isComposing) return;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            done(true, e.target as HTMLInputElement);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            done(false, e.target as HTMLInputElement);
-          }
-        }}
-        @blur=${(e: Event) => done(false, e.target as HTMLInputElement)}
-      />`;
-    }
-    if (!this.titleEditable || !this._state) {
-      return html`<span class="title">${title}</span>`;
-    }
-    const start = async () => {
-      this._renaming = true;
-      await this.updateComplete;
-      const field = this.renderRoot.querySelector<HTMLInputElement>(".title-field");
-      field?.focus();
-      field?.select();
-    };
-    return html`<button
-      class="title"
-      title="Rename the session (F2)"
-      @click=${start}
-      @keydown=${(e: KeyboardEvent) => {
-        if (e.key !== "F2") return;
-        e.preventDefault();
-        void start();
-      }}
-    >${title}</button>`;
-  }
-
-  /** Which agent runs the session, with its model, effort and mode as far as they are known. */
-  #about(state: ChatState | null): TemplateResult | typeof nothing {
-    const change = state?.configChange ?? null;
-    const settings = sessionSettings(state?.configOptions ?? [], this.agent ?? {}, change);
-    const name = this.agent?.name;
-    if (!name && settings.length === 0) return nothing;
-    const lines = [
-      ...(name ? [`Agent: ${name}`] : []),
-      ...settings.map((s) => `${s.label}: ${s.value}`),
-    ];
-    const changeable = this.#controller?.canSetConfigOption === true;
-    return html`<span class="about" title=${lines.join("\n")}
-      >${name ? html`<span class="agent">${name}</span>` : nothing}${settings.map((s) =>
-        s.option && changeable
-          ? this.#settingSelect(s, s.option, change?.configId === s.option.configId)
-          : html`<span class=${`setting ${s.category}`}><span class="value">${s.value}</span></span>`,
-      )}</span
-    >`;
-  }
-
-  /**
-   * A setting the agent reports, as a select over its value: the value reads
-   * as the header's text, and the select, laid over it unseen, takes the
-   * click and the keys, so it is reached with Tab and changed as any select.
-   */
-  #settingSelect(
-    setting: SessionSetting,
-    option: SettingOption,
-    changing: boolean,
-  ): TemplateResult {
-    const groups = new Map<string | null, SettingChoice[]>();
-    for (const choice of option.choices) {
-      groups.set(choice.group, [...(groups.get(choice.group) ?? []), choice]);
-    }
-    const choices = (list: SettingChoice[]) =>
-      list.map(
-        (c) =>
-          html`<option value=${c.value} ?selected=${c.value === option.current} title=${c.description ?? ""}>${c.name}</option>`,
-      );
-    return html`<span class=${`setting ${setting.category} changeable${changing ? " changing" : ""}`}
-      ><span class="value">${setting.value}</span>${icon("chevronDown", 9)}<select
-        aria-label=${setting.label}
-        aria-busy=${changing ? "true" : "false"}
-        .value=${live(option.current)}
-        @change=${(e: Event) => {
-          this.#controller?.setConfigOption(option.configId, (e.target as HTMLSelectElement).value);
-          // A change not sent, as while another waits, leaves the select on the value shown.
-          this.requestUpdate();
-        }}
-      >${[...groups].map(([group, list]) =>
-        group === null ? choices(list) : html`<optgroup label=${group}>${choices(list)}</optgroup>`,
-      )}</select></span
-    >`;
-  }
-
-  /** Why the last change to a setting did not take, until the user lets it go or changes one again. */
-  #configError(state: ChatState | null): TemplateResult | typeof nothing {
-    const failed = state?.configError;
-    if (!failed) return nothing;
-    const option = state.configOptions.find((o) => o.configId === failed.configId);
-    return html`<div class="config-error" role="alert">
-      ${icon("alertCircle", 12)}
-      <span class="why">Could not change ${option?.name ?? failed.configId}: ${failed.error.summary}</span>
-      ${this.#errorSwitch(`config:${failed.configId}`)}
-      <button @click=${() => this.#controller?.dismissConfigError()}>${icon("x", 11)} Dismiss</button>
-    </div>
-    ${this.#errorOpened(`config:${failed.configId}`, failed.error)}`;
-  }
-
-  #head(state: ChatState | null): TemplateResult {
-    const turn = state ? lastTurn(state) : undefined;
-    const working = state ? isWorking(state) : false;
-    const usage = turn?.outcome === "ended" && turn.usage ? turn.usage : null;
-    const context = state?.context;
-    return html`<header class="head">
-      ${this.#title()}
-      ${this._renaming ? nothing : html`${this.#about(state)}<span class="spacer-title"></span>`}
-      ${
-        state?.account
-          ? state.account.signedIn
-            ? state.account.label
-              ? html`<span class="meta account" title="Signed in">${state.account.label}</span>`
-              : nothing
-            : html`<span class="ended blocked">Signed out</span>`
-          : nothing
-      }
-      ${
-        working
-          ? state?.activity === "requires_action"
-            ? html`<span class="ended blocked">Waiting for you</span>`
-            : html`<span class="ended running">Working</span>`
-          : turn?.outcome === "failed"
-            ? html`<span class="ended failed" title=${turn.error?.summary ?? ""}>failed: ${turn.error?.summary ?? ""}</span>`
-            : turn?.outcome === "cancelled"
-              ? html`<span class="ended cancelled">interrupted</span>`
-              : turn?.stopReason && turn.stopReason !== "end_turn"
-                ? html`<span class="ended cancelled">stopped: ${turn.stopReason.replaceAll("_", " ")}</span>`
-                : nothing
-      }
-      ${usage ? html`<span class="meta">${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out</span>` : nothing}
-      ${
-        context
-          ? html`<span class="sep"></span
-              ><span class="meta" title="${context.used} of ${context.size} tokens"
-                >${contextShare(context)} of context${context.cost ? html` · ${money(context.cost)}` : nothing}</span
-              >`
-          : nothing
-      }
-    </header>`;
   }
 
   #empty(state: ChatState | null): TemplateResult {

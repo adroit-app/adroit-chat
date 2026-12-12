@@ -9,3 +9,4 @@ export * from "./attach.ts";
 export * from "./view.ts";
 export * from "./viewer.ts";
 export * from "./image-actions.ts";
+export * from "./error-details.ts";

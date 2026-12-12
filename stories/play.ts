@@ -1,5 +1,6 @@
 import "@adroit-app/chat-ui";
 import type { AdroitChat, MarkdownPolicy, ToolRenderer } from "@adroit-app/chat-ui";
+import "../crates/adroit-chat/ui/head.ts";
 import { fromV1 } from "@adroit-app/chat-core";
 import { FakeAgent, FakeV1Agent, type Scenario, type V1Scenario } from "@adroit-app/fake-agent";
 import type { InputType } from "storybook/internal/types";
@@ -36,7 +37,6 @@ export function mount(
     ...(scenario.configOptions ? { configOptions: scenario.configOptions } : {}),
     ...(scenario.configRefusals ? { configRefusals: scenario.configRefusals } : {}),
   });
-  if (scenario.agent) chat.agent = scenario.agent;
   agent.driver = {
     send: (text) => chat.send(text),
     scrollUp: async () => {
@@ -50,6 +50,23 @@ export function mount(
   chat.connection = agent;
   void chat.updateComplete.then(() => agent.play(scenario.steps));
   return chat;
+}
+
+/**
+ * `chat` under the header the adroit-chat window draws over it, naming the
+ * agent as the scenario's host does.
+ */
+export function headed(chat: AdroitChat, scenario: { agent?: Scenario["agent"] }): HTMLElement {
+  const head = document.createElement("adroit-chat-head");
+  head.chat = chat;
+  head.agent = scenario.agent ?? null;
+  head.theme = chat.theme;
+  const box = document.createElement("div");
+  box.style.cssText = "display:flex;flex-direction:column;min-height:0";
+  chat.style.flex = "1";
+  chat.style.minHeight = "0";
+  box.append(head, chat);
+  return box;
 }
 
 /** A frame as tall as the story's canvas, holding what is rendered in it. */

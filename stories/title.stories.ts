@@ -2,7 +2,7 @@ import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import type { SessionUpdate } from "@adroit-app/chat-core";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
-import { expect, userEvent, waitFor } from "storybook/test";
+import { expect, waitFor } from "storybook/test";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -30,8 +30,6 @@ const titled = (title: string): Scenario => ({
   ],
 });
 
-const head = (chat: AdroitChat) => chat.shadowRoot?.querySelector(".head .title");
-
 /** Before the agent names it, a session goes by its first prompt's first line. */
 export const FirstPrompt: Story = {
   name: "First prompt",
@@ -39,7 +37,6 @@ export const FirstPrompt: Story = {
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     await waitFor(() => expect(chat.sessionTitle).not.toBe("New session"));
-    expect(head(chat)?.textContent).toBe(chat.sessionTitle);
   },
 };
 
@@ -54,7 +51,7 @@ export const AgentTitle: Story = {
   },
 };
 
-/** F2 renames it in place; without an agent that takes titles, the host is told and the name kept. */
+/** A rename the agent cannot take is told to the host, and the name kept until the agent reports one. */
 export const Renaming: Story = {
   render: (args, { globals }) =>
     frame(mount(titled("Fix the login redirect loop"), args, theme(globals))),
@@ -65,35 +62,26 @@ export const Renaming: Story = {
     chat.addEventListener("rename-session", (e) => asked.push((e as CustomEvent).detail.title));
     chat.addEventListener("title-change", (e) => told.push((e as CustomEvent).detail.title));
     await waitFor(() => expect(chat.sessionTitle).toBe("Fix the login redirect loop"));
-    (head(chat) as HTMLElement).focus();
-    await userEvent.keyboard("{F2}");
-    const field = await waitFor(() => {
-      const found = chat.shadowRoot?.querySelector<HTMLInputElement>(".title-field");
-      expect(found).toBeTruthy();
-      return found as HTMLInputElement;
-    });
-    expect(field.value).toBe("Fix the login redirect loop");
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(chat.shadowRoot?.querySelector(".title-field")).toBeNull());
-    expect(chat.sessionTitle).toBe("Fix the login redirect loop");
 
-    await userEvent.click(head(chat) as HTMLElement);
-    await waitFor(() => expect(chat.shadowRoot?.querySelector(".title-field")).not.toBeNull());
-    await userEvent.keyboard("{Control>}a{/Control}Login loop{Enter}");
+    await chat.rename("  ");
+    await chat.rename("Fix the login redirect loop");
+    expect(asked).toEqual([]);
+
+    await chat.rename("Login loop");
     await waitFor(() => expect(chat.sessionTitle).toBe("Login loop"));
     expect(asked).toEqual(["Login loop"]);
     expect(told).toContain("Login loop");
   },
 };
 
-/** Being renamed: the title is a text field in the header. */
-export const RenameField: Story = {
-  name: "Rename field",
+/** The Chat draws no header: what names the session is the host's to draw. */
+export const NoHeader: Story = {
+  name: "No header",
   render: (args, { globals }) =>
     frame(mount(titled("Fix the login redirect loop"), args, theme(globals))),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     await waitFor(() => expect(chat.sessionTitle).toBe("Fix the login redirect loop"));
-    await userEvent.click(head(chat) as HTMLElement);
+    expect(chat.shadowRoot?.textContent).not.toContain("Fix the login redirect loop");
   },
 };

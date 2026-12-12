@@ -22,7 +22,7 @@ export interface SessionInfo {
   extensions: boolean;
   /** What the host passes on to the page, such as the user's settings. */
   settings?: Record<string, unknown> | null;
-  /** How the host names the agent, for the window's title and the Chat's header. */
+  /** How the host names the agent, for the window's title and its header. */
   label?: string;
   /** The model and mode the host started the agent with, when it chose them. */
   model?: string | null;

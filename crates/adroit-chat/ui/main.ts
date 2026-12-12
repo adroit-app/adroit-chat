@@ -14,10 +14,13 @@ import {
   terminalSignIn,
 } from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
+import "./head.ts";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 async function main(): Promise<void> {
   const chat = document.createElement("adroit-chat");
+  const head = document.createElement("adroit-chat-head");
+  head.chat = chat;
   // ACP v2 with acp-adapter; an agent that speaks only v1 through fromV1.
   const { connection, info } = await tauriChat(undefined, {
     // Signing in opened the session the Chat waited for.
@@ -29,7 +32,7 @@ async function main(): Promise<void> {
   chat.cwd = info.cwd;
   // The header names the agent, with the model and mode the host started it with.
   if (info.label)
-    chat.agent = { name: info.label, model: info.model ?? null, mode: info.mode ?? null };
+    head.agent = { name: info.label, model: info.model ?? null, mode: info.mode ?? null };
   chat.terminalSignIn = terminalSignIn();
   // What the user clicks opens with the system: files in their app, links in the browser.
   const opener = systemOpener();
@@ -62,11 +65,16 @@ async function main(): Promise<void> {
   const paths = (hidden: HiddenFiles) => pathProvider(undefined, { hidden });
   // The plugin serves the images the agent's Markdown names on disk beside the page.
   const imageBaseUrl = new URL("/local-image", location.href).href;
-  applySettings(chat, info.settings ?? {}, { paths, imageBaseUrl });
+  const apply = (settings: Record<string, unknown>) => {
+    applySettings(chat, settings, { paths, imageBaseUrl });
+    head.theme = chat.theme;
+    head.fontScale = chat.fontScale;
+  };
+  apply(info.settings ?? {});
   // The host sends the settings again whenever they change: from its menu, or its settings window.
-  await listenSettings((settings) => applySettings(chat, settings, { paths, imageBaseUrl }));
+  await listenSettings(apply);
   chat.connection = connection;
-  document.body.append(chat);
+  document.body.append(head, chat);
   await chat.updateComplete;
   chat.focusInput();
 }
