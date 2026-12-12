@@ -63,6 +63,8 @@
                 # `just workflows`: the workflow files' lint and audit.
                 pkgs.actionlint
                 pkgs.zizmor
+                # `cargo test -p adroit-chat --features neovim`: the prompt's editor.
+                pkgs.neovim
                 # The Tauri app and the library it embeds the Chat with.
                 rust
               ]

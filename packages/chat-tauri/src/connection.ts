@@ -1,15 +1,12 @@
 import type {
-  CompletionItem,
-  CompletionProvider,
   AuthStatus,
-  FileFinder,
   HeldPrompt,
-  OpenImage,
   SignInMethod,
   V1,
   V1Client,
   V1Connection,
 } from "@adroit-app/chat-core";
+import type { HostTransport } from "@adroit-app/chat-core/host";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 /** The session the Rust side opened, as its `session` command gives it. */
@@ -152,8 +149,7 @@ export class OpenAsks {
 }
 
 /** How the page reaches the Rust side: its commands, and the messages it sends. */
-export interface Transport {
-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+export interface Transport extends HostTransport {
   /** Starts the messages, the held ones first. */
   listen(onMessage: (message: ToUi) => void): Promise<void>;
 }
@@ -308,130 +304,9 @@ export async function tauriConnection(
   return { connection: build(info), info };
 }
 
-/** When `@` offers names starting with a dot: once one is typed, or with the rest. */
-export type HiddenFiles = "typed" | "always";
-
-/**
- * `@` path completion over the session's folder, listed by the Rust side,
- * which leaves out what Git ignores, and names starting with a dot as
- * `hidden` says. A stale query's answer is dropped.
- */
-export function pathProvider(
-  transport: Transport = pluginTransport(),
-  { hidden = "typed" }: { hidden?: HiddenFiles } = {},
-): CompletionProvider {
-  return {
-    trigger: "@",
-    async complete(query, { signal }) {
-      const items = await transport.invoke<CompletionItem[]>("complete_path", { query, hidden });
-      return signal.aborted ? [] : items;
-    },
-  };
-}
-
-/**
- * The Chat's file finder over the session's folder, through the Rust side:
- * which paths are there, and the files under the folder a path ends with.
- */
-export function fileFinder(transport: Transport = pluginTransport()): FileFinder {
-  return {
-    existing: (paths) => transport.invoke<string[]>("existing_files", { paths }),
-    find: (path) => transport.invoke<string[]>("find_files", { path }),
-  };
-}
-
-/** Opening what the user clicks with the system, through the Rust side: files in their app, links in the browser. */
-export function systemOpener(transport: Transport = pluginTransport()): {
-  openFile(path: string): Promise<void>;
-  openLink(url: string): Promise<void>;
-} {
-  return {
-    openFile: (path) => transport.invoke<void>("open_location", { path }),
-    openLink: (url) => transport.invoke<void>("open_link", { url }),
-  };
-}
-
 /** A host's `terminalSignIn` for the Chat: the Rust side runs the method in a terminal. */
 export function terminalSignIn(
   transport: Transport = pluginTransport(),
 ): (method: SignInMethod) => Promise<string | null> {
   return (method) => transport.invoke<string | null>("sign_in_terminal", { methodId: method.id });
-}
-
-/** An image file as the Rust side reads it from the file dialog. */
-interface PickedFile {
-  name: string;
-  mimeType: string;
-  data: string;
-}
-
-/**
- * A `pickImages` for the Chat: the system's file dialog, through the Rust
-
- * side, and why each file it could not read was refused, for the Chat to list.
- */
-export function imagePicker(
-  transport: Transport = pluginTransport(),
-): () => Promise<Array<File | { refused: string }>> {
-  return async () => {
-    const picked = await transport.invoke<{ images: PickedFile[]; refused: string[] }>(
-      "pick_images",
-    );
-    return [
-      ...picked.images.map((image) => {
-        const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
-        return new File([bytes], image.name, { type: image.mimeType });
-      }),
-      ...picked.refused.map((why) => ({ refused: why })),
-    ];
-  };
-}
-
-/** Opens an image the user clicked in a window of its own, through the Rust side. */
-export function imageWindow(
-  transport: Transport = pluginTransport(),
-): (image: Record<string, unknown>) => Promise<void> {
-  return (image) => transport.invoke<void>("open_image", { image });
-}
-
-/**
- * What the system does with an image the Chat shows on its own (a host's
- * `ImageActions` for `<adroit-chat>` and `<adroit-image-viewer>`): opens it
- * in its app, shows it in the file manager, offers it to the share sheet
- * where the system has one, and copies it or its path. The Rust side keeps
- * an image with no file of its own in the app's cache first.
- */
-export async function systemImageActions(transport: Transport = pluginTransport()): Promise<{
-  openWithApp(image: OpenImage): Promise<void>;
-  reveal(image: OpenImage): Promise<void>;
-  share?(image: OpenImage, anchor: DOMRect): Promise<void>;
-  copyImage(pixels: { width: number; height: number; rgba: Uint8ClampedArray }): Promise<void>;
-  copyText(text: string): Promise<void>;
-}> {
-  const can = await transport.invoke<{ share?: boolean } | null>("image_actions");
-  return {
-    openWithApp: (image) => transport.invoke<void>("image_open", { image }),
-    reveal: (image) => transport.invoke<void>("image_reveal", { image }),
-    ...(can?.share
-      ? {
-          share: (image: OpenImage, anchor: DOMRect) =>
-            transport.invoke<void>("image_share", {
-              image,
-              anchor: { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height },
-            }),
-        }
-      : {}),
-    copyImage: ({ width, height, rgba }) =>
-      transport.invoke<void>("copy_image", { width, height, rgba: base64Of(rgba) }),
-    copyText: (text) => transport.invoke<void>("copy_text", { text }),
-  };
-}
-
-/** `bytes` in base64, a chunk at a time: a large image overflows one call's arguments. */
-function base64Of(bytes: Uint8ClampedArray): string {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
 }

@@ -20,7 +20,7 @@ set -euo pipefail
 dir="${1:-dist}"
 root="$PWD"
 
-for page in crates/adroit-chat/ui/dist/index.html crates/adroit-chat-app/ui/dist/start.html; do
+for page in crates/adroit-chat-app/ui/dist/index.html crates/adroit-chat-app/ui/dist/start.html; do
   if [ ! -f "$page" ]; then
     echo "error: $page is missing: build the pages first (\`just ui\`)" >&2
     exit 1

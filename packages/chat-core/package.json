@@ -1,7 +1,7 @@
 {
   "name": "@adroit-app/chat-core",
   "version": "0.0.0",
-  "description": "The Chat's view model of an ACP session: the reducer, the controller, the connection interface and the ACP v1 adapter",
+  "description": "The Chat's view model of an ACP session: the reducer, the controller, the connection interface, the ACP v1 adapter, and the requests the Chat makes of its host",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -10,7 +10,8 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts"
   },
   "files": [
     "dist"
@@ -21,6 +22,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./host": {
+        "types": "./dist/host.d.ts",
+        "default": "./dist/host.js"
       }
     }
   },

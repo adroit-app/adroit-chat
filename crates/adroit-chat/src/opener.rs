@@ -1,6 +1,6 @@
 //! Opening what the user clicks in the Chat with the system: a file in its
 //! default app, a web or mail link in the browser. The Chat's page never
-//! navigates; it asks for these through the plugin.
+//! navigates; it asks its host for these (`host`).
 
 use std::path::Path;
 

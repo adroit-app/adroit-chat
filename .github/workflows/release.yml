@@ -55,15 +55,12 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: perl scripts/stamp-version.pl "${TAG#v}"
-      # The crate embeds the Chat's built page, which git does not track; its
-      # `include` list names it, and leaves out the page that says to build it.
-      - run: just ui
       - name: Authenticate with crates.io
         id: auth
         uses: rust-lang/crates-io-auth-action@v1
       # Verified as `just crate-package` verifies it on every pull request;
       # this run matters for the stamped version. `--allow-dirty` because the
-      # stamp and the page deliberately leave the tree modified.
+      # stamp deliberately leaves the tree modified.
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

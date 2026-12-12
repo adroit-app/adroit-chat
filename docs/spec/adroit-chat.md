@@ -16,7 +16,8 @@ the element, gives it a connection, and may set how it renders.
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
 | `openTools` | `open-tools` | Tool calls start opened |
 | `keymap` | — | The composer's keys for sending, a new line, sending now and stopping, over the defaults |
-| `draft` | — | The unfinished text in the built-in composer, readable and writable by the host |
+| `draft` | — | The unfinished text in the composer, readable and writable by the host |
+| `promptInput` | — | The input the prompt's text is written in, the built-in one when unset |
 | `foldThinking` | `fold-thinking` | Thinking starts folded to its header |
 | `toolWrap` | `tool-wrap` | `wrap` (the default) or `scroll`: how long lines in a tool's box start; each section switches with its own button |
 | `fontScale` | `font-scale` | How large text is drawn, and the spacing that goes with it: 1 as designed; unset, the page's `--adroit-chat-font-scale` CSS property says, 1 when it does not |
@@ -73,7 +74,7 @@ acp-adapter, its `queue.remove` and the `queueChanged` notification.
 By default Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends
 now, stopping the work running, and Ctrl+C stops it unless text is selected,
 which it then copies; on macOS Cmd sends as Ctrl does. Escape only closes
-and leaves: a completion list, an ask's text field. `keymap` changes any of these for the built-in composer, as
+and leaves: a completion list, an ask's text field. `keymap` changes any of these for the composer, as
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
 elsewhere); `effectiveKeymap` is the keymap in effect, and the composer's empty
 text names the send key, and each button its own key in its tooltip.
@@ -153,14 +154,22 @@ Beside the send button, a ring and a percentage say how full the context
 window is, as the agent last reported it (`usage_update`); nothing shows
 until it has.
 
-## A host's own input
+## The prompt input
 
-An element the host puts in the `composer` slot takes the composer's place;
-the held prompts, the asks and the plan stay where they are. With the slot
-empty the Chat shows its own composer.
+The text of a prompt is written in an input: the built-in one, or one the
+host gives in `promptInput`, as [the prompt input](prompt.md) describes.
+Completion, tokens, images, recall, the keys and sending are the Chat's
+whatever the input, so each gives the same prompt. An input given takes the
+draft as it stands; the host keeps the input, and the Chat lets go of the
+one before. The held prompts, the asks and the plan stay where they are.
+When the given input closes, the Chat clears `promptInput` and goes back to
+the built-in input, which takes the draft, and the focus if the closed
+input had it, and dispatches `prompt-input-closed` with `{ input }`, the
+input that closed.
 
-What an input needs is readable on the element, and `input-state-change`
-is dispatched whenever any of it changes:
+How the session stands is readable on the element, for a host to draw
+beside its input, and `input-state-change` is dispatched whenever any of
+it changes:
 
 | Property | What it is |
 | --- | --- |
@@ -168,11 +177,8 @@ is dispatched whenever any of it changes:
 | `canSteer` | A prompt sent with `delivery: "steer"` would stop the work and run first |
 | `commands` | The slash commands the agent offers |
 
-Keys typed in the slotted element are its own: the Chat does not act on
-them, Escape and the numbers of a permission ask included.
 `focusInput()` and `focusTranscript()` move the focus between the input and
 the transcript.
-A slotted input can read `effectiveKeymap` to take the same keys.
 
 ## Completion
 
@@ -214,7 +220,7 @@ own with `completionProviders`; `@` paths come only from a host, since the
 Chat reads no files itself. A provider is asked once typing settles, and a
 query typing has passed is aborted through its signal and its answer never
 shown; a provider may stream its items. `complete(trigger, query)` asks the
-same providers for a host's own input.
+same providers for a host that shows them its own way.
 
 Several providers may share a trigger, each answering one kind: every one
 of them is asked, and their items are listed together, grouped by kind. A
@@ -299,7 +305,7 @@ The attached images are shown above the text, each with its name and
 size and a way to take it off; Backspace in an empty text takes the last
 one off. They are sent as ACP image content after the text, and taken off
 once sent. `attachments`, `attach(files)`, `removeAttachment(id)` and
-`clearAttachments()` reach them for a host's own input, and
+`clearAttachments()` reach them for the host, and
 `attachments-change` says when they change; `send(text)` sends them as
 the composer does, unless `images` are given.
 
@@ -327,7 +333,7 @@ to move the image to a window of its own when the host's
 ## Asks
 
 A permission request or a form the agent waits on takes the composer's
-place, the host's own input included, until it is answered: the question,
+place, whatever its input, until it is answered: the question,
 what it is about, and its options numbered, answered by their buttons or
 their numbers, Enter taking the first. A permission that can be rejected
 takes a reason too, which goes with the answer in `_meta.reason` and to the

@@ -40,6 +40,8 @@ lint-web:
 
 lint-rust:
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy -p adroit-chat --all-targets -- -D warnings
+    cargo clippy -p adroit-chat --all-targets --features neovim -- -D warnings
 
 # Type-check every package, the stories, the app's page and the configs.
 typecheck:
@@ -53,6 +55,9 @@ test-web:
 
 test-rust:
     cargo test --workspace
+    cargo test -p adroit-chat --lib host
+    cargo test -p adroit-chat --features neovim --lib neovim
+    cargo test -p adroit-chat --features neovim --test neovim
 
 # The npm `playwright` must be the version of the browsers the dev shell
 # carries (flake.nix).
@@ -115,14 +120,14 @@ ci-vm-baselines image="linux":
 shots *stories: storybook-build
     bun scripts/shots.mjs {{ stories }}
 
-# Build the pages the crates embed: the Chat's, and the app's start form.
+# Build the pages the app embeds: the Chat's, the start form, Preferences and
+# the image viewer.
 ui:
-    bun --bun node_modules/.bin/vite build --config crates/adroit-chat/ui/vite.config.ts --logLevel warn
     bun --bun node_modules/.bin/vite build --config crates/adroit-chat-app/ui/vite.config.ts --logLevel warn
 
 # The npm packages, in dependency order: each one's build reads the
 # declarations of those before it.
-npm_packages := "chat-core chat-ui chat-tauri"
+npm_packages := "chat-core chat-ui"
 
 # Build the npm packages: JavaScript and declarations into each one's dist/.
 packages:
@@ -140,7 +145,7 @@ npm-package: packages
 
 # The crate's package must carry the Chat's built page, and build from its
 # package alone as `cargo publish` verifies it.
-crate-package: ui
+crate-package:
     perl scripts/check-crate-package.pl
 
 # Stamp a copy of the manifests the way a release does, so a placeholder the

@@ -1,49 +1,58 @@
 [package]
 name = "adroit-chat"
-description = "Run a coding agent through acp-adapter and show it in the Chat, in a Tauri webview"
+description = "What any host of the Chat needs: coding agents run through acp-adapter, an ACP client, and the services the Chat asks of its host"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "../../README.md"
-links = "adroit-chat"
-# The Chat's built page is build output git does not track (`just ui`), and
-# the crate embeds it; list it so a package without it cannot be published.
-# `ui/missing` is left out, so a package that lost the page fails to build
-# rather than shipping the page that says to build it.
-include = [
-  "src/**",
-  "build.rs",
-  "permissions/**",
-  "ui/dist/**",
+include = ["src/**"]
+
+[features]
+# The requests served beside the page's window: the file dialog, the
+# clipboard and the share sheet, and the GUI libraries they take. A host
+# that serves the Chat away from the user leaves it out.
+window = [
+  "dep:arboard",
+  "dep:rfd",
+  "dep:dispatch2",
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-foundation",
 ]
+# Prompts written in Neovim, `nvim --embed` run beside the page's window:
+# `neovim::Editors` serves the page's requests and tells what each draws.
+neovim = ["dep:nvim-rs", "dep:rmpv", "tokio/process"]
 
 [dependencies]
 acp-adapter.workspace = true
 agent-client-protocol.workspace = true
-arboard.workspace = true
+arboard = { workspace = true, optional = true }
 base64.workspace = true
 dirs.workspace = true
-futures.workspace = true
-include_dir.workspace = true
 ignore.workspace = true
+nvim-rs = { version = "0.10.0", features = ["use_tokio"], optional = true }
+raw-window-handle = "0.6.2"
+rmpv = { version = "1.3.1", optional = true }
+# GTK on Linux, as Tauri's own dialog takes it, so that one toolkit draws
+# the host's windows and its dialogs.
+rfd = { version = "0.18.0", default-features = false, features = ["gtk3", "common-controls-v6"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
-tauri.workspace = true
-tauri-plugin-dialog.workspace = true
 tokio = { workspace = true, features = ["io-std", "macros", "rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSSharingService"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL", "NSGeometry"] }
-
-[build-dependencies]
-tauri-plugin.workspace = true
+dispatch2 = { version = "0.3.1", optional = true }
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSSharingService"], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL", "NSGeometry"], optional = true }
 
 [dev-dependencies]
 pretty_assertions.workspace = true
 tempfile.workspace = true
 tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[package.metadata.docs.rs]
+all-features = true

@@ -248,8 +248,9 @@ and ignored.
 | `toolWrap` | `"scroll"` starts long lines in tool boxes scrolling; they wrap by default |
 | `linkifyPaths` | `false` leaves inline code in replies that names a file as plain code |
 | `completion` | `@` completes paths in the session's folder, leaving out what Git ignores, and names starting with a dot until a dot is typed: `{ paths = false }` leaves `@` uncompleted, `{ hiddenFiles = "always" }` offers those names with the rest |
-| `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid`, `svg` and `htmlEmbed`; local images are shown unless `localImages` is `block`, served from disk by the plugin |
+| `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid`, `svg` and `htmlEmbed`; local images are shown unless `localImages` is `block`, served from disk by the app |
 | `images` | `{ maxDimension = 1568 }`: the longest side, in pixels, an attached image is sent at |
+| `prompt` | `{ editor = "neovim" }` writes the prompt in Neovim (see [The window's plugin](#the-windows-plugin)); `"builtin"`, the default, in the Chat's own input. `neovim = { program = "nvim", appName = "adroit-chat-prompt" }` names the program and the `NVIM_APPNAME` whose configuration prompts read |
 | `defaultAgent` | The `id` of the agent `adroit-chat` runs when started from a terminal with no agent named, and the start form starts with when no session was started before |
 | `folders` | The sources the start form offers folders from (see `agents-and-folders.md`) |
 
@@ -302,37 +303,32 @@ Mail and the rest; macOS only), or its path copied. An image with no file
 of its own, one the agent sent or a diagram, is kept in the app's cache
 folder first.
 
-## Embedding the Chat in another Tauri app
+## The window's plugin
 
-The `adroit-chat` crate is a Tauri plugin. A host starts an agent with
-`AgentSpec::start`, registers `adroit_chat::plugin::init`, binds the session
-to a window with `plugin::bind`, grants that window `adroit-chat:default`,
-and opens `plugin::page_url()` in it. Each window shows the session bound
-to it. The plugin closes a window's session as the window closes, and every
-session as the app exits; a host that closes one earlier calls
-`Chat::close`. It registers `tauri_plugin_dialog`
-for the file dialog, disables the window's own drop handling so dropped
-files reach the page, and grants `adroit-chat:default` to the `image-*`
-windows images open in. A program that runs Claude
-Code this way calls
-`adroit_chat::run_claude_login` and `adroit_chat::serve_permission_tool`
-first thing in `main`, since Claude Code's sign-in and its permission asks
-start the program again; one that runs Codex calls
-`adroit_chat::run_codex_login`, Goose `adroit_chat::run_goose_login` and
-Qwen Code `adroit_chat::run_qwen_login` and Antigravity CLI
-`adroit_chat::run_antigravity_login`, since their terminal sign-ins do.
-Each takes a lookup that gives the agent the host has set up under an id:
-a sign-in names the agent it was offered for by its `id`, and runs that
-agent's login as it is set up, or the kind's own as it runs by itself when
-the host gives none of that kind.
+The window reaches its session and its host through a Tauri plugin of its
+own, `adroit-chat`, which every window of the app is granted. Each window
+shows the session bound to it; the plugin closes a window's session as the
+window closes, and every session as the app exits. The plugin passes the
+page's requests of its host (see [host.md](host.md)) to the crate's
+services with the page's window, shows an image moved to a window of its
+own in an `image-*` window, and lets files dropped on a window reach its
+page.
 
-A page of the host's own builds its connection with
-`@adroit-app/chat-tauri`'s `tauriChat()`: ACP v2 with acp-adapter, an agent
-that speaks only v1 through `fromV1`. An ask the agent withdraws with
-`$/cancel_request` is answered as ACP has a client answer a cancelled
-request, and its signal is aborted, so the Chat shows it as no longer
-asked and an answer given after it goes nowhere. Its `terminalSignIn`
-runs terminal sign-in methods through the plugin, as ACP has them: the command the agent was started as, with the
+With `prompt.editor = "neovim"` in the settings, the window's prompt is
+written in Neovim, run by the plugin as [prompt.md](prompt.md) lays out
+through its `neovim` command and `adroit-chat:neovim` event. A page reaches
+only the editors it opened, and they close with its window. Neovim starts as
+`prompt.neovim` names it then; when it cannot start, or quits, the window
+writes the prompt in the Chat's own input, the draft kept, until the setting
+is changed again.
+
+The window's page builds its connection with `@adroit-app/chat-tauri`'s
+`tauriChat()`: ACP v2 with acp-adapter, an agent that speaks only v1
+through `fromV1`. An ask the agent withdraws with `$/cancel_request` is
+answered as ACP has a client answer a cancelled request, and its signal is
+aborted, so the Chat shows it as no longer asked and an answer given after
+it goes nowhere. Its `terminalSignIn` runs terminal sign-in methods through
+the plugin, as ACP has them: the command the agent was started as, with the
 method's arguments after its own and the method's `env` set over the
 environment.
 
@@ -343,3 +339,17 @@ turn the agent ends in error, is logged once at debug (`tracing`, shown
 with `RUST_LOG=adroit_chat=debug`), with its code, message and data and
 never what the request carried; the old turns a resumed session replays
 are not logged again.
+
+## Running Claude Code and terminal sign-ins
+
+A program that runs Claude Code through the `adroit-chat` crate calls
+`adroit_chat::run_claude_login` and `adroit_chat::serve_permission_tool`
+first thing in `main`, since Claude Code's sign-in and its permission asks
+start the program again; one that runs Codex calls
+`adroit_chat::run_codex_login`, Goose `adroit_chat::run_goose_login` and
+Qwen Code `adroit_chat::run_qwen_login` and Antigravity CLI
+`adroit_chat::run_antigravity_login`, since their terminal sign-ins do.
+Each takes a lookup that gives the agent the host has set up under an id:
+a sign-in names the agent it was offered for by its `id`, and runs that
+agent's login as it is set up, or the kind's own as it runs by itself when
+the host gives none of that kind.

@@ -10,6 +10,7 @@ mod link;
 #[cfg(unix)]
 mod login_path;
 mod menu;
+mod plugin;
 mod set_up;
 mod settings;
 mod shared;
@@ -113,7 +114,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_deep_link::init())
         // The Chat attaches images, and the start form picks a folder, from the system's dialogs.
         .plugin(tauri_plugin_dialog::init())
-        .plugin(adroit_chat::plugin::init(
+        .plugin(plugin::init(
             move |_app| json!({ "settings": settings::read(&page_settings) }),
         ))
         .register_uri_scheme_protocol(windows::SCHEME, |_ctx, request| {
@@ -260,7 +261,7 @@ fn follow_links<R: Runtime>(app: &AppHandle<R>, form: Option<String>) {
             return;
         };
         if at.elapsed() < LINK_AT_START
-            && adroit_chat::plugin::session_of(&handle, &label).is_none()
+            && plugin::session_of(&handle, &label).is_none()
             && let Some(window) = handle.get_webview_window(&label)
         {
             let _ = window.close();
@@ -324,7 +325,7 @@ fn settings_file<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
 
 /// Tells every window the settings that now apply.
 fn send_settings<R: Runtime>(app: &AppHandle<R>, settings: &Value) {
-    if let Err(error) = adroit_chat::plugin::send_settings(app, settings) {
+    if let Err(error) = plugin::send_settings(app, settings) {
         tracing::warn!(%error, "could not send the settings");
     }
 }
@@ -427,7 +428,7 @@ fn open_preferences<R: Runtime>(app: &AppHandle<R>, section: Option<&str>) -> ta
         Some(section) => format!("preferences.html#{section}"),
         None => "preferences.html".into(),
     };
-    WebviewWindowBuilder::new(app, PREFERENCES, adroit_chat::plugin::page_url_of(&page))
+    WebviewWindowBuilder::new(app, PREFERENCES, windows::page_url(&page))
         .title("Settings")
         .inner_size(760.0, 560.0)
         .min_inner_size(600.0, 420.0)

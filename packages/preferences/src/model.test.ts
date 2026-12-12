@@ -85,6 +85,9 @@ describe("the sections", () => {
       "markdown.svg",
       "markdown.htmlEmbed",
       "images.maxDimension",
+      "prompt.editor",
+      "prompt.neovim.program",
+      "prompt.neovim.appName",
     ]) {
       expect(paths, path).toContain(path);
     }

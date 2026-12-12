@@ -1,0 +1,199 @@
+import {
+  type MarkRange,
+  PromptChangeEvent,
+  type PromptEditable,
+  type PromptInput,
+  type PromptState,
+} from "./prompt-input.ts";
+
+/** `text` cut at `ranges`: the runs between them, and each range in order as a token. */
+export function segments(
+  text: string,
+  ranges: readonly MarkRange[],
+): Array<{ text: string; token: boolean }> {
+  const parts: Array<{ text: string; token: boolean }> = [];
+  let at = 0;
+  for (const { from, to } of ranges) {
+    if (from < at || to > text.length || from >= to) continue;
+    parts.push({ text: text.slice(at, from), token: false });
+    parts.push({ text: text.slice(from, to), token: true });
+    at = to;
+  }
+  parts.push({ text: text.slice(at), token: false });
+  return parts;
+}
+
+/** The caret of a text field: the end its selection was extended to. */
+export function caretOf(area: {
+  selectionStart: number;
+  selectionEnd: number;
+  selectionDirection: string | null;
+}): number {
+  return area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd;
+}
+
+/** The anchor of a text field: the end of its selection the caret is not at. */
+export function anchorOf(area: {
+  selectionStart: number;
+  selectionEnd: number;
+  selectionDirection: string | null;
+}): number {
+  return area.selectionDirection === "backward" ? area.selectionEnd : area.selectionStart;
+}
+
+/**
+ * The Chat's built-in input: a text area that grows with its text up to a
+ * height, the tokens drawn under its text and the hint after it, each laid
+ * out again in its metrics. It is drawn in the Chat's shadow root, whose
+ * styles lay it out.
+ */
+export class TextareaPromptInput extends EventTarget implements PromptInput {
+  readonly element: HTMLDivElement;
+  readonly #area: HTMLTextAreaElement;
+  readonly field: HTMLTextAreaElement;
+  readonly #tokens: HTMLDivElement;
+  readonly #ghost: HTMLDivElement;
+  readonly #typed: HTMLSpanElement;
+  readonly #hint: HTMLSpanElement;
+  #ranges: readonly MarkRange[] = [];
+  #hintText: string | null = null;
+  #told: { text: string; caret: number; anchor: number } = { text: "", caret: 0, anchor: 0 };
+  #width = -1;
+
+  constructor() {
+    super();
+    this.element = document.createElement("div");
+    this.element.className = "draft";
+    this.#tokens = document.createElement("div");
+    this.#tokens.className = "tokens";
+    this.#tokens.setAttribute("aria-hidden", "true");
+    this.#tokens.hidden = true;
+    this.#area = document.createElement("textarea");
+    this.#area.rows = 1;
+    this.field = this.#area;
+    this.#ghost = document.createElement("div");
+    this.#ghost.className = "ghost";
+    this.#ghost.setAttribute("aria-hidden", "true");
+    this.#typed = document.createElement("span");
+    this.#typed.className = "typed";
+    this.#hint = document.createElement("span");
+    this.#hint.className = "hint";
+    this.#ghost.append(this.#typed, this.#hint);
+    this.element.append(this.#tokens, this.#area);
+
+    this.#area.addEventListener("input", () => {
+      this.#redraw();
+      this.#tell(true);
+    });
+    this.#area.addEventListener("click", () => this.#tell(true));
+    this.#area.addEventListener("keyup", () => this.#tell(false));
+    this.#area.addEventListener("select", () => this.#tell(false));
+    this.#area.addEventListener("scroll", () => {
+      this.#tokens.scrollTop = this.#area.scrollTop;
+    });
+    // Wrapping changes with the width, and the height with it; the first layout sizes it too.
+    new ResizeObserver(() => {
+      const width = this.#area.clientWidth;
+      if (width === this.#width) return;
+      this.#width = width;
+      this.#size();
+    }).observe(this.#area);
+  }
+
+  get state(): PromptState {
+    return {
+      text: this.#area.value,
+      caret: caretOf(this.#area),
+      anchor: anchorOf(this.#area),
+      inserting: true,
+    };
+  }
+
+  set(text: string, caret: number = text.length): void {
+    this.#area.value = text;
+    this.#area.setSelectionRange(caret, caret);
+    this.#told = { text, caret, anchor: caret };
+    this.#redraw();
+  }
+
+  replace(from: number, to: number, text: string): void {
+    this.#area.setRangeText(text, from, to, "end");
+    this.#told = this.state;
+    this.#redraw();
+  }
+
+  marks(ranges: readonly MarkRange[]): void {
+    this.#ranges = ranges;
+    this.#drawTokens();
+  }
+
+  hint(text: string | null): void {
+    this.#hintText = text;
+    this.#drawHint();
+  }
+
+  placeholder(text: string): void {
+    this.#area.placeholder = text;
+  }
+
+  editable(state: PromptEditable): void {
+    this.#area.disabled = state === "disabled";
+    this.#area.readOnly = state === "readonly";
+  }
+
+  focus(): void {
+    this.#area.focus();
+  }
+
+  /** Dispatches `prompt-change` when the text or the selection moved since last told, or `always`. */
+  #tell(always: boolean): void {
+    const state = this.state;
+    const told = this.#told;
+    const same =
+      state.text === told.text && state.caret === told.caret && state.anchor === told.anchor;
+    if (!always && same) return;
+    this.#told = state;
+    this.dispatchEvent(new PromptChangeEvent(state));
+  }
+
+  #redraw(): void {
+    this.#size();
+    this.#drawTokens();
+    this.#drawHint();
+  }
+
+  #size(): void {
+    const area = this.#area;
+    // Detached, it has no height to take, and the first layout sizes it.
+    if (!area.isConnected) return;
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight}px`;
+    // Only text taller than the field may be, at its cap, scrolls.
+    area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
+    this.#tokens.scrollTop = area.scrollTop;
+  }
+
+  #drawTokens(): void {
+    const parts = segments(this.#area.value, this.#ranges);
+    this.#tokens.hidden = !parts.some((p) => p.token);
+    this.#tokens.replaceChildren(
+      ...parts.map(({ text, token }) => {
+        if (!token) return text;
+        const span = document.createElement("span");
+        span.className = "token";
+        span.textContent = text;
+        return span;
+      }),
+    );
+  }
+
+  #drawHint(): void {
+    if (this.#hintText === null) {
+      this.#ghost.remove();
+      return;
+    }
+    if (this.#ghost.parentNode !== this.element) this.element.append(this.#ghost);
+    this.#typed.textContent = this.#area.value;
+    this.#hint.textContent = this.#hintText;
+  }
+}

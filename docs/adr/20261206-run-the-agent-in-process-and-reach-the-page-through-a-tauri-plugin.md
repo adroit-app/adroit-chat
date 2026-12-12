@@ -1,6 +1,7 @@
 # Run the agent in-process and reach the page through a Tauri plugin
 
-Status: Accepted
+Status: Superseded by
+20261212-serve-any-host-of-the-chat-from-the-adroit-chat-crate.md.
 
 ## Context
 

@@ -571,99 +571,74 @@ impl AgentSpec {
         self.launch(cwd, true)
     }
 
+    /// The agent, for an ACP client to connect to: started as it is set up
+    /// each time a client connects, and ended with the connection. The
+    /// client speaks ACP v2, or v1 to an agent that speaks only v1.
+    pub fn connection(&self) -> AgentConnection {
+        AgentConnection(self.clone())
+    }
+
     fn launch(self, cwd: PathBuf, fork: bool) -> std::io::Result<Chat> {
         let invocation = self.terminal_invocation()?;
         let defaults = self.agent.defaults.clone();
-        let resume = self.resume.clone();
-        let chat = match &self.agent.kind {
-            Kind::Claude { .. } => {
-                let config = self.claude_config();
-                open(
-                    move || claude::adapter(config.clone()),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::Codex { .. } => {
-                let config = self.codex_config();
-                open(
-                    move || codex::adapter(config.clone()),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::Gemini { .. } => {
-                let config = self.gemini_config();
-                open(
-                    move || Launching(gemini::adapter(config.clone())),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::OpenCode => {
-                let config = self.opencode_config();
-                open(
-                    move || Launching(opencode::adapter(config.clone())),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::Goose => {
-                let config = self.goose_config();
-                open(
-                    move || Launching(goose::adapter(config.clone())),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::Qwen { .. } => {
-                let config = self.qwen_config();
-                open(
-                    move || Launching(qwen::adapter(config.clone())),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::Antigravity => {
-                let config = self.antigravity_config();
-                open(
-                    move || Launching(antigravity::adapter(config.clone())),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::Pi { .. } => {
-                let config = self.pi_config();
-                open(
-                    move || pi::adapter(config.clone()),
-                    cwd,
-                    resume,
-                    fork,
-                    defaults,
-                )?
-            }
-            Kind::Acp { .. } => {
-                // A wrapped agent is passed through as it is: v2 when it speaks it,
-                // otherwise v1 without acp-adapter's queue.
-                let spec = self.clone();
-                Chat::start_v2_with(move || spec.acp_agent(), cwd, defaults)?
-            }
+        let connection = self.connection();
+        let make = move || connection.clone();
+        let chat = match self.agent.kind {
+            // A wrapped agent is passed through as it is: v2 when it speaks it,
+            // otherwise v1 without acp-adapter's queue.
+            Kind::Acp { .. } => Chat::start_v2_with(make, cwd, defaults)?,
+            _ => open(make, cwd, self.resume, fork, defaults)?,
         };
         Ok(chat.with_terminal_invocation(invocation))
+    }
+}
+
+/// An agent as a host sets it up, for an ACP client to connect to; see
+/// [`AgentSpec::connection`].
+#[derive(Clone, Debug)]
+pub struct AgentConnection(AgentSpec);
+
+impl ConnectTo<Client> for AgentConnection {
+    async fn connect_to(
+        self,
+        client: impl ConnectTo<acp_adapter::acp::Agent>,
+    ) -> Result<(), acp_adapter::acp::Error> {
+        let spec = self.0;
+        match &spec.agent.kind {
+            Kind::Claude { .. } => {
+                claude::adapter(spec.claude_config())
+                    .connect_to(client)
+                    .await
+            }
+            Kind::Codex { .. } => codex::adapter(spec.codex_config()).connect_to(client).await,
+            Kind::Gemini { .. } => {
+                Launching(gemini::adapter(spec.gemini_config()))
+                    .connect_to(client)
+                    .await
+            }
+            Kind::OpenCode => {
+                Launching(opencode::adapter(spec.opencode_config()))
+                    .connect_to(client)
+                    .await
+            }
+            Kind::Goose => {
+                Launching(goose::adapter(spec.goose_config()))
+                    .connect_to(client)
+                    .await
+            }
+            Kind::Qwen { .. } => {
+                Launching(qwen::adapter(spec.qwen_config()))
+                    .connect_to(client)
+                    .await
+            }
+            Kind::Antigravity => {
+                Launching(antigravity::adapter(spec.antigravity_config()))
+                    .connect_to(client)
+                    .await
+            }
+            Kind::Pi { .. } => pi::adapter(spec.pi_config()).connect_to(client).await,
+            Kind::Acp { .. } => ConnectTo::<Client>::connect_to(spec.acp_agent(), client).await,
+        }
     }
 }
 

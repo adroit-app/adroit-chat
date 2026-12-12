@@ -1,8 +1,15 @@
-import { actionOf, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
-import type { AdroitChat } from "@adroit-app/chat-ui";
-import type { InputState } from "@adroit-app/chat-core";
-import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type {
+  AdroitChat,
+  MarkRange,
+  PromptEditable,
+  PromptInput,
+  PromptInputClosed,
+  PromptState,
+} from "@adroit-app/chat-ui";
+import { PromptChangeEvent, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { fileProvider, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { css } from "lit";
 import { expect, userEvent, waitFor } from "storybook/test";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
 
@@ -22,51 +29,142 @@ function scenario(id: string): Scenario {
 }
 
 /**
- * The input a host puts in the composer's place: here a contenteditable line,
- * as an embedded editor would be. It reads the Chat's keymap, so its keys
- * send and steer as the built-in composer's do.
+ * An input a host gives the Chat in `promptInput`: here one line, with the
+ * mentions it is told of listed under it, as an embedded editor might draw
+ * them its own way. Completion, recall, images and sending are the Chat's.
  */
-function hostInput(chat: AdroitChat): HTMLElement {
-  const input = document.createElement("div");
-  input.slot = "composer";
-  input.contentEditable = "true";
-  input.setAttribute("role", "textbox");
-  input.setAttribute("aria-label", "Host input");
-  input.style.cssText =
-    "margin:8px 16px 14px;padding:10px 12px;border:1px dashed #7a8aa0;border-radius:6px;font:13px/1.5 monospace;min-height:20px;outline:none";
-  const show = (state: InputState) => {
-    input.dataset.working = String(state.working);
-    input.dataset.canSteer = String(state.canSteer);
-    input.title = state.canSteer ? "Working: the steer key sends now" : "The send key sends";
-  };
-  chat.addEventListener("input-state-change", (e) => show((e as CustomEvent<InputState>).detail));
-  input.addEventListener("keydown", (e) => {
-    const action = actionOf(e, chat.effectiveKeymap);
-    if (action !== "send" && action !== "steer") return;
-    e.preventDefault();
-    chat.send(input.textContent ?? "", { delivery: action === "steer" ? "steer" : "after" });
-    input.textContent = "";
-  });
-  return input;
+class LineInput extends EventTarget implements PromptInput {
+  readonly element = document.createElement("div");
+  readonly #field = document.createElement("input");
+  readonly field: HTMLElement = this.#field;
+  readonly #hint = document.createElement("span");
+  readonly #tokens = document.createElement("div");
+  readonly styles = [
+    css`
+      .line-input {
+        margin: 8px 12px 4px;
+        padding: 6px 10px;
+        border: 1px dashed #7a8aa0;
+        border-radius: 6px;
+        font: 13px/1.5 monospace;
+      }
+      .line-input .row {
+        display: flex;
+        gap: 1ch;
+      }
+      .line-input input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+      }
+      .line-input .hint {
+        opacity: 0.5;
+      }
+      .line-input .marks:empty {
+        display: none;
+      }
+      .line-input .token {
+        margin-right: 1ch;
+        padding: 0 4px;
+        border-radius: 4px;
+        background: rgba(122, 138, 160, 0.3);
+      }
+    `,
+  ];
+
+  constructor() {
+    super();
+    this.element.className = "line-input";
+    this.#field.setAttribute("aria-label", "Host input");
+    this.#hint.className = "hint";
+    this.#tokens.className = "marks";
+    const row = document.createElement("div");
+    row.className = "row";
+    row.append(this.#field, this.#hint);
+    this.element.append(row, this.#tokens);
+    const tell = () => this.dispatchEvent(new PromptChangeEvent(this.state));
+    this.#field.addEventListener("input", tell);
+    this.#field.addEventListener("click", tell);
+  }
+
+  get state(): PromptState {
+    const text = this.#field.value;
+    const start = this.#field.selectionStart ?? text.length;
+    const end = this.#field.selectionEnd ?? start;
+    const backward = this.#field.selectionDirection === "backward";
+    return {
+      text,
+      caret: backward ? start : end,
+      anchor: backward ? end : start,
+      inserting: true,
+    };
+  }
+
+  set(text: string, caret: number = text.length): void {
+    this.#field.value = text;
+    this.#field.setSelectionRange(caret, caret);
+  }
+
+  replace(from: number, to: number, text: string): void {
+    this.#field.setRangeText(text, from, to, "end");
+  }
+
+  marks(ranges: readonly MarkRange[]): void {
+    const text = this.#field.value;
+    this.#tokens.replaceChildren(
+      ...ranges.map(({ from, to }) => {
+        const token = document.createElement("span");
+        token.className = "token";
+        token.textContent = text.slice(from, to);
+        return token;
+      }),
+    );
+  }
+
+  hint(text: string | null): void {
+    this.#hint.textContent = text ?? "";
+  }
+
+  placeholder(text: string): void {
+    this.#field.placeholder = text;
+  }
+
+  editable(state: PromptEditable): void {
+    this.#field.disabled = state === "disabled";
+    this.#field.readOnly = state === "readonly";
+  }
+
+  focus(): void {
+    this.#field.focus();
+  }
 }
 
 function withHostInput(id: string, args: ChatArgs, theme: "light" | "dark"): AdroitChat {
   const chat = mount(scenario(id), args, theme);
-  chat.append(hostInput(chat));
+  chat.promptInput = new LineInput();
+  chat.completionProviders = [fileProvider()];
   return chat;
 }
 
-/** The Chat's own composer gives way to the host's input; the queue and asks stay. */
+function field(chat: AdroitChat): HTMLInputElement {
+  return chat.shadowRoot?.querySelector(".line-input input") as HTMLInputElement;
+}
+
+/** The host's input is written in the composer's card; the queue and asks stay where they are. */
 export const HostInput: Story = {
   name: "Host input",
   render: (args, { globals }) =>
     frame(withHostInput("queued", args, globals.theme === "light" ? "light" : "dark")),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const input = chat.querySelector<HTMLElement>('[slot="composer"]') as HTMLElement;
     await waitFor(() => expect(chat.shadowRoot?.querySelector(".queued")).not.toBeNull());
-    // The Chat's own composer stays as the slot's fallback, drawn nowhere.
-    expect(chat.shadowRoot?.querySelector("textarea")?.getClientRects().length ?? 0).toBe(0);
+    // The built-in text area is not drawn while the host's input is given.
+    expect(chat.shadowRoot?.querySelector(".composer textarea")).toBeNull();
+    const input = chat.shadowRoot?.querySelector(".composer .line-input") as HTMLElement;
     const queue = chat.shadowRoot?.querySelector(".foot") as HTMLElement;
     expect(input.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       queue.getBoundingClientRect().bottom,
@@ -74,27 +172,99 @@ export const HostInput: Story = {
   },
 };
 
-/** Focus moves between the host's input and the transcript; the input's keys stay its own. */
+/** Completion, mention tokens and sending work in the host's input as in the built-in one. */
+export const HostInputCompletes: Story = {
+  name: "Host input: completes and sends",
+  render: (args, { globals }) =>
+    frame(withHostInput("empty", args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const line = field(chat);
+    await waitFor(() => expect(line.disabled).toBe(false));
+    line.focus();
+    await userEvent.keyboard("Look at @src/ma");
+    const labels = () =>
+      [...(chat.shadowRoot?.querySelectorAll(".commands .command .name") ?? [])].map(
+        (n) => n.textContent,
+      );
+    await waitFor(() => expect(labels()).toEqual(["main.ts"]));
+    expect(line.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.keyboard("{Tab}");
+    expect(line.value).toBe("Look at @src/main.ts ");
+    expect(chat.draft).toBe("Look at @src/main.ts ");
+    const tokens = () =>
+      [...(chat.shadowRoot?.querySelectorAll(".line-input .token") ?? [])].map(
+        (t) => t.textContent,
+      );
+    expect(tokens()).toEqual(["@src/main.ts"]);
+
+    chat.draft = "Look at @src/main.ts please";
+    await chat.updateComplete;
+    expect(line.value).toBe("Look at @src/main.ts please");
+
+    line.focus();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(line.value).toBe(""));
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".message.user")?.textContent).toContain(
+        "Look at @src/main.ts please",
+      ),
+    );
+  },
+};
+
+/** The host's input closes: the built-in one takes its place with the draft, and the host hears it. */
+export const HostInputCloses: Story = {
+  name: "Host input: closes",
+  render: (args, { globals }) =>
+    frame(withHostInput("empty", args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const input = chat.promptInput as PromptInput;
+    const line = field(chat);
+    await waitFor(() => expect(line.disabled).toBe(false));
+    line.focus();
+    await userEvent.keyboard("half written");
+    const closed: PromptInput[] = [];
+    chat.addEventListener("prompt-input-closed", (e) =>
+      closed.push((e as CustomEvent<PromptInputClosed>).detail.input),
+    );
+
+    input.dispatchEvent(new Event("prompt-closed"));
+    await chat.updateComplete;
+
+    expect(closed).toEqual([input]);
+    expect(chat.promptInput).toBeNull();
+    const area = chat.shadowRoot?.querySelector(".composer textarea") as HTMLTextAreaElement;
+    expect(area.value).toBe("half written");
+    expect(chat.shadowRoot?.activeElement).toBe(area);
+  },
+};
+
+/** Focus moves between the host's input and the transcript; an ask takes the input's place. */
 export const HostInputKeys: Story = {
   name: "Host input keys",
   render: (args, { globals }) =>
     frame(withHostInput("permission", args, globals.theme === "light" ? "light" : "dark")),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const input = chat.querySelector<HTMLElement>('[slot="composer"]') as HTMLElement;
     const open = () => chat.shadowRoot?.querySelector(".asking");
     await waitFor(() => expect(open()).not.toBeNull());
     // The ask takes the host's input's place, and its keys.
     expect(chat.asking).toBe(true);
-    expect(input.getClientRects().length).toBe(0);
+    expect(field(chat).getClientRects().length).toBe(0);
 
     chat.composeInstead();
     await chat.updateComplete;
     expect(chat.asking).toBe(false);
     chat.focusInput();
-    expect(document.activeElement).toBe(input);
+    expect(chat.shadowRoot?.activeElement).toBe(field(chat));
+    // A number typed in the input is text, not an answer.
     await userEvent.keyboard("1");
     await userEvent.keyboard("{Escape}");
+    expect(field(chat).value).toBe("1");
     expect(chat.openAsks).toBe(1);
     expect(chat.working).toBe(true);
 

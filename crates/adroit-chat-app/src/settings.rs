@@ -244,6 +244,20 @@ pub fn with_font_scale(mut settings: Value, scale: f64) -> Value {
     settings
 }
 
+/// How Neovim is started for a prompt, as `settings` name it: the crate's
+/// defaults for what they leave out.
+pub fn neovim_options(settings: &Value) -> adroit_chat::neovim::Options {
+    let mut options = adroit_chat::neovim::Options::default();
+    let neovim = &settings["prompt"]["neovim"];
+    if let Some(program) = neovim["program"].as_str() {
+        options.program = program.into();
+    }
+    if let Some(app_name) = neovim["appName"].as_str() {
+        options.app_name = app_name.into();
+    }
+    options
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +268,47 @@ mod tests {
         let path = dir.path().join(FILE);
         std::fs::write(&path, text).unwrap();
         (dir, path)
+    }
+
+    #[test]
+    fn neovim_starts_as_the_crate_starts_it_unless_the_settings_say_otherwise() {
+        let defaults = adroit_chat::neovim::Options::default();
+
+        let options = neovim_options(&json!({}));
+
+        assert_eq!(
+            (options.program, options.app_name),
+            (defaults.program, defaults.app_name)
+        );
+    }
+
+    #[test]
+    fn neovim_starts_as_the_settings_name_it() {
+        let options = neovim_options(&json!({
+            "prompt": { "neovim": { "program": "/opt/nvim/bin/nvim", "appName": "mine" } }
+        }));
+
+        assert_eq!(
+            (options.program, options.app_name),
+            ("/opt/nvim/bin/nvim".into(), "mine".into())
+        );
+    }
+
+    #[test]
+    fn a_prompt_section_the_schema_takes_has_no_problems() {
+        let settings = json!({
+            "prompt": { "editor": "neovim", "neovim": { "program": "nvim", "appName": "p" } }
+        });
+
+        assert!(check(&settings).is_empty());
+    }
+
+    #[test]
+    fn a_prompt_editor_the_schema_does_not_know_is_a_problem() {
+        let problems = check(&json!({ "prompt": { "editor": "emacs" } }));
+
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].path, "/prompt/editor");
     }
 
     #[test]

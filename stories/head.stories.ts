@@ -3,7 +3,7 @@ import type { SessionUpdate } from "@adroit-app/chat-core";
 import { FakeAgent, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import type { AdroitChatHead } from "../crates/adroit-chat/ui/head.ts";
+import type { AdroitChatHead } from "../crates/adroit-chat-app/ui/head.ts";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, headed, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {

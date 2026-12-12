@@ -5,9 +5,7 @@ import {
   type AskedQuestions,
   type AttachedImage,
   type AvailableCommand,
-  accept,
   answeredForm,
-  argumentHint,
   askedQuestions,
   askFor,
   askRecord,
@@ -20,10 +18,8 @@ import {
   type ChatState,
   type CompactionEntry,
   type Compacted,
-  Completer,
   type CompletionItem,
   type CompletionProvider,
-  type CompletionRange,
   type ContentBlock,
   commandProvider,
   completeAll,
@@ -35,7 +31,6 @@ import {
   errorDetails,
   type Entry,
   type FileFinder,
-  findTrigger,
   firstLine,
   formatBytes,
   formatDuration,
@@ -52,7 +47,6 @@ import {
   linkTarget,
   looksLikePath,
   type MessageEntry,
-  Mentions,
   type NoticeEntry,
   type OpenImage,
   openAsks,
@@ -75,7 +69,6 @@ import {
   settingPicks,
   takesApiKey,
   type ToolEntry,
-  tokenEdit,
   type Transcript,
   type TurnEntry,
   textOf,
@@ -90,23 +83,25 @@ import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
-import {
-  type Delivery,
-  deliveryOf,
-  emptyCompletionText,
-  movedSelection,
-  placeholderOf,
-} from "./composer.ts";
+import { type Delivery, deliveryOf, emptyCompletionText, placeholderOf } from "./composer.ts";
 import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { picksTemplate } from "./picks.ts";
-import { PromptRecall, promptTexts } from "./prompt-recall.ts";
+import { type Completion, Composer } from "./prompt-composer.ts";
+import { type PromptInput, selectionOf } from "./prompt-input.ts";
+import { promptTexts } from "./prompt-recall.ts";
+import { TextareaPromptInput } from "./textarea-input.ts";
 
 /** The unfinished text after a change in the composer or by its host. */
 export interface DraftChange {
   text: string;
+}
+
+/** The host's prompt input that closed, after which the Chat took the text in its built-in one. */
+export interface PromptInputClosed {
+  input: PromptInput;
 }
 import { markdownSheet } from "./markdown/frontend.ts";
 import { svgElementImage } from "./markdown/picture.ts";
@@ -163,11 +158,10 @@ export class AdroitChat extends LitElement {
     _localTitle: { state: true },
     fontScale: { type: Number, attribute: "font-scale" },
     _state: { state: true },
-    _draft: { state: true },
+    promptInput: { attribute: false },
     _askIndex: { state: true },
     _composeInstead: { state: true },
     _signInStep: { state: true },
-    _completion: { state: true },
     _resolving: { state: true },
     _unsent: { state: true },
     _delivery: { state: true },
@@ -238,29 +232,21 @@ export class AdroitChat extends LitElement {
   /** The name the user gave the session here, until the agent reports a title after it. */
   declare _localTitle: string | null;
   declare _state: ChatState | null;
-  declare _draft: string;
-  #recall = new PromptRecall();
+  /**
+   * Where the prompt's text is written: the built-in input when null. The
+   * Chat writes its draft into an input it is given, and stops listening to
+   * the one before; the host owns the input's lifetime.
+   */
+  declare promptInput: PromptInput | null;
   #resolveEpoch = 0;
-  #sizedInput: HTMLTextAreaElement | null = null;
   /** Which of the open asks is shown, when there are several. */
   declare _askIndex: number;
   /** The composer is shown though the agent waits on an answer. */
   declare _composeInstead: boolean;
-  /** The completion the caret is in: where, what came, which is chosen. */
   /** When the next prompt is sent, as the composer's toolbar chose. */
   declare _delivery: Delivery;
   /** The setting whose choices the composer's pick shows open. */
   declare _openPick: string | null;
-  declare _completion: {
-    range: CompletionRange;
-    items: CompletionItem[];
-    selected: number;
-    loading: boolean;
-    /** The list is the agent's `/` commands, the Chat's own provider. */
-    commands: boolean;
-    /** The list merges several providers' items: each shows its kind. */
-    kinds: boolean;
-  } | null;
   /**
    * The host's completions, after the Chat's own for the agent's `/`
    * commands: what follows each provider's trigger is completed from what it
@@ -323,12 +309,6 @@ export class AdroitChat extends LitElement {
   #prompts = new Set<string>();
   /** The compactions whose folded conversation the user opened. */
   #unfolded = new Set<string>();
-  #completer = new Completer(80, (items) => {
-    if (this._completion) this._completion = { ...this._completion, items, loading: false };
-  });
-  /** Items accepted in the draft, sent beside it while still written. */
-  #accepted = new Mentions();
-  #unrecalledMentions: Mentions | null = null;
   #inputState: InputState = inputStateOf(null, {});
   #asking = false;
   #askFocused = false;
@@ -358,10 +338,9 @@ export class AdroitChat extends LitElement {
     this.fontScale = null;
     this._localTitle = null;
     this._state = null;
-    this._draft = "";
+    this.promptInput = null;
     this._askIndex = 0;
     this._composeInstead = false;
-    this._completion = null;
     this._resolving = false;
     this._unsent = [];
     this._delivery = "after";
@@ -377,42 +356,76 @@ export class AdroitChat extends LitElement {
     this._rejected = [];
     this._dropping = false;
     this._lightbox = null;
+    this.#composer.bind(this.#builtIn);
   }
 
   /** Unfinished composer text, for the host to keep with its conversation. */
   get draft(): string {
-    return this._draft;
+    return this.#composer.draft;
   }
 
   set draft(text: string) {
-    if (text === this._draft) return;
-    this.#resetRecall();
+    if (text === this.#composer.draft) return;
     this.#cancelDraftResolution();
-    this.#accepted.clear();
-    this.#closeCompletion();
-    this.#changeDraft(text);
+    this.#composer.setDraft(text);
   }
 
-  #changeDraft(text: string): void {
-    if (text === this._draft) return;
-    this._draft = text;
+  readonly #builtIn = new TextareaPromptInput();
+
+  /** The input the composer takes its text from: the host's, or the built-in one. */
+  get #input(): PromptInput {
+    return this.promptInput ?? this.#builtIn;
+  }
+
+  readonly #composer = new Composer({
+    providers: () => this.#providers,
+    commandProvider: () => this.#commandProvider,
+    commands: () => this._state?.commands ?? [],
+    keymap: () => this.effectiveKeymap,
+    history: () => promptTexts(this._state?.entries ?? []),
+    attachmentCount: () => this._attachments.length,
+    removeLastAttachment: () => {
+      const last = this._attachments[this._attachments.length - 1];
+      if (last) this.removeAttachment(last.id);
+    },
+    attach: (files) => void this.attach(files),
+    submit: (delivery) => void this.#submit(delivery),
+    stopKey: (e) => this.#stopKey(e),
+    cancelResolution: () => this.#cancelDraftResolution(),
+    draftChanged: (text) => {
+      this.requestUpdate();
+      this.dispatchEvent(
+        new CustomEvent<DraftChange>("draft-change", {
+          detail: { text },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    },
+    changed: () => this.requestUpdate(),
+    inputClosed: () => this.#inputClosed(),
+  });
+
+  /** Goes back to the built-in input, with the draft the closed one held, and tells the host. */
+  #inputClosed(): void {
+    const input = this.promptInput;
+    if (!input) return;
+    const focused =
+      this.renderRoot instanceof ShadowRoot && this.renderRoot.activeElement === input.field;
+    this.promptInput = null;
+    if (focused) void this.updateComplete.then(() => this.#builtIn.focus());
     this.dispatchEvent(
-      new CustomEvent<DraftChange>("draft-change", {
-        detail: { text },
+      new CustomEvent<PromptInputClosed>("prompt-input-closed", {
+        detail: { input },
         bubbles: true,
         composed: true,
       }),
     );
   }
 
-  #resetRecall(): void {
-    this.#recall.reset();
-    this.#unrecalledMentions = null;
-  }
-
   #cancelDraftResolution(): void {
     this.#resolveEpoch++;
-    this.#accepted.abort();
+    this.#composer.mentions.abort();
     this._resolving = false;
   }
 
@@ -425,7 +438,7 @@ export class AdroitChat extends LitElement {
 
   /**
    * What the providers of `trigger` complete `query` with, merged: the same
-   * providers the composer asks, for a host's own input to show its own way.
+   * providers the composer asks, for a host that shows them its own way.
    */
   async complete(trigger: string, query: string, signal?: AbortSignal): Promise<CompletionItem[]> {
     const asks = completionAsks(this.#providers, trigger, query);
@@ -551,11 +564,11 @@ export class AdroitChat extends LitElement {
   }
 
   stop(): void {
-    if (this.#accepted.resolving) this.#accepted.abort();
+    if (this.#composer.mentions.resolving) this.#composer.mentions.abort();
     else if (this.#inputState.working) this.#controller?.cancel();
   }
 
-  /** The keys in effect: `keymap` over the default, for a host's own input to read too. */
+  /** The keys in effect: `keymap` over the default, for a host to read too. */
   get effectiveKeymap(): Keymap {
     return keymapOf(this.keymap);
   }
@@ -652,7 +665,7 @@ export class AdroitChat extends LitElement {
 
   /**
    * Moves focus to the input: the ask shown in the composer's place, or else
-   * the element in the `composer` slot, or the Chat's own composer.
+   * the prompt input.
    */
   focusInput(): void {
     const asking = this.renderRoot.querySelector<HTMLElement>(".asking");
@@ -660,8 +673,7 @@ export class AdroitChat extends LitElement {
       asking.focus();
       return;
     }
-    const slotted = this.querySelector<HTMLElement>(':scope > [slot="composer"]');
-    (slotted ?? this.renderRoot.querySelector<HTMLElement>("textarea"))?.focus();
+    this.#input.focus();
   }
 
   /** Moves focus to the transcript, where the keys scroll it and answer asks. */
@@ -683,7 +695,7 @@ export class AdroitChat extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this.#accepted.abort();
+    this.#composer.mentions.abort();
     this.#dark.removeEventListener("change", this.#retheme);
     this.removeEventListener("keydown", this.#onKey);
     this.#follower?.dispose();
@@ -694,7 +706,21 @@ export class AdroitChat extends LitElement {
 
   protected override firstUpdated(): void {
     const root = this.renderRoot as ShadowRoot;
-    root.adoptedStyleSheets = [markdownSheet(), ...root.adoptedStyleSheets];
+    this.#sheets = [markdownSheet(), ...root.adoptedStyleSheets];
+    this.#adoptInputStyles();
+  }
+
+  /** The Chat's own style sheets, before those of the prompt input. */
+  #sheets: CSSStyleSheet[] | null = null;
+
+  #adoptInputStyles(): void {
+    const root = this.renderRoot;
+    if (!this.#sheets || !(root instanceof ShadowRoot)) return;
+    const own = (this.#input.styles ?? []).flatMap((s) => {
+      const sheet = s instanceof CSSStyleSheet ? s : s.styleSheet;
+      return sheet ? [sheet] : [];
+    });
+    root.adoptedStyleSheets = [...this.#sheets, ...own];
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -704,9 +730,13 @@ export class AdroitChat extends LitElement {
       else this.style.setProperty(FONT_SCALE_PROPERTY, scale);
     }
     if (changed.has("_composeInstead")) this.#inputChanged();
+    if (changed.has("promptInput")) {
+      this.#composer.bind(this.#input);
+      this.#adoptInputStyles();
+    }
     if (changed.has("_state") || changed.has("_localTitle")) this.#titleChanged();
     if (changed.has("connection")) {
-      this.#resetRecall();
+      this.#composer.resetRecall();
       this.#cancelDraftResolution();
       this.#unsubscribe?.();
       this.#controller?.dispose();
@@ -723,16 +753,15 @@ export class AdroitChat extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>): void {
-    const input = this.renderRoot.querySelector<HTMLTextAreaElement>(".composer textarea");
-    if (input && (changed.has("_draft") || input !== this.#sizedInput)) this.#sizeInput(input);
-    this.#sizedInput = input;
+    this.#viewInput();
     this.toggleAttribute("data-can-open", this.#canOpen);
     // A menu of files opens with its first one focused, for the keys to move from.
     if (changed.has("_pick") && this._pick && !changed.get("_pick")) {
       this.renderRoot.querySelector<HTMLElement>(".file-menu [role=menuitem]")?.focus();
     }
     // The chosen completion stays in view as it moves, and as items come or go.
-    if (changed.has("_completion")) {
+    if (this.#composer.completion !== this.#shownCompletion) {
+      this.#shownCompletion = this.#composer.completion;
       this.renderRoot
         .querySelector<HTMLElement>(".commands .command.selected")
         ?.scrollIntoView({ block: "nearest" });
@@ -1086,7 +1115,7 @@ export class AdroitChat extends LitElement {
       ${state ? this.#foot(state) : nothing}
       ${state ? this.#retry(state) : nothing}
       ${state?.signIn ? this.#signIn(state) : state ? this.#asks(state) : nothing}
-      <slot name="composer" ?hidden=${this.#asking}>${this.#composer(state)}</slot>
+      ${this.#composerCard(state)}
       ${
         this._dropping
           ? html`<div class="drop-target" aria-hidden="true">
@@ -1948,7 +1977,7 @@ export class AdroitChat extends LitElement {
       </div>`;
   }
 
-  /** Focus is in the Chat: in its shadow root, or on an element the host slotted. */
+  /** Focus is in the Chat: in its shadow root, or in an element the host put in it. */
   #hasFocus(): boolean {
     const active = document.activeElement;
     return active === this || (active !== null && this.contains(active));
@@ -2199,50 +2228,48 @@ export class AdroitChat extends LitElement {
     </details>`;
   }
 
-  #composer(state: ChatState | null): TemplateResult {
+  /** The completion list last drawn, to keep its chosen item in view as it changes. */
+  #shownCompletion: Completion | null = null;
+
+  /** Gives the prompt input what the Chat decides it shows, and names the completion list on it. */
+  #viewInput(): void {
+    const state = this._state;
     const working = state ? isWorking(state) : false;
-    const completion = this._completion;
-    const empty = this._draft.trim() === "";
+    this.#composer.view({
+      placeholder: placeholderOf(
+        working,
+        this.#providers.map((p) => p.trigger),
+        this.#chord("send") || null,
+      ),
+      editable: !state ? "disabled" : this._resolving ? "readonly" : "editable",
+    });
+    const field = this.#input.field;
+    const completion = this.#composer.completion;
+    const attribute = (name: string, value: string | null) => {
+      if (value === null) field.removeAttribute(name);
+      else field.setAttribute(name, value);
+    };
+    attribute("aria-controls", completion ? "completion-list" : null);
+    attribute("aria-expanded", completion ? "true" : "false");
+    attribute(
+      "aria-activedescendant",
+      completion && completion.items.length > 0 ? `completion-${completion.selected}` : null,
+    );
+  }
+
+  #composerCard(state: ChatState | null): TemplateResult {
+    const working = state ? isWorking(state) : false;
+    const completion = this.#composer.completion;
+    const empty = this.#composer.draft.trim() === "";
     const steerable = working && this.canSteer;
     const delivery = deliveryOf(this._delivery, { working, canSteer: this.canSteer });
-    const triggers = this.#providers.map((p) => p.trigger);
-    const hint = argumentHint(this._draft, this._state?.commands ?? []);
-    return html`<form class="composer" @submit=${(e: Event) => {
+    return html`<form class="composer" ?hidden=${this.#asking} @submit=${(e: Event) => {
       e.preventDefault();
       void this.#submit();
     }}>
       ${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
-      <div class="draft">
-      ${this.#tokenLayer()}
-      <textarea
-        rows="1"
-        .value=${this._draft}
-        ?disabled=${!state}
-        ?readonly=${this._resolving}
-        placeholder=${placeholderOf(working, triggers, this.#chord("send") || null)}
-        aria-controls=${completion ? "completion-list" : nothing}
-        aria-expanded=${completion ? "true" : "false"}
-        aria-activedescendant=${
-          completion && completion.items.length > 0 ? `completion-${completion.selected}` : nothing
-        }
-        @input=${(e: Event) => this.#input(e.target as HTMLTextAreaElement)}
-        @scroll=${(e: Event) => this.#followScroll(e.target as HTMLTextAreaElement)}
-        @keydown=${(e: KeyboardEvent) => this.#composerKey(e)}
-        @paste=${(e: ClipboardEvent) => {
-          const files = filesOf(e.clipboardData).filter((f) => f.type.startsWith("image/"));
-          if (files.length === 0) return;
-          e.preventDefault();
-          void this.attach(files);
-        }}
-        @click=${(e: Event) => this.#complete(e.target as HTMLTextAreaElement)}
-      ></textarea>
-      ${
-        hint
-          ? html`<div class="ghost" aria-hidden="true"><span class="typed">${this._draft}</span><span class="hint">${hint}</span></div>`
-          : nothing
-      }
-      </div>
+      ${this.#input.element}
       <div class="composer-foot">
         <span class="tools">${this.#composerTools(state)}</span>
         ${
@@ -2301,30 +2328,6 @@ export class AdroitChat extends LitElement {
         }
       </div>
     </form>`;
-  }
-
-  /**
-   * The accepted mentions drawn as tokens under the text area: the draft
-   * laid out in its metrics, the text itself left to the text area.
-   */
-  #tokenLayer(): unknown {
-    const tokens = this.#accepted.tokens(this._draft);
-    if (tokens.length === 0) return nothing;
-    const parts: unknown[] = [];
-    let at = 0;
-    for (const { start, end } of tokens) {
-      parts.push(this._draft.slice(at, start));
-      parts.push(html`<span class="token">${this._draft.slice(start, end)}</span>`);
-      at = end;
-    }
-    parts.push(this._draft.slice(at));
-    return html`<div class="tokens" aria-hidden="true">${parts}</div>`;
-  }
-
-  /** Keeps the tokens under the text they mark as the text area scrolls. */
-  #followScroll(area: HTMLTextAreaElement): void {
-    const layer = this.renderRoot.querySelector<HTMLElement>(".tokens");
-    if (layer) layer.scrollTop = area.scrollTop;
   }
 
   /** What sits above the text area: why a setting did not change, the prompt not sent, attachments. */
@@ -2519,7 +2522,7 @@ export class AdroitChat extends LitElement {
   }
 
   /** The completion list over the composer: its items, or that none came yet. */
-  #completionList(completion: NonNullable<AdroitChat["_completion"]>): TemplateResult {
+  #completionList(completion: Completion): TemplateResult {
     return html`<div class="commands" role="listbox" id="completion-list">
       ${
         completion.items.length === 0
@@ -2537,7 +2540,7 @@ export class AdroitChat extends LitElement {
                 aria-selected=${n === completion.selected ? "true" : "false"}
                 class="command ${item.kind} ${n === completion.selected ? "selected" : ""}"
                 @mousedown=${(e: Event) => e.preventDefault()}
-                @click=${() => this.#accept(item)}
+                @click=${() => this.#composer.accept(item)}
               >
                 ${icon(completionIcon(item.kind), 12)}<span class="name">${item.label}</span
                 >${item.hint ? html`<span class="hint">${item.hint}</span>` : nothing}<span class="description"
@@ -2547,176 +2550,6 @@ export class AdroitChat extends LitElement {
             )
       }
     </div>`;
-  }
-
-  #input(area: HTMLTextAreaElement): void {
-    this.#resetRecall();
-    this.#changeDraft(area.value);
-    this.#sizeInput(area);
-    this.#complete(area);
-  }
-
-  #sizeInput(area: HTMLTextAreaElement): void {
-    area.style.height = "auto";
-    area.style.height = `${area.scrollHeight}px`;
-    // Only text taller than the field may be, at its cap, scrolls.
-    area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
-  }
-
-  /** Opens, follows or closes the completion the caret is in. */
-  #complete(area: HTMLTextAreaElement): void {
-    const found = findTrigger(area.value, area.selectionStart, this.#providers);
-    if (!found) {
-      this.#closeCompletion();
-      return;
-    }
-    // Until the provider answers, what it gave before stays only where it still fits.
-    const typed = area.value.slice(found.start, area.selectionStart).toLowerCase();
-    this._completion = {
-      range: { start: found.start, end: area.selectionStart },
-      items: (this._completion?.items ?? []).filter((i) =>
-        i.insertText.toLowerCase().startsWith(typed),
-      ),
-      selected: 0,
-      loading: true,
-      commands: found.provider === this.#commandProvider,
-      kinds: found.asks.length > 1,
-    };
-    this.#completer.update(found.asks);
-  }
-
-  #closeCompletion(): void {
-    this.#completer.close();
-    this._completion = null;
-  }
-
-  #accept(item: CompletionItem): void {
-    const completion = this._completion;
-    const area = this.renderRoot.querySelector("textarea");
-    if (!completion || !area) return;
-    const done = accept(this._draft, completion.range, item);
-    this.#accepted.accept(item, this.#completer.sourceOf(item));
-    this.#resetRecall();
-    this.#changeDraft(done.text);
-    area.value = done.text;
-    area.setSelectionRange(done.caret, done.caret);
-    area.focus();
-    if (done.again) this.#complete(area);
-    else this.#closeCompletion();
-  }
-
-  /** Backspace or Delete that reaches into a token takes the whole token out. */
-  #tokenKey(e: KeyboardEvent, area: HTMLTextAreaElement): boolean {
-    if (e.key !== "Backspace" && e.key !== "Delete") return false;
-    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
-    const edit = tokenEdit(
-      area.value,
-      area.selectionStart,
-      area.selectionEnd,
-      e.key,
-      this.#accepted.tokens(area.value),
-    );
-    if (!edit) return false;
-    e.preventDefault();
-    area.value = edit.text;
-    area.setSelectionRange(edit.caret, edit.caret);
-    this.#input(area);
-    return true;
-  }
-
-  /** The keys of an open completion list: moving, accepting, closing. */
-  #completionKey(e: KeyboardEvent): boolean {
-    const completion = this._completion;
-    if (!completion) return false;
-    const count = completion.items.length;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      this.#closeCompletion();
-      return true;
-    }
-    if (count === 0) {
-      if (
-        e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !e.shiftKey &&
-        ["p", "n"].includes(e.key.toLowerCase())
-      ) {
-        e.preventDefault();
-        return true;
-      }
-      return false;
-    }
-    const moved = movedSelection(completion.selected, count, e);
-    if (moved !== null) {
-      e.preventDefault();
-      this._completion = { ...completion, selected: moved };
-      return true;
-    }
-    const plainEnter = e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-    if (e.key === "Tab" || plainEnter) {
-      e.preventDefault();
-      const item = completion.items[completion.selected] ?? completion.items[0];
-      if (item) this.#accept(item);
-      return true;
-    }
-    return false;
-  }
-
-  #composerKey(e: KeyboardEvent): void {
-    const area = e.target as HTMLTextAreaElement;
-    // Backspace in an empty text area takes the last image off, as it would a character.
-    if (e.key === "Backspace" && area.value === "" && this._attachments.length > 0) {
-      e.preventDefault();
-      const last = this._attachments[this._attachments.length - 1];
-      if (last) this.removeAttachment(last.id);
-      return;
-    }
-    if (e.isComposing) return;
-    if (this.#tokenKey(e, area)) return;
-    if (this.#completionKey(e)) return;
-    switch (actionOf(e, this.effectiveKeymap)) {
-      case "previousPrompt":
-      case "nextPrompt": {
-        e.preventDefault();
-        const recalling = this.#recall.active;
-        const text =
-          actionOf(e, this.effectiveKeymap) === "previousPrompt"
-            ? this.#recall.previous(this._draft, promptTexts(this._state?.entries ?? []))
-            : this.#recall.next();
-        if (text !== undefined) {
-          this.#cancelDraftResolution();
-          if (!recalling) this.#unrecalledMentions = this.#accepted;
-          if (this.#recall.active) this.#accepted = new Mentions();
-          else {
-            this.#accepted = this.#unrecalledMentions ?? new Mentions();
-            this.#unrecalledMentions = null;
-          }
-          this.#closeCompletion();
-          this.#changeDraft(text);
-          void this.updateComplete.then(() => {
-            if (this._draft === text) area.setSelectionRange(text.length, text.length);
-          });
-        }
-        return;
-      }
-      case "send":
-      case "steer":
-        e.preventDefault();
-        // The steer key steers whatever is chosen; the send key sends as chosen.
-        void this.#submit(actionOf(e, this.effectiveKeymap) === "steer" ? "steer" : undefined);
-        return;
-      case "newline": {
-        // The textarea writes Enter's new line itself; other keys bound to one need it written.
-        if (e.key === "Enter") return;
-        e.preventDefault();
-        const area = e.target as HTMLTextAreaElement;
-        area.setRangeText("\n", area.selectionStart, area.selectionEnd, "end");
-        this.#input(area);
-        return;
-      }
-    }
   }
 
   /** How the first key of `action` is written. */
@@ -2732,19 +2565,20 @@ export class AdroitChat extends LitElement {
    */
   async #submit(delivery?: Delivery): Promise<void> {
     if (this._resolving) return;
-    const text = this._draft;
+    const text = this.#composer.draft;
     if (!text.trim() && this._attachments.length === 0) return;
     const chosen =
       delivery ?? deliveryOf(this._delivery, { working: this.working, canSteer: this.canSteer });
     this._unsent = [];
-    this.#closeCompletion();
-    if (!this.#accepted.needsResolving(text)) {
-      this.#sendDraft(text, chosen, this.#accepted.links(text));
+    this.#composer.closeCompletion();
+    const mentions = this.#composer.mentions;
+    if (!mentions.needsResolving(text)) {
+      this.#sendDraft(text, chosen, mentions.links(text));
       return;
     }
     this._resolving = true;
     const epoch = ++this.#resolveEpoch;
-    const resolved = await this.#accepted.resolve(
+    const resolved = await mentions.resolve(
       text,
       this.#controller?.closed ?? new AbortController().signal,
     );
@@ -2760,22 +2594,16 @@ export class AdroitChat extends LitElement {
       ...(resources.length > 0 ? { resources } : {}),
     });
     this._delivery = "after";
-    this.#accepted.clear();
-    this.#resetRecall();
-    this.#changeDraft("");
-    const area = this.renderRoot.querySelector("textarea");
-    if (area) {
-      area.style.height = "auto";
-      area.style.overflowY = "";
-    }
+    this.#composer.sent();
     this.#follower?.toEnd();
   }
 
-  /** Text is selected in the Chat, or in the field the key was pressed in. */
+  /** Text is selected in the Chat, or in the prompt input the key was pressed in. */
   #hasSelection(e: KeyboardEvent): boolean {
-    const target = e.composedPath()[0];
-    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
-      if (target.selectionStart !== target.selectionEnd) return true;
+    const input = this.#input;
+    if (e.composedPath().includes(input.field)) {
+      const { from, to } = selectionOf(input.state);
+      if (from !== to) return true;
     }
     const root = this.renderRoot as ShadowRoot & { getSelection?: () => Selection | null };
     const inShadow = root.getSelection?.()?.toString() ?? "";
@@ -2784,17 +2612,9 @@ export class AdroitChat extends LitElement {
 
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
-    if (!state || e.isComposing || this.#fromSlot(e)) return;
-    if (actionOf(e, this.effectiveKeymap) === "stop" && this._resolving && !this.#hasSelection(e)) {
+    if (!state || e.isComposing) return;
+    if (actionOf(e, this.effectiveKeymap) === "stop" && this.#stopKey(e)) {
       e.preventDefault();
-      this.#accepted.abort();
-      return;
-    }
-    if (actionOf(e, this.effectiveKeymap) === "stop" && isWorking(state)) {
-      // With text selected, the key copies it, as Ctrl+C does everywhere else.
-      if (this.#hasSelection(e)) return;
-      e.preventDefault();
-      this.#controller?.cancel();
       return;
     }
     const target = e.composedPath()[0];
@@ -2819,14 +2639,21 @@ export class AdroitChat extends LitElement {
     this.#controller?.answerPermission(ask.id, option.optionId);
   };
 
-  /** The key comes from the host's input in the `composer` slot, which owns its keys. */
-  #fromSlot(e: KeyboardEvent): boolean {
-    return e
-      .composedPath()
-      .some(
-        (node) =>
-          node instanceof Element && node.slot === "composer" && node.parentElement === this,
-      );
+  /**
+   * Acts on the stop key: stops reading the draft's mentions, or else the
+   * work running. With text selected it does neither, so that the key copies
+   * the text, as Ctrl+C does everywhere else.
+   */
+  #stopKey(e: KeyboardEvent): boolean {
+    const state = this._state;
+    if (!state || this.#hasSelection(e)) return false;
+    if (this._resolving) {
+      this.#composer.mentions.abort();
+      return true;
+    }
+    if (!isWorking(state)) return false;
+    this.#controller?.cancel();
+    return true;
   }
 
   #toggle(set: Set<string>, id: string): void {

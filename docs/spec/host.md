@@ -1,0 +1,49 @@
+# What a host of the Chat runs
+
+A program that shows `<adroit-chat>` is its host. The `adroit-chat` crate
+and `@adroit-app/chat-core/host` give any host what the Chat needs of it, in
+parts it takes without the others, wherever its agents run and however its
+page reaches them.
+
+## The crate's parts
+
+- **Agents.** An agent the host sets up, of any kind the crate knows, is an
+  ACP connection any client connects to, started as it is set up each time
+  one does. The host may run its own ACP client over it.
+- **An in-process client.** The crate's own client runs one session of an
+  agent in the host's process, for a host that shows it in one page.
+- **The host's services.** Every request below, answered by name. Those
+  that need the page's window take it as any windowing library gives it,
+  and come with the `window` feature, which brings the GUI libraries they
+  use; without it they are refused, as a host away from the user would.
+- **Neovim prompts.** With the `neovim` feature, the crate runs the Neovim a
+  page writes its prompt in, and answers the page's requests of it (see
+  [prompt.md](prompt.md)).
+
+## Requests
+
+The page asks its host through a transport the host supplies: a request
+by name with its arguments, answered once. A host passes a request it does
+not answer itself to the crate's services; one the crate adds is then
+served without code of the host's.
+
+| Request | Arguments | Answer |
+| --- | --- | --- |
+| `complete_path` | `root`, `query`, `hidden` (`typed` or `always`, optional) | the Chat's completion items: the entries of `root` that complete `query`, leaving out what Git ignores |
+| `existing_files` | `paths`, absolute | those of them that are there |
+| `find_files` | `root`, `path` | the absolute paths under `root` that end with `path` |
+| `open_location` | `path`, absolute | nothing, once the system opened it |
+| `open_link` | `url`, a web or mail link | nothing, once the system opened it; any other link is refused |
+| `image_open` | `image`, as the Chat gives an image it shows | nothing, once the system opened it |
+| `image_reveal` | `image` | nothing, once the file manager shows it |
+| `pick_images` | | `images`, each a `name`, `mimeType` and base64 `data`, and `refused`, why each other file was not read; the file dialog stands in front of the page's window |
+| `image_actions` | | `share`: whether the system has a share sheet |
+| `image_share` | `image`, `anchor` (`x`, `y`, `width`, `height`) | nothing, once the share sheet shows beside `anchor` in the page's window; refused without a window |
+| `copy_image` | `width`, `height`, base64 `rgba` | nothing, once it is on the clipboard |
+| `copy_text` | `text` | nothing, once it is on the clipboard |
+
+Requests that need the page's window run where the user is: the clipboard,
+the dialog and the share sheet are that machine's.
+
+`open_image` asks the host to show an image in a window of its own; how
+is the host's, and the crate does not answer it.

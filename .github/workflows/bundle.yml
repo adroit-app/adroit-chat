@@ -59,7 +59,6 @@ jobs:
         with:
           name: ui
           path: |
-            crates/adroit-chat/ui/dist
             crates/adroit-chat-app/ui/dist
           if-no-files-found: error
           retention-days: 1
@@ -98,7 +97,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: ui
-          path: crates
+          path: crates/adroit-chat-app/ui/dist
       - uses: taiki-e/install-action@v2
         with:
           tool: just

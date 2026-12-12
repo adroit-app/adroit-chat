@@ -12,8 +12,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-/// A message for the Chat in the webview. Its JSON is what
-/// `@adroit-app/chat-tauri` reads.
+/// A message for the Chat in the page, from the in-process client. Its JSON
+/// is what the page's connection to that client reads.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToUi {

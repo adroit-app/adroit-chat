@@ -20,25 +20,27 @@ use crate::held::{Held, Key};
 use crate::start::{self, Choice};
 use crate::{elsewhere, folders, link, menu, shared};
 
-/// The scheme the app's own pages, the start form's, are served under.
+/// The scheme the window's pages — the Chat's, the start form's, the
+/// Preferences page's and the image viewer's — are served under.
 pub const SCHEME: &str = "adroit-chat-app";
 
 static PAGES: Dir<'static> = include_dir!("$ADROIT_CHAT_APP_UI");
 
-/// The app's page at `path`, as the scheme serves it.
+/// What the scheme answers for `path`: one of the pages, or an image the
+/// Chat shows from a local file.
 pub fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
-    let path = path.trim_start_matches('/');
-    let found = PAGES.get_file(path).map(|file| {
-        let kind = match path.rsplit_once('.').map(|(_, ext)| ext) {
-            Some("html") => "text/html; charset=utf-8",
-            Some("js") => "text/javascript; charset=utf-8",
-            Some("css") => "text/css; charset=utf-8",
-            Some("wasm") => "application/wasm",
-            _ => "application/octet-stream",
-        };
-        (file.contents(), kind)
-    });
-    match found {
+    if path.starts_with(adroit_chat::images::LOCAL_IMAGE_PATH) {
+        return match adroit_chat::images::local_image(path) {
+            Ok((body, kind)) => tauri::http::Response::builder()
+                .header("Content-Type", kind)
+                .body(Cow::Owned(body)),
+            Err(status) => tauri::http::Response::builder()
+                .status(status)
+                .body(Cow::Borrowed(&b""[..])),
+        }
+        .expect("a response");
+    }
+    match page_file(path) {
         Some((body, kind)) => tauri::http::Response::builder()
             .header("Content-Type", kind)
             .body(Cow::Borrowed(body)),
@@ -49,8 +51,33 @@ pub fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
     .expect("a response")
 }
 
+/// The page file at `path`, the Chat's at the root, and its media type.
+fn page_file(path: &str) -> Option<(&'static [u8], &'static str)> {
+    let path = path.trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let file = PAGES.get_file(path)?;
+    let kind = match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json" | "map") => "application/json",
+        Some("wasm") => "application/wasm",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("ttf") => "font/ttf",
+        _ => "application/octet-stream",
+    };
+    Some((file.contents(), kind))
+}
+
 /// Where a webview opens the app's page `path`.
-fn page_url(path: &str) -> WebviewUrl {
+pub fn page_url(path: &str) -> WebviewUrl {
+    WebviewUrl::CustomProtocol(page_address(path))
+}
+
+fn page_address(path: &str) -> tauri::Url {
     // Custom schemes are served as `http://<scheme>.localhost` on Windows and
     // Android, and as `<scheme>://localhost` elsewhere.
     let url = if cfg!(any(windows, target_os = "android")) {
@@ -58,7 +85,7 @@ fn page_url(path: &str) -> WebviewUrl {
     } else {
         format!("{SCHEME}://localhost/{path}")
     };
-    WebviewUrl::CustomProtocol(url.parse().expect("a valid URL"))
+    url.parse().expect("a valid URL")
 }
 
 /// What the app keeps of its windows.
@@ -131,7 +158,7 @@ impl Windows {
 
     /// The session of the window in front.
     pub fn focused_session<R: Runtime>(&self, app: &AppHandle<R>) -> Option<Chat> {
-        adroit_chat::plugin::session_of(app, &self.focused_label()?)
+        crate::plugin::session_of(app, &self.focused_label()?)
     }
 
     /// What About says of the agent the window in front runs.
@@ -223,7 +250,7 @@ fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Sessio
     remember_folder(app, &session.defaults);
     let agent = session.defaults.agent.clone().unwrap_or_default();
     app.state::<Windows>().remember(label, session.defaults);
-    adroit_chat::plugin::bind(app, label, chat.clone(), session.page);
+    crate::plugin::bind(app, label, chat.clone(), session.page);
     let name = session.name;
     // About names the agent, and the ACP it speaks, once the session says.
     let handle = app.clone();
@@ -283,7 +310,7 @@ pub fn open_chat<R: Runtime>(
     };
     let chat = started.inspect_err(|_| app.state::<Held>().release(&label))?;
     let title = bind(app, &label, chat, session);
-    window(app, &label, adroit_chat::plugin::page_url(), &title)?;
+    window(app, &label, page_url("index.html"), &title)?;
     Ok(())
 }
 
@@ -641,11 +668,8 @@ pub async fn start_session<R: Runtime>(
     window
         .set_title(&title)
         .map_err(|error| UiError::invalid(error.to_string()))?;
-    let WebviewUrl::CustomProtocol(url) = adroit_chat::plugin::page_url() else {
-        unreachable!("the Chat's page is served under the plugin's scheme");
-    };
     window
-        .navigate(url)
+        .navigate(page_address("index.html"))
         .map_err(|error| UiError::invalid(error.to_string()))
 }
 
@@ -698,6 +722,27 @@ pub async fn complete_folder(typed: String) -> Vec<String> {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn the_chat_s_page_is_served_from_the_root() {
+        let response = respond("/");
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["Content-Type"],
+            "text/html; charset=utf-8"
+        );
+    }
+
+    #[test]
+    fn a_file_the_pages_lack_is_not_found() {
+        assert_eq!(respond("/nothing-here.js").status(), 404);
+    }
+
+    #[test]
+    fn only_an_image_at_an_absolute_path_is_served_as_a_local_image() {
+        let path = format!("{}relative.png", adroit_chat::images::LOCAL_IMAGE_PATH);
+        assert_eq!(respond(&path).status(), 403);
+    }
 
     #[test]
     fn the_agents_offered_are_named_by_id_kind_and_label() {

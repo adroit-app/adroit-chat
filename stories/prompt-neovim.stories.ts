@@ -1,0 +1,112 @@
+import type { AdroitChat, PromptInputClosed } from "@adroit-app/chat-ui";
+import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { neovimPrompt } from "@adroit-app/chat-ui/prompt-neovim";
+import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, waitFor } from "storybook/test";
+import { FakeNeovim } from "./fake-neovim.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Neovim input",
+  args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+  argTypes: CHAT_ARG_TYPES,
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+const empty = SCENARIOS.find((s) => s.id === "empty") as Scenario;
+
+/** A Chat whose prompt is written in Neovim, run by a fake host, once it opens. */
+function withNeovim(args: ChatArgs, theme: "light" | "dark", draft = ""): HTMLElement {
+  const chat = mount(empty, args, theme);
+  chat.completionProviders = [fileProvider()];
+  void chat.updateComplete.then(async () => {
+    (chat.connection as FakeAgent).play([
+      {
+        type: "update",
+        update: {
+          sessionUpdate: "available_commands_update",
+          availableCommands: [
+            { name: "review", description: "Review a pull request", input: { hint: "<pr>" } },
+          ],
+        } as never,
+      },
+    ]);
+    chat.promptInput = await neovimPrompt(new FakeNeovim(), { background: theme });
+    if (draft) chat.draft = draft;
+  });
+  return frame(chat);
+}
+
+async function neovim(canvasElement: HTMLElement) {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  await waitFor(() => expect(root().querySelector(".composer .neovim")).not.toBeNull());
+  const field = root().querySelector(".neovim-input") as HTMLTextAreaElement;
+  const lines = () =>
+    [...root().querySelectorAll<HTMLElement>(".neovim-line")].map((l) => l.textContent);
+  return { chat, root, field, lines };
+}
+
+/** Text typed in Neovim is the draft; `@` completes from the Chat's list, and the mention is a token. */
+export const NeovimCompletes: Story = {
+  name: "Neovim input: completes",
+  render: (args, { globals }) => withNeovim(args, globals.theme === "light" ? "light" : "dark"),
+  play: async ({ canvasElement }) => {
+    const { chat, root, field, lines } = await neovim(canvasElement);
+    field.focus();
+    await userEvent.keyboard("Look at @src/ma");
+    await waitFor(() => expect(lines()).toEqual(["Look at @src/ma "]));
+    const labels = () =>
+      [...root().querySelectorAll(".commands .command .name")].map((n) => n.textContent);
+    await waitFor(() => expect(labels()).toEqual(["main.ts"]));
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+
+    await userEvent.keyboard("{Tab}");
+
+    await waitFor(() => expect(chat.draft).toBe("Look at @src/main.ts "));
+    await waitFor(() =>
+      expect(
+        [...root().querySelectorAll<HTMLElement>(".neovim-line span")].some(
+          (s) => s.textContent === "@src/main.ts" && s.style.backgroundColor !== "",
+        ),
+      ).toBe(true),
+    );
+  },
+};
+
+/** A command's argument hint is drawn faintly after it, in Neovim's lines. */
+export const NeovimHint: Story = {
+  name: "Neovim input: hint",
+  render: (args, { globals }) =>
+    withNeovim(args, globals.theme === "light" ? "light" : "dark", "/review "),
+  play: async ({ canvasElement }) => {
+    const { lines } = await neovim(canvasElement);
+    await waitFor(() => expect(lines()).toEqual(["/review <pr>"]));
+  },
+};
+
+/** `:q` in Neovim gives the prompt back to the built-in input, with what was written. */
+export const NeovimCloses: Story = {
+  name: "Neovim input: closes",
+  render: (args, { globals }) => withNeovim(args, globals.theme === "light" ? "light" : "dark"),
+  play: async ({ canvasElement }) => {
+    const { chat, root, field, lines } = await neovim(canvasElement);
+    const closed: unknown[] = [];
+    chat.addEventListener("prompt-input-closed", (e) =>
+      closed.push((e as CustomEvent<PromptInputClosed>).detail.input),
+    );
+    field.focus();
+    await userEvent.keyboard("kept");
+    await waitFor(() => expect(lines()).toEqual(["kept "]));
+
+    await userEvent.keyboard("{Escape}:q{Enter}");
+
+    await waitFor(() => expect(closed).toHaveLength(1));
+    await waitFor(() =>
+      expect(root().querySelector<HTMLTextAreaElement>(".composer textarea")?.value).toBe("kept"),
+    );
+  },
+};
