@@ -21,8 +21,6 @@ the element, gives it a connection, and may set how it renders.
 | `toolWrap` | `tool-wrap` | `wrap` (the default) or `scroll`: how long lines in a tool's box start; each section switches with its own button |
 | `fontScale` | `font-scale` | How large text is drawn, and the spacing that goes with it: 1 as designed; unset, the page's `--adroit-chat-font-scale` CSS property says, 1 when it does not |
 | `imageMaxDimension` | `image-max-dimension` | The longest side, in pixels, an attached image is sent at |
-| `titleEditable` | `title-editable` | The session's title can be renamed from the header; true by default |
-| `agent` | — | The agent the host runs, `{ name, model, mode }`: its name, and the model and mode the host started it with, for the header |
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 | `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path, moves it to a window of its own |
@@ -96,39 +94,32 @@ Replacing the text cancels any unfinished mention resolution so it cannot
 later send the text that was replaced. Recalled prompts carry text alone;
 they do not recreate images or file attachments from the old prompt.
 
-## The session's title
+## The session around it
 
-The header names the session: by the name the user gave it here, else by
-the agent's title (`session_info_update`), following it as it changes,
-else by the first line of the first prompt; only a session where nothing
-has been said is "New session". `sessionTitle` is that name, and
-`title-change` is dispatched whenever it changes.
+The Chat draws the conversation, not the session around it: its title,
+the agent and its settings, how its work stands, the account and what it
+has used are the host's to draw. `controller` holds the session's state
+as the Chat sees it, to `subscribe` to; `controller-change` is
+dispatched when a new connection replaces it. chat-core reads that state
+as the Chat would: the model, effort and mode the session runs with
+(`sessionSettings`, with what the host started it with standing in), how
+its work stands (`turnStatus`), what the last turn used (`turnUsage`),
+and how full the context window is (`contextShare`, `money`). When the
+connection offers `setConfigOption`, the controller changes a setting
+(`setConfigOption`) one at a time, whether a turn runs or not, and keeps
+why the last change did not take until `dismissConfigError` or the next
+change. `<adroit-error-details>` shows such an error whole, its code, message
+and data, the way the Chat shows the errors it opens.
 
-Unless `titleEditable` is false, a click on the title, or Enter or F2 on
-it, turns it into a text field: Enter renames the session, Escape leaves
-it as it was. A rename goes to the agent as `session/set_title` when the
-connection offers `setTitle`; otherwise a cancelable `rename-session`
-event carries the name for the host to keep. The header shows the new
-name either way, until the agent reports a title after it. `rename(title)`
-does the same for a host.
-
-Beside the title, the header names the agent, then the model, effort and
-mode the session runs with, as the agent names them in its config options
-(`configOptions` of the response that opened the session, then
-`config_option_update`), following them as they change; from a v1 agent
-that sends only modes, its current mode. Where the agent reports no model
-or mode, the one the host gave in `agent` stands in. A narrow header cuts
-them short; the full list shows on hover.
-
-When the connection offers `setConfigOption`, each setting the agent
-reports is a select over its value, reached with Tab and changed as any
-select. A change goes to the agent as `session/set_config_option` at once,
-whether a turn runs or not, and one at a time; the header shows the value
-chosen until the agent answers, then the options as the agent answered with
-them. A change the agent refuses, or that fails, leaves the setting as it
-was, and an alert under the header says why until it is dismissed or
-another change is made. What the host gave in `agent` cannot be changed
-here.
+The session's title, `sessionTitle`, is the name the user gave it here,
+else the agent's title (`session_info_update`), following it as it
+changes, else the first line of the first prompt; only a session where
+nothing has been said is "New session". `title-change` is dispatched
+whenever it changes. `rename(title)` renames the session: through the
+agent as `session/set_title` when the connection offers `setTitle`,
+otherwise by a cancelable `rename-session` event carrying the name for
+the host to keep. `sessionTitle` is the new name either way, until the
+agent reports a title after it.
 
 ## The composer
 
@@ -353,9 +344,6 @@ a password field, and the key goes to the agent with that one sign-in, as
 state, and leaves it out of why a sign-in failed; the host is given it only
 to pass on with the request.
 
-The header says "Signed out" as soon as the agent reports it
-(`auth/status_update`), and shows the account while signed in.
-
 A connection that offers sign-in carries `auth` (ACP's `authMethods` and
 `authenticate`, given the request's `_meta` when there is one) and, when
 the session could not open, `signInRequired`; its client hears
@@ -442,7 +430,7 @@ call is drawn by its kind and what its input carries:
   them in; when the agent side can, each can be withdrawn or sent at once,
   stopping the work running. A prompt the agent did not take in is listed
   with why, to send again or dismiss.
-- Whatever fails, a turn, a prompt, a sign-in or a change to a setting,
+- Whatever fails, a turn, a prompt or a sign-in,
   says why in a line: the reason the agent gave in the error's data when
   JSON-RPC's own message is only the generic one ("Internal error"),
   otherwise that message. The whole error, its code, message and data,

@@ -50,7 +50,7 @@ defaults = { thinking = "high" }
 | Key | Value |
 | --- | --- |
 | `id` | How the agent is named on the command line and as the default agent; letters, digits, `-` and `_`, unique in the file |
-| `name` | How the start forms and the Chat's header name it; the kind's name without one |
+| `name` | How the start forms and the window's header name it; the kind's name without one |
 | `kind` | Which agent it runs: one of the kinds below |
 | `defaults` | The values a session starts with that the session can change once it runs, by the id of the session option the agent reports: `mode`, `model`, or any other, such as `thinking` or `effort` |
 | `program` | The agent's program, when it is not the kind's own command on the `PATH` |
