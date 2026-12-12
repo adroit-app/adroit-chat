@@ -1,3 +1,4 @@
+import { formatClock } from "@adroit-app/chat-core";
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import {
   FAKE_FILES,
@@ -271,6 +272,20 @@ export const SubagentSheetFinished: Story = {
   },
 };
 
+/** A prompt the agent timed shows when it was taken at its corner; one replayed without a time, none. */
+export const Timed: Story = {
+  ...story("timed"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const prompts = () => [...(chat.shadowRoot as ShadowRoot).querySelectorAll(".message.user")];
+    await waitFor(() => expect(prompts()).toHaveLength(2));
+    const [timed, untimed] = prompts();
+    expect(timed?.querySelector(".who .when")?.textContent).toBe(
+      formatClock(Date.UTC(2026, 11, 1, 15, 20, 10)),
+    );
+    expect(untimed?.querySelector(".when")).toBeNull();
+  },
+};
 /** A subagent done: its one row, checked, its steps and its report left to its sheet. */
 export const SubagentFinished: Story = {
   ...story("subagent-finished"),

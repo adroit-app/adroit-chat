@@ -36,6 +36,7 @@ import {
   formatDuration,
   IMAGE_MAX_DIMENSION,
   type InputState,
+  type Instant,
   imageRefusal,
   imagesOf,
   inputStateOf,
@@ -134,6 +135,7 @@ import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { composerSettings } from "./composer-settings.ts";
 import { earlierSteps, stepsShown, standing, subagentState } from "./subagent-row.ts";
+import { promptClock } from "./times.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -1568,7 +1570,7 @@ export class AdroitChat extends LitElement {
   #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Session): unknown {
     switch (entry.kind) {
       case "user":
-        return this.#user(entry.content, false, entry.id);
+        return this.#user(entry.content, false, entry.id, entry.at);
       case "agent":
         return this.#agent(entry, isWorking(transcript) && entry === last);
       case "thought":
@@ -1591,7 +1593,8 @@ export class AdroitChat extends LitElement {
   }
 
   /** A prompt; one in the transcript, by its `id`, folds to its first line. */
-  #user(content: ContentBlock[], sending = false, id?: string): TemplateResult {
+  #user(content: ContentBlock[], sending = false, id?: string, at?: Instant): TemplateResult {
+    const clock = promptClock(at);
     const folded = id !== undefined && this.#prompts.has(id);
     const text = this.#mentions(textOf(content));
     const images = content.filter((c) => c.type === "image").length;
@@ -1601,7 +1604,7 @@ export class AdroitChat extends LitElement {
       @click=${folded && id !== undefined ? () => this.#toggle(this.#prompts, id) : nothing}
     >
       <div class="who">
-        ${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}${
+        ${clock === null ? nothing : html`<span class="when">${clock}</span>`}        ${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}${
           id === undefined
             ? nothing
             : html`<button

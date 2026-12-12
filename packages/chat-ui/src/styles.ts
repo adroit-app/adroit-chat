@@ -434,7 +434,15 @@ export const chatStyles = css`
   .message.user.prompt > adroit-markdown,
   .message.user.prompt > .first-line {
     display: block;
-    padding-right: calc(48 * var(--px));
+    padding-right: calc(76 * var(--px));
+  }
+  .message.user.prompt .who {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(8 * var(--px));
+  }
+  .message.user .when {
+    font-size: calc(11 * var(--px));
   }
   .parts-inner > .message.user:first-child,
   .parts-inner > .turn:first-child + .message.user {

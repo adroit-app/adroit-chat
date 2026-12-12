@@ -524,6 +524,7 @@ call is drawn by its kind and what its input carries:
   same rule: the agent's own time when it tells one (`_meta.acpAdapter`),
   otherwise when the Chat saw it happen live; what is replayed without the
   agent's time has none, never one made up.
+- A prompt shows when it was taken, when it has a time.
 - A subagent is a row on the same grid: its name, its task and how many
   steps it has taken. While it runs, its latest three steps hang under it,
   the earlier ones counted, and opened from that count; once it is done,

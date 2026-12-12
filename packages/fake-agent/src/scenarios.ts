@@ -75,6 +75,9 @@ const update = (u: Record<string, unknown>, session?: string): Step => ({
   ...(session ? { session } : {}),
 });
 
+/** When the timed scenario's prompt was taken: 15:20:10 on the stories' day, in UTC. */
+const TIMED_START = Date.UTC(2026, 11, 1, 15, 20, 10);
+
 const state = (s: "running" | "requires_action"): Step =>
   update({ sessionUpdate: "state_update", state: s });
 
@@ -558,6 +561,36 @@ export const SCENARIOS: Scenario[] = [
         text: "The subagent found three places; I'll move them onto the date library next.",
       },
       { type: "stop" },
+    ],
+  },
+  {
+    id: "timed",
+    title: "Timed by the agent",
+    description:
+      "A turn the agent timed itself, as acp-adapter tells it: when the prompt was taken and when the turn started and ended; then one replayed without times.",
+    steps: [
+      update({
+        sessionUpdate: "user_message",
+        messageId: "timed-prompt",
+        content: [{ type: "text", text: "Upgrade the date library and fix what breaks." }],
+        _meta: { acpAdapter: { at: TIMED_START } },
+      }),
+      update({
+        sessionUpdate: "state_update",
+        state: "running",
+        _meta: { acpAdapter: { at: TIMED_START } },
+      }),
+      read("package.json"),
+      run("npm install date-fns@4", "Upgrade the date library", "added 1 package"),
+      run("npm test", "Run the tests", "ok"),
+      { type: "say", text: "The date library is on 4 and the tests pass." },
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "end_turn",
+        _meta: { acpAdapter: { at: TIMED_START + 362_000 } },
+      }),
+      { type: "user", text: "And the changelog?" },
     ],
   },
   {
