@@ -699,3 +699,61 @@ export const SentImagesOpened: Story = {
     );
   },
 };
+
+/**
+ * The last tile of a sent prompt opens every image of it, as the same tiles
+ * in rows; one of them opens the viewer, which closes back onto the list.
+ */
+export const SentImageList: Story = {
+  name: "Sent images, all listed",
+  render: (args, { globals }) => frame(seeing(sentImages(20), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const list = () => root.querySelector<HTMLElement>(".image-list");
+    await waitFor(() => expect(root.querySelector(".message.user .more")).not.toBeNull());
+    await userEvent.click(root.querySelector(".message.user .more") as HTMLElement);
+    await waitFor(() => expect(list()).not.toBeNull());
+    expect(list()?.querySelector("header .name")?.textContent).toBe("20 images");
+    expect(list()?.querySelectorAll(".list-image")).toHaveLength(20);
+
+    await userEvent.click(list()?.querySelectorAll<HTMLElement>(".list-image")[6] as HTMLElement);
+    const viewer = () => root.querySelector<AdroitImageViewer>(".lightbox adroit-image-viewer");
+    await waitFor(() =>
+      expect(viewer()?.shadowRoot?.querySelector(".count")?.textContent?.trim()).toBe("7 / 20"),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(viewer()).toBeNull());
+    expect(list()).not.toBeNull();
+    await waitFor(() => expect(root.activeElement).toBe(list()));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(list()).toBeNull());
+    // Opened again, for its picture.
+    await userEvent.click(root.querySelector(".message.user .more") as HTMLElement);
+    await waitFor(() => expect(list()).not.toBeNull());
+  },
+};
+
+/** The images on the next prompt, all listed from the composer's last tile, each taken off from its corner. */
+export const AttachedImageList: Story = {
+  name: "Attached images, all listed",
+  ...attaching(() =>
+    Array.from({ length: 20 }, (_, n) =>
+      file(`breakpoint-${n + 1}.png`, picture(320, 200, n * 18, `#${n + 1}`)),
+    ),
+  ),
+  play: async ({ canvasElement }) => {
+    const chat = await attached(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    const list = () => root.querySelector<HTMLElement>(".image-list");
+    await userEvent.click(root.querySelector(".strip .more-thumb .thumb-image") as HTMLElement);
+    await waitFor(() => expect(list()).not.toBeNull());
+    expect(list()?.querySelector("header .name")?.textContent).toBe("20 images attached");
+    expect(list()?.querySelectorAll(".list-item")).toHaveLength(20);
+
+    await userEvent.click(list()?.querySelector(".list-remove") as HTMLElement);
+    await waitFor(() => expect(chat.attachments).toHaveLength(19));
+    expect(list()?.querySelector("header .name")?.textContent).toBe("19 images attached");
+    expect(root.querySelector(".strip .more")?.textContent).toBe("+15");
+  },
+};

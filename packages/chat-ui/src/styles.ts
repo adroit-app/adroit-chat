@@ -2325,6 +2325,151 @@ export const chatStyles = css`
     cursor: default;
     box-shadow: 0 calc(16 * var(--px)) calc(48 * var(--px)) rgba(0, 0, 0, 0.4);
   }
+  /*
+   * Every image of a prompt, as the tiles the prompt shows, laid in rows in a
+   * panel drawn as the viewer is: its frame, its header, its buttons. Looking
+   * closely is the viewer's work, opened over the list.
+   */
+  .image-list {
+    flex: 0 1 calc(640 * var(--px));
+    align-self: center;
+    min-width: 0;
+    max-height: 100%;
+    margin: auto;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 1px solid var(--line-strong);
+    border-radius: calc(8 * var(--px));
+    overflow: hidden;
+    background: var(--ground);
+    color: var(--text);
+    font-size: calc(12.5 * var(--px));
+    line-height: 1.4;
+    box-shadow: 0 calc(16 * var(--px)) calc(48 * var(--px)) rgba(0, 0, 0, 0.4);
+    cursor: default;
+    outline: none;
+  }
+  .image-list header {
+    display: flex;
+    align-items: center;
+    gap: calc(12 * var(--px));
+    padding: calc(8 * var(--px)) calc(12 * var(--px));
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .image-list .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .image-list .controls button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: calc(28 * var(--px));
+    height: calc(28 * var(--px));
+    padding: 0 calc(8 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(7 * var(--px));
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .image-list .controls button:focus-visible,
+  .list-image:focus-visible,
+  .list-remove:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: 1px;
+  }
+  .list-body {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, calc(72 * var(--px)));
+    align-content: start;
+    gap: calc(6 * var(--px));
+    padding: calc(14 * var(--px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent;
+  }
+  .list-body.draft {
+    grid-template-columns: repeat(auto-fill, calc(64 * var(--px)));
+    row-gap: calc(10 * var(--px));
+  }
+  .list-image {
+    display: block;
+    width: calc(72 * var(--px));
+    height: calc(72 * var(--px));
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: calc(8 * var(--px));
+    background: var(--raised);
+    cursor: zoom-in;
+  }
+  .list-image:hover {
+    border-color: var(--line-strong);
+  }
+  .list-image img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .list-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: calc(64 * var(--px));
+    min-width: 0;
+  }
+  .list-item .list-image {
+    width: calc(64 * var(--px));
+    height: calc(64 * var(--px));
+    background: var(--panel);
+  }
+  .list-name {
+    margin-top: calc(4 * var(--px));
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: calc(10.5 * var(--px));
+    line-height: 1.35;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .list-size {
+    color: var(--text-4);
+    font-size: calc(10 * var(--px));
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .list-remove {
+    position: absolute;
+    top: calc(3 * var(--px));
+    right: calc(3 * var(--px));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(18 * var(--px));
+    height: calc(18 * var(--px));
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--ground) 72%, transparent);
+    color: var(--text);
+    -webkit-backdrop-filter: blur(calc(4 * var(--px)));
+    backdrop-filter: blur(calc(4 * var(--px)));
+    cursor: pointer;
+  }
+  .list-remove:hover {
+    background: var(--ground);
+  }
+  /* The viewer opened from the list lies over it, the list still behind. */
+  .lightbox + .lightbox {
+    background: transparent;
+  }
   .composer:focus-within {
     border-color: var(--focus-border);
   }

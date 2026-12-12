@@ -189,6 +189,7 @@ export class AdroitChat extends LitElement {
     _rejected: { state: true },
     _dropping: { state: true },
     _lightbox: { state: true },
+    _imageList: { state: true },
   };
 
   static override styles = [themeTokens, chatStyles, documentTokens];
@@ -302,6 +303,11 @@ export class AdroitChat extends LitElement {
   declare _dropping: boolean;
   /** The image shown over the Chat, when the host does not open it, and those it came with. */
   declare _lightbox: { image: OpenImage; images: readonly OpenImage[] } | null;
+  /** Every image of a prompt laid out over the Chat: a sent one's, or those attached to the next. */
+  declare _imageList:
+    | { from: "message"; images: readonly OpenImage[] }
+    | { from: "attachment" }
+    | null;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -366,6 +372,7 @@ export class AdroitChat extends LitElement {
     this._rejected = [];
     this._dropping = false;
     this._lightbox = null;
+    this._imageList = null;
     this.#composer.bind(this.#builtIn);
   }
 
@@ -563,6 +570,14 @@ export class AdroitChat extends LitElement {
     // Its keys (zoom, copy, Escape) go to the viewer at once.
     void this.updateComplete.then(() =>
       this.renderRoot.querySelector<HTMLElement>(".lightbox adroit-image-viewer")?.focus(),
+    );
+  }
+
+  /** Opens the list of every image of a prompt, its keys going to it at once. */
+  #showList(list: NonNullable<AdroitChat["_imageList"]>): void {
+    this._imageList = list;
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".image-list")?.focus(),
     );
   }
 
@@ -1133,8 +1148,104 @@ export class AdroitChat extends LitElement {
             </div>`
           : nothing
       }
+      ${this._imageList ? this.#imageListView(this._imageList) : nothing}
       ${this._lightbox ? this.#lightboxView(this._lightbox) : nothing}
     </div>`;
+  }
+
+  /**
+   * Every image of a prompt, as tiles laid in rows to scan at a glance, in a
+   * panel drawn as the viewer is. A sent one opens the viewer over the list;
+   * one still to send is taken off from its corner.
+   */
+  #imageListView(list: NonNullable<AdroitChat["_imageList"]>): TemplateResult {
+    const close = () => {
+      this._imageList = null;
+      this.focusInput();
+    };
+    const attached = list.from === "attachment";
+    const count = attached ? this._attachments.length : list.images.length;
+    const title = `${count} ${count === 1 ? "image" : "images"}${attached ? " attached" : ""}`;
+    return html`<div
+      class="lightbox"
+      @click=${(e: Event) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <section
+        class="image-list"
+        role="dialog"
+        aria-label=${title}
+        tabindex="-1"
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== "Escape" || this._lightbox) return;
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }}
+      >
+        <header>
+          <span class="name">${title}</span>
+          <span class="controls">
+            <button class="close" title="Close (Esc)" aria-label="Close" @click=${close}>
+              ${icon("x", 14)}
+            </button>
+          </span>
+        </header>
+        <div class="list-body ${attached ? "draft" : ""}">
+          ${attached ? this.#attachedList() : this.#sentList(list.images)}
+        </div>
+      </section>
+    </div>`;
+  }
+
+  #sentList(images: readonly OpenImage[]): unknown {
+    return images.map(
+      (image, n) => html`<button
+        type="button"
+        class="list-image"
+        title=${image.name ?? `Image ${n + 1}`}
+        aria-label="Show image ${n + 1} of ${images.length}"
+        @click=${() => this.#showImage(image, images)}
+      >
+        <img alt="" src="data:${image.mimeType};base64,${image.data}" />
+      </button>`,
+    );
+  }
+
+  #attachedList(): unknown {
+    const attached = this._attachments;
+    const gallery: OpenImage[] = attached.map((a) => ({
+      data: a.data,
+      mimeType: a.mimeType,
+      name: a.name,
+      source: "attachment",
+    }));
+    return attached.map(
+      (a, n) => html`<span class="list-item">
+        <button
+          type="button"
+          class="list-image"
+          title="${a.name}, ${formatBytes(a.size)}"
+          aria-label="Show ${a.name}"
+          @click=${() => this.#showImage(gallery[n] as OpenImage, gallery)}
+        >
+          <img alt="" src="data:${a.mimeType};base64,${a.data}" />
+        </button>
+        <span class="list-name">${a.name}</span>
+        <span class="list-size">${formatBytes(a.size)}</span>
+        <button
+          type="button"
+          class="list-remove"
+          title="Remove ${a.name}"
+          aria-label="Remove ${a.name}"
+          @click=${() => {
+            this.removeAttachment(a.id);
+            if (this._attachments.length === 0) this._imageList = null;
+          }}
+        >${icon("x", 11)}</button>
+      </span>`,
+    );
   }
 
   /** An image in the transcript, small, opening on its own on a click. */
@@ -1184,7 +1295,11 @@ export class AdroitChat extends LitElement {
   }): TemplateResult {
     const close = () => {
       this._lightbox = null;
-      this.focusInput();
+      if (this._imageList) {
+        void this.updateComplete.then(() =>
+          this.renderRoot.querySelector<HTMLElement>(".image-list")?.focus(),
+        );
+      } else this.focusInput();
     };
     return html`<div
       class="lightbox"
@@ -1602,7 +1717,7 @@ export class AdroitChat extends LitElement {
                 class="more"
                 title="Show all ${images.length} images"
                 aria-label="Show all ${images.length} images"
-                @click=${() => open(shown)}
+                @click=${() => this.#showList({ from: "message", images: gallery })}
               >+${more}</button>
             </span>`
           : nothing
@@ -2549,7 +2664,7 @@ export class AdroitChat extends LitElement {
           class="thumb-image"
           title="Show all ${attached.length} images"
           aria-label="Show all ${attached.length} images"
-          @click=${() => show(next)}
+          @click=${() => this.#showList({ from: "attachment" })}
         >
           <img alt="" src="data:${next.mimeType};base64,${next.data}" />
           <span class="more">+${more}</span>
