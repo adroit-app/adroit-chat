@@ -2042,6 +2042,10 @@ export const chatStyles = css`
   .subagent-head:hover {
     background: var(--raised);
   }
+  .subagent-head:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(-2 * var(--px));
+  }
   .subagent-head :is(.status, .kind) {
     flex: none;
     justify-content: center;

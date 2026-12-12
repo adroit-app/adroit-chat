@@ -191,7 +191,8 @@ export const Subagent: Story = {
     await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(root().querySelector(".agent-view")).toBeNull());
-    (root().querySelector(".parts") as HTMLElement).blur();
+    expect(root().activeElement).toBe(head);
+    head.blur();
   },
 };
 
@@ -266,6 +267,42 @@ export const SubagentSheetFinished: Story = {
     const body = sheet.querySelector(".view-body") as HTMLElement;
     const report = [...body.querySelectorAll(".message.agent")].at(-1) as Element;
     expect(report.textContent).toContain("the import one also drops the time zone");
+  },
+};
+
+/** Focuses the finished subagent's row, as Tab does, and opens its sheet with Enter. */
+async function openSheetByKeyboard(canvasElement: HTMLElement) {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  const head = () => root().querySelector<HTMLElement>(".subagent.done .subagent-head");
+  await waitFor(() => expect(head()).not.toBeNull());
+  // In the tab order, as a tool's row is.
+  expect(head()?.tabIndex).toBe(0);
+  head()?.focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+  return { root, head };
+}
+
+/** The keyboard reaches a subagent's row and opens its sheet: the report is read without a pointer. */
+export const SubagentSheetByKeyboard: Story = {
+  ...story("subagent-finished"),
+  name: "Subagent sheet, opened by the keyboard",
+  play: async ({ canvasElement }) => {
+    const { root } = await openSheetByKeyboard(canvasElement);
+    expect(root().activeElement?.classList.contains("view-back")).toBe(true);
+  },
+};
+
+/** Esc leaves the sheet for the row it was opened from, so the keyboard goes on where it was. */
+export const SubagentSheetLeftByKeyboard: Story = {
+  ...story("subagent-finished"),
+  name: "Subagent sheet, left by the keyboard",
+  play: async ({ canvasElement }) => {
+    const { root, head } = await openSheetByKeyboard(canvasElement);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).toBeNull());
+    expect(root().activeElement).toBe(head());
   },
 };
 
