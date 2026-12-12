@@ -146,7 +146,7 @@ export const Sending: Story = {
     const root = () => chat.shadowRoot;
     await waitFor(() => expect(root()?.querySelector(".message.user.sending")).toBeTruthy());
     // On its way, it is the user's message, not a queued one.
-    expect(root()?.querySelector(".queued-list")).toBeNull();
+    expect(root()?.querySelector(".queued-msg")).toBeNull();
   },
 };
 export const Queued = story("queued");

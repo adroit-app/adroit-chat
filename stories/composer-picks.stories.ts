@@ -256,7 +256,7 @@ export const SendingWhileWorking: Story = {
         b.getAttribute("aria-label"),
       );
     await waitFor(() => expect(labels()).toEqual(["Stop"]));
-    const queued = root(canvasElement).querySelectorAll(".queued").length;
+    const queued = root(canvasElement).querySelectorAll(".queued-msg").length;
 
     const area = root(canvasElement).querySelector("textarea") as HTMLTextAreaElement;
     await userEvent.type(area, "Also check the retry.");
@@ -267,7 +267,7 @@ export const SendingWhileWorking: Story = {
     );
     await waitFor(() => expect(area.value).toBe(""));
     await waitFor(() =>
-      expect(root(canvasElement).querySelectorAll(".queued").length).toBeGreaterThan(queued),
+      expect(root(canvasElement).querySelectorAll(".queued-msg").length).toBeGreaterThan(queued),
     );
     expect(labels()).toEqual(["Stop"]);
     expect(chat.working).toBe(true);

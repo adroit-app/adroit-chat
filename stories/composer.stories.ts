@@ -7,7 +7,8 @@ import type {
   PromptState,
 } from "@adroit-app/chat-ui";
 import { PromptChangeEvent, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
-import { fileProvider, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type { PromptDelivery } from "@adroit-app/chat-core";
+import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { css } from "lit";
 import { expect, userEvent, waitFor } from "storybook/test";
@@ -154,20 +155,20 @@ function field(chat: AdroitChat): HTMLInputElement {
   return chat.shadowRoot?.querySelector(".line-input input") as HTMLInputElement;
 }
 
-/** The host's input is written in the composer's card; the queue and asks stay where they are. */
+/** The host's input is written in the composer's card; the queued prompts and asks stay where they are. */
 export const HostInput: Story = {
   name: "Host input",
   render: (args, { globals }) =>
     frame(withHostInput("queued", args, globals.theme === "light" ? "light" : "dark")),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    await waitFor(() => expect(chat.shadowRoot?.querySelector(".queued")).not.toBeNull());
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".queued-msg")).not.toBeNull());
     // The built-in text area is not drawn while the host's input is given.
     expect(chat.shadowRoot?.querySelector(".composer textarea")).toBeNull();
     const input = chat.shadowRoot?.querySelector(".composer .line-input") as HTMLElement;
-    const queue = chat.shadowRoot?.querySelector(".foot") as HTMLElement;
+    const transcript = chat.shadowRoot?.querySelector(".parts") as HTMLElement;
     expect(input.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      queue.getBoundingClientRect().bottom,
+      transcript.getBoundingClientRect().bottom,
     );
   },
 };
@@ -464,9 +465,9 @@ export const ComposerScrolls: Story = {
   },
 };
 
-/** While a turn runs: Stop, and the choice of when the next prompt goes. */
-export const ComposerRunning: Story = {
-  name: "Composer: running",
+/** While a turn runs and the agent side can steer: the choice of when the next prompt goes. */
+export const ComposerSteering: Story = {
+  name: "Composer: steering",
   render: (args, { globals }) => {
     const chat = mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark");
     // An agent side that can stop its work for a prompt, as acp-adapter's.
@@ -482,5 +483,80 @@ export const ComposerRunning: Story = {
     expect(after?.getAttribute("aria-checked")).toBe("true");
     await userEvent.click(steer as HTMLButtonElement);
     await waitFor(() => expect(steer?.getAttribute("aria-checked")).toBe("true"));
+  },
+};
+
+/**
+ * While a turn runs: prompts sent meanwhile wait last in the conversation, as
+ * faint copies of the user's message, each with its own buttons. The first
+ * was sent now, and the agent side has yet to answer; the second is held
+ * until the turn ends.
+ */
+export const ComposerRunning: Story = {
+  name: "Composer: running",
+  render: (args, { globals }) => {
+    const chat = mount(
+      { ...scenario("queued"), delivery: true },
+      args,
+      globals.theme === "light" ? "light" : "dark",
+    );
+    const agent = chat.connection as FakeAgent;
+    const deliver = agent.deliver;
+    // An agent side that has not answered a send now yet, to show the prompt on its way.
+    Object.assign(agent, {
+      deliver: (key: string, delivery: PromptDelivery) =>
+        delivery === "now" ? new Promise(() => {}) : deliver?.(key, delivery),
+    });
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
+    const button = (ghost: HTMLElement | undefined, label: string) =>
+      ghost?.querySelector<HTMLButtonElement>(`.queued-btn[aria-label="${label}"]`) ?? null;
+    const state = (ghost: HTMLElement | undefined) =>
+      ghost?.querySelector(".queued-state")?.textContent?.trim();
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    expect(root().querySelector(".parts-inner")?.lastElementChild).toBe(ghosts()[1]);
+    expect(root().querySelector(".foot")).toBeNull();
+    expect(state(ghosts()[0])).toBe("Queued · 09:00");
+
+    await userEvent.click(button(ghosts()[0], "Send now") as HTMLButtonElement);
+    await waitFor(() => expect(state(ghosts()[0])).toBe("Sending… · 09:00"));
+    for (const label of ["Send now", "Send after this turn", "Don't send"]) {
+      expect(button(ghosts()[0], label)?.disabled).toBe(true);
+    }
+
+    await userEvent.click(button(ghosts()[1], "Send after this turn") as HTMLButtonElement);
+    await waitFor(() => expect(state(ghosts()[1])).toBe("After this turn · 09:00"));
+    expect(button(ghosts()[1], "Send after this turn")?.disabled).toBe(true);
+    expect(button(ghosts()[1], "Send now")?.disabled).toBe(false);
+    expect(button(ghosts()[1], "Don't send")?.disabled).toBe(false);
+  },
+};
+
+/**
+ * An agent side that gives prompts back but delivers none per prompt offers
+ * only ×; a prompt taken back is written in the composer again.
+ */
+export const ComposerTakesBack: Story = {
+  name: "Composer: a queued prompt taken back",
+  render: (args, { globals }) =>
+    frame(mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    const labels = [...(ghosts()[0]?.querySelectorAll(".queued-btn") ?? [])].map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual(["Don't send"]);
+
+    await userEvent.click(ghosts()[0]?.querySelector(".queued-btn") as HTMLButtonElement);
+
+    await waitFor(() => expect(ghosts()).toHaveLength(1));
+    expect(chat.draft).toBe("Also update the README badges when you're done.");
   },
 };

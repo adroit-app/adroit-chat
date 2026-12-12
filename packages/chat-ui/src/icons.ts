@@ -7,6 +7,7 @@ import arrowsRightLeft from "@tabler/icons/outline/arrows-right-left.svg?raw";
 import ban from "@tabler/icons/outline/ban.svg?raw";
 import brain from "@tabler/icons/outline/brain.svg?raw";
 import check from "@tabler/icons/outline/check.svg?raw";
+import clock from "@tabler/icons/outline/clock.svg?raw";
 import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
 import chevronLeft from "@tabler/icons/outline/chevron-left.svg?raw";
 import chevronRight from "@tabler/icons/outline/chevron-right.svg?raw";
@@ -20,6 +21,7 @@ import slash from "@tabler/icons/outline/slash.svg?raw";
 import sparkles from "@tabler/icons/outline/sparkles.svg?raw";
 import filePencil from "@tabler/icons/outline/file-pencil.svg?raw";
 import fold from "@tabler/icons/outline/fold.svg?raw";
+import hourglass from "@tabler/icons/outline/hourglass.svg?raw";
 import infoCircle from "@tabler/icons/outline/info-circle.svg?raw";
 import lock from "@tabler/icons/outline/lock.svg?raw";
 import listCheck from "@tabler/icons/outline/list-check.svg?raw";
@@ -59,6 +61,7 @@ const ICONS = {
   ban,
   brain,
   check,
+  clock,
   chevronDown,
   chevronLeft,
   chevronRight,
@@ -73,6 +76,7 @@ const ICONS = {
   arrowsHorizontal,
   filePencil,
   fold,
+  hourglass,
   infoCircle,
   lock,
   listCheck,

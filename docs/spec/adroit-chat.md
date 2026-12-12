@@ -36,10 +36,11 @@ it.
 ```ts
 interface ChatConnection {
   readonly sessionId: string;
-  readonly abilities?: { steer?: boolean; withdraw?: boolean };
+  readonly abilities?: { steer?: boolean; withdraw?: boolean; delivery?: boolean };
   prompt(request: { prompt: ContentBlock[]; idempotencyKey: string; steer?: boolean }): Promise<{ messageId: string }>;
   cancel(): Promise<void>;
   withdraw?(idempotencyKey: string): Promise<boolean>;
+  deliver?(idempotencyKey: string, delivery: "now" | "next" | "later"): Promise<"changed" | "taken" | "kept" | "absent">;
   setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   connect(client: ChatClient): () => void;
 }
@@ -455,10 +456,17 @@ call is drawn by its kind and what its input carries:
 - A prompt is sent when it is written, even while the agent works. One
   sent while nothing runs or waits is shown at once as the user's message,
   marked as being sent until the agent takes it in. Prompts sent while the
-  agent works, or behind one not yet taken in, are listed until it takes
-  them in; when the agent side can, each can be withdrawn or sent at once,
-  stopping the work running. A prompt the agent did not take in is listed
-  with why, to send again or dismiss.
+  agent works, or behind one not yet taken in, wait at the end of the
+  conversation, where they will land, as faint copies of the user's
+  message with the time each was written, until the agent takes them in;
+  whatever the agent writes meanwhile goes above them. Where the agent side
+  can (`abilities.withdraw`), each can be taken back, which puts its
+  text and images back in the composer, after what is written there. Where
+  it delivers per prompt (`abilities.delivery`, through `deliver`), each
+  can be sent now, into the work under way, or held until the turn ends;
+  `steer` does not stand in for it. A press turns the prompt's buttons off
+  until the agent side answers, so it is never sent twice. A prompt the
+  agent did not take in waits there with why, to send again or take back.
 - Whatever fails, a turn, a prompt, a sign-in or a change to a setting,
   says why in a line: the reason the agent gave in the error's data when
   JSON-RPC's own message is only the generic one ("Internal error"),
