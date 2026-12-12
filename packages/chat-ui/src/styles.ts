@@ -1236,6 +1236,24 @@ export const chatStyles = css`
   .turn.cancelled {
     color: var(--text-3);
   }
+  .turn-end {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    margin: calc(6 * var(--px)) 0 0;
+    padding-top: calc(2 * var(--px));
+    padding-bottom: calc(2 * var(--px));
+    font-size: calc(11 * var(--px));
+    color: var(--text-4);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  .turn-end .sep {
+    opacity: 0.6;
+  }
+  .turn-end .took {
+    color: var(--text-3);
+  }
   /* A failed turn's line opens its error's details, as a tool's row opens its box. */
   details.turn {
     display: block;

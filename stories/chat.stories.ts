@@ -272,7 +272,7 @@ export const SubagentSheetFinished: Story = {
   },
 };
 
-/** A prompt the agent timed shows when it was taken at its corner; one replayed without a time, none. */
+/** A turn the agent timed: its prompt shows when it was taken, and the line under it how long it took; a prompt replayed without a time shows none. */
 export const Timed: Story = {
   ...story("timed"),
   play: async ({ canvasElement }) => {
@@ -284,6 +284,13 @@ export const Timed: Story = {
       formatClock(Date.UTC(2026, 11, 1, 15, 20, 10)),
     );
     expect(untimed?.querySelector(".when")).toBeNull();
+    // Its turn ended: how long it took, the tools it ran and when, from the agent's times.
+    const line = (chat.shadowRoot as ShadowRoot).querySelector(".turn-end");
+    expect([...(line?.querySelectorAll("span:not(.sep)") ?? [])].map((s) => s.textContent)).toEqual(
+      ["Took 6m 02s", "3 tools", formatClock(Date.UTC(2026, 11, 1, 15, 26, 12))],
+    );
+    // Under its own turn, before the prompt that came after it.
+    expect(line?.compareDocumentPosition(untimed as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   },
 };
 /** A subagent done: its one row, checked, its steps and its report left to its sheet. */

@@ -74,6 +74,7 @@ import {
   type ToolEntry,
   type Transcript,
   type TurnEntry,
+  turnSummary,
   textOf,
   tokens,
   toolDetail,
@@ -135,7 +136,7 @@ import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { composerSettings } from "./composer-settings.ts";
 import { earlierSteps, stepsShown, standing, subagentState } from "./subagent-row.ts";
-import { promptClock } from "./times.ts";
+import { promptClock, turnLine } from "./times.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -1396,6 +1397,11 @@ export class AdroitChat extends LitElement {
       const t = turn;
       if (t && (t.outcome === "failed" || t.outcome === "cancelled")) {
         lastList.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
+      } else if (t?.outcome === "ended") {
+        const summary = turnSummary(state.entries, t);
+        const line = turnLine(summary);
+        const took = summary.took !== null;
+        if (line) lastList.push({ key: `end:${t.id}`, draw: () => this.#turnLine(line, took) });
       }
     };
     const folds = compacted(state.entries);
@@ -1413,6 +1419,11 @@ export class AdroitChat extends LitElement {
         ended();
         turn = entry;
         continue;
+      }
+      // A prompt after a finished turn starts what comes next: the turn's line goes before it.
+      if (entry?.kind === "user" && turn && turn.outcome !== "running") {
+        ended();
+        turn = null;
       }
       lastList = listFor(row.index);
       const fold = foldAt.get(row.index);
@@ -1947,6 +1958,19 @@ export class AdroitChat extends LitElement {
           </div>`,
       )}
       ${answerOutcome(form.action)}
+    </div>`;
+  }
+
+  /** What a finished turn came to, quiet under its last line. */
+  #turnLine(parts: string[], took: boolean): TemplateResult {
+    return html`<div class="part turn-end">
+      ${parts.map(
+        (p, i) =>
+          html`${i > 0 ? html`<span class="sep">·</span>` : nothing}<span
+              class=${took && i === 0 ? "took" : ""}
+              >${p}</span
+            >`,
+      )}
     </div>`;
   }
 

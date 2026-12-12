@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { promptClock } from "./times.ts";
+import { formatClock } from "@adroit-app/chat-core";
+import { promptClock, turnLine } from "./times.ts";
 
 const at = (iso: string) => new Date(iso).getTime();
 
@@ -12,5 +13,40 @@ describe("the time at a prompt's corner", () => {
 
   test("is none for a prompt replayed without a time", () => {
     expect(promptClock(undefined)).toBeNull();
+  });
+});
+
+describe("the line under a finished turn", () => {
+  const ended = Date.UTC(2026, 11, 1, 15, 26, 12);
+
+  test("says how long it took, how many tools it ran, and when it ended", () => {
+    expect(turnLine({ took: 362_000, tools: 3, endedAt: ended })).toEqual([
+      "Took 6m 02s",
+      "3 tools",
+      formatClock(ended),
+    ]);
+  });
+
+  test("names one tool, and leaves the count out when it ran none", () => {
+    expect(turnLine({ took: 6_000, tools: 1, endedAt: ended })).toEqual([
+      "Took 6s",
+      "1 tool",
+      formatClock(ended),
+    ]);
+    expect(turnLine({ took: 6_000, tools: 0, endedAt: ended })).toEqual([
+      "Took 6s",
+      formatClock(ended),
+    ]);
+  });
+
+  test("leaves out a time it does not know", () => {
+    expect(turnLine({ took: null, tools: 2, endedAt: ended })).toEqual([
+      "2 tools",
+      formatClock(ended),
+    ]);
+  });
+
+  test("is none for a turn with no time at all, as one replayed without times", () => {
+    expect(turnLine({ took: null, tools: 4, endedAt: null })).toBeNull();
   });
 });
