@@ -97,11 +97,19 @@ interface Submission {
   /** The id acp-adapter queues it under, and how it last listed it as delivered. */
   promptId?: string;
   listed?: PromptDelivery;
-  /** Being withdrawn: gone from the queue, it was not taken in. */
+  /** Being withdrawn: gone from the queue, it was not taken in, unless the withdrawal is refused. */
   withdrawing?: boolean;
+  /**
+   * What its leaving the queue while its withdrawal was pending made of it,
+   * judged then and settled if the withdrawal is refused.
+   */
+  left?: Leaving;
   /** Taken into another prompt's turn, which its response ends with. */
   joined?: boolean;
 }
+
+/** What a prompt that leaves acp-adapter's queue became. */
+type Leaving = "dropped" | "joined" | "first";
 
 const CANCELLED = { code: -32800, message: "Request cancelled" };
 /** Why a prompt fails once the connection to the agent has closed. */
@@ -157,8 +165,11 @@ export function fromV1(connection: V1Connection): ChatConnection {
     cancelling = false;
     emit({ sessionUpdate: "state_update", state: "idle", ...stop });
     if (closed) return;
-    const next = held.shift();
-    if (next) start(next);
+    // One taken into the turn, or dropped with it, while its withdrawal is pending is no turn of its own.
+    const next = held.find((h) => h.left !== "joined" && h.left !== "dropped");
+    if (!next) return;
+    held = held.filter((h) => h !== next);
+    start(next);
   };
 
   const send = (submission: Submission) => {
@@ -168,6 +179,13 @@ export function fromV1(connection: V1Connection): ChatConnection {
     connection.prompt({ prompt: submission.prompt as V1.ContentBlock[], _meta: meta }).then(
       (response) => {
         if (submission.joined) return;
+        // Taken into the turn while its withdrawal was pending: answered with that turn. Answered
+        // cancelled, it is the one withdrawn, which the queue drops the same way.
+        if (submission.left === "joined" && response.stopReason !== "cancelled") {
+          delete submission.left;
+          join(submission);
+          return;
+        }
         if (running === submission) {
           const thought = thinkingTokensOf(response);
           finish({
@@ -204,6 +222,24 @@ export function fromV1(connection: V1Connection): ChatConnection {
   };
 
   /**
+   * What a prompt that left the queue became: dropped while the turn is
+   * cancelled, taken into the turn running when it went next, otherwise the
+   * next turn.
+   */
+  const leaving = (submission: Submission): Leaving =>
+    cancelling ? "dropped" : running && submission.listed === "next" ? "joined" : "first";
+
+  const leave = (submission: Submission, as: Leaving) => {
+    if (as === "dropped") held = held.filter((h) => h !== submission);
+    else if (as === "joined") join(submission);
+    else if (running || closed) held = [submission, ...held.filter((h) => h !== submission)];
+    else {
+      held = held.filter((h) => h !== submission);
+      start(submission);
+    }
+  };
+
+  /**
    * Follows acp-adapter's queue: a new id goes to the earliest prompt sent
    * without one, as the queue lists each prompt once it is sent. A prompt
    * sent next that leaves it while the turn runs was taken into that turn;
@@ -223,14 +259,12 @@ export function fromV1(connection: V1Connection): ChatConnection {
       const at = h.promptId === undefined ? undefined : listed.get(h.promptId);
       if (at) {
         if (at.delivery) h.listed = at.delivery;
-      } else if (h.promptId !== undefined && !h.withdrawing) {
-        gone.push(h);
+      } else if (h.promptId !== undefined) {
+        if (h.withdrawing) h.left ??= leaving(h);
+        else gone.push(h);
       }
     }
-    for (const h of gone) {
-      if (cancelling) held = held.filter((s) => s !== h);
-      else if (running && h.listed === "next") join(h);
-    }
+    for (const h of gone) leave(h, leaving(h));
     const place = (h: Submission) =>
       h.promptId === undefined
         ? prompts.length
@@ -301,12 +335,20 @@ export function fromV1(connection: V1Connection): ChatConnection {
       }
       if (!submission.promptId) return false;
       submission.withdrawing = true;
-      const removed = await queue.remove(submission.promptId).catch((error: unknown) => {
+      const refused = () => {
         submission.withdrawing = false;
+        const left = submission.left;
+        delete submission.left;
+        if (left && held.includes(submission)) leave(submission, left);
+      };
+      const removed = await queue.remove(submission.promptId).catch((error: unknown) => {
+        refused();
         throw error;
       });
-      if (removed) held = held.filter((h) => h !== submission);
-      else submission.withdrawing = false;
+      if (removed) {
+        delete submission.left;
+        held = held.filter((h) => h !== submission);
+      } else refused();
       return removed;
     },
     ...(queue?.deliver

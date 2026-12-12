@@ -20,6 +20,8 @@ class V1Wire implements V1Connection {
   sent: Sent[] = [];
   cancels = 0;
   removed: string[] = [];
+  /** What `remove` answers; at once, removed, unless a test holds the answer. */
+  removal: Promise<boolean> = Promise.resolve(true);
   delivered: Array<[string, PromptDelivery]> = [];
   queue?: V1Connection["queue"];
   delivery?: Delivering;
@@ -29,7 +31,7 @@ class V1Wire implements V1Connection {
       this.queue = {
         remove: async (promptId) => {
           this.removed.push(promptId);
-          return true;
+          return this.removal;
         },
         deliver: async (promptId, delivery) => {
           this.delivered.push([promptId, delivery]);
@@ -417,6 +419,106 @@ describe("prompts during a turn, with acp-adapter's queue", () => {
 
     expect(wire.removed).toEqual(["q1"]);
     expect(chat.state.pending).toEqual([]);
+  });
+
+  test("a withdrawal refused after the prompt left the queue mid-turn leaves it taken into that turn", async () => {
+    const { wire, chat } = setup(true);
+    let refuse: (removed: boolean) => void = () => {};
+    wire.removal = new Promise((resolve) => {
+      refuse = resolve;
+    });
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    const withdrawn = chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+    wire.listed();
+    refuse(false);
+    await withdrawn;
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    wire.sent[1]?.resolve({ stopReason: "end_turn" });
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.filter((e) => e.kind === "turn")).toHaveLength(1);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first", "second"]);
+    expect(wire.sent).toHaveLength(2);
+  });
+
+  test("a withdrawn prompt whose cancelled answer comes before the removal's is not taken for taken in", async () => {
+    const { wire, chat } = setup(true);
+    let remove: (removed: boolean) => void = () => {};
+    wire.removal = new Promise((resolve) => {
+      remove = resolve;
+    });
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    const withdrawn = chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+    wire.listed();
+    wire.sent[1]?.resolve({ stopReason: "cancelled" });
+    await settle();
+    remove(true);
+    await withdrawn;
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first"]);
+  });
+
+  test("a withdrawal refused only after the turn ended still leaves the prompt taken into that turn", async () => {
+    const { wire, chat } = setup(true);
+    let refuse: (removed: boolean) => void = () => {};
+    wire.removal = new Promise((resolve) => {
+      refuse = resolve;
+    });
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    const withdrawn = chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+    wire.listed();
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    wire.sent[1]?.resolve({ stopReason: "end_turn" });
+    await settle();
+    refuse(false);
+    await withdrawn;
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.filter((e) => e.kind === "turn")).toHaveLength(1);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first", "second"]);
+    expect(chat.state.activity).toBe("idle");
+  });
+
+  test("a withdrawal refused while the prompt is still listed leaves it queued", async () => {
+    const { wire, chat } = setup(true);
+    wire.removal = Promise.resolve(false);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    await chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+
+    expect(chat.state.pending.map((p) => textOf(p.prompt))).toEqual(["second"]);
+    expect(chat.state.pending[0]?.asking).toBe(false);
   });
 });
 
