@@ -129,14 +129,16 @@ would refuse it under. It can also be built from this repository (see
 Development), with `just build` for the bundled app or
 `just run -- claude` to run it from source.
 
-What a host embeds the Chat with is published at each release:
+What a host embeds the Chat with is published at each release; what a
+host runs with them, and the requests its page makes of it, are in
+[docs/spec/host.md](docs/spec/host.md):
 
 | Package | What it is | Published to |
 | --- | --- | --- |
-| `@adroit-app/chat-core` | the view model of a session, its controller, and the ACP v1 adapter | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core) |
+| `@adroit-app/chat-core` | the view model of a session, its controller, the ACP v1 adapter, and the requests the Chat makes of its host | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core) |
 | `@adroit-app/chat-ui` | the `<adroit-chat>` element | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-ui.svg?label=chat-ui)](https://www.npmjs.com/package/@adroit-app/chat-ui) |
 | `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-tauri.svg?label=chat-tauri)](https://www.npmjs.com/package/@adroit-app/chat-tauri) |
-| `adroit-chat` | the library and Tauri plugin another Tauri app embeds the Chat with, its page built in | [![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat) |
+| `adroit-chat` | what a host of the Chat runs: the agents, an ACP client, the services the Chat asks for, and a Tauri plugin with the Chat's page | [![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat) |
 | `@adroit-app/fake-agent` | a scripted agent for the design and the tests | no |
 | `@adroit-app/preferences` | the window's Preferences page | no |
 | `@adroit-app/session-start` | the window's start form | no |
