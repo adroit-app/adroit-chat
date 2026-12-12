@@ -594,19 +594,20 @@ function changed(
         : terminals[u.terminalId] === undefined && live !== undefined
           ? { startedAt: live, endedAt: null, agent: false }
           : undefined;
+      const next: TerminalView = {
+        ...(u.output != null ? withoutHeld(known) : known),
+        ...(u.command !== undefined ? { command: u.command } : {}),
+        ...(u.output != null ? snapshot(u.output.data) : {}),
+        ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
+        ...(times ? { times } : {}),
+        ...(typeof told.durationMs === "number" ? { durationMs: told.durationMs } : {}),
+        ...(typeof told.status === "string" ? { ended: told.status } : {}),
+      };
       return {
         ...transcript,
         terminals: {
           ...terminals,
-          [u.terminalId]: {
-            ...(u.output != null ? withoutHeld(known) : known),
-            ...(u.command !== undefined ? { command: u.command } : {}),
-            ...(u.output != null ? snapshot(u.output.data) : {}),
-            ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
-            ...(times ? { times } : {}),
-            ...(typeof told.durationMs === "number" ? { durationMs: told.durationMs } : {}),
-            ...(typeof told.status === "string" ? { ended: told.status } : {}),
-          },
+          [u.terminalId]: next.exitStatus === null ? next : flushed(next),
         },
       };
     }
@@ -1045,6 +1046,13 @@ function wholeLength(bytes: Uint8Array): number {
 function snapshot(data: string): Pick<TerminalView, "output" | "undecoded"> {
   const { text, rest } = decoded(data);
   return { output: text, ...(rest !== "" ? { undecoded: rest } : {}) };
+}
+
+/** `terminal` with the bytes it held decoded as they are, since no chunk will complete them. */
+function flushed(terminal: TerminalView): TerminalView {
+  if (!terminal.undecoded) return terminal;
+  const bytes = Uint8Array.from(atob(terminal.undecoded), (c) => c.charCodeAt(0));
+  return { ...withoutHeld(terminal), output: terminal.output + new TextDecoder().decode(bytes) };
 }
 
 function withoutHeld(terminal: TerminalView): TerminalView {

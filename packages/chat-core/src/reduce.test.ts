@@ -563,6 +563,34 @@ describe("tool calls", () => {
     expect(both.terminals.t1).not.toHaveProperty("undecoded");
   });
 
+  test("bytes of a character never finished read as a replacement character once the terminal exits", () => {
+    const exited = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2vk" }),
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", exitStatus: { exitCode: 0 } }),
+    );
+    const snapshotted = play(
+      update({
+        sessionUpdate: "terminal_update",
+        terminalId: "t1",
+        output: { data: "b2vk" },
+        exitStatus: { exitCode: 0 },
+      } as SessionUpdate),
+    );
+    const running = play(
+      update({
+        sessionUpdate: "terminal_update",
+        terminalId: "t1",
+        output: { data: "b2vk" },
+      } as SessionUpdate),
+    );
+
+    expect(exited.terminals.t1?.output).toBe("ok�");
+    expect(exited.terminals.t1).not.toHaveProperty("undecoded");
+    expect(snapshotted.terminals.t1?.output).toBe("ok�");
+    expect(snapshotted.terminals.t1).not.toHaveProperty("undecoded");
+    expect(running.terminals.t1?.output).toBe("ok");
+  });
+
   test("a terminal's output snapshot replaces what it held", () => {
     const state = play(
       update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2sK" }),
