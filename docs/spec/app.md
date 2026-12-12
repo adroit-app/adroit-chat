@@ -46,9 +46,9 @@ adroit-chat --acp -- <agent that speaks ACP>…
   folder's name and the agent's; before the session opens, the folder's
   and the agent's.
 - A header over the Chat names the session, renamed in place on a click,
-  Enter or F2. Beside it is the agent, with the model and mode it was
-  started with (from the command line or as the agent is set up) until the
-  agent offers its own, which the Chat's composer then picks. The header
+  Enter or F2. Beside it is the agent, by name alone: the model and mode
+  it was started with (from the command line or as the agent is set up),
+  and those the agent offers, are read in the Chat's composer. The header
   also says how the work stands, "Signed out" or the account, what the last
   turn used, and what the session has cost.
 - `--resume <session>` continues one of the agent's sessions in the

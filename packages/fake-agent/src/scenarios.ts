@@ -328,7 +328,7 @@ export const SCENARIOS: Scenario[] = [
     id: "settings-started",
     title: "The agent as the host started it",
     description:
-      "An agent that reports no settings: the header names it with the model the host started it with.",
+      "An agent that reports no settings: the composer shows the model the host started it with, read only.",
     agent: { name: "Codex", model: "gpt-5.5" },
     steps: turn("Why does the build cache miss on CI?", [
       {

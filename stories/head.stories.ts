@@ -148,11 +148,19 @@ export const Settings: Story = {
   },
 };
 
-/** An agent that reports no settings, named with the model the host started it with. */
+/**
+ * An agent that reports no settings: the header names it alone, and the
+ * model the host started it with is read in the Chat's composer.
+ */
 export const SettingsStarted: Story = {
   ...story(scenario("settings-started")),
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(about(canvasElement)).toEqual(["Codex", "gpt-5.5"]));
+    const chat = chatOf(canvasElement);
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".composer-pick.fixed")?.textContent).toBe("gpt-5.5"),
+    );
+    expect(about(canvasElement)).toEqual(["Codex"]);
+    expect(text(canvasElement)).not.toContain("gpt-5.5");
     expect(root(canvasElement).querySelector("select")).toBeNull();
   },
 };
@@ -220,11 +228,14 @@ export const NewConnection: Story = {
   name: "A new connection",
   play: async ({ canvasElement }) => {
     const chat = chatOf(canvasElement);
-    // The first agent offers its model, so the header leaves it to the composer.
+    // The header names the agent alone, whatever the agent offers.
     await waitFor(() => expect(chat.controller?.state.configOptions.length).toBe(3));
     expect(about(canvasElement)).toEqual(["Claude Code"]);
     chat.connection = new FakeAgent({ pace: "instant" });
-    // The next offers none: the header names the model the host started it with.
-    await waitFor(() => expect(about(canvasElement)).toEqual(["Claude Code", "opus"]));
+    // The next offers none: the composer shows the model the host started it with.
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".composer-pick.fixed")?.textContent).toBe("opus"),
+    );
+    expect(about(canvasElement)).toEqual(["Claude Code"]);
   },
 };

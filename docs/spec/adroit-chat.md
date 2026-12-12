@@ -12,6 +12,7 @@ the element, gives it a connection, and may set how it renders.
 | `markdown` | — | How Markdown is rendered, over the safe defaults |
 | `toolRenderer` | — | How each tool call's input and output are drawn, over the defaults |
 | `cwd` | `cwd` | The directory relative paths in the agent's Markdown start from |
+| `startedWith` | — | The model and mode the host started the agent with, `{ model, mode }`, which the composer shows read only where the agent offers no choice of them |
 | `files` | — | The host's files, for a policy that reads local images |
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
 | `openTools` | `open-tools` | Tool calls start opened |
@@ -147,9 +148,10 @@ it only when there is something to send. Otherwise the
 send button stands alone, disabled with nothing to send. An ask or a
 sign-in that takes the composer's place takes the same card.
 
-Beside the attach button, the toolbar picks the session's mode, model and
-effort, each where the agent offers it as a config option, showing the
-value it has now. A pick opens a list of the agent's choices in place,
+Beside the attach button, the toolbar shows the session's mode, model and
+effort, the value each has now: picked where the agent offers it as a config
+option, and otherwise, where the host started the agent with one
+(`startedWith`), read only, with no chevron and nothing to open. A pick opens a list of the agent's choices in place,
 reached with Tab and worked with the arrow keys, Enter and Escape, which
 closes it and leaves focus on the pick. A choice changes the setting
 through the controller, whether a turn runs or not; the pick shows the

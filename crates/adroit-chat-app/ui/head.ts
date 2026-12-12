@@ -1,12 +1,10 @@
 // The adroit-chat window's header over the Chat: the session's name, the
-// agent, how its work stands, and what it has used. The settings the agent
-// offers, and the context window's use, are the Chat's composer's to show.
+// agent, how its work stands, and what it has used. What the session runs
+// with, and the context window's use, are the Chat's composer's to show.
 import {
   type ChatController,
   type ChatState,
   money,
-  type StartedWith,
-  sessionSettings,
   type TurnStatus,
   tokens,
   turnStatus,
@@ -20,8 +18,8 @@ import {
 } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 
-/** The agent the window runs, with the model and mode it was started with. */
-export type HeadAgent = { name: string } & StartedWith;
+/** The agent the window runs, by the name the host gives it. */
+export type HeadAgent = { name: string };
 
 export class AdroitChatHead extends LitElement {
   static override properties = {
@@ -36,7 +34,7 @@ export class AdroitChatHead extends LitElement {
 
   /** The Chat this header names: its title, its session's state, and renaming it. */
   declare chat: AdroitChat | null;
-  /** The agent the window runs; what the agent reports of its settings stands over the model and mode. */
+  /** The agent the window runs. */
   declare agent: HeadAgent | null;
   declare theme: "light" | "dark" | undefined;
   /** The Chat's `fontScale`, so the header scales with it. */
@@ -115,7 +113,7 @@ export class AdroitChatHead extends LitElement {
     const state = this._state;
     return html`<header class="head">
         ${this.#name(state)}
-        ${this._renaming ? nothing : html`${this.#about(state)}<span class="spacer"></span>`}
+        ${this._renaming ? nothing : html`${this.#about()}<span class="spacer"></span>`}
         ${this.#account(state)} ${this.#status(state ? turnStatus(state) : null)}
         ${this.#usage(state)}
       </header>`;
@@ -168,29 +166,11 @@ export class AdroitChatHead extends LitElement {
     >${title}</button>`;
   }
 
-  /**
-   * Which agent runs the session, with the model, effort and mode it runs
-   * with where the agent offers none to change: those it offers are picked
-   * in the Chat's composer.
-   */
-  #about(state: ChatState | null): TemplateResult | typeof nothing {
-    const settings = sessionSettings(
-      state?.configOptions ?? [],
-      this.agent ?? {},
-      state?.configChange ?? null,
-    ).filter((s) => !s.option);
+  /** Which agent runs the session; what it runs with is the Chat's composer's to show. */
+  #about(): TemplateResult | typeof nothing {
     const name = this.agent?.name;
-    if (!name && settings.length === 0) return nothing;
-    const lines = [
-      ...(name ? [`Agent: ${name}`] : []),
-      ...settings.map((s) => `${s.label}: ${s.value}`),
-    ];
-    return html`<span class="about" title=${lines.join("\n")}
-      >${name ? html`<span class="agent">${name}</span>` : nothing}${settings.map(
-        (s) =>
-          html`<span class=${`setting ${s.category}`}><span class="value">${s.value}</span></span>`,
-      )}</span
-    >`;
+    if (!name) return nothing;
+    return html`<span class="about" title="Agent: ${name}"><span class="agent">${name}</span></span>`;
   }
 
   #account(state: ChatState | null): TemplateResult | typeof nothing {
@@ -310,7 +290,7 @@ export class AdroitChatHead extends LitElement {
       .spacer {
         flex: 1;
       }
-      /* Which agent runs, and as what: the title keeps its room before it. */
+      /* Which agent runs: the title keeps its room before it. */
       .about {
         flex: 0 100 auto;
         min-width: 0;
@@ -319,11 +299,6 @@ export class AdroitChatHead extends LitElement {
         white-space: nowrap;
         font-size: calc(11.5 * var(--px));
         color: var(--text-3);
-      }
-      .about > span + span::before {
-        content: "·";
-        margin: 0 calc(5 * var(--px));
-        color: var(--text-4);
       }
       .about .agent {
         color: var(--text-2);

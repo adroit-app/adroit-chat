@@ -65,10 +65,10 @@ import {
   type SessionMessageEntry,
   type SignInMethod,
   type Subagent,
+  type StartedWith,
   type Submission,
   sameInputState,
   sessionFiles,
-  settingPicks,
   takesApiKey,
   type ToolEntry,
   type Transcript,
@@ -132,6 +132,7 @@ import type { ImageActions } from "./image-actions.ts";
 import "./viewer.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
+import { composerSettings } from "./composer-settings.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -160,6 +161,7 @@ export class AdroitChat extends LitElement {
     markdown: { attribute: false },
     toolRenderer: { attribute: false },
     cwd: {},
+    startedWith: { attribute: false },
     files: { attribute: false },
     imageBaseUrl: { attribute: "image-base-url" },
     openTools: { type: Boolean, attribute: "open-tools" },
@@ -209,6 +211,8 @@ export class AdroitChat extends LitElement {
   declare toolRenderer: ToolRenderer | null;
   /** The directory the agent works in, which relative paths in its Markdown start from. */
   declare cwd: string | null;
+  /** The model and mode the host started the agent with, shown read only where the agent offers no choice of them. */
+  declare startedWith: StartedWith | null;
   /** The host's files, for a policy that lets local images be read. */
   declare files: Files | null;
   /** Where the host serves local images, for a policy that defers them. */
@@ -347,6 +351,7 @@ export class AdroitChat extends LitElement {
     this.markdown = {};
     this.toolRenderer = null;
     this.cwd = null;
+    this.startedWith = null;
     this.files = null;
     this.imageBaseUrl = null;
     this.openTools = false;
@@ -2747,7 +2752,7 @@ export class AdroitChat extends LitElement {
       />${this.#picks(state)}`;
   }
 
-  /** The mode, model and effort the agent offers, each picked from its choices in place. */
+  /** The mode, model and effort the session runs with: each the agent offers picked from its choices in place. */
   #picks(state: ChatState | null): unknown {
     const change = state?.configChange ?? null;
     const focus = async (selector: string) => {
@@ -2755,7 +2760,7 @@ export class AdroitChat extends LitElement {
       this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
     };
     return picksTemplate({
-      picks: settingPicks(state?.configOptions ?? [], change),
+      picks: composerSettings(state?.configOptions ?? [], this.startedWith ?? {}, change),
       changeable: this.#controller?.canSetConfigOption === true,
       changing: change?.configId ?? null,
       open: this._openPick,

@@ -26,6 +26,8 @@ export function mount(
   chat.theme = theme;
   chat.markdown = markdown;
   chat.cwd = "/work/app";
+  // The host passes the Chat what it started the agent with, as the app does.
+  chat.startedWith = scenario.agent ?? null;
   chat.openTools = openTools;
   chat.toolRenderer = toolRenderer;
   chat.style.height = "100%";

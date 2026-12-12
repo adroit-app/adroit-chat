@@ -2774,6 +2774,15 @@ export const chatStyles = css`
     padding-right: calc(8 * var(--px));
     cursor: default;
   }
+  /* What the host started the agent with, which the agent offers no choice of: read, never opened. */
+  .composer-pick.fixed {
+    align-items: center;
+    max-width: calc(14 * var(--font-size-base));
+    height: calc(28 * var(--px));
+    padding: 0 calc(8 * var(--px));
+    color: var(--text-2);
+    cursor: default;
+  }
   .composer-pick.changing > button {
     color: var(--text-3);
   }

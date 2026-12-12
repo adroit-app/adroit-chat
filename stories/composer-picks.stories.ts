@@ -200,6 +200,37 @@ export const NoPicks: Story = {
   },
 };
 
+/** Asserts the composer shows `value` read only: no button, no chevron, and why in its title. */
+async function readOnly(canvas: HTMLElement, value: string): Promise<void> {
+  const fixed = () => root(canvas).querySelector<HTMLElement>(".composer-pick.fixed.model");
+  await waitFor(() => expect(fixed()?.textContent).toBe(value));
+  const shown = fixed() as HTMLElement;
+  expect(shown.querySelector("button, svg")).toBeNull();
+  expect(shown.title).toContain("as the agent was started");
+  expect(getComputedStyle(shown).cursor).toBe("default");
+}
+
+/** Codex reports no settings: the model the host started it with is read where the picks are. */
+export const StartedWithCodex: Story = {
+  ...story("settings-started"),
+  name: "Read-only pick: Codex started with gpt-5.5",
+  play: async ({ canvasElement }) => readOnly(canvasElement, "gpt-5.5"),
+};
+
+/** Claude Code started with opus and reporting no settings, read the same way. */
+export const StartedWithClaude: Story = {
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        { ...scenario("settings-started"), agent: { name: "Claude Code", model: "opus" } },
+        args,
+        theme(globals),
+      ),
+    ),
+  name: "Read-only pick: Claude Code started with opus",
+  play: async ({ canvasElement }) => readOnly(canvasElement, "opus"),
+};
+
 /** How full the context window is: a ring and a percentage beside the send button, no cost. */
 export const Context: Story = {
   ...story("usage"),
