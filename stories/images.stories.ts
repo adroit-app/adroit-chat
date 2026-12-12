@@ -5,11 +5,11 @@ import {
   type ImageActions,
   SAFE_MARKDOWN,
 } from "@adroit-app/chat-ui";
-import type { SessionUpdate } from "@adroit-app/chat-core";
+import type { OpenImage, SessionUpdate } from "@adroit-app/chat-core";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount, tokenColour } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Images",
@@ -97,6 +97,23 @@ export const Attached: Story = {
     const root = chat.shadowRoot as ShadowRoot;
     // Something to send: the images alone are.
     expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(false);
+    expect(
+      getComputedStyle(root.querySelector(".composer-button.send") as Element).backgroundColor,
+    ).toBe(tokenColour(chat, "--text"));
+  },
+};
+
+/** Backspace in the empty text takes the last image off. */
+export const AttachedRemoved: Story = {
+  name: "Attached, the last taken off",
+  ...attaching(() => [
+    file("login-screen.png", picture(1200, 800, 210, "Login")),
+    file("error-dialog.png", picture(640, 480, 0, "Error")),
+  ]),
+  play: async ({ canvasElement }) => {
+    const chat = await attached(canvasElement);
+    expect(chat.attachments).toHaveLength(2);
+    const root = chat.shadowRoot as ShadowRoot;
     // Backspace in the empty text takes the last one off.
     root.querySelector("textarea")?.focus();
     await userEvent.keyboard("{Backspace}");
@@ -104,14 +121,31 @@ export const Attached: Story = {
   },
 };
 
-/** More images than fit on one line wrap onto the next. */
+/**
+ * More images than a row holds: four lie whole, and the fifth says how many
+ * more there are, so the composer is never pushed up however many are attached.
+ */
 export const ManyAttached: Story = {
   name: "Many attached",
   ...attaching(() =>
-    Array.from({ length: 9 }, (_, n) =>
-      file(`screenshot-${n + 1}.png`, picture(320, 200, n * 40, `#${n + 1}`)),
+    Array.from({ length: 20 }, (_, n) =>
+      file(`breakpoint-${n + 1}.png`, picture(320, 200, n * 18, `#${n + 1}`)),
     ),
   ),
+  play: async ({ canvasElement }) => {
+    const chat = await attached(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    expect(chat.attachments).toHaveLength(20);
+    const tiles = [...root.querySelectorAll(".strip .thumb")];
+    expect(tiles).toHaveLength(5);
+    const last = tiles[4] as Element;
+    expect(last.querySelector(".more")?.textContent).toBe("+16");
+    expect(last.querySelector(".thumb-name")?.textContent).toBe("Show all");
+    expect(last.querySelector(".thumb-size")?.textContent).toBe("20 images");
+    // One row: every tile sits on the first's line.
+    const top = (el: Element) => el.getBoundingClientRect().top;
+    expect(tiles.every((t) => top(t) === top(tiles[0] as Element))).toBe(true);
+  },
 };
 
 /** A file that is no image the agent takes is refused, saying why, beside what was attached. */
@@ -125,6 +159,14 @@ export const Refused: Story = {
     const root = chat.shadowRoot as ShadowRoot;
     await waitFor(() => expect(root.querySelector(".refused")?.textContent).toContain("notes.pdf"));
     expect(chat.attachments.map((a) => a.name)).toEqual(["diagram.png"]);
+    // The note sits in the row of tiles as one: as tall as an image's tile, no wider than a few.
+    const note = root.querySelector(".refused") as HTMLElement;
+    const tile = root.querySelector(".strip .thumb-image") as HTMLElement;
+    expect(note.getBoundingClientRect().height).toBe(tile.getBoundingClientRect().height);
+    expect(note.getBoundingClientRect().width).toBeLessThanOrEqual(
+      4 * tile.getBoundingClientRect().width + 3 * 6,
+    );
+    expect(note.getAttribute("title")).toContain("PNG, JPEG, GIF or WebP");
   },
 };
 
@@ -164,16 +206,35 @@ export const Dropping: Story = {
   },
 };
 
-/** An agent that takes no images: attaching is turned off, and says why. */
+/**
+ * An agent that takes no images: attaching is turned off, and an image dropped
+ * on the Chat is not attached; the composer says why, muted, for a moment.
+ */
 export const NotTaken: Story = {
-  name: "Not taken",
+  name: "Images refused by the agent: dropping says why",
   render: (args, { globals }) => frame(mount(scenario("reply"), args, theme(globals))),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    await chat.updateComplete;
-    const attach = chat.shadowRoot?.querySelector<HTMLButtonElement>(".attach");
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".message.agent")).not.toBeNull());
+    const root = chat.shadowRoot as ShadowRoot;
+    const attach = root.querySelector<HTMLButtonElement>(".attach");
     expect(attach?.disabled).toBe(true);
     expect(attach?.title).toBe("The agent takes no images");
+    const transfer = new DataTransfer();
+    transfer.items.add(file("photo.png", picture(200, 200, 30, "Photo")));
+    const area = root.querySelector(".chat") as Element;
+    area.dispatchEvent(new DragEvent("dragenter", { dataTransfer: transfer, bubbles: true }));
+    await waitFor(() =>
+      expect(root.querySelector(".drop-target")?.textContent).toContain(
+        "The agent takes no images",
+      ),
+    );
+    area.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, bubbles: true }));
+    await waitFor(() =>
+      expect(root.querySelector(".no-images")?.textContent).toBe("This agent takes no images"),
+    );
+    expect(chat.attachments).toHaveLength(0);
+    expect(root.querySelector(".refused")).toBeNull();
   },
 };
 
@@ -264,29 +325,38 @@ function recording(): ImageActions & { done: string[] } {
   };
 }
 
+/** Clicks the sent image open in the lightbox, the host leaving it to the Chat. */
+async function openLightbox(canvasElement: HTMLElement) {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = chat.shadowRoot as ShadowRoot;
+  const actions = chat.imageActions as ReturnType<typeof recording>;
+  const seen: unknown[] = [];
+  chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
+  await waitFor(() => expect(root.querySelector(".message.user .image-thumb")).not.toBeNull());
+  await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
+  expect(seen).toEqual([{ data: SHOT, mimeType: "image/png", source: "message" }]);
+  await waitFor(() => expect(lightboxImage(root)?.naturalWidth ?? 0).toBeGreaterThan(0));
+  const viewer = root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer;
+  const inside = viewer.shadowRoot as ShadowRoot;
+  const more = () => inside.querySelector("[aria-label=More]") as HTMLElement;
+  const items = () => [...inside.querySelectorAll<HTMLElement>(".menu [data-item]")];
+  return { root, actions, inside, more, items };
+}
+
+const lightboxRender: Story["render"] = (args, { globals }) => {
+  const chat = seeing(conversation, args, theme(globals));
+  chat.imageActions = recording();
+  return frame(chat);
+};
+
 /**
  * Unhandled by the host, an image clicked opens over the Chat in the viewer
- * a window shows: zoomed, panned, copied and shared as far as the host goes,
- * closed with Escape.
+ * a window shows: fitted, zoomed by the wheel and fitted again.
  */
 export const Lightbox: Story = {
-  render: (args, { globals }) => {
-    const chat = seeing(conversation, args, theme(globals));
-    chat.imageActions = recording();
-    return frame(chat);
-  },
+  render: lightboxRender,
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = chat.shadowRoot as ShadowRoot;
-    const actions = chat.imageActions as ReturnType<typeof recording>;
-    const seen: unknown[] = [];
-    chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
-    await waitFor(() => expect(root.querySelector(".message.user .image-thumb")).not.toBeNull());
-    await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
-    expect(seen).toEqual([{ data: SHOT, mimeType: "image/png", source: "message" }]);
-    await waitFor(() => expect(lightboxImage(root)?.naturalWidth ?? 0).toBeGreaterThan(0));
-    const viewer = root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer;
-    const inside = viewer.shadowRoot as ShadowRoot;
+    const { inside } = await openLightbox(canvasElement);
     // Fitted, then zoomed by a turn of the wheel about the pointer.
     const scale = () => inside.querySelector(".scale")?.textContent;
     const fitted = scale();
@@ -295,24 +365,41 @@ export const Lightbox: Story = {
     await waitFor(() => expect(scale()).not.toBe(fitted));
     canvas.dispatchEvent(new MouseEvent("dblclick"));
     await waitFor(() => expect(scale()).toBe(fitted));
-    // Copied through the host.
+  },
+};
+
+/**
+ * The lightbox copies through the host; an image the agent sent has no file,
+ * so More holds open, reveal and share, and no path to copy.
+ */
+export const LightboxMore: Story = {
+  name: "Lightbox, More menu",
+  render: lightboxRender,
+  play: async ({ canvasElement }) => {
+    const { actions, inside, more, items } = await openLightbox(canvasElement);
     await userEvent.click(inside.querySelector(".copy") as HTMLElement);
     await waitFor(() => expect(actions.done.at(-1)).toMatch(/^copy image \d+x\d+$/));
-    // An image the agent sent has no file: no path to copy. The actions open from More.
-    const more = () => inside.querySelector("[aria-label=More]") as HTMLElement;
     expect(inside.querySelector("[aria-label=Share]")).toBeNull();
     await userEvent.click(more());
-    const items = () => [...inside.querySelectorAll<HTMLElement>(".menu [data-item]")];
     expect(items().map((i) => i.dataset.item)).toEqual(["open", "reveal", "share"]);
     await userEvent.click(items()[1] as HTMLElement);
     expect(actions.done.at(-1)).toBe("reveal");
-    // A click outside the menu closes it, and leaves the lightbox open.
+    await userEvent.click(more());
+    await waitFor(() => expect(items()).toHaveLength(3));
+  },
+};
+
+/** A click outside the menu closes it alone; Escape closes the menu first, then the lightbox. */
+export const LightboxClosed: Story = {
+  name: "Lightbox, closed with Escape",
+  render: lightboxRender,
+  play: async ({ canvasElement }) => {
+    const { root, inside, more, items } = await openLightbox(canvasElement);
     await userEvent.click(more());
     await waitFor(() => expect(items()).toHaveLength(3));
     await userEvent.click(inside.querySelector(".name") as HTMLElement);
     await waitFor(() => expect(items()).toHaveLength(0));
     expect(root.querySelector(".lightbox")).not.toBeNull();
-    // Escape closes the menu first, then the lightbox.
     await userEvent.click(more());
     await waitFor(() => expect(items()).toHaveLength(3));
     await userEvent.keyboard("{Escape}");
@@ -320,15 +407,19 @@ export const Lightbox: Story = {
     expect(root.querySelector(".lightbox")).not.toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
-    // Opened again, it moves to a window of its own, and leaves the Chat.
-    await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
-    await waitFor(() => expect(root.querySelector(".lightbox")).not.toBeNull());
-    const again = (root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer)
-      .shadowRoot as ShadowRoot;
+  },
+};
+
+/** The lightbox moves to a window of its own through the host, and leaves the Chat. */
+export const LightboxToWindow: Story = {
+  name: "Lightbox, moved to a window",
+  render: lightboxRender,
+  play: async ({ canvasElement }) => {
+    const { root, actions, inside } = await openLightbox(canvasElement);
     await waitFor(() =>
-      expect(again.querySelector("[aria-label='Open in a window']")).not.toBeNull(),
+      expect(inside.querySelector("[aria-label='Open in a window']")).not.toBeNull(),
     );
-    await userEvent.click(again.querySelector("[aria-label='Open in a window']") as HTMLElement);
+    await userEvent.click(inside.querySelector("[aria-label='Open in a window']") as HTMLElement);
     await waitFor(() => expect(actions.done.at(-1)).toBe("window"));
     await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
   },
@@ -452,9 +543,23 @@ const svgBlock: Scenario = {
   ],
 };
 
-/** An svg block is an image, switched to its code and back, and opens on its own like any image. */
+/** An svg block is drawn as an image. */
 export const SvgBlock: Story = {
   name: "SVG block",
+  render: (args, { globals }) => frame(seeing(svgBlock, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const image = () => root.querySelector<HTMLImageElement>(".svg-block > .svg-image");
+    const code = () => root.querySelector<HTMLElement>(".svg-block > pre");
+    await waitFor(() => expect(image()?.naturalWidth ?? 0).toBe(320));
+    expect(code()?.offsetParent).toBeNull();
+  },
+};
+
+/** An svg block switches to its code and back. */
+export const SvgBlockCode: Story = {
+  name: "SVG block, code shown",
   render: (args, { globals }) => frame(seeing(svgBlock, args, theme(globals))),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
@@ -468,6 +573,23 @@ export const SvgBlock: Story = {
     expect(image()?.offsetParent).toBeNull();
     expect(code()?.offsetParent).not.toBeNull();
     await userEvent.click(toggle);
+    expect(image()?.offsetParent).not.toBeNull();
+    await userEvent.click(toggle);
+    expect(code()?.offsetParent).not.toBeNull();
+  },
+};
+
+/** An svg block's image opens on its own like any image. */
+export const SvgBlockOpened: Story = {
+  name: "SVG block, opened",
+  render: (args, { globals }) => frame(seeing(svgBlock, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const image = () => root.querySelector<HTMLImageElement>(".svg-block > .svg-image");
+    const code = () => root.querySelector<HTMLElement>(".svg-block > pre");
+    await waitFor(() => expect(image()?.naturalWidth ?? 0).toBe(320));
+    expect(code()?.offsetParent).toBeNull();
     const seen: Array<{ src?: string; source: string }> = [];
     chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
     await userEvent.click(image() as HTMLElement);
@@ -513,5 +635,230 @@ export const LeftOut: Story = {
       "allow web images",
     );
     expect(root.querySelector('img[src^="https:"]')).toBeNull();
+  },
+};
+
+/** A prompt sent with `count` images, and the agent's reply to it. */
+function sentImages(count: number): Scenario {
+  const images = Array.from({ length: count }, (_, n) => picture(480, 300, n * 18, `#${n + 1}`));
+  return {
+    id: `sent-${count}-images`,
+    title: `${count} images sent`,
+    description: `A prompt sent with ${count} images.`,
+    steps: [
+      {
+        type: "update",
+        update: {
+          sessionUpdate: "user_message_chunk",
+          messageId: "u1",
+          content: {
+            type: "text",
+            text: "These screens changed after the redesign. Check each one.",
+          },
+        } as SessionUpdate,
+      },
+      ...images.map((data): Scenario["steps"][number] => ({
+        type: "update",
+        update: {
+          sessionUpdate: "user_message_chunk",
+          messageId: "u1",
+          content: { type: "image", mimeType: "image/png", data },
+        } as SessionUpdate,
+      })),
+      { type: "start" },
+      { type: "say", text: "They all keep the old layout's spacing." },
+      { type: "stop", reason: "end_turn" },
+    ],
+  };
+}
+
+/** Five images sent with a prompt lie under its text whole, as tiles of one size. */
+export const SentImages: Story = {
+  name: "Sent images",
+  render: (args, { globals }) => frame(seeing(sentImages(5), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const tiles = () => [...root.querySelectorAll<HTMLElement>(".message.user .prompt-images > *")];
+    await waitFor(() => expect(tiles()).toHaveLength(5));
+    expect(root.querySelector(".message.user .more")).toBeNull();
+    const sizes = new Set(tiles().map((t) => `${t.offsetWidth}x${t.offsetHeight}`));
+    expect(sizes.size).toBe(1);
+  },
+};
+
+/** Twenty images sent with a prompt: four tiles, and a fifth saying how many more. */
+export const SentManyImages: Story = {
+  name: "Sent many images",
+  render: (args, { globals }) => frame(seeing(sentImages(20), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const tiles = () => [...root.querySelectorAll<HTMLElement>(".message.user .prompt-images > *")];
+    await waitFor(() => expect(tiles()).toHaveLength(5));
+    expect(root.querySelector(".message.user .more")?.textContent).toBe("+16");
+  },
+};
+
+/** `count` images as the viewer is given them, each named as a screenshot is. */
+function screens(count: number): OpenImage[] {
+  return Array.from({ length: count }, (_, n) => ({
+    data: picture(960, 600, n * 18, `Screen ${n + 1}`),
+    mimeType: "image/png",
+    name: `screen-${n + 1}.png`,
+    source: "message" as const,
+  }));
+}
+
+/** The viewer given the images its image came with. */
+function gallery(images: OpenImage[], shown: number): StoryObj["render"] {
+  return (_, { globals }) => {
+    const viewer = document.createElement("adroit-image-viewer") as AdroitImageViewer;
+    viewer.theme = theme(globals);
+    viewer.images = images;
+    viewer.image = images[shown] ?? null;
+    viewer.closable = true;
+    viewer.style.height = "100vh";
+    return viewer;
+  };
+}
+
+/**
+ * One of a prompt's images: the viewer says which of them it shows, steps
+ * to the one before or after with its buttons or the arrow keys, and lays
+ * them all out under the image, the one shown marked.
+ */
+export const ViewerGallery: Story = {
+  name: "Viewer, several images",
+  render: gallery(screens(5), 2),
+  play: async ({ canvasElement }) => {
+    const viewer = canvasElement.querySelector("adroit-image-viewer") as AdroitImageViewer;
+    const inside = viewer.shadowRoot as ShadowRoot;
+    const count = () => inside.querySelector(".count")?.textContent?.trim();
+    const current = () =>
+      inside.querySelector(".filmstrip [aria-current=true]")?.getAttribute("title");
+    await waitFor(() => expect(count()).toBe("3 / 5"));
+    expect(inside.querySelectorAll(".filmstrip button")).toHaveLength(5);
+    expect(current()).toBe("screen-3.png");
+
+    await userEvent.click(inside.querySelector(".step.next") as HTMLElement);
+    await waitFor(() => expect(count()).toBe("4 / 5"));
+    expect(inside.querySelector(".name")?.textContent).toBe("screen-4.png");
+    expect(current()).toBe("screen-4.png");
+
+    viewer.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(count()).toBe("5 / 5"));
+    expect(inside.querySelector<HTMLButtonElement>(".step.next")?.disabled).toBe(true);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(count()).toBe("5 / 5");
+
+    await userEvent.click(
+      inside.querySelectorAll<HTMLElement>(".filmstrip button")[0] as HTMLElement,
+    );
+    await waitFor(() => expect(count()).toBe("1 / 5"));
+    expect(inside.querySelector<HTMLButtonElement>(".step.prev")?.disabled).toBe(true);
+    // Left on the fourth, as it is pictured.
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+    await waitFor(() => expect(count()).toBe("4 / 5"));
+    (document.activeElement as HTMLElement | null)?.blur();
+  },
+};
+
+/** More images than the strip holds: it scrolls, keeping the image shown in its middle and fading its ends. */
+export const ViewerGalleryMany: Story = {
+  name: "Viewer, many images",
+  render: gallery(screens(36), 17),
+  play: async ({ canvasElement }) => {
+    const viewer = canvasElement.querySelector("adroit-image-viewer") as AdroitImageViewer;
+    const inside = viewer.shadowRoot as ShadowRoot;
+    await waitFor(() =>
+      expect(inside.querySelector(".count")?.textContent?.trim()).toBe("18 / 36"),
+    );
+    const film = inside.querySelector(".film") as HTMLElement;
+    const shown = inside.querySelector(".filmstrip [aria-current=true]") as HTMLElement;
+    await waitFor(() => expect(film.classList.contains("left")).toBe(true));
+    expect(film.classList.contains("right")).toBe(true);
+    const middle = film.getBoundingClientRect();
+    const tile = shown.getBoundingClientRect();
+    expect(Math.abs(tile.left + tile.width / 2 - (middle.left + middle.width / 2))).toBeLessThan(2);
+  },
+};
+
+/** A tile of a sent prompt opens the viewer on that image, among the prompt's others. */
+export const SentImagesOpened: Story = {
+  name: "Sent images, one opened",
+  render: (args, { globals }) => frame(seeing(sentImages(5), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const tiles = () => [
+      ...root.querySelectorAll<HTMLElement>(".message.user .prompt-images .image-thumb"),
+    ];
+    await waitFor(() => expect(tiles()).toHaveLength(5));
+    await userEvent.click(tiles()[3] as HTMLElement);
+    const inside = () =>
+      (root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer | null)?.shadowRoot;
+    await waitFor(() =>
+      expect(inside()?.querySelector(".count")?.textContent?.trim()).toBe("4 / 5"),
+    );
+  },
+};
+
+/**
+ * The last tile of a sent prompt opens every image of it, as the same tiles
+ * in rows; one of them opens the viewer, which closes back onto the list.
+ */
+export const SentImageList: Story = {
+  name: "Sent images, all listed",
+  render: (args, { globals }) => frame(seeing(sentImages(20), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const list = () => root.querySelector<HTMLElement>(".image-list");
+    await waitFor(() => expect(root.querySelector(".message.user .more")).not.toBeNull());
+    await userEvent.click(root.querySelector(".message.user .more") as HTMLElement);
+    await waitFor(() => expect(list()).not.toBeNull());
+    expect(list()?.querySelector("header .name")?.textContent).toBe("20 images");
+    expect(list()?.querySelectorAll(".list-image")).toHaveLength(20);
+
+    await userEvent.click(list()?.querySelectorAll<HTMLElement>(".list-image")[6] as HTMLElement);
+    const viewer = () => root.querySelector<AdroitImageViewer>(".lightbox adroit-image-viewer");
+    await waitFor(() =>
+      expect(viewer()?.shadowRoot?.querySelector(".count")?.textContent?.trim()).toBe("7 / 20"),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(viewer()).toBeNull());
+    expect(list()).not.toBeNull();
+    await waitFor(() => expect(root.activeElement).toBe(list()));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(list()).toBeNull());
+    // Opened again, for its picture.
+    await userEvent.click(root.querySelector(".message.user .more") as HTMLElement);
+    await waitFor(() => expect(list()).not.toBeNull());
+  },
+};
+
+/** The images on the next prompt, all listed from the composer's last tile, each taken off from its corner. */
+export const AttachedImageList: Story = {
+  name: "Attached images, all listed",
+  ...attaching(() =>
+    Array.from({ length: 20 }, (_, n) =>
+      file(`breakpoint-${n + 1}.png`, picture(320, 200, n * 18, `#${n + 1}`)),
+    ),
+  ),
+  play: async ({ canvasElement }) => {
+    const chat = await attached(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    const list = () => root.querySelector<HTMLElement>(".image-list");
+    await userEvent.click(root.querySelector(".strip .more-thumb .thumb-image") as HTMLElement);
+    await waitFor(() => expect(list()).not.toBeNull());
+    expect(list()?.querySelector("header .name")?.textContent).toBe("20 images attached");
+    expect(list()?.querySelectorAll(".list-item")).toHaveLength(20);
+
+    await userEvent.click(list()?.querySelector(".list-remove") as HTMLElement);
+    await waitFor(() => expect(chat.attachments).toHaveLength(19));
+    expect(list()?.querySelector("header .name")?.textContent).toBe("19 images attached");
+    expect(root.querySelector(".strip .more")?.textContent).toBe("+15");
   },
 };

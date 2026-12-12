@@ -1,11 +1,12 @@
-import type { SettingChoice, SettingPick } from "@adroit-app/chat-core";
+import type { SessionSetting, SettingChoice, SettingPick } from "@adroit-app/chat-core";
 import { html, nothing, type TemplateResult } from "lit";
 import { movedSelection } from "./composer.ts";
 import { icon } from "./icons.ts";
 
 /** What the composer's picks are drawn from, and what they do. */
 export interface PicksView {
-  picks: SettingPick[];
+  /** The session's settings: a pick for each the agent offers, the others read only. */
+  picks: SessionSetting[];
   /** The connection can change a setting; without it the picks only show their values. */
   changeable: boolean;
   /** The option a change waits on the agent's answer for. */
@@ -20,10 +21,28 @@ export interface PicksView {
   choose(configId: string, value: string): void;
 }
 
-/** The session's settings the agent offers, each a pick that opens its choices in place. */
+/**
+ * The session's settings: each the agent offers a pick that opens its choices
+ * in place, each it does not, what the host started it with, its value alone.
+ */
 export function picksTemplate(view: PicksView): TemplateResult | typeof nothing {
   if (view.picks.length === 0) return nothing;
-  return html`<span class="composer-picks">${view.picks.map((p) => pickTemplate(view, p))}</span>`;
+  return html`<span class="composer-picks"
+    >${view.picks.map((p) => (isPick(p) ? pickTemplate(view, p) : fixedTemplate(p)))}</span
+  >`;
+}
+
+const isPick = (s: SessionSetting): s is SettingPick => s.option !== undefined;
+
+/** A setting the agent offers no choice of: read, not opened. */
+function fixedTemplate(setting: SessionSetting): TemplateResult {
+  return html`<span
+    class=${`composer-pick fixed ${setting.category}`}
+    role="note"
+    title="${setting.label}: ${setting.value}, as the agent was started; it offers no other"
+    aria-label="${setting.label}: ${setting.value}"
+    ><span class="pick-value">${setting.value}</span></span
+  >`;
 }
 
 function pickTemplate(view: PicksView, pick: SettingPick): TemplateResult {

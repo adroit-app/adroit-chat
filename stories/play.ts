@@ -26,6 +26,8 @@ export function mount(
   chat.theme = theme;
   chat.markdown = markdown;
   chat.cwd = "/work/app";
+  // The host passes the Chat what it started the agent with, as the app does.
+  chat.startedWith = scenario.agent ?? null;
   chat.openTools = openTools;
   chat.toolRenderer = toolRenderer;
   chat.style.height = "100%";
@@ -68,6 +70,19 @@ export function headed(chat: AdroitChat, scenario: { agent?: Scenario["agent"] }
   chat.style.minHeight = "0";
   box.append(head, chat);
   return box;
+}
+
+/** The colour the Chat's token `name` (`--run`, `--wait`) resolves to, as computed styles give colours. */
+export function tokenColour(chat: AdroitChat, name: string): string {
+  const value = getComputedStyle(chat.shadowRoot?.querySelector(".chat") as Element)
+    .getPropertyValue(name)
+    .trim();
+  const probe = document.createElement("span");
+  probe.style.color = value;
+  document.body.append(probe);
+  const colour = getComputedStyle(probe).color;
+  probe.remove();
+  return colour;
 }
 
 /** A frame as tall as the story's canvas, holding what is rendered in it. */

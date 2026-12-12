@@ -1,3 +1,4 @@
+import { formatClock, type SessionUpdate } from "@adroit-app/chat-core";
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import {
   FAKE_FILES,
@@ -8,7 +9,15 @@ import {
 } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, labelled, mount } from "./play.ts";
+import {
+  CHAT_ARG_TYPES,
+  type ChatArgs,
+  clockNow,
+  frame,
+  labelled,
+  mount,
+  tokenColour,
+} from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Scenarios",
@@ -46,7 +55,18 @@ export const Thinking: Story = {
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot;
+    const head = () => root()?.querySelector<HTMLButtonElement>(".thinking-head");
+    await waitFor(() => expect(root()?.querySelector(".message.agent")).toBeTruthy());
+    // Done, the thinking has folded itself into a row; a click opens it.
+    await waitFor(() => expect(root()?.querySelector(".thinking.done")).toBeTruthy());
+    expect(head()?.getAttribute("aria-expanded")).toBe("false");
+    expect(root()?.querySelector(".thinking-head .status svg")?.getAttribute("class")).toContain(
+      "check",
+    );
+    expect(root()?.querySelector(".thinking .thinking-body")).toBeNull();
+    head()?.click();
     await waitFor(() => expect(root()?.querySelector(".thinking .markdown-body li")).toBeTruthy());
+    head()?.blur();
     const colour = (el: Element | null | undefined) => (el ? getComputedStyle(el).color : "");
     const thinking = getComputedStyle(root()?.querySelector(".chat") as Element)
       .getPropertyValue("--thinking")
@@ -74,6 +94,44 @@ export const Thinking: Story = {
     expect(root()?.querySelector(".thinking .read-more")).toBeNull();
   },
 };
+/**
+ * While the agent is still thinking, its thinking is open, to show what it
+ * weighs, and its mark spins blue as a running tool's does.
+ */
+export const ThinkingUnderWay: Story = {
+  name: "Thinking under way",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        {
+          id: "thinking-under-way",
+          title: "Thinking under way",
+          description: "The agent thinks, and has said nothing else yet.",
+          steps: [
+            { type: "user", text: "Should the cache live in the store or the component?" },
+            { type: "start" },
+            {
+              type: "say",
+              thought: true,
+              text: "The component re-mounts on every route change, so a cache there is lost each time. The **store** outlives it, and two other views read the same list.",
+            },
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".thinking.running")).not.toBeNull());
+    expect(root().querySelector(".thinking-head")?.getAttribute("aria-expanded")).toBe("true");
+    expect(root().querySelector(".thinking .thinking-body")?.textContent).toContain("re-mounts");
+    const mark = root().querySelector(".thinking-head .status svg") as Element;
+    expect(getComputedStyle(mark).animationName).toBe("spin");
+    expect(getComputedStyle(mark).color).toBe(tokenColour(chat, "--run"));
+  },
+};
 export const Plan: Story = {
   ...story("plan"),
   play: async ({ canvasElement }) => {
@@ -89,8 +147,313 @@ export const Plan: Story = {
     expect(getComputedStyle(spinner).animationName).toBe("spin");
   },
 };
-export const Subagent = story("subagent");
-export const Permission = story("permission");
+/**
+ * A subagent at work: a row on the tool rows' grid, its mark spinning blue,
+ * its name and task flowing, and its latest three steps under a thin rule
+ * with the earlier ones counted; the count opens them all.
+ */
+export const Subagent: Story = {
+  ...story("subagent"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const row = () => root().querySelector(".subagent") as HTMLElement;
+    await waitFor(() => expect(row()?.querySelectorAll(".subagent-steps .tool")).toHaveLength(3));
+    expect(row().classList.contains("running")).toBe(true);
+    const head = row().querySelector(".subagent-head") as HTMLElement;
+    expect(head.querySelector(".name")?.textContent).toBe("Explore");
+    expect(head.querySelector(".description")?.textContent).toBe("Find hand-written date parsing");
+    expect(head.querySelector(".count")?.textContent).toBe("5 steps");
+    // How long it has run, by the agent's times, after its steps.
+    expect(head.querySelector(".duration")?.textContent).toBe("4m 10s");
+    expect(head.querySelector(".kind svg")).not.toBeNull();
+    const status = head.querySelector(".status svg") as Element;
+    expect(getComputedStyle(status).animationName).toBe("spin");
+    expect(getComputedStyle(head.querySelector(".status") as Element).color).toBe(
+      tokenColour(chat, "--run"),
+    );
+    expect(head.querySelector(".name")?.classList.contains("shimmer")).toBe(true);
+    // A row, not a framed card.
+    expect(getComputedStyle(row()).borderTopWidth).toBe("0px");
+    const more = row().querySelector(".subagent-more") as HTMLElement;
+    expect(more.textContent?.trim()).toBe("2 earlier steps");
+    expect(
+      getComputedStyle(row().querySelector(".subagent-steps") as Element).borderLeftWidth,
+    ).toBe("1px");
+    await userEvent.click(more);
+    await waitFor(() => expect(row().querySelectorAll(".subagent-steps .tool")).toHaveLength(5));
+    const fewer = row().querySelector(".subagent-more") as HTMLElement;
+    expect(fewer.textContent?.trim()).toBe("Fewer steps");
+    await userEvent.click(fewer);
+    await waitFor(() => expect(row().querySelectorAll(".subagent-steps .tool")).toHaveLength(3));
+    // The row opens its sheet; Esc goes back to the conversation.
+    await userEvent.click(head);
+    await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).toBeNull());
+    expect(root().activeElement).toBe(head);
+    head.blur();
+  },
+};
+
+/** Opens the sheet of the subagent in the conversation once `ready` holds of its row. */
+async function openSheet(
+  canvasElement: HTMLElement,
+  ready: (row: HTMLElement) => boolean,
+): Promise<{ chat: AdroitChat; sheet: HTMLElement }> {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  const row = () => root().querySelector(".subagent") as HTMLElement | null;
+  await waitFor(() => expect(row() !== null && ready(row() as HTMLElement)).toBe(true));
+  await userEvent.click(row()?.querySelector(".subagent-head") as HTMLElement);
+  await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+  return { chat, sheet: root().querySelector(".agent-view") as HTMLElement };
+}
+
+/**
+ * A running subagent's sheet: its own transcript over the conversation, from
+ * the task it was given, under a header that names it and says it runs; the
+ * conversation stays in sight behind it, dimmed.
+ */
+export const SubagentSheet: Story = {
+  ...story("subagent"),
+  name: "Subagent sheet",
+  play: async ({ canvasElement }) => {
+    const { chat, sheet } = await openSheet(
+      canvasElement,
+      (row) => row.querySelectorAll(".subagent-steps .tool").length === 3,
+    );
+    const head = sheet.querySelector(".view-head") as HTMLElement;
+    expect(head.querySelector(".view-back")?.textContent?.trim()).toBe("Conversation");
+    expect(head.querySelector(".view-name")?.textContent).toBe("Explore");
+    expect(head.querySelector(".view-desc")?.textContent).toBe("Find hand-written date parsing");
+    expect(head.querySelector(".view-count")?.textContent).toBe("5 steps");
+    expect(head.querySelector(".view-state")?.textContent).toBe("Running · 4m 10s");
+    expect(getComputedStyle(head.querySelector(".status svg") as Element).animationName).toBe(
+      "spin",
+    );
+    const body = sheet.querySelector(".view-body") as HTMLElement;
+    expect(body.firstElementChild?.classList.contains("from-parent")).toBe(true);
+    // The task reads as a prompt does: the same quiet card, no colour of its own, said so over it.
+    const task = body.firstElementChild as Element;
+    const prompt = chat.shadowRoot?.querySelector(".parts .message.user") as Element;
+    expect(task.querySelector(".who")?.textContent).toBe(
+      `Task from the agent · ${formatClock(Date.UTC(2026, 11, 1, 8, 55, 50))}`,
+    );
+    expect(task.querySelector(".who svg")).toBeNull();
+    for (const side of [
+      "borderLeftWidth",
+      "borderLeftColor",
+      "backgroundColor",
+      "borderTopLeftRadius",
+    ] as const) {
+      expect(getComputedStyle(task)[side]).toBe(getComputedStyle(prompt)[side]);
+    }
+    expect(body.querySelectorAll(".tool")).toHaveLength(5);
+    const parts = chat.shadowRoot?.querySelector(".parts") as Element;
+    expect(getComputedStyle(parts).opacity).toBe("0.32");
+    expect(chat.shadowRoot?.activeElement).toBe(head.querySelector(".view-back"));
+  },
+};
+
+/** A finished subagent's sheet: its steps, then its report whole, under a header that says it finished. */
+export const SubagentSheetFinished: Story = {
+  ...story("subagent-finished"),
+  name: "Subagent sheet, finished",
+  play: async ({ canvasElement }) => {
+    const { sheet } = await openSheet(canvasElement, (row) => row.classList.contains("done"));
+    expect(sheet.classList.contains("done")).toBe(true);
+    expect(sheet.querySelector(".view-state")?.textContent).toBe("Finished · 6m 02s");
+    const body = sheet.querySelector(".view-body") as HTMLElement;
+    const report = [...body.querySelectorAll(".message.agent")].at(-1) as Element;
+    expect(report.textContent).toContain("the import one also drops the time zone");
+  },
+};
+
+/** Focuses the finished subagent's row, as Tab does, and opens its sheet with Enter. */
+async function openSheetByKeyboard(canvasElement: HTMLElement) {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  const head = () => root().querySelector<HTMLElement>(".subagent.done .subagent-head");
+  await waitFor(() => expect(head()).not.toBeNull());
+  // In the tab order, as a tool's row is.
+  expect(head()?.tabIndex).toBe(0);
+  head()?.focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+  return { root, head };
+}
+
+/** The keyboard reaches a subagent's row and opens its sheet: the report is read without a pointer. */
+export const SubagentSheetByKeyboard: Story = {
+  ...story("subagent-finished"),
+  name: "Subagent sheet, opened by the keyboard",
+  play: async ({ canvasElement }) => {
+    const { root } = await openSheetByKeyboard(canvasElement);
+    expect(root().activeElement?.classList.contains("view-back")).toBe(true);
+  },
+};
+
+/** Esc leaves the sheet for the row it was opened from, so the keyboard goes on where it was. */
+export const SubagentSheetLeftByKeyboard: Story = {
+  ...story("subagent-finished"),
+  name: "Subagent sheet, left by the keyboard",
+  play: async ({ canvasElement }) => {
+    const { root, head } = await openSheetByKeyboard(canvasElement);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).toBeNull());
+    expect(root().activeElement).toBe(head());
+  },
+};
+
+/** A call that names a subagent already started: its row, as the first one's, for the same session. */
+const resumed = (id: string): Scenario["steps"][number] => ({
+  type: "update",
+  update: {
+    sessionUpdate: "tool_call_update",
+    toolCallId: id,
+    title: "Resume Explore",
+    kind: "other",
+    status: "completed",
+    content: [{ type: "session", sessionId: "explore-1" }],
+  } as SessionUpdate,
+});
+
+/** Two rows for one subagent's session: Esc from the sheet opened at the second goes back to the second. */
+export const SubagentSheetLeftToItsRow: Story = {
+  name: "Subagent sheet, left to the row it was opened from",
+  render: (args, { globals }) => {
+    const base = scenario("subagent-finished");
+    return frame(
+      mount(
+        {
+          ...base,
+          steps: [
+            ...base.steps.slice(0, -2),
+            resumed("task-2"),
+            resumed("task-3"),
+            ...base.steps.slice(-2),
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const heads = () => [...root().querySelectorAll<HTMLElement>(".subagent-head")];
+    await waitFor(() => expect(heads()).toHaveLength(2));
+    const second = heads()[1] as HTMLElement;
+    second.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).toBeNull());
+    expect(root().activeElement).toBe(heads()[1]);
+  },
+};
+
+/** A path in a subagent's report opens through the host, as one in the conversation does. */
+export const SubagentSheetOpens: Story = {
+  name: "Subagent sheet, a path opened",
+  render: (args, { globals }) => {
+    const chat = mount(
+      scenario("subagent-finished"),
+      args,
+      globals.theme === "light" ? "light" : "dark",
+    );
+    const opened: unknown[] = [];
+    (window as unknown as { opened: unknown[] }).opened = opened;
+    chat.openLocation = (location) => {
+      opened.push(location);
+      return true;
+    };
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const { sheet } = await openSheet(canvasElement, (row) => row.classList.contains("done"));
+    const opened = (window as unknown as { opened: Array<Record<string, unknown>> }).opened;
+    const code = [...sheet.querySelectorAll(".view-body .message.agent code")].find(
+      (c) => c.textContent === "src/report.ts:12",
+    ) as HTMLElement;
+    // Under the pointer it reads as a path to open.
+    await userEvent.hover(code);
+    expect(code.classList.contains("loc-code")).toBe(true);
+    code.click();
+    expect(opened.at(-1)).toMatchObject({ source: "code", path: "src/report.ts", line: 12 });
+  },
+};
+
+/** A turn the agent timed: its prompt shows when it was taken, and the line under it how long it took; a prompt replayed without a time shows none. */
+export const Timed: Story = {
+  ...story("timed"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const prompts = () => [...(chat.shadowRoot as ShadowRoot).querySelectorAll(".message.user")];
+    await waitFor(() => expect(prompts()).toHaveLength(2));
+    const [timed, untimed] = prompts();
+    expect(timed?.querySelector(".who .when")?.textContent).toBe(
+      formatClock(Date.UTC(2026, 11, 1, 15, 20, 10)),
+    );
+    expect(untimed?.querySelector(".when")).toBeNull();
+    // Its turn ended: how long it took, the tools it ran and when, from the agent's times.
+    const line = (chat.shadowRoot as ShadowRoot).querySelector(".turn-end");
+    expect([...(line?.querySelectorAll("span:not(.sep)") ?? [])].map((s) => s.textContent)).toEqual(
+      ["Took 6m 02s", "3 tools", formatClock(Date.UTC(2026, 11, 1, 15, 26, 12))],
+    );
+    // Under its own turn, before the prompt that came after it.
+    expect(line?.compareDocumentPosition(untimed as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  },
+};
+/** A subagent done: its one row, checked, its steps and its report left to its sheet. */
+export const SubagentFinished: Story = {
+  ...story("subagent-finished"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const row = () => root().querySelector(".subagent") as HTMLElement;
+    await waitFor(() => expect(row()?.classList.contains("done") ?? false).toBe(true));
+    expect(row().querySelector(".subagent-head .count")?.textContent).toBe("5 steps");
+    expect(row().querySelector(".subagent-head .duration")?.textContent).toBe("6m 02s");
+    expect(row().querySelector(".subagent-steps")).toBeNull();
+    expect(row().querySelector(".subagent-head .name")?.classList.contains("shimmer")).toBe(false);
+    expect(row().querySelector(".subagent-head .status svg")).not.toBeNull();
+    expect(row().textContent).not.toContain("Three places parse dates by hand");
+    expect(row().children).toHaveLength(1);
+  },
+};
+export const Permission: Story = {
+  ...story("permission"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".asking .ask-answer.default")).not.toBeNull());
+    // Waiting on the user is yellow: the answer Enter takes is filled with it, and no blue is
+    // drawn but on a link.
+    const wait = tokenColour(chat, "--wait");
+    const run = tokenColour(chat, "--run");
+    const answer = root().querySelector(".asking .ask-answer.default") as Element;
+    expect(getComputedStyle(answer).backgroundColor).toBe(wait);
+    for (const el of root().querySelectorAll(".asking, .asking :not(.link, .link *)")) {
+      const style = getComputedStyle(el);
+      expect([style.borderTopColor, style.backgroundColor, style.color]).not.toContain(run);
+    }
+    // The tool it asks about says so in words alone, and its icons sit on the row's centre line.
+    const row = root().querySelector(".tool > summary:has(.waiting)") as Element;
+    expect(row.querySelector(".waiting")?.textContent).toBe("Waiting for you");
+    expect(row.querySelector(".waiting svg")).toBeNull();
+    const middle = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    const title = middle(row.querySelector(".title") as Element);
+    for (const part of row.querySelectorAll(".status svg, .kind svg, .chevron svg")) {
+      expect(Math.abs(middle(part) - title)).toBeLessThan(1);
+    }
+  },
+};
 /** An ask the agent stopped waiting on: closed, and kept in the transcript as no longer asked. */
 export const WithdrawnAsk: Story = {
   ...story("withdrawn-ask"),
@@ -98,14 +461,42 @@ export const WithdrawnAsk: Story = {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
     await waitFor(() => expect(root().querySelector(".ask-record")).not.toBeNull());
-    expect(root().querySelector(".ask-record .title")?.textContent).toBe(
-      "No longer asked · rm -rf dist",
-    );
+    // Laid out as a tool's row: what was asked as the title, how it stands at the right.
+    expect(root().querySelector(".ask-record .title")?.textContent).toBe("rm -rf dist");
+    expect(root().querySelector(".ask-record .ask-state")?.textContent).toBe("No longer asked");
     expect(chat.asking).toBe(false);
     expect(chat.openAsks).toBe(0);
   },
 };
-export const Elicitation = story("elicitation");
+/**
+ * A form waiting: its row laid out as a tool's, the question as the title and
+ * Waiting for you at the right; its box leads with Answer? and the question,
+ * as a permission's leads with Allow?, and its Submit is the answer Enter takes.
+ */
+export const Elicitation: Story = {
+  ...story("elicitation"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".ask-record.running")).not.toBeNull());
+    const row = root().querySelector(".ask-record") as Element;
+    expect(row.querySelector(".kind svg")).not.toBeNull();
+    expect(row.querySelector(".title")?.textContent).toBe("How should the pull request be opened?");
+    expect(row.querySelector(".waiting")?.textContent).toBe("Waiting for you");
+    expect(getComputedStyle(row.querySelector(".status svg") as Element).animationName).toBe(
+      "spin",
+    );
+    const head = root().querySelector(".asking .ask-head") as Element;
+    expect(head.querySelector(".what")?.textContent).toBe("Answer?");
+    expect(head.querySelector(".title")?.textContent).toBe(
+      "How should the pull request be opened?",
+    );
+    const submit = [...root().querySelectorAll<HTMLButtonElement>(".asking button")].find(
+      (b) => b.textContent?.trim() === "Submit",
+    ) as HTMLButtonElement;
+    expect(getComputedStyle(submit).backgroundColor).toBe(tokenColour(chat, "--wait"));
+  },
+};
 
 /** A form once answered: each field as it was asked, read only, with what was entered and the button pressed. */
 export const ElicitationAnswered: Story = {
@@ -134,6 +525,44 @@ export const ElicitationAnswered: Story = {
     const values = [...answered.querySelectorAll(".ro-value")].map((v) => v.textContent?.trim());
     expect(values).toEqual(["main", "Show the session's title", "High"]);
     expect(answered.querySelector(".outcome")?.textContent?.trim()).toBe("Submitted");
+    // The row keeps the question as its title, what was sent after it, and Sent at the right;
+    // the box opens as a tool's input does, without the question again.
+    const row = root().querySelector(".ask-form > summary") as Element;
+    expect(row.querySelector(".title")?.textContent).toBe("How should the pull request be opened?");
+    expect(row.querySelector(".note")?.textContent).toContain("Base branch: main");
+    expect(row.querySelector(".ask-state")?.textContent).toBe("Sent");
+    expect(root().querySelector(".ask-form .tool-box .label")?.textContent).toBe("Answer");
+    expect(answered.querySelector(".question")).toBeNull();
+  },
+};
+/** A question of several lines, answered: its row names it by the first line; opened, the form leads with it whole. */
+export const ElicitationAnsweredLong: Story = {
+  ...story("elicitation-long", { openTools: true }),
+  name: "Elicitation answered, a question of several lines",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".ask .form")).not.toBeNull());
+    await userEvent.click(
+      [...root().querySelectorAll<HTMLButtonElement>(".ask button")].find((b) =>
+        b.textContent?.includes("Submit"),
+      ) as HTMLElement,
+    );
+    await waitFor(() => expect(root().querySelector(".ask-form .form.answers")).not.toBeNull());
+    const row = root().querySelector(".ask-form > summary") as Element;
+    expect(row.querySelector(".title")?.textContent).toBe("Which version should the release take?");
+    const question = root().querySelector(".ask-form .form.answers .question") as HTMLElement;
+    expect(question.textContent).toBe(
+      "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file: https://github.com/example/app/compare/v1.4.2...main?expand=1&diff=split&w=1&settings_file_breaking_changes_since_the_last_release_tag=3",
+    );
+    expect(getComputedStyle(question).whiteSpace).toBe("pre-wrap");
+    // A long link in it breaks within the form, which stays inside its box.
+    const form = root().querySelector(".ask-form .form.answers") as HTMLElement;
+    const box = form.parentElement as HTMLElement;
+    expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+    expect(form.getBoundingClientRect().right).toBeLessThanOrEqual(
+      box.getBoundingClientRect().right,
+    );
   },
 };
 export const ParallelAsks = story("parallel-asks");
@@ -257,28 +686,101 @@ export const FailedWithDetails: Story = {
     expect(details).toContain("ECONNREFUSED");
   },
 };
-/** What came before the compaction folds to one line, and opens on a click. */
+const LONG_NOTICE =
+  "The token in GITHUB_TOKEN expired on 1 December. Make a new one with the repo and workflow scopes at github.com/settings/tokens, put it in the environment the agent starts from, then sign in again with /login; until then pushes and pull requests fail, though reading the repository goes on.";
+
+/** A notice whose description runs long: it wraps under the title, whole, the icons on its first line. */
+export const NoticeLong: Story = {
+  name: "Notice, a long description",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        {
+          ...scenario("reply"),
+          steps: [
+            {
+              type: "update",
+              update: {
+                sessionUpdate: "notice",
+                severity: "error",
+                title: "GitHub sign-in expired",
+                description: LONG_NOTICE,
+              } as SessionUpdate,
+            },
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const note = () => chat.shadowRoot?.querySelector<HTMLElement>(".notice .note");
+    await waitFor(() => expect(note()?.textContent).toBe(LONG_NOTICE));
+    const shown = note() as HTMLElement;
+    const line = Number.parseFloat(getComputedStyle(shown).lineHeight);
+    // Whole: wrapped onto more lines, nothing cut off at the side.
+    expect(shown.getBoundingClientRect().height).toBeGreaterThan(line * 1.5);
+    expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
+    // The icons stand on the first line, not in the middle of the block.
+    const kind = chat.shadowRoot?.querySelector(".notice .kind") as Element;
+    const top = shown.getBoundingClientRect().top;
+    const icon = kind.getBoundingClientRect();
+    expect(icon.top - top).toBeLessThan(line);
+    expect(icon.bottom - top).toBeLessThanOrEqual(line + 1);
+  },
+};
+
+/** A notice in the transcript, and what came before the compaction folded into the compaction's own line. */
 export const Usage: Story = {
   ...story("usage"),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
-    const fold = () => root().querySelector<HTMLElement>(".earlier");
+    const line = () => root().querySelector<HTMLElement>(".compaction > summary");
     const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
     await waitFor(() => expect(prompts().join()).toContain("And how long does it take?"));
-    expect(fold()?.textContent).toContain("Earlier conversation · 1 prompt");
-    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+    // A notice sits on the rows' grid, its icon in their icon column, and a warning asks
+    // nothing of the user, so it is not in the yellow of waiting.
+    const notice = root().querySelector(".notice") as Element;
+    expect(notice.classList.contains("row")).toBe(true);
+    expect(notice.querySelector(":scope > .status + .kind svg")).not.toBeNull();
+    expect(notice.querySelector(".title")?.textContent).toBe("Rate limited");
+    expect(notice.querySelector(".note")?.textContent).toBe("Retrying in 20 seconds.");
+    const wait = tokenColour(chat, "--wait");
+    for (const part of notice.querySelectorAll("*")) {
+      expect(getComputedStyle(part).color).not.toBe(wait);
+    }
+    expect(line()?.textContent?.replace(/\s+/g, " ").trim()).toBe("Context compacted · 1 prompt");
+    expect(line()?.getAttribute("aria-expanded")).toBe("false");
     expect(prompts().join()).not.toContain("Explain the build pipeline.");
-    expect(root().querySelector(".compaction")).not.toBeNull();
+    expect(root().querySelector(".earlier")).toBeNull();
+  },
+};
 
-    await userEvent.click(fold() as HTMLElement);
+/** The compaction's line opens on a click: that conversation as it was, then the summary. */
+export const UsageCompactionOpened: Story = {
+  ...story("usage"),
+  name: "Usage, compaction opened",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const compaction = () => root().querySelector<HTMLDetailsElement>(".compaction");
+    const line = () => root().querySelector<HTMLElement>(".compaction > summary");
+    const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
+    await waitFor(() => expect(prompts().join()).toContain("And how long does it take?"));
+    await userEvent.click(line() as HTMLElement);
     await waitFor(() => expect(prompts().join()).toContain("Explain the build pipeline."));
-    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
-
-    await userEvent.click(fold() as HTMLElement);
-    await waitFor(() => expect(prompts().join()).not.toContain("Explain the build pipeline."));
-    fold()?.blur();
-    await userEvent.unhover(fold() as HTMLElement);
+    expect(line()?.getAttribute("aria-expanded")).toBe("true");
+    const history = compaction()?.querySelector(".history") as Element;
+    const summary = compaction()?.querySelector(".summary") as Element;
+    expect(history.textContent).toContain("Explain the build pipeline.");
+    expect(summary.textContent).toContain("it lints, tests and packages");
+    expect(
+      history.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    line()?.blur();
+    await userEvent.unhover(line() as HTMLElement);
   },
 };
 
@@ -291,19 +793,18 @@ export const CompactedTwice: Story = {
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
-    const folds = () => [...root().querySelectorAll<HTMLElement>(".earlier")];
+    const lines = () => [...root().querySelectorAll<HTMLElement>(".compaction > summary")];
     const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
     const replies = () => [...root().querySelectorAll(".message.agent")].map((p) => p.textContent);
     await waitFor(() => expect(replies().join()).toContain("The suite needs a token."));
-    expect(folds().map((f) => f.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Earlier conversation · 2 prompts",
-      "Earlier conversation · 2 prompts",
+    expect(lines().map((f) => f.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Context compacted · 2 prompts",
+      "Context compacted · 2 prompts",
     ]);
-    expect(root().querySelectorAll(".compaction")).toHaveLength(2);
     expect(prompts()).toHaveLength(0);
     await waitFor(() => expect(root().querySelector(".turn.failed")).not.toBeNull());
 
-    const second = folds()[1] as HTMLElement;
+    const second = lines()[1] as HTMLElement;
     await userEvent.click(second);
     await waitFor(() => expect(prompts().join()).toContain("What talks to the API?"));
     expect(prompts().join()).not.toContain("What does the parser do?");
@@ -316,37 +817,117 @@ export const CompactedTwice: Story = {
   },
 };
 
-/** A prompt folds to its first line from its header, and opens again from there. */
-export const FoldedPrompt: Story = {
-  ...story("reply"),
-  name: "A prompt folded",
+/**
+ * The second compaction opened: its own history and the summary it carried
+ * forward hang under its line behind one rule, the history dimmed, the summary
+ * after a divider in a panel; the first compaction stays folded above.
+ */
+export const CompactedTwiceOpened: Story = {
+  ...story("compacted-twice"),
+  name: "Compacted twice, opened",
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
-    const prompt = () => root().querySelector(".message.user") as HTMLElement;
-    const head = () => prompt().querySelector(".fold-prompt") as HTMLElement;
-    await waitFor(() => expect(prompt()?.querySelector(".markdown-body")).not.toBeNull());
-    const written = prompt().querySelector(".markdown-body")?.textContent?.trim() ?? "";
-
-    await userEvent.click(head());
-    await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
-    expect(head().getAttribute("aria-expanded")).toBe("false");
-    expect(prompt().querySelector(".markdown-body")).toBeNull();
-    expect(written.startsWith(prompt().querySelector(".first-line")?.textContent ?? "-")).toBe(
-      true,
-    );
-
-    head().focus();
-    await userEvent.keyboard("{Enter}");
-    await waitFor(() => expect(prompt().querySelector(".markdown-body")).not.toBeNull());
-    expect(head().getAttribute("aria-expanded")).toBe("true");
-
-    await userEvent.click(head());
-    await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
-    head().blur();
-    await userEvent.unhover(head());
+    const folds = () => [...root().querySelectorAll<HTMLDetailsElement>(".compaction.folded")];
+    await waitFor(() => expect(root().querySelector(".turn.failed")).not.toBeNull());
+    const second = folds()[1] as HTMLDetailsElement;
+    await userEvent.click(second.querySelector("summary") as HTMLElement);
+    await waitFor(() => expect(second.querySelector(".folded-body")).not.toBeNull());
+    const body = second.querySelector(".folded-body") as Element;
+    expect(body.querySelector(".history")?.textContent).toContain("What talks to the API?");
+    expect(body.querySelector(".summary-rule")?.textContent).toBe("What the agent carried forward");
+    expect(body.querySelector(".summary-rule + .summary")).not.toBeNull();
+    expect(folds()[0]?.open).toBe(false);
+    const summary = getComputedStyle(body.querySelector(".summary") as Element);
+    expect(summary.borderTopWidth).toBe("1px");
+    expect(summary.backgroundColor).not.toBe(getComputedStyle(chat).backgroundColor);
+    (second.querySelector("summary") as HTMLElement).blur();
   },
 };
+
+const BRIEF = [
+  "Split the session view in two:",
+  "",
+  "- the transcript keeps its rows and its scroll;",
+  "- the composer moves into its own element, with the picks;",
+  "- both read the same state, and neither owns the other.",
+  "",
+  "Keep the stories as they are, and run the visual tests in the VM.",
+].join("\n");
+
+/** A scenario whose prompt is a brief of several lines, worth folding. */
+const briefed: Scenario = {
+  id: "briefed",
+  title: "A brief",
+  description: "A prompt of several lines, and the agent's reply.",
+  steps: [
+    { type: "user", text: BRIEF },
+    { type: "start" },
+    {
+      type: "say",
+      text: "I'll start with the composer, since the transcript only reads the state.",
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
+};
+
+const briefStory = (name: string, play: Story["play"]): Story => ({
+  name,
+  render: (args, { globals }) =>
+    frame(mount(briefed, args, globals.theme === "light" ? "light" : "dark")),
+  play,
+});
+
+/**
+ * A prompt folded: still the user's card, in its text's colour, its first line
+ * fading at the right, and the corner saying how much it holds; the whole card
+ * opens it.
+ */
+export const FoldedPrompt: Story = briefStory("A prompt folded", async ({ canvasElement }) => {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  const prompt = () => root().querySelector(".message.user") as HTMLElement;
+  const head = () => prompt().querySelector(".fold-prompt") as HTMLElement;
+  await waitFor(() => expect(prompt()?.querySelector(".markdown-body")).not.toBeNull());
+  const written = prompt().querySelector(".markdown-body")?.textContent?.trim() ?? "";
+  const colour = getComputedStyle(prompt().querySelector(".markdown-body p") as Element).color;
+  // A quiet card: no label, and none of the blue that says the agent works.
+  expect(prompt().querySelector(".who .amount")).toBeNull();
+  const card = getComputedStyle(prompt());
+  const run = tokenColour(chat, "--run");
+  for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+    expect(card[`border${side}Color`]).not.toBe(run);
+  }
+  expect(card.borderLeftWidth).toBe(card.borderTopWidth);
+
+  await userEvent.click(head());
+  await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
+  expect(head().getAttribute("aria-expanded")).toBe("false");
+  expect(prompt().querySelector(".markdown-body")).toBeNull();
+  expect(written.startsWith(prompt().querySelector(".first-line")?.textContent ?? "-")).toBe(true);
+  expect(getComputedStyle(prompt().querySelector(".first-line") as Element).color).toBe(colour);
+  expect(prompt().querySelector(".who .amount")?.textContent).toBe("7 lines");
+
+  // The whole card opens it, and its button folds it again by the keys.
+  await userEvent.click(prompt().querySelector(".first-line") as HTMLElement);
+  await waitFor(() => expect(prompt().querySelector(".markdown-body")).not.toBeNull());
+  expect(head().getAttribute("aria-expanded")).toBe("true");
+  head().focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
+  head().blur();
+  await userEvent.unhover(head());
+});
+
+/** A prompt open: the chevron that folds it stays in the same corner, turned. */
+export const PromptOpened: Story = briefStory("A prompt open", async ({ canvasElement }) => {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  await waitFor(() => expect(root().querySelector(".message.user .markdown-body")).not.toBeNull());
+  const chevron = root().querySelector(".message.user .fold-prompt .chevron") as Element;
+  expect(getComputedStyle(chevron).opacity).toBe("1");
+  expect(getComputedStyle(chevron).transform).not.toBe("none");
+});
 export const LongConversation: Story = {
   ...story("long-conversation"),
   play: async ({ canvasElement }) => {
@@ -359,7 +940,23 @@ export const LongConversation: Story = {
   },
 };
 export const ToolKinds = story("tool-kinds", { openTools: true });
-export const MixedTurn = story("mixed-turn");
+/** A turn of tools, the agent's own machinery among them; every row carries its mark. */
+export const MixedTurn: Story = {
+  ...story("mixed-turn"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".row.quiet")).not.toBeNull());
+    await waitFor(() => expect(chat.working).toBe(false));
+    // A quiet row's status column holds the check a finished tool row holds, in its colour.
+    const quiet = root().querySelector(".row.quiet") as Element;
+    expect(quiet.querySelector(".status svg")).not.toBeNull();
+    const done = root().querySelector(".tool.done > summary .status") as Element;
+    expect(getComputedStyle(quiet.querySelector(".status") as Element).color).toBe(
+      getComputedStyle(done).color,
+    );
+  },
+};
 /** Reads drawn by their file's type, a part saying which lines it holds. */
 export const Reads: Story = {
   ...story("reads", { openTools: true }),
@@ -437,6 +1034,18 @@ export const Questions: Story = {
     expect(second.querySelectorAll("[role=checkbox][aria-checked=true]")).toHaveLength(2);
     expect(second.textContent).toContain("Later, once the window settles");
     expect(root()?.querySelectorAll(".form.answers")[2]?.textContent).toContain("Cancelled");
+    // Each row is titled by its questions, its answers after them, how it went at the right.
+    const rows = [...(root()?.querySelectorAll(".tool > summary") ?? [])];
+    expect(rows.map((r) => r.querySelector(".title")?.textContent)).toEqual([
+      "Which UI tech should adroit-chat use?",
+      "2 questions · Which platforms first? · Ship a CLI too?",
+      "Which licence?",
+    ]);
+    expect(rows.map((r) => r.querySelector(".ask-state")?.textContent)).toEqual([
+      "Answered",
+      "Answered",
+      "Cancelled",
+    ]);
   },
 };
 export const ToolOutput = story("tool-output", { openTools: true });
@@ -478,56 +1087,111 @@ export const ThinkingFolded: Story = {
 };
 
 /** Signed out mid-session, signed in again with a method the agent handles, and the prompt sent again. */
-export const RetryAfterSignIn: Story = {
-  name: "Retry after sign-in",
-  render: (args, { globals }) =>
-    frame(mount(scenario("signed-out"), args, globals.theme === "light" ? "light" : "dark")),
+const signedOut: Story["render"] = (args, { globals }) =>
+  frame(mount(scenario("signed-out"), args, globals.theme === "light" ? "light" : "dark"));
+
+/** Signs in to the signed-out scenario and waits for the offer to send the failed prompt again. */
+async function signInAgain(canvasElement: HTMLElement): Promise<AdroitChat> {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  await waitFor(() => expect(root().querySelector(".signin")).not.toBeNull());
+  const method = [...root().querySelectorAll<HTMLButtonElement>(".signin .ask-answer")].find((b) =>
+    b.textContent?.includes("API key"),
+  );
+  method?.click();
+  await waitFor(() => expect(root().querySelector(".retry")).not.toBeNull());
+  return chat;
+}
+
+/**
+ * Signed in again after being signed out: the prompt that failed is offered
+ * to send again, as an ask over the composer.
+ */
+export const RetryOffered: Story = {
+  name: "Signed in, retry offered",
+  render: signedOut,
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = () => chat.shadowRoot;
-    await waitFor(() => expect(root()?.querySelector(".signin")).not.toBeNull());
-    const agent = [
-      ...(root()?.querySelectorAll<HTMLButtonElement>(".signin .ask-answer") ?? []),
-    ].find((b) => b.textContent?.includes("API key"));
-    agent?.click();
-    await waitFor(() => expect(root()?.querySelector(".retry")).not.toBeNull());
-    root()?.querySelector<HTMLButtonElement>(".retry .ask-answer.primary")?.click();
-    await waitFor(() => expect(root()?.querySelector(".retry")).toBeNull());
-    await waitFor(() =>
-      expect(
-        [...(root()?.querySelectorAll(".message.user") ?? [])].map((m) => m.textContent).join(),
-      ).toContain("Now add a test for it."),
+    const chat = await signInAgain(canvasElement);
+    const offer = chat.shadowRoot?.querySelector(".retry") as Element;
+    expect(offer.classList.contains("asking")).toBe(true);
+    expect(offer.querySelector(".ask-head .what")?.textContent).toBe("Send again?");
+    expect(offer.querySelector(".ask-head .title")?.textContent).toBe("Now add a test for it.");
+    const answers = [...offer.querySelectorAll<HTMLElement>(".ask-answer")];
+    expect(answers.map((a) => a.textContent?.trim())).toEqual(["Send again", "Dismiss"]);
+    expect(getComputedStyle(answers[0] as Element).backgroundColor).toBe(
+      tokenColour(chat, "--wait"),
     );
   },
 };
 
-/**
- * A way to sign in that takes an API key asks for it in a password field;
- * the key reaches the agent with the sign-in and is left nowhere on the page.
- */
+/** The offer taken: the prompt that failed goes again, in its place after the sign-in. */
+export const RetrySent: Story = {
+  name: "Signed in, prompt sent again",
+  render: signedOut,
+  play: async ({ canvasElement }) => {
+    const chat = await signInAgain(canvasElement);
+    const root = () => chat.shadowRoot as ShadowRoot;
+    root().querySelector<HTMLButtonElement>(".retry .ask-answer.default")?.click();
+    await waitFor(() => expect(root().querySelector(".retry")).toBeNull());
+    await waitFor(() =>
+      expect(
+        [...root().querySelectorAll(".message.user")].map((m) => m.textContent).join(),
+      ).toContain("Now add a test for it."),
+    );
+    await waitFor(() => expect(chat.working).toBe(false));
+  },
+};
+
+const apiKeyScenario: Story["render"] = (args, { globals }) =>
+  frame(mount(scenario("api-key-sign-in"), args, globals.theme === "light" ? "light" : "dark"));
+
+/** Chooses the API key way to sign in and types a key, which stays masked. */
+async function typeKey(canvasElement: HTMLElement): Promise<AdroitChat> {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  await waitFor(() => expect(root().querySelector(".signin")).not.toBeNull());
+  const key = [...root().querySelectorAll<HTMLButtonElement>(".signin .ask-answer")].find((b) =>
+    b.textContent?.includes("Gemini API key"),
+  );
+  await userEvent.click(key as HTMLElement);
+  await waitFor(() => expect(root().querySelector(".signin-key input")).not.toBeNull());
+  await userEvent.type(root().querySelector(".signin-key input") as HTMLElement, "AIza-story-key");
+  return chat;
+}
+
+/** A way to sign in that takes an API key asks for it in a password field, the key masked. */
 export const ApiKeySignIn: Story = {
   name: "API key sign-in",
-  render: (args, { globals }) =>
-    frame(mount(scenario("api-key-sign-in"), args, globals.theme === "light" ? "light" : "dark")),
+  render: apiKeyScenario,
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = () => chat.shadowRoot;
-    await waitFor(() => expect(root()?.querySelector(".signin")).not.toBeNull());
-    const key = [
-      ...(root()?.querySelectorAll<HTMLButtonElement>(".signin .ask-answer") ?? []),
-    ].find((b) => b.textContent?.includes("Gemini API key"));
-    await userEvent.click(key as HTMLElement);
-    await waitFor(() => expect(root()?.querySelector(".signin-key input")).not.toBeNull());
-    const field = root()?.querySelector(".signin-key input") as HTMLInputElement;
+    const chat = await typeKey(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    expect(root.querySelector(".signin .ask-head .what")?.textContent).toBe("Sign in?");
+    const field = root.querySelector(".signin-key input") as HTMLInputElement;
     expect(field.type).toBe("password");
-    await userEvent.type(field, "AIza-story-key");
-    await userEvent.click(root()?.querySelector(".signin-key button[type=submit]") as HTMLElement);
-    await waitFor(() => expect(root()?.querySelector(".signin")).toBeNull());
+    expect(field.value).toBe("AIza-story-key");
+    const submit = root.querySelector(".signin-key button[type=submit]") as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    expect(getComputedStyle(submit).backgroundColor).toBe(tokenColour(chat, "--wait"));
+    // A field of an open ask takes the yellow of waiting on the user, not the blue of working.
+    expect(getComputedStyle(field).borderTopColor).toBe(tokenColour(chat, "--wait"));
+  },
+};
+
+/** The key goes with the sign-in, and is left nowhere on the page. */
+export const ApiKeySent: Story = {
+  name: "API key sent with the sign-in",
+  render: apiKeyScenario,
+  play: async ({ canvasElement }) => {
+    const chat = await typeKey(canvasElement);
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await userEvent.click(root().querySelector(".signin-key button[type=submit]") as HTMLElement);
+    await waitFor(() => expect(root().querySelector(".signin")).toBeNull());
     const agent = chat.connection as FakeAgent;
     expect(agent.signIns).toEqual([
       { methodId: "gemini-api-key", meta: { "api-key": "AIza-story-key" } },
     ]);
-    expect(root()?.innerHTML).not.toContain("AIza-story-key");
+    expect(root().innerHTML).not.toContain("AIza-story-key");
   },
 };
 

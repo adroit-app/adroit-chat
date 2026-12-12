@@ -5,8 +5,10 @@ import arrowBarToDown from "@tabler/icons/outline/arrow-bar-to-down.svg?raw";
 import arrowUp from "@tabler/icons/outline/arrow-up.svg?raw";
 import arrowsRightLeft from "@tabler/icons/outline/arrows-right-left.svg?raw";
 import ban from "@tabler/icons/outline/ban.svg?raw";
+import bell from "@tabler/icons/outline/bell.svg?raw";
 import brain from "@tabler/icons/outline/brain.svg?raw";
 import check from "@tabler/icons/outline/check.svg?raw";
+import circle from "@tabler/icons/outline/circle.svg?raw";
 import clock from "@tabler/icons/outline/clock.svg?raw";
 import chevronDown from "@tabler/icons/outline/chevron-down.svg?raw";
 import chevronLeft from "@tabler/icons/outline/chevron-left.svg?raw";
@@ -33,6 +35,7 @@ import playerPause from "@tabler/icons/outline/player-pause.svg?raw";
 import playerStop from "@tabler/icons/outline/player-stop.svg?raw";
 import progress from "@tabler/icons/outline/progress.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
+import robot from "@tabler/icons/outline/robot.svg?raw";
 import search from "@tabler/icons/outline/search.svg?raw";
 import toggleLeft from "@tabler/icons/outline/toggle-left.svg?raw";
 import trash from "@tabler/icons/outline/trash.svg?raw";
@@ -59,8 +62,10 @@ const ICONS = {
   arrowUp,
   arrowsRightLeft,
   ban,
+  bell,
   brain,
   check,
+  circle,
   clock,
   chevronDown,
   chevronLeft,
@@ -88,6 +93,7 @@ const ICONS = {
   playerStop,
   progress,
   refresh,
+  robot,
   search,
   terminal,
   toggleLeft,

@@ -1,5 +1,6 @@
 import type { OpenImage } from "@adroit-app/chat-core";
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { centredScroll, stepped } from "./gallery.ts";
 import { icon } from "./icons.ts";
 import { type ImageActions, type ShareItem, shareItems } from "./image-actions.ts";
 import { tokens } from "./styles.ts";
@@ -17,11 +18,14 @@ const MARGIN = 40;
  * buttons or + and -, panned by dragging, shown at its own size with 1 and
  * fitted again with 0 or a double click, copied, and shared as far as the
  * host's `actions` go. A `closable` viewer, laid over a page, has a close
- * button and closes on Escape, saying so with `close`.
+ * button and closes on Escape, saying so with `close`. Given the `images`
+ * the shown one came with, it steps through them with its buttons, the
+ * arrow keys and a strip of them all under the image.
  */
 export class AdroitImageViewer extends LitElement {
   static override properties = {
     image: { attribute: false },
+    images: { attribute: false },
     theme: { reflect: true },
     actions: { attribute: false },
     closable: { type: Boolean },
@@ -32,6 +36,8 @@ export class AdroitImageViewer extends LitElement {
   };
 
   declare image: OpenImage | null;
+  /** The images `image` is one of, to step through; none or one is `image` alone. */
+  declare images: readonly OpenImage[];
   declare theme: "light" | "dark" | undefined;
   /** What the host does with the image beyond the page. */
   declare actions: ImageActions | null;
@@ -53,6 +59,7 @@ export class AdroitImageViewer extends LitElement {
   constructor() {
     super();
     this.image = null;
+    this.images = [];
     this.theme = undefined;
     this.actions = null;
     this.closable = false;
@@ -92,6 +99,19 @@ export class AdroitImageViewer extends LitElement {
     const box = this.#box;
     this._fit = false;
     this._view = zoomedAt(this._view, factor, at ?? { x: box.width / 2, y: box.height / 2 });
+  }
+
+  /** Where `image` is among `images`, when it is one of several. */
+  get #index(): number {
+    return this.images.length > 1 && this.image ? this.images.indexOf(this.image) : -1;
+  }
+
+  /** Shows the image `delta` steps away among `images`, fitted. */
+  step(delta: number): void {
+    const index = this.#index;
+    if (index < 0) return;
+    const next = this.images[stepped(index, delta, this.images.length)];
+    if (next && next !== this.image) this.image = next;
   }
 
   /** Copies the image to the clipboard: the host's way, or the page's as PNG, which every app pastes. */
@@ -179,12 +199,32 @@ export class AdroitImageViewer extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     if (changed.has("image")) this._fit = true;
+    if (changed.has("image") || changed.has("images")) this.#centreFilm();
     if (changed.has("_menu")) {
       // Listened for only while the menu is open, on the document, to hear a press anywhere.
       if (this._menu) document.addEventListener("pointerdown", this.#onOutside, true);
       else document.removeEventListener("pointerdown", this.#onOutside, true);
     }
   }
+
+  /** Keeps the image shown in the middle of the strip, and fades the ends where more lie. */
+  #centreFilm(): void {
+    const film = this.renderRoot.querySelector<HTMLElement>(".film");
+    const current = film?.querySelector<HTMLElement>("[aria-current=true]");
+    if (!film || !current) return;
+    film.scrollLeft = centredScroll(
+      { left: current.offsetLeft, width: current.offsetWidth },
+      { width: film.clientWidth, scrollWidth: film.scrollWidth },
+    );
+    this.#fadeFilm();
+  }
+
+  #fadeFilm = (): void => {
+    const film = this.renderRoot.querySelector<HTMLElement>(".film");
+    if (!film) return;
+    film.classList.toggle("left", film.scrollLeft >= 1);
+    film.classList.toggle("right", film.scrollWidth - film.clientWidth - film.scrollLeft >= 1);
+  };
 
   /** Closes the menu on a press anywhere but on it or the button that opens it. */
   #onOutside = (e: PointerEvent): void => {
@@ -217,6 +257,11 @@ export class AdroitImageViewer extends LitElement {
       "1": () => this.actualSize(),
     };
     // As in Arto, Cmd (Ctrl) with +, - and 0 zoom too; 1 stays the page's own.
+    if (!command && (e.key === "ArrowLeft" || e.key === "ArrowRight") && this.#index >= 0) {
+      e.preventDefault();
+      this.step(e.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
     const run = command && e.key === "1" ? undefined : act[e.key];
     if (!run) return;
     e.preventDefault();
@@ -276,9 +321,15 @@ export class AdroitImageViewer extends LitElement {
   protected override render(): TemplateResult {
     const { scale, x, y } = this._view;
     const items = this.image ? shareItems(this.actions, this.image) : [];
-    return html`<div class="viewer">
+    const index = this.#index;
+    return html`<div class="viewer ${index >= 0 ? "gallery" : ""}">
       <header>
         <span class="name" title=${this.image?.path ?? nothing}>${this.image?.name ?? "Image"}</span>
+        ${
+          index >= 0
+            ? html`<span class="count" aria-live="polite">${index + 1} / ${this.images.length}</span>`
+            : nothing
+        }
         <span class="controls">
           <button title="Zoom out (-)" aria-label="Zoom out" @click=${() => this.zoom(1 / STEP)}>
             ${icon("zoomOut", 14)}
@@ -332,6 +383,7 @@ export class AdroitImageViewer extends LitElement {
           }
         </span>
       </header>
+      <div class="stage">
       <div
         class="canvas"
         @wheel=${this.#onWheel}
@@ -349,7 +401,52 @@ export class AdroitImageViewer extends LitElement {
           @load=${this.#onLoad}
         />
       </div>
+      ${index >= 0 ? this.#steps(index) : nothing}
+      </div>
+      ${index >= 0 ? this.#film(index) : nothing}
       ${this._note ? html`<div class="note" role="status">${this._note}</div>` : nothing}
+    </div>`;
+  }
+
+  /** The steps to the image before and after, at the sides of the image. */
+  #steps(index: number): TemplateResult {
+    return html`<button
+        class="step prev"
+        title="The previous image (Left)"
+        aria-label="The previous image"
+        ?disabled=${index === 0}
+        @click=${() => this.step(-1)}
+      >
+        ${icon("chevronLeft", 16)}
+      </button>
+      <button
+        class="step next"
+        title="The next image (Right)"
+        aria-label="The next image"
+        ?disabled=${index === this.images.length - 1}
+        @click=${() => this.step(1)}
+      >
+        ${icon("chevronRight", 16)}
+      </button>`;
+  }
+
+  /** Every image as a small tile under the canvas, the one shown marked. */
+  #film(index: number): TemplateResult {
+    const src = (image: OpenImage) =>
+      image.data ? `data:${image.mimeType ?? "image/png"};base64,${image.data}` : (image.src ?? "");
+    return html`<div class="filmstrip">
+      <div class="film" @scroll=${this.#fadeFilm}>
+        ${this.images.map(
+          (image, n) => html`<button
+            aria-current=${n === index ? "true" : "false"}
+            title=${image.name ?? `Image ${n + 1}`}
+            aria-label=${image.name ?? `Image ${n + 1}`}
+            @click=${() => this.step(n - this.#index)}
+          >
+            <img alt="" src=${src(image)} />
+          </button>`,
+        )}
+      </div>
     </div>`;
   }
 
@@ -484,6 +581,137 @@ export class AdroitImageViewer extends LitElement {
         text-align: center;
         color: var(--text-2);
         font-variant-numeric: tabular-nums;
+      }
+      .stage {
+        position: relative;
+        display: grid;
+        min-height: 0;
+      }
+      /*
+       * Several images add three things in the viewer's own terms: which one
+       * shows beside the name, a step at either side drawn as the header's
+       * buttons are, and under the canvas a strip answering the header, the
+       * image shown marked in the blue of a button that is on.
+       */
+      .viewer.gallery {
+        grid-template-rows: auto minmax(0, 1fr) auto;
+      }
+      .gallery .name {
+        flex: 0 1 auto;
+      }
+      .count {
+        flex: 1;
+        min-width: 0;
+        color: var(--text-3);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .step {
+        position: absolute;
+        top: 50%;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: calc(32 * var(--px));
+        height: calc(32 * var(--px));
+        padding: 0;
+        border: 1px solid var(--line-strong);
+        border-radius: 50%;
+        background: var(--raised);
+        color: var(--text);
+        box-shadow: 0 calc(2 * var(--px)) calc(8 * var(--px)) rgba(0, 0, 0, 0.18);
+        transform: translateY(-50%);
+        cursor: pointer;
+      }
+      .step.prev {
+        left: calc(12 * var(--px));
+      }
+      .step.next {
+        right: calc(12 * var(--px));
+      }
+      .step:hover {
+        background: var(--select);
+      }
+      .step:disabled {
+        opacity: 0.4;
+        cursor: default;
+        background: var(--raised);
+      }
+      .step:focus-visible,
+      .filmstrip button:focus-visible {
+        outline: calc(2 * var(--px)) solid var(--run);
+        outline-offset: 1px;
+      }
+      .filmstrip {
+        min-width: 0;
+        padding: calc(8 * var(--px)) calc(12 * var(--px));
+        border-top: 1px solid var(--line);
+        background: var(--panel);
+      }
+      /* Too many to fit, they scroll sideways, the far edges fading where more lie. */
+      .film {
+        --fade-left: 0px;
+        --fade-right: 0px;
+        position: relative;
+        display: flex;
+        justify-content: safe center;
+        gap: calc(6 * var(--px));
+        padding: calc(2 * var(--px));
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(
+          90deg,
+          transparent,
+          #000 var(--fade-left),
+          #000 calc(100% - var(--fade-right)),
+          transparent
+        );
+        mask-image: linear-gradient(
+          90deg,
+          transparent,
+          #000 var(--fade-left),
+          #000 calc(100% - var(--fade-right)),
+          transparent
+        );
+      }
+      .film.left {
+        --fade-left: calc(32 * var(--px));
+      }
+      .film.right {
+        --fade-right: calc(32 * var(--px));
+      }
+      .filmstrip button {
+        flex: none;
+        width: calc(44 * var(--px));
+        height: calc(44 * var(--px));
+        padding: 0;
+        overflow: hidden;
+        border: 1px solid var(--line-strong);
+        border-radius: calc(7 * var(--px));
+        background: var(--raised);
+        opacity: 0.6;
+        cursor: pointer;
+      }
+      .filmstrip button:hover {
+        opacity: 1;
+      }
+      .filmstrip button[aria-current="true"] {
+        opacity: 1;
+        border-color: var(--run);
+        box-shadow: 0 0 0 1px var(--run);
+      }
+      .filmstrip img {
+        position: static;
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        pointer-events: none;
+        transform: none;
+      }
+      .gallery .note {
+        bottom: calc(74 * var(--px));
       }
       .canvas {
         position: relative;

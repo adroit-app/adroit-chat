@@ -75,6 +75,9 @@ const update = (u: Record<string, unknown>, session?: string): Step => ({
   ...(session ? { session } : {}),
 });
 
+/** When the timed scenario's prompt was taken: 15:20:10 on the stories' day, in UTC. */
+const TIMED_START = Date.UTC(2026, 11, 1, 15, 20, 10);
+
 const state = (s: "running" | "requires_action"): Step =>
   update({ sessionUpdate: "state_update", state: s });
 
@@ -272,6 +275,46 @@ const settings = (mode: string): SessionConfigOption[] => [
   },
 ];
 
+/** When the subagent was set to work, as the agent times it: 4m 10s before the stories' clock. */
+const EXPLORE_START = Date.UTC(2026, 11, 1, 8, 55, 50);
+
+/** A subagent sent to sweep the codebase, up to its last step. */
+const exploring: Step[] = [
+  { type: "user", text: "Find every place we parse dates by hand." },
+  { type: "start" },
+  { type: "say", text: "I'll have a subagent sweep the codebase." },
+  update({
+    sessionUpdate: "subagent_update",
+    sessionId: "explore-1",
+    title: "Explore",
+    description: "Find hand-written date parsing",
+    state: { state: "running" },
+    _meta: { acpAdapter: { startedAt: EXPLORE_START } },
+  }),
+  update(
+    {
+      sessionUpdate: "session_message",
+      messageId: "task",
+      senderSessionId: "fake-session",
+      content: [
+        {
+          type: "text",
+          text: "Find every place that parses dates without the date library.",
+        },
+      ],
+    },
+    "explore-1",
+  ),
+  { type: "start", session: "explore-1" },
+  {
+    ...search("new Date\\(", "src/report.ts:12\nsrc/export/csv.ts:40\nsrc/import.ts:88"),
+    session: "explore-1",
+  },
+  { ...read("src/report.ts"), session: "explore-1" },
+  { ...read("src/export/csv.ts"), session: "explore-1" },
+  { ...search('split\\("-"\\)', "src/import.ts:91"), session: "explore-1" },
+];
+
 export const SCENARIOS: Scenario[] = [
   {
     id: "settings",
@@ -328,7 +371,7 @@ export const SCENARIOS: Scenario[] = [
     id: "settings-started",
     title: "The agent as the host started it",
     description:
-      "An agent that reports no settings: the header names it with the model the host started it with.",
+      "An agent that reports no settings: the composer shows the model the host started it with, read only.",
     agent: { name: "Codex", model: "gpt-5.5" },
     steps: turn("Why does the build cache miss on CI?", [
       {
@@ -496,41 +539,63 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "subagent",
     title: "Subagent",
-    description: "Work handed to a subagent, shown as one card with its latest steps.",
+    description: "Work handed to a subagent, shown as a row with its latest steps under it.",
+    steps: [...exploring, { ...read("src/import.ts"), session: "explore-1", open: true }],
+  },
+  {
+    id: "subagent-finished",
+    title: "Subagent finished",
+    description: "A subagent that has done its work: its one row, its report in its sheet.",
     steps: [
-      { type: "user", text: "Find every place we parse dates by hand." },
-      { type: "start" },
-      { type: "say", text: "I'll have a subagent sweep the codebase." },
+      ...exploring,
+      { ...read("src/import.ts"), session: "explore-1" },
+      {
+        type: "say",
+        session: "explore-1",
+        text: "Three places parse dates by hand: `src/report.ts:12` builds a `Date` from a string, `src/export/csv.ts:40` formats one with string concatenation, and `src/import.ts:91` splits an ISO date on `-`. All three can use `parseISO` and `format` from the date library; the import one also drops the time zone.",
+      },
+      { type: "stop", session: "explore-1" },
       update({
         sessionUpdate: "subagent_update",
         sessionId: "explore-1",
-        title: "Explore",
-        description: "Find hand-written date parsing",
-        state: { state: "running" },
+        state: { state: "idle" },
+        _meta: { acpAdapter: { startedAt: EXPLORE_START, endedAt: EXPLORE_START + 362_000 } },
       }),
-      update(
-        {
-          sessionUpdate: "session_message",
-          messageId: "task",
-          senderSessionId: "fake-session",
-          content: [
-            {
-              type: "text",
-              text: "Find every place that parses dates without the date library.",
-            },
-          ],
-        },
-        "explore-1",
-      ),
-      { type: "start", session: "explore-1" },
       {
-        ...search("new Date\\(", "src/report.ts:12\nsrc/export/csv.ts:40\nsrc/import.ts:88"),
-        session: "explore-1",
+        type: "say",
+        text: "The subagent found three places; I'll move them onto the date library next.",
       },
-      { ...read("src/report.ts"), session: "explore-1" },
-      { ...read("src/export/csv.ts"), session: "explore-1" },
-      { ...search('split\\("-"\\)', "src/import.ts:91"), session: "explore-1" },
-      { ...read("src/import.ts"), session: "explore-1", open: true },
+      { type: "stop" },
+    ],
+  },
+  {
+    id: "timed",
+    title: "Timed by the agent",
+    description:
+      "A turn the agent timed itself, as acp-adapter tells it: when the prompt was taken and when the turn started and ended; then one replayed without times.",
+    steps: [
+      update({
+        sessionUpdate: "user_message",
+        messageId: "timed-prompt",
+        content: [{ type: "text", text: "Upgrade the date library and fix what breaks." }],
+        _meta: { acpAdapter: { at: TIMED_START } },
+      }),
+      update({
+        sessionUpdate: "state_update",
+        state: "running",
+        _meta: { acpAdapter: { at: TIMED_START } },
+      }),
+      read("package.json"),
+      run("npm install date-fns@4", "Upgrade the date library", "added 1 package"),
+      run("npm test", "Run the tests", "ok"),
+      { type: "say", text: "The date library is on 4 and the tests pass." },
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "end_turn",
+        _meta: { acpAdapter: { at: TIMED_START + 362_000 } },
+      }),
+      { type: "user", text: "And the changelog?" },
     ],
   },
   {
@@ -742,6 +807,33 @@ export const SCENARIOS: Scenario[] = [
           { type: "say", text: "Opened the pull request." },
           { type: "stop" },
         ],
+      },
+    ],
+  },
+  {
+    id: "elicitation-long",
+    title: "Form ask, a question of several lines",
+    description:
+      "The agent asks with a question that runs past one line: the row names it by its first line, and the answered form, opened, keeps it whole.",
+    steps: [
+      { type: "user", text: "Cut the release." },
+      { type: "start" },
+      state("requires_action"),
+      {
+        type: "elicitation",
+        request: {
+          mode: "form",
+          message:
+            "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file: https://github.com/example/app/compare/v1.4.2...main?expand=1&diff=split&w=1&settings_file_breaking_changes_since_the_last_release_tag=3",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              version: { type: "string", title: "Version", default: "v2.0.0" },
+            },
+            required: ["version"],
+          },
+        },
+        after: [state("running"), { type: "say", text: "Tagged v2.0.0." }, { type: "stop" }],
       },
     ],
   },

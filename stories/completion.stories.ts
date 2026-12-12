@@ -78,13 +78,24 @@ async function composer(canvasElement: HTMLElement) {
   return { chat, area, labels };
 }
 
-/**
- * `/` lists the agent's commands, filtered as the user types; Enter takes the
- * chosen one, its name alone: what it takes shows faint after it until the
- * argument is begun.
- */
+/** `/` lists the agent's commands, filtered as the user types. */
 export const Commands: Story = {
   name: "Commands",
+  render: (args, { globals }) => chatWith(args, globals),
+  play: async ({ canvasElement }) => {
+    const { area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "/re");
+    await waitFor(() => expect(labels()).toEqual(["/review", "/release"]));
+  },
+};
+
+/**
+ * Enter or Tab takes the chosen command, its name alone: what it takes shows
+ * faint after it until the argument is begun.
+ */
+export const CommandTaken: Story = {
+  name: "A command taken, its argument hinted",
   render: (args, { globals }) => chatWith(args, globals),
   play: async ({ canvasElement }) => {
     const { chat, area, labels } = await composer(canvasElement);
@@ -135,17 +146,33 @@ export const NestedPaths: Story = {
       chat.completionProviders = [fileProvider()];
     }),
   play: async ({ canvasElement }) => {
-    const { chat, area, labels } = await composer(canvasElement);
+    const { area, labels } = await composer(canvasElement);
     await waitFor(() => expect(area.disabled).toBe(false));
     type(area, "Look at @sr");
     await waitFor(() => expect(labels()).toEqual(["src/"]));
     await userEvent.keyboard("{Tab}");
     expect(area.value).toBe("Look at @src/");
     await waitFor(() => expect(labels()).toContain("server/"));
+  },
+};
+
+/** Inside a folder, the list filters as the user types, and Enter takes the path. */
+export const NestedPathTaken: Story = {
+  name: "Nested paths, a file taken",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "Look at @src/");
+    await waitFor(() => expect(labels()).toContain("server/"));
     type(area, "ma");
     await waitFor(() => expect(labels()).toEqual(["main.ts"]));
     await userEvent.keyboard("{Enter}");
     expect(area.value).toBe("Look at @src/main.ts ");
+    await waitFor(() => expect(labels()).toEqual([]));
     expect(await chat.complete("@", "src/server/")).toHaveLength(3);
   },
 };
@@ -167,7 +194,7 @@ export const SlowProvider: Story = {
   },
 };
 
-/** Nothing matches: the list says so, and Escape closes it. */
+/** Nothing matches: the list says so. */
 export const EmptyResults: Story = {
   name: "Empty results",
   render: (args, { globals }) =>
@@ -181,8 +208,26 @@ export const EmptyResults: Story = {
     await waitFor(() =>
       expect(chat.shadowRoot?.querySelector(".completion-empty")?.textContent).toBe("No matches"),
     );
+  },
+};
+
+/** Escape closes the list and leaves what was typed. */
+export const ListClosed: Story = {
+  name: "A list closed with Escape",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "@zzz");
+    await waitFor(() =>
+      expect(chat.shadowRoot?.querySelector(".completion-empty")?.textContent).toBe("No matches"),
+    );
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(chat.shadowRoot?.querySelector(".commands")).toBeNull());
+    expect(area.value).toBe("@zzz");
   },
 };
 
@@ -259,8 +304,24 @@ export const KindsBehindOneTrigger: Story = {
     type(area, "t:");
     await waitFor(() => expect(labels()).toEqual(["dev-server", "tests"]));
     expect(kinds()).toEqual([]);
+  },
+};
+
+/** An item of one kind, taken from behind the shared trigger, keeps its kind's prefix. */
+export const KindItemTaken: Story = {
+  name: "Kinds behind one trigger, an item taken",
+  render: (args, { globals }) =>
+    chatWith(args, globals, (chat) => {
+      chat.completionProviders = [fileProvider(), ...heldProviders()];
+    }),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "Compare #t:");
+    await waitFor(() => expect(labels()).toEqual(["dev-server", "tests"]));
     await userEvent.keyboard("{Enter}");
     expect(area.value).toBe("Compare #t:dev-server ");
+    await waitFor(() => expect(labels()).toEqual([]));
     expect((await chat.complete("#", "s:fix")).map((i) => i.label)).toEqual(["fix-login"]);
   },
 };

@@ -8,7 +8,6 @@ import {
   answeredForm,
   askedQuestions,
   askFor,
-  askRecord,
   askSubject,
   askTool,
   attachmentsOf,
@@ -37,6 +36,7 @@ import {
   formatDuration,
   IMAGE_MAX_DIMENSION,
   type InputState,
+  type Instant,
   imageRefusal,
   imagesOf,
   inputStateOf,
@@ -56,7 +56,6 @@ import {
   parseLocation,
   type PromptDelivery,
   promptOf,
-  questionsLine,
   queued,
   relativeTo,
   resolveLocation,
@@ -65,16 +64,18 @@ import {
   type Row,
   type SendOptions,
   type SessionMessageEntry,
+  type Span,
   type SignInMethod,
   type Subagent,
+  type StartedWith,
   type Submission,
   sameInputState,
   sessionFiles,
-  settingPicks,
   takesApiKey,
   type ToolEntry,
   type Transcript,
   type TurnEntry,
+  turnSummary,
   textOf,
   tokens,
   toolDetail,
@@ -92,11 +93,17 @@ import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
+import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
+import { composerCue } from "./attention.ts";
+import { tileRow } from "./gallery.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { picksTemplate } from "./picks.ts";
 import { type Completion, Composer } from "./prompt-composer.ts";
 import { type PromptInput, selectionOf } from "./prompt-input.ts";
 import { promptTexts } from "./prompt-recall.ts";
+import { registerAnimatedProperties } from "./properties.ts";
+import { foldedAmount } from "./prompt-fold.ts";
+import { thinkingOpen } from "./thinking.ts";
 import { TextareaPromptInput } from "./textarea-input.ts";
 
 /** The unfinished text after a change in the composer or by its host. */
@@ -107,6 +114,12 @@ export interface DraftChange {
 /** The host's prompt input that closed, after which the Chat took the text in its built-in one. */
 export interface PromptInputClosed {
   input: PromptInput;
+}
+
+/** One thing drawn in the transcript, by the key it keeps while it is redrawn. */
+interface Item {
+  key: string;
+  draw: () => unknown;
 }
 import { markdownSheet } from "./markdown/frontend.ts";
 import { svgElementImage } from "./markdown/picture.ts";
@@ -121,11 +134,15 @@ import "./markdown/view.ts";
 import type { ImageActions } from "./image-actions.ts";
 import "./viewer.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
+import { keptName, renameTo, titleToTell } from "./session-title.ts";
+import { composerSettings } from "./composer-settings.ts";
+import { earlierSteps, stepsShown, standing, subagentState } from "./subagent-row.ts";
+import { promptClock, subagentTimes, turnLine } from "./times.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
-/** How many of its latest steps a running subagent shows while its card is closed. */
-const LATEST_STEPS = 3;
+/** How long the composer says the agent takes no images, in ms. */
+const NO_IMAGES_FOR = 4000;
 
 /** How long the note that a clicked path names no file stays. */
 const UNFOUND_NOTE_MS = 3000;
@@ -147,6 +164,7 @@ export class AdroitChat extends LitElement {
     markdown: { attribute: false },
     toolRenderer: { attribute: false },
     cwd: {},
+    startedWith: { attribute: false },
     files: { attribute: false },
     imageBaseUrl: { attribute: "image-base-url" },
     openTools: { type: Boolean, attribute: "open-tools" },
@@ -170,6 +188,7 @@ export class AdroitChat extends LitElement {
     _resolving: { state: true },
     _unsent: { state: true },
     _openPick: { state: true },
+    _sheet: { state: true },
     completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
     imageMaxDimension: { type: Number, attribute: "image-max-dimension" },
@@ -179,7 +198,9 @@ export class AdroitChat extends LitElement {
     _attachments: { state: true },
     _rejected: { state: true },
     _dropping: { state: true },
+    _noImages: { state: true },
     _lightbox: { state: true },
+    _imageList: { state: true },
   };
 
   static override styles = [themeTokens, chatStyles, documentTokens];
@@ -194,6 +215,8 @@ export class AdroitChat extends LitElement {
   declare toolRenderer: ToolRenderer | null;
   /** The directory the agent works in, which relative paths in its Markdown start from. */
   declare cwd: string | null;
+  /** The model and mode the host started the agent with, shown read only where the agent offers no choice of them. */
+  declare startedWith: StartedWith | null;
   /** The host's files, for a policy that lets local images be read. */
   declare files: Files | null;
   /** Where the host serves local images, for a policy that defers them. */
@@ -249,6 +272,8 @@ export class AdroitChat extends LitElement {
   declare _composeInstead: boolean;
   /** The setting whose choices the composer's pick shows open. */
   declare _openPick: string | null;
+  /** The subagent whose transcript lies over the conversation, and the entry that started it. */
+  declare _sheet: { sessionId: string; at: string } | null;
   /**
    * The host's completions, after the Chat's own for the agent's `/`
    * commands: what follows each provider's trigger is completed from what it
@@ -291,8 +316,16 @@ export class AdroitChat extends LitElement {
   declare _rejected: Array<{ id: string; text: string }>;
   /** Files are dragged over the Chat. */
   declare _dropping: boolean;
-  /** The image shown over the Chat, when the host does not open it. */
-  declare _lightbox: OpenImage | null;
+  /** Images were offered to an agent that takes none, and the composer says so for a moment. */
+  declare _noImages: boolean;
+  #noImagesTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The image shown over the Chat, when the host does not open it, and those it came with. */
+  declare _lightbox: { image: OpenImage; images: readonly OpenImage[] } | null;
+  /** Every image of a prompt laid out over the Chat: a sent one's, or those attached to the next. */
+  declare _imageList:
+    | { from: "message"; images: readonly OpenImage[] }
+    | { from: "attachment" }
+    | null;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -304,8 +337,8 @@ export class AdroitChat extends LitElement {
   #rewrapped = new Set<string>();
   /** The view the user switched a tool's output to, by the box and its views; the first when none. */
   #views = new Map<string, string>();
-  /** Thinking the user folded or opened, against `foldThinking`. */
-  #thoughts = new Set<string>();
+  /** Thinking the user opened (true) or folded (false), whatever it would be otherwise. */
+  #thoughts = new Map<string, boolean>();
   #cards = new Set<string>();
   /** Prompts the user folded to their first line. */
   #prompts = new Set<string>();
@@ -324,6 +357,7 @@ export class AdroitChat extends LitElement {
     this.markdown = {};
     this.toolRenderer = null;
     this.cwd = null;
+    this.startedWith = null;
     this.files = null;
     this.imageBaseUrl = null;
     this.openTools = false;
@@ -346,6 +380,7 @@ export class AdroitChat extends LitElement {
     this._resolving = false;
     this._unsent = [];
     this._openPick = null;
+    this._sheet = null;
     this.completionProviders = [];
     this._signInStep = null;
     this.terminalSignIn = null;
@@ -356,7 +391,9 @@ export class AdroitChat extends LitElement {
     this._attachments = [];
     this._rejected = [];
     this._dropping = false;
+    this._noImages = false;
     this._lightbox = null;
+    this._imageList = null;
     this.#composer.bind(this.#builtIn);
   }
 
@@ -483,20 +520,24 @@ export class AdroitChat extends LitElement {
 
   /**
    * Attaches `files` to the next prompt: each image scaled down to
-   * `imageMaxDimension`; a file that is no image the agent takes, or any
-   * file while the agent takes none, is listed as refused instead. A host that read
-   * a file and could not take it passes `{ refused }` with why.
+   * `imageMaxDimension`; a file that is no image the agent takes is listed as
+   * refused instead. While the agent takes no images, none is attached and the
+   * composer says so for a moment. A host that read a file and could not take
+   * it passes `{ refused }` with why.
    */
   async attach(files: Iterable<Blob | { refused: string }>): Promise<void> {
-    for (const file of files) {
+    const offered = [...files];
+    if (!this.imagesAllowed && offered.some((f) => f instanceof Blob)) {
+      this.#sayNoImages();
+      return;
+    }
+    for (const file of offered) {
       if (!(file instanceof Blob)) {
         this._rejected = [...this._rejected, { id: crypto.randomUUID(), text: file.refused }];
         continue;
       }
       const name = file instanceof File ? file.name : "image";
-      const refusal = this.imagesAllowed
-        ? imageRefusal({ name, type: file.type, size: file.size })
-        : `${name}: the agent takes no images`;
+      const refusal = imageRefusal({ name, type: file.type, size: file.size });
       if (refusal) {
         this._rejected = [...this._rejected, { id: crypto.randomUUID(), text: refusal }];
         continue;
@@ -510,6 +551,16 @@ export class AdroitChat extends LitElement {
       }
     }
     this.#attachmentsChanged();
+  }
+
+  /** Says in the composer, for a few seconds, that the agent takes no images. */
+  #sayNoImages(): void {
+    this._noImages = true;
+    if (this.#noImagesTimer) clearTimeout(this.#noImagesTimer);
+    this.#noImagesTimer = setTimeout(() => {
+      this._noImages = false;
+      this.#noImagesTimer = null;
+    }, NO_IMAGES_FOR);
   }
 
   /** Takes the attached image `id` off the next prompt. */
@@ -535,8 +586,11 @@ export class AdroitChat extends LitElement {
     );
   }
 
-  /** Shows `image` on its own: the host's way, or over the Chat when the host has none. */
-  #showImage(image: OpenImage): void {
+  /**
+   * Shows `image` on its own: the host's way, or over the Chat when the host
+   * has none, where it steps through the `images` it came with.
+   */
+  #showImage(image: OpenImage, images: readonly OpenImage[] = []): void {
     if (this.openImage?.(image) === true) return;
     const open = this.dispatchEvent(
       new CustomEvent<OpenImage>("open-image", {
@@ -547,10 +601,18 @@ export class AdroitChat extends LitElement {
       }),
     );
     if (!open) return;
-    this._lightbox = image;
+    this._lightbox = { image, images };
     // Its keys (zoom, copy, Escape) go to the viewer at once.
     void this.updateComplete.then(() =>
       this.renderRoot.querySelector<HTMLElement>(".lightbox adroit-image-viewer")?.focus(),
+    );
+  }
+
+  /** Opens the list of every image of a prompt, its keys going to it at once. */
+  #showList(list: NonNullable<AdroitChat["_imageList"]>): void {
+    this._imageList = list;
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".image-list")?.focus(),
     );
   }
 
@@ -603,8 +665,8 @@ export class AdroitChat extends LitElement {
    * way, until the agent reports a title after it.
    */
   async rename(title: string): Promise<void> {
-    const name = title.trim();
-    if (!name || name === this.sessionTitle) return;
+    const name = renameTo(title, this.sessionTitle);
+    if (name === null) return;
     this._localTitle = name;
     this.#titleAtRename = this._state?.title ?? null;
     const setTitle = this.connection?.setTitle;
@@ -634,10 +696,9 @@ export class AdroitChat extends LitElement {
   /** Tells the host, by `title-change`, when the title shown has changed. */
   #titleChanged(): void {
     const agent = this._state?.title ?? null;
-    // A title the agent reports after a rename is the session's own again.
-    if (this._localTitle !== null && agent !== this.#titleAtRename) this._localTitle = null;
-    const title = this.sessionTitle;
-    if (title === this.#toldTitle) return;
+    this._localTitle = keptName(this._localTitle, agent, this.#titleAtRename);
+    const title = titleToTell(this.sessionTitle, this.#toldTitle);
+    if (title === null) return;
     this.#toldTitle = title;
     this.dispatchEvent(
       new CustomEvent<{ title: string }>("title-change", {
@@ -684,6 +745,7 @@ export class AdroitChat extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    registerAnimatedProperties();
     this.#dark.addEventListener("change", this.#retheme);
     this.addEventListener("keydown", this.#onKey);
   }
@@ -1026,11 +1088,13 @@ export class AdroitChat extends LitElement {
 
   #ticker: ReturnType<typeof setInterval> | null = null;
 
-  /** While a timed call runs, redraws once a second so its count runs. */
+  /** While a timed call or subagent runs, redraws once a second so its count runs. */
   #tick(): void {
-    const running = (this._state?.entries ?? []).some(
-      (e) => e.kind === "tool" && e.times && e.times.startedAt !== null && e.times.endedAt === null,
-    );
+    const counting = (times: Span | undefined) =>
+      times !== undefined && times.startedAt !== null && times.endedAt === null;
+    const running =
+      (this._state?.entries ?? []).some((e) => e.kind === "tool" && counting(e.times)) ||
+      Object.values(this._state?.subagents ?? {}).some((s) => counting(s.times));
     if (running && this.#ticker === null) {
       this.#ticker = setInterval(() => this.requestUpdate(), 1000);
     } else if (!running && this.#ticker !== null) {
@@ -1102,6 +1166,7 @@ export class AdroitChat extends LitElement {
               : nothing
           }
         </div>
+        ${state && this._sheet ? this.#sheet(state, this._sheet) : nothing}
         <button class="jump-latest" tabindex="-1" title="Go to the newest output">
           ${icon("arrowBarToDown", 14)} New output
         </button>
@@ -1120,8 +1185,104 @@ export class AdroitChat extends LitElement {
             </div>`
           : nothing
       }
+      ${this._imageList ? this.#imageListView(this._imageList) : nothing}
       ${this._lightbox ? this.#lightboxView(this._lightbox) : nothing}
     </div>`;
+  }
+
+  /**
+   * Every image of a prompt, as tiles laid in rows to scan at a glance, in a
+   * panel drawn as the viewer is. A sent one opens the viewer over the list;
+   * one still to send is taken off from its corner.
+   */
+  #imageListView(list: NonNullable<AdroitChat["_imageList"]>): TemplateResult {
+    const close = () => {
+      this._imageList = null;
+      this.focusInput();
+    };
+    const attached = list.from === "attachment";
+    const count = attached ? this._attachments.length : list.images.length;
+    const title = `${count} ${count === 1 ? "image" : "images"}${attached ? " attached" : ""}`;
+    return html`<div
+      class="lightbox"
+      @click=${(e: Event) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <section
+        class="image-list"
+        role="dialog"
+        aria-label=${title}
+        tabindex="-1"
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== "Escape" || this._lightbox) return;
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }}
+      >
+        <header>
+          <span class="name">${title}</span>
+          <span class="controls">
+            <button class="close" title="Close (Esc)" aria-label="Close" @click=${close}>
+              ${icon("x", 14)}
+            </button>
+          </span>
+        </header>
+        <div class="list-body ${attached ? "draft" : ""}">
+          ${attached ? this.#attachedList() : this.#sentList(list.images)}
+        </div>
+      </section>
+    </div>`;
+  }
+
+  #sentList(images: readonly OpenImage[]): unknown {
+    return images.map(
+      (image, n) => html`<button
+        type="button"
+        class="list-image"
+        title=${image.name ?? `Image ${n + 1}`}
+        aria-label="Show image ${n + 1} of ${images.length}"
+        @click=${() => this.#showImage(image, images)}
+      >
+        <img alt="" src="data:${image.mimeType};base64,${image.data}" />
+      </button>`,
+    );
+  }
+
+  #attachedList(): unknown {
+    const attached = this._attachments;
+    const gallery: OpenImage[] = attached.map((a) => ({
+      data: a.data,
+      mimeType: a.mimeType,
+      name: a.name,
+      source: "attachment",
+    }));
+    return attached.map(
+      (a, n) => html`<span class="list-item">
+        <button
+          type="button"
+          class="list-image"
+          title="${a.name}, ${formatBytes(a.size)}"
+          aria-label="Show ${a.name}"
+          @click=${() => this.#showImage(gallery[n] as OpenImage, gallery)}
+        >
+          <img alt="" src="data:${a.mimeType};base64,${a.data}" />
+        </button>
+        <span class="list-name">${a.name}</span>
+        <span class="list-size">${formatBytes(a.size)}</span>
+        <button
+          type="button"
+          class="list-remove"
+          title="Remove ${a.name}"
+          aria-label="Remove ${a.name}"
+          @click=${() => {
+            this.removeAttachment(a.id);
+            if (this._attachments.length === 0) this._imageList = null;
+          }}
+        >${icon("x", 11)}</button>
+      </span>`,
+    );
   }
 
   /** An image in the transcript, small, opening on its own on a click. */
@@ -1162,10 +1323,20 @@ export class AdroitChat extends LitElement {
   };
 
   /** An image shown over the Chat, for a host that does not open images itself: zoomed, panned, copied and shared as in a window. */
-  #lightboxView(image: OpenImage): TemplateResult {
+  #lightboxView({
+    image,
+    images,
+  }: {
+    image: OpenImage;
+    images: readonly OpenImage[];
+  }): TemplateResult {
     const close = () => {
       this._lightbox = null;
-      this.focusInput();
+      if (this._imageList) {
+        void this.updateComplete.then(() =>
+          this.renderRoot.querySelector<HTMLElement>(".image-list")?.focus(),
+        );
+      } else this.focusInput();
     };
     return html`<div
       class="lightbox"
@@ -1178,6 +1349,7 @@ export class AdroitChat extends LitElement {
       <adroit-image-viewer
         closable
         .image=${image}
+        .images=${images}
         .actions=${this.imageActions}
         theme=${this.#themeName}
         @close=${close}
@@ -1218,35 +1390,55 @@ export class AdroitChat extends LitElement {
     const rows = layOut(state.entries);
     const last = lastMessage(state.entries);
     // A turn is drawn by how it went wrong, if it did, after its last line.
-    const items: Array<{ key: string; draw: () => unknown }> = [];
+    const items: Item[] = [];
+    // What each finished compaction folds, drawn inside its line when it is opened.
+    const history = new Map<string, Item[]>();
     let turn: TurnEntry | null = null;
-    // The line goes after the row before it: folded with that row, shown with it.
-    let lastFolded = false;
+    // The line goes after the row before it, in the conversation or in the history that row is in.
+    let lastList = items;
     const ended = () => {
       const t = turn;
-      if (t && !lastFolded && (t.outcome === "failed" || t.outcome === "cancelled")) {
-        items.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
+      if (t && (t.outcome === "failed" || t.outcome === "cancelled")) {
+        lastList.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
+      } else if (t?.outcome === "ended") {
+        const summary = turnSummary(state.entries, t);
+        const line = turnLine(summary);
+        const took = summary.took !== null;
+        if (line) lastList.push({ key: `end:${t.id}`, draw: () => this.#turnLine(line, took) });
       }
     };
     const folds = compacted(state.entries);
-    const folded = (index: number) =>
-      folds.some((f) => f.start <= index && index < f.end && !this.#unfolded.has(f.compactionId));
-    let next = 0;
+    const foldAt = new Map(folds.map((f) => [f.end, f]));
+    const listFor = (index: number): Item[] => {
+      const fold = folds.find((f) => f.start <= index && index < f.end);
+      if (!fold) return items;
+      const list = history.get(fold.compactionId) ?? [];
+      history.set(fold.compactionId, list);
+      return list;
+    };
     for (const row of rows) {
-      for (let fold = folds[next]; fold && fold.start <= row.index; fold = folds[++next]) {
-        const f = fold;
-        const open = this.#unfolded.has(f.compactionId);
-        items.push({ key: `compacted:${f.compactionId}`, draw: () => this.#compacted(f, open) });
-      }
       const entry = row.type === "entry" ? state.entries[row.index] : undefined;
       if (entry?.kind === "turn") {
         ended();
         turn = entry;
         continue;
       }
-      lastFolded = folded(row.index);
-      if (lastFolded) continue;
-      items.push({ key: keyOf(row, state.entries), draw: () => this.#row(row, state, last) });
+      // A prompt after a finished turn starts what comes next: the turn's line goes before it.
+      if (entry?.kind === "user" && turn && turn.outcome !== "running") {
+        ended();
+        turn = null;
+      }
+      lastList = listFor(row.index);
+      const fold = foldAt.get(row.index);
+      if (entry?.kind === "compaction" && fold) {
+        const earlier = history.get(fold.compactionId) ?? [];
+        lastList.push({
+          key: keyOf(row, state.entries),
+          draw: () => this.#compaction(entry, { fold, history: earlier }),
+        });
+        continue;
+      }
+      lastList.push({ key: keyOf(row, state.entries), draw: () => this.#row(row, state, last) });
     }
     ended();
     for (const p of state.pending) {
@@ -1257,18 +1449,6 @@ export class AdroitChat extends LitElement {
       (item) => item.key,
       (item) => item.draw(),
     )}
-    ${
-      isWorking(state)
-        ? html`<div class="working ${state.activity === "requires_action" ? "blocked" : ""}">
-            ${
-              state.activity === "requires_action"
-                ? html`${icon("alertTriangle", 12)} Waiting for you`
-                : html`<span class="dots"><span></span><span></span><span></span></span
-                    ><span class="shimmer">Working</span>`
-            }
-          </div>`
-        : nothing
-    }
     ${repeat(
       queued(state),
       (p) => p.id,
@@ -1389,8 +1569,8 @@ export class AdroitChat extends LitElement {
     switch (row.type) {
       case "quiet": {
         const tool = entries[row.index] as ToolEntry;
-        return html`<div class="part row quiet">
-          <span class="status"></span><span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span
+        return html`<div class="part row quiet ${toolState(tool.status)}">
+          <span class="status">${icon(statusIcon(tool.status), 13)}</span><span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span
           ><span class="title">${inline(tool.title || tool.toolKind)}</span>
         </div>`;
       }
@@ -1404,7 +1584,7 @@ export class AdroitChat extends LitElement {
   #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Session): unknown {
     switch (entry.kind) {
       case "user":
-        return this.#user(entry.content, false, entry.id);
+        return this.#user(entry.content, false, entry.id, entry.at);
       case "agent":
         return this.#agent(entry, isWorking(transcript) && entry === last);
       case "thought":
@@ -1427,47 +1607,41 @@ export class AdroitChat extends LitElement {
   }
 
   /** A prompt; one in the transcript, by its `id`, folds to its first line. */
-  #user(content: ContentBlock[], sending = false, id?: string): TemplateResult {
+  #user(content: ContentBlock[], sending = false, id?: string, at?: Instant): TemplateResult {
+    const clock = promptClock(at);
     const folded = id !== undefined && this.#prompts.has(id);
     const text = this.#mentions(textOf(content));
-    const who = html`${icon("messageUp", 13)} You`;
-    return html`<div class="part message user ${sending ? "sending" : ""} ${folded ? "folded" : ""}">
+    const images = content.filter((c) => c.type === "image").length;
+    // Folded, the whole card opens it; open, only its corner folds it, so the text stays to select.
+    return html`<div
+      class="part message user prompt ${sending ? "sending" : ""} ${folded ? "folded" : ""}"
+      @click=${folded && id !== undefined ? () => this.#toggle(this.#prompts, id) : nothing}
+    >
       <div class="who">
-        ${
+        ${clock === null ? nothing : html`<span class="when">${clock}</span>`}        ${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}${
           id === undefined
-            ? who
+            ? nothing
             : html`<button
                 class="fold-prompt"
+                aria-label="Your prompt"
                 aria-expanded=${folded ? "false" : "true"}
                 title=${folded ? "Show this prompt" : "Fold this prompt"}
-                @click=${() => this.#toggle(this.#prompts, id)}
+                @click=${(e: Event) => {
+                  e.stopPropagation();
+                  this.#toggle(this.#prompts, id);
+                }}
               >
-                ${who}<span class="chevron">${icon("chevronRight", 12)}</span>
+                ${folded ? html`<span class="amount">${foldedAmount(textOf(content), images)}</span>` : nothing}
+                <span class="chevron">${icon("chevronRight", 12)}</span>
               </button>`
-        }${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}
+        }
       </div>
       ${
         folded
           ? html`<div class="first-line">${firstLine(text)}</div>`
-          : html`${this.#markdown(text, {}, false, true)} ${this.#attachments(content)}`
+          : html`${this.#markdown(text, {}, false, true)} ${this.#attachments(content, true)}`
       }
     </div>`;
-  }
-
-  /** What a compaction folds, one line until opened. */
-  #compacted(fold: Compacted, open: boolean): TemplateResult {
-    const prompts = `${fold.prompts} ${fold.prompts === 1 ? "prompt" : "prompts"}`;
-    return html`<button
-      class="part earlier ${open ? "open" : ""}"
-      aria-expanded=${open ? "true" : "false"}
-      title=${open ? "Fold the earlier conversation" : "Show the earlier conversation"}
-      @click=${() => this.#toggle(this.#unfolded, fold.compactionId)}
-    >
-      <span class="status"><span class="chevron">${icon("chevronRight", 12)}</span></span
-      ><span class="kind">${icon("fold", 13)}</span><span class="title"
-        >Earlier conversation · ${prompts}</span
-      >
-    </button>`;
   }
 
   /** The user's `@path` mentions as links, when the host opens files. */
@@ -1478,9 +1652,10 @@ export class AdroitChat extends LitElement {
     );
   }
 
-  #fromParent(entry: SessionMessageEntry): TemplateResult {
+  /** A subagent's task, with when it was given, by when the subagent started, if that is known. */
+  #fromParent(entry: SessionMessageEntry, given: string | null = null): TemplateResult {
     return html`<div class="part message user from-parent">
-      <div class="who">${icon("usersGroup", 13)} Task</div>
+      <div class="who">Task from the agent${given === null ? nothing : ` · ${given}`}</div>
       ${this.#markdown(textOf(entry.content))}
     </div>`;
   }
@@ -1489,7 +1664,6 @@ export class AdroitChat extends LitElement {
     const text = textOf(entry.content);
     return html`<div class="part message agent">
       ${text.trim() ? this.#markdown(text, {}, streaming) : nothing} ${this.#attachments(entry.content)}
-      ${streaming ? html`<span class="streaming"></span>` : nothing}
       ${
         this.#replyTokens.has(entry.id)
           ? html`<div class="reply-meta">${tokens(this.#replyTokens.get(entry.id) ?? 0)} thinking tokens</div>`
@@ -1498,36 +1672,101 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
+  /** Thinking: open while the agent thinks it, then a row shaped like a tool's, opening on its text. */
   #thought(entry: MessageEntry, now: boolean): unknown {
     const text = textOf(entry.content);
     // A thought known only by its count has nothing to read; the count goes with the turn's usage.
     if (entry.tally || !text.trim()) return nothing;
-    const open = this.foldThinking === this.#thoughts.has(entry.id);
-    return html`<div class="part thinking ${open ? "open" : ""}">
+    const open = thinkingOpen({
+      running: now,
+      foldThinking: this.foldThinking,
+      chosen: this.#thoughts.get(entry.id),
+    });
+    return html`<div class="part thinking ${open ? "open" : ""} ${now ? "running" : "done"}">
       <button
         class="thinking-head"
         aria-expanded=${open ? "true" : "false"}
         title=${open ? "Fold this thinking" : "Show this thinking"}
-        @click=${() => this.#toggle(this.#thoughts, entry.id)}
+        @click=${() => {
+          this.#thoughts.set(entry.id, !open);
+          this.requestUpdate();
+        }}
       >
-        <span class="status"><span class="chevron">${icon("chevronRight", 12)}</span></span
-        ><span class="kind">${icon("notes", 13)}</span><span class="title ${now ? "shimmer" : ""}">Thinking${
+        <span class="status">${icon(now ? "loader" : "check", 13)}</span
+        ><span class="kind">${icon("brain", 13)}</span><span class="title ${now ? "shimmer" : ""}">Thinking${
           entry.thinkingTokens ? ` for ~${tokens(entry.thinkingTokens)} tokens` : ""
-        }</span>
+        }</span><span class="chevron">${icon("chevronRight", 12)}</span>
       </button>
       ${open ? html`<div class="thinking-body">${this.#markdown(text, {}, now)}</div>` : nothing}
     </div>`;
   }
 
-  #attachments(content: ContentBlock[]): unknown {
+  /** What a message carries; a prompt lays its images out as tiles, `tileRow` of them. */
+  #attachments(content: ContentBlock[], tiles = false): unknown {
     const all = attachmentsOf(content);
     if (all.length === 0) return nothing;
-    return html`<div class="attachments">
-      ${all.map((a) =>
-        a.type === "image"
-          ? this.#imageThumb(a, "message")
-          : html`<span class="link" title=${a.uri}>${a.label}</span>`,
-      )}
+    if (!tiles) {
+      return html`<div class="attachments">
+        ${all.map((a) =>
+          a.type === "image"
+            ? this.#imageThumb(a, "message")
+            : html`<span class="link" title=${a.uri}>${a.label}</span>`,
+        )}
+      </div>`;
+    }
+    const images = all.flatMap((a) => (a.type === "image" ? [a] : []));
+    const links = all.flatMap((a) => (a.type === "image" ? [] : [a]));
+    return html`${images.length > 0 ? this.#promptImages(images) : nothing}${
+      links.length > 0
+        ? html`<div class="attachments">
+            ${links.map((a) => html`<span class="link" title=${a.uri}>${a.label}</span>`)}
+          </div>`
+        : nothing
+    }`;
+  }
+
+  /** A sent prompt's images: tiles of one size, the last standing for those past the row. */
+  #promptImages(images: ReadonlyArray<{ data: string; mimeType: string }>): TemplateResult {
+    const { shown, more } = tileRow(images.length);
+    const gallery: OpenImage[] = images.map((image) => ({
+      data: image.data,
+      mimeType: image.mimeType,
+      source: "message",
+    }));
+    const open = (index: number) => {
+      const image = gallery[index];
+      if (image) this.#showImage(image, gallery);
+    };
+    const tile = (index: number) => {
+      const image = images[index] as { data: string; mimeType: string };
+      return html`<button
+        type="button"
+        class="image-thumb"
+        title="Show the image"
+        aria-label="Show image ${index + 1} of ${images.length}"
+        @click=${() => open(index)}
+      >
+        <img alt="" src="data:${image.mimeType};base64,${image.data}" />
+      </button>`;
+    };
+    return html`<div class="prompt-images">
+      ${images.slice(0, shown).map((_, index) => tile(index))}
+      ${
+        more > 0
+          ? html`<span class="fold-tile">
+              <span class="image-thumb" aria-hidden="true"
+                ><img alt="" src="data:${images[shown]?.mimeType};base64,${images[shown]?.data}"
+              /></span>
+              <button
+                type="button"
+                class="more"
+                title="Show all ${images.length} images"
+                aria-label="Show all ${images.length} images"
+                @click=${() => this.#showList({ from: "message", images: gallery })}
+              >+${more}</button>
+            </span>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -1540,6 +1779,7 @@ export class AdroitChat extends LitElement {
     const waiting = this._state
       ? waitingTools(this._state, transcript.sessionId).has(tool.id)
       : false;
+    const asks = asked ? questionsAskLine(asked, waiting) : null;
     return html`<details class="part tool ${state}" ?open=${open}>
       <summary
         title=${tool.name ?? tool.title}
@@ -1550,9 +1790,15 @@ export class AdroitChat extends LitElement {
       >
         <span class="status">${icon(statusIcon(tool.status), 13)}</span>
         <span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span>
-        <span class="title">${asked ? questionsLine(asked) : inline(tool.title || tool.name || tool.toolKind)}</span>
-        <span class=${detail?.code ? "told" : "note"}>${detail?.text ?? ""}</span>
-        ${waiting ? html`<span class="waiting">${icon("alertTriangle", 11)} waiting for you</span>` : nothing}
+        <span class="title">${asks ? asks.title : inline(tool.title || tool.name || tool.toolKind)}</span>
+        <span class=${detail?.code ? "told" : "note"}>${asks ? asks.detail : (detail?.text ?? "")}</span>
+        ${
+          waiting
+            ? html`<span class="waiting">Waiting for you</span>`
+            : asks
+              ? html`<span class="ask-state">${asks.outcome}</span>`
+              : nothing
+        }
         ${took !== null ? html`<span class="duration" title="How long it took">${formatDuration(took)}</span>` : nothing}
         <span class="chevron">${icon("chevronRight", 12)}</span>
       </summary>
@@ -1707,8 +1953,9 @@ export class AdroitChat extends LitElement {
 
   /** A form the user answered, read only: each field with what was entered, and the button pressed. */
   #answeredForm(form: AnsweredForm): TemplateResult {
+    const question = questionBody(form.message);
     return html`<div class="form answers">
-      ${form.message ? html`<span class="answer-label"></span><span class="question">${form.message}</span>` : nothing}
+      ${question ? html`<span class="answer-label"></span><span class="question">${question}</span>` : nothing}
       ${form.fields.map(
         (f) => html`<span class="answer-label">${f.label}</span>
           <div class="field">
@@ -1717,6 +1964,19 @@ export class AdroitChat extends LitElement {
           </div>`,
       )}
       ${answerOutcome(form.action)}
+    </div>`;
+  }
+
+  /** What a finished turn came to, quiet under its last line. */
+  #turnLine(parts: string[], took: boolean): TemplateResult {
+    return html`<div class="part turn-end">
+      ${parts.map(
+        (p, i) =>
+          html`${i > 0 ? html`<span class="sep">·</span>` : nothing}<span
+              class=${took && i === 0 ? "took" : ""}
+              >${p}</span
+            >`,
+      )}
     </div>`;
   }
 
@@ -1776,6 +2036,13 @@ export class AdroitChat extends LitElement {
   #ask(entry: AskEntry, state: ChatState): unknown {
     // An ask about a tool call is told in that call's row.
     if (askTool(entry) !== null && entry.ask.type === "elicitation") return nothing;
+    if (askTool(entry) !== null && entry.answer === null) return nothing;
+    const line = askLine(entry, state);
+    const kind = icon(entry.ask.type === "permission" ? "lock" : "listCheck", 13);
+    const parts = (status: TemplateResult) =>
+      html`<span class="status">${status}</span><span class="kind">${kind}</span
+        ><span class="title">${inline(line.title)}</span><span class="note">${line.detail}</span
+        ><span class=${entry.answer === null ? "waiting" : "ask-state"}>${line.outcome}</span>`;
     const form = answeredForm(entry);
     if (form) {
       const key = `ask:${entry.id}`;
@@ -1787,29 +2054,24 @@ export class AdroitChat extends LitElement {
             this.#toggle(this.#tools, key);
           }}
         >
-          <span class="status">${icon(form.action === "accept" ? "check" : "ban", 13)}</span>
-          <span class="kind">${icon("listCheck", 13)}</span>
-          <span class="title">${askRecord(entry, state)}</span>
+          ${parts(icon(form.action === "accept" ? "check" : "ban", 13))}
           <span class="chevron">${icon("chevronRight", 12)}</span>
         </summary>
-        ${open ? html`<div class="tool-box">${this.#answeredForm(form)}</div>` : nothing}
+        ${
+          open
+            ? html`<div class="tool-box">
+                <div class="section"><div class="label"><span>Answer</span></div>${this.#answeredForm(form)}</div>
+              </div>`
+            : nothing
+        }
       </details>`;
     }
-    if (entry.answer !== null) {
-      return html`<div class="part row ask-record">
-        <span class="status">${icon(entry.answer.type === "withdrawn" ? "ban" : "check", 13)}</span
-        ><span class="kind">${icon(entry.ask.type === "permission" ? "lock" : "listCheck", 13)}</span
-        ><span class="title">${askRecord(entry, state)}</span>
-      </div>`;
-    }
-    if (askTool(entry) !== null) return nothing;
-    const title =
-      entry.ask.type === "permission"
-        ? entry.ask.request.title
-        : (entry.ask.request as { message: string }).message;
-    return html`<div class="part row ask-record waiting">
-      <span class="status">${icon("alertTriangle", 13)}</span><span class="kind"></span
-      ><span class="title">Waiting for you · ${inline(firstLine(title))}</span>
+    const status =
+      entry.answer === null
+        ? icon("loader", 13)
+        : icon(entry.answer.type === "withdrawn" ? "ban" : "check", 13);
+    return html`<div class="part row ask-record ${entry.answer === null ? "running" : ""}">
+      ${parts(status)}
     </div>`;
   }
 
@@ -1833,7 +2095,7 @@ export class AdroitChat extends LitElement {
     };
     return html`<section class="part ask open asking signin" tabindex="-1" aria-label="Sign in">
       <div class="ask-head">
-        ${icon("lock", 13)}<span class="what">Sign in</span
+        ${icon("lock", 13)}<span class="what">Sign in?</span
         ><span class="title"
           >${signIn.reason === "signed_out" ? "You were signed out" : "The agent needs you to sign in"}</span
         >
@@ -1930,16 +2192,21 @@ export class AdroitChat extends LitElement {
   #retry(state: ChatState): unknown {
     const retry = state.retry;
     if (!retry || state.signIn) return nothing;
-    return html`<div class="retry">
-      ${icon("refresh", 12)}
-      <span class="first">Signed in. Send again: ${firstLine(textOf(retry.prompt))}</span>
-      <button class="ask-answer primary" @click=${() => this.#controller?.retrySignedOut()}>
-        Retry
-      </button>
-      <button class="ask-answer reject" @click=${() => this.#controller?.dismissRetry()}>
-        Dismiss
-      </button>
-    </div>`;
+    return html`<section class="part ask open asking retry" aria-label="Send again">
+      <div class="ask-head">
+        ${icon("refresh", 13)}<span class="what">Send again?</span
+        ><span class="title">${firstLine(textOf(retry.prompt))}</span>
+      </div>
+      <div class="description">Signed in. The prompt that failed for want of it can go again.</div>
+      <div class="ask-answers">
+        <button class="ask-answer primary default" @click=${() => this.#controller?.retrySignedOut()}>
+          Send again
+        </button>
+        <button class="ask-answer reject" @click=${() => this.#controller?.dismissRetry()}>
+          Dismiss
+        </button>
+      </div>
+    </section>`;
   }
 
   /** The open asks, one at a time, in the composer's place; or a note that one waits. */
@@ -2068,10 +2335,13 @@ export class AdroitChat extends LitElement {
         required?: string[] | null;
       };
     };
+    const [lead = "", ...rest] = request.message.split("\n");
+    const more = rest.join("\n").trim();
     return html`<div class="ask-head">
-        ${icon("alertTriangle", 13)}<span class="what">Asks</span>${pager}
+        ${icon("alertTriangle", 13)}<span class="what">Answer?</span
+        ><span class="title">${inline(lead)}</span>${pager}
       </div>
-      <div class="description">${request.message}</div>
+      ${more ? html`<div class="description">${more}</div>` : nothing}
       <div class="ask-body">
         ${
           request.mode === "form"
@@ -2136,7 +2406,7 @@ export class AdroitChat extends LitElement {
         })}
       </div>
       <div class="ask-answers" style="margin-top:calc(8 * var(--px))">
-        <button class="ask-answer primary" type="submit">Submit</button>
+        <button class="ask-answer primary default" type="submit">Submit</button>
         <button
           class="ask-answer reject"
           type="button"
@@ -2150,80 +2420,187 @@ export class AdroitChat extends LitElement {
 
   #notice(entry: NoticeEntry): TemplateResult {
     const name: IconName = entry.severity === "info" ? "infoCircle" : "alertCircle";
-    return html`<div class="part notice ${entry.severity}">
-      ${icon(name, 13)}<span class="what">${entry.title}</span>
-      ${entry.description ? html`<span class="description">${entry.description}</span>` : nothing}
+    return html`<div class="part row notice ${entry.severity}">
+      <span class="status"></span><span class="kind">${icon(name, 13)}</span
+      ><span class="title">${entry.title}</span><span class="note">${entry.description ?? ""}</span>
     </div>`;
   }
 
-  #compaction(entry: CompactionEntry): TemplateResult {
+  /**
+   * A compaction: while it runs, the line it will leave with a light flowing
+   * through it; once done, that line, holding what it folded, which opens
+   * there as it was, followed by the summary the agent carried forward.
+   */
+  #compaction(
+    entry: CompactionEntry,
+    folded?: { fold: Compacted; history: readonly Item[] },
+  ): TemplateResult {
+    if (entry.status === "in_progress") {
+      return html`<div class="part compacting" role="status">
+        <span class="label">${icon("fold", 12)} Compacting the context</span>
+      </div>`;
+    }
+    const open = this.#unfolded.has(entry.id);
+    const prompts = folded
+      ? html`<span class="sep">·</span> ${folded.fold.prompts}
+          ${folded.fold.prompts === 1 ? "prompt" : "prompts"}`
+      : nothing;
     const label =
-      entry.status === "in_progress"
-        ? "Compacting the context…"
-        : entry.status === "failed"
-          ? `Compaction failed${entry.error ? `: ${entry.error}` : ""}`
-          : "Context compacted";
-    return html`<details class="part compaction">
-      <summary>${icon("fold", 12)} ${label}</summary>
-      ${entry.summary.length > 0 ? html`<div class="summary">${this.#markdown(textOf(entry.summary))}</div>` : nothing}
+      entry.status === "failed"
+        ? `Compaction failed${entry.error ? `: ${entry.error}` : ""}`
+        : "Context compacted";
+    return html`<details class="part compaction folded" ?open=${open}>
+      <summary
+        aria-expanded=${open ? "true" : "false"}
+        title=${open ? "Fold the earlier conversation" : "Show the earlier conversation"}
+        @click=${(e: Event) => {
+          e.preventDefault();
+          this.#toggle(this.#unfolded, entry.id);
+        }}
+      >
+        <span class="chevron">${icon("chevronRight", 11)}</span>${icon("fold", 12)} ${label}
+        ${prompts}
+      </summary>
+      ${
+        open
+          ? html`<div class="folded-body">
+              ${
+                folded && folded.history.length > 0
+                  ? html`<div class="history">
+                      ${repeat(
+                        folded.history,
+                        (item) => item.key,
+                        (item) => item.draw(),
+                      )}
+                    </div>`
+                  : nothing
+              }
+              ${
+                entry.summary.length > 0
+                  ? html`<div class="summary-rule">What the agent carried forward</div>
+                      <div class="summary">${this.#markdown(textOf(entry.summary))}</div>`
+                  : nothing
+              }
+            </div>`
+          : nothing
+      }
     </details>`;
   }
 
-  #subagent(state: ChatState, sessionId: string, at: Entry): TemplateResult {
+  /** What a subagent's row and its sheet say of it: who it is, what it was given, how it stands. */
+  #aboutSubagent(state: ChatState, sessionId: string, at: Entry | undefined) {
     const subagent: Subagent | undefined = state.subagents[sessionId];
-    const starter = at.kind === "tool" ? at : undefined;
-    const running = subagent
-      ? isWorking(subagent)
-      : starter
-        ? toolState(starter.status) === "running"
-        : false;
-    const failed =
-      starter?.status === "failed" || (subagent && lastTurn(subagent)?.outcome === "failed");
-    const status = running ? "running" : failed ? "failed" : "done";
+    const starter = at?.kind === "tool" ? at : undefined;
+    const status = subagentState({
+      working: subagent ? isWorking(subagent) : null,
+      starter: starter?.status ?? null,
+      outcome: subagent ? (lastTurn(subagent)?.outcome ?? null) : null,
+    });
     const steps = (subagent?.entries ?? []).filter((e): e is ToolEntry => e.kind === "tool");
-    const opened = this.#cards.has(sessionId);
-    const shown = opened ? steps : running ? steps.slice(-LATEST_STEPS) : [];
     const task = subagent?.entries.find((e) => e.kind === "session-message");
     const description =
       subagent?.description ?? (task ? firstLine(textOf(task.content)) : (starter?.title ?? ""));
-    const result =
-      !running && subagent
-        ? lastMessage(subagent.entries.filter((e) => e.kind === "agent"))
-        : undefined;
+    const name = subagent?.title ?? starter?.title ?? "Subagent";
+    const head = html`<span class="status">${icon(status === "running" ? "loader" : status === "failed" ? "x" : "check", 13)}</span
+      ><span class="kind">${icon("robot", 13)}</span>`;
+    const times = subagentTimes(subagent?.times, Date.now());
+    return { subagent, status, steps, description, name, head, times };
+  }
+
+  #subagent(state: ChatState, sessionId: string, at: Entry): TemplateResult {
+    const { subagent, status, steps, description, name, head, times } = this.#aboutSubagent(
+      state,
+      sessionId,
+      at,
+    );
+    const running = status === "running";
+    const opened = this.#cards.has(sessionId);
+    const { shown, earlier } = stepsShown(steps, { running, all: opened });
+    const toggle = () => this.#toggle(this.#cards, sessionId);
     return html`<div class="part subagent ${status} ${opened ? "opened" : ""}">
       <button
         class="subagent-head"
-        tabindex="-1"
-        title=${opened ? "Show only its latest steps" : "Show every step"}
-        @click=${() => this.#toggle(this.#cards, sessionId)}
+        data-at=${at.id}
+        title="Open what it did"
+        @click=${() => this.#openSheet(sessionId, at.id)}
       >
-        <span class="status"
-          >${
-            running
-              ? html`<span class="dots"><span></span><span></span><span></span></span>`
-              : icon(failed ? "x" : "check", 12)
-          }</span
-        >
-        <span class="name">${subagent?.title ?? starter?.title ?? "Subagent"}</span>
-        <span class="description">${description}</span>
-        <span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span>
-        <span class="chevron">${icon("chevronRight", 12)}</span>
+        ${head}<span class="name ${running ? "shimmer" : ""}">${name}</span
+        ><span class="description ${running ? "shimmer" : ""}">${description}</span
+        ><span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
+        >${times.elapsed === null ? nothing : html`<span class="duration">${times.elapsed}</span>`}<span class="chevron">${icon("chevronRight", 12)}</span>
       </button>
-      <div class="subagent-steps">${
-        shown.length > 0
-          ? html`${
-              steps.length > shown.length
-                ? html`<div class="subagent-more">${steps.length - shown.length} earlier</div>`
-                : nothing
-            }${shown.map((s) => this.#tool(s, subagent ?? state))}`
-          : nothing
-      }</div>
       ${
-        result && result.kind === "agent"
-          ? html`<div class="subagent-result">${this.#markdown(textOf(result.content))}</div>`
+        shown.length > 0
+          ? html`<div class="subagent-steps">
+              ${
+                earlier > 0 || opened
+                  ? html`<button class="subagent-more" tabindex="-1" @click=${toggle}>
+                      ${opened ? "Fewer steps" : earlierSteps(earlier)}
+                    </button>`
+                  : nothing
+              }${shown.map((s) => this.#tool(s, subagent ?? state))}
+            </div>`
           : nothing
       }
     </div>`;
+  }
+
+  /** Lays subagent `sessionId`'s transcript over the conversation, the row that started it at `at`. */
+  #openSheet(sessionId: string, at: string): void {
+    this._sheet = { sessionId, at };
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".agent-view .view-back")?.focus(),
+    );
+  }
+
+  /** Back from a subagent's sheet to the conversation, at the row it was opened from. */
+  #closeSheet(): void {
+    const at = this._sheet?.at;
+    this._sheet = null;
+    const row = [...this.renderRoot.querySelectorAll<HTMLElement>(".parts .subagent-head")].find(
+      (r) => r.dataset.at === at,
+    );
+    (row ?? this.renderRoot.querySelector<HTMLElement>(".parts"))?.focus({ preventScroll: true });
+  }
+
+  /**
+   * A subagent's own transcript, from the task it was given to its report,
+   * as a sheet over the conversation, under a header that names it.
+   */
+  #sheet(state: ChatState, sheet: { sessionId: string; at: string }): unknown {
+    const at = state.entries.find((e) => e.id === sheet.at);
+    const { subagent, status, steps, description, name, head, times } = this.#aboutSubagent(
+      state,
+      sheet.sessionId,
+      at,
+    );
+    const session: Session = subagent ?? { ...state, sessionId: sheet.sessionId };
+    const entries = subagent?.entries ?? [];
+    const last = lastMessage(entries);
+    return html`<section class="agent-view ${status}" aria-label=${`${name}: what it did`}>
+      <div class="view-head">
+        <button class="view-back" title="Back to the conversation (Esc)" @click=${() => this.#closeSheet()}>
+          ${icon("chevronLeft", 13)}Conversation
+        </button>
+        ${head}<span class="view-name">${name}</span
+        ><span class="view-desc">${description}</span
+        ><span class="view-count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
+        ><span class="view-state ${status}"
+          >${standing(status)}${times.elapsed === null ? nothing : ` · ${times.elapsed}`}</span
+        >
+      </div>
+      <div
+        class="view-body"
+        @click=${this.#onTranscriptClick}
+        @pointerover=${this.#onTranscriptOver}
+      >
+        ${entries.map((e) =>
+          e.kind === "session-message"
+            ? this.#fromParent(e, times.started)
+            : this.#entry(e, state, last, session),
+        )}
+      </div>
+    </section>`;
   }
 
   #foot(state: ChatState): unknown {
@@ -2290,13 +2667,21 @@ export class AdroitChat extends LitElement {
     const working = state ? isWorking(state) : false;
     const completion = this.#composer.completion;
     const empty = this.#composer.draft.trim() === "";
-    return html`<form class="composer" ?hidden=${this.#asking} @submit=${(e: Event) => {
+    const cue = composerCue({
+      ready: state !== null,
+      working,
+      asking: state?.signIn != null || this.#inputState.openAsks > 0,
+      sending: state?.pending.some((p) => p.sending) ?? false,
+    });
+    return html`<form class="composer ${cue === "still" ? "" : cue}" ?hidden=${this.#asking} @submit=${(
+      e: Event,
+    ) => {
       e.preventDefault();
       void this.#submit();
     }}>
       ${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
-      ${this.#input.element}
+      ${this.#input.element}${this.#attachmentStrip()}
       <div class="composer-foot">
         <span class="tools">${this.#composerTools(state)}</span>
         <span class="spacer"></span>
@@ -2333,9 +2718,9 @@ export class AdroitChat extends LitElement {
     </form>`;
   }
 
-  /** What sits above the text area: why a setting did not change, the prompt not sent, attachments. */
+  /** What sits above the text area: why a setting did not change, and the prompt not sent. */
   #composerTop(): unknown {
-    return html`${this.#configError()}${this.#sending()}${this.#attachmentStrip()}`;
+    return html`${this.#configError()}${this.#sending()}`;
   }
 
   /** The mentions being read before the draft is sent, or why it was not sent. */
@@ -2364,8 +2749,8 @@ export class AdroitChat extends LitElement {
     if (this._attachments.length === 0 && this._rejected.length === 0) return nothing;
     return html`<div class="strip" role="list" aria-label="Attached images">
       ${this._rejected.map(
-        (r) => html`<span class="refused" role="listitem">
-          ${icon("alertCircle", 12)}<span>${r.text}</span>
+        (r) => html`<span class="refused" role="listitem" title=${r.text}>
+          ${icon("alertCircle", 12)}<span class="why">${r.text}</span>
           <button
             type="button"
             title="Dismiss"
@@ -2376,35 +2761,62 @@ export class AdroitChat extends LitElement {
           >${icon("x", 11)}</button>
         </span>`,
       )}
-      ${this._attachments.map(
-        (a) => html`<span class="thumb" role="listitem">
-          <button
-            type="button"
-            class="thumb-image"
-            title="${a.name}, ${formatBytes(a.size)}"
-            aria-label="Show ${a.name}"
-            @click=${() =>
-              this.#showImage({
-                data: a.data,
-                mimeType: a.mimeType,
-                name: a.name,
-                source: "attachment",
-              })}
-          >
-            <img alt="" src="data:${a.mimeType};base64,${a.data}" />
-          </button>
-          <span class="thumb-name">${a.name}</span>
-          <span class="thumb-size">${formatBytes(a.size)}</span>
-          <button
-            type="button"
-            class="thumb-remove"
-            title="Remove ${a.name}"
-            aria-label="Remove ${a.name}"
-            @click=${() => this.removeAttachment(a.id)}
-          >${icon("x", 11)}</button>
-        </span>`,
-      )}
+      ${this.#attachedTiles()}
     </div>`;
+  }
+
+  /** The images on the next prompt, as tiles: no more than `tileRow` lets into one row. */
+  #attachedTiles(): unknown {
+    const attached = this._attachments;
+    const { shown, more } = tileRow(attached.length);
+    const gallery: OpenImage[] = attached.map((a) => ({
+      data: a.data,
+      mimeType: a.mimeType,
+      name: a.name,
+      source: "attachment",
+    }));
+    const show = (a: AttachedImage) => {
+      const image = gallery[attached.indexOf(a)];
+      if (image) this.#showImage(image, gallery);
+    };
+    const tiles = attached.slice(0, shown).map(
+      (a) => html`<span class="thumb" role="listitem">
+        <button
+          type="button"
+          class="thumb-image"
+          title="${a.name}, ${formatBytes(a.size)}"
+          aria-label="Show ${a.name}"
+          @click=${() => show(a)}
+        >
+          <img alt="" src="data:${a.mimeType};base64,${a.data}" />
+        </button>
+        <span class="thumb-name">${a.name}</span>
+        <span class="thumb-size">${formatBytes(a.size)}</span>
+        <button
+          type="button"
+          class="thumb-remove"
+          title="Remove ${a.name}"
+          aria-label="Remove ${a.name}"
+          @click=${() => this.removeAttachment(a.id)}
+        >${icon("x", 11)}</button>
+      </span>`,
+    );
+    const next = attached[shown];
+    if (more === 0 || !next) return tiles;
+    return html`${tiles}<span class="thumb more-thumb" role="listitem">
+        <button
+          type="button"
+          class="thumb-image"
+          title="Show all ${attached.length} images"
+          aria-label="Show all ${attached.length} images"
+          @click=${() => this.#showList({ from: "attachment" })}
+        >
+          <img alt="" src="data:${next.mimeType};base64,${next.data}" />
+          <span class="more">+${more}</span>
+        </button>
+        <span class="thumb-name">Show all</span>
+        <span class="thumb-size">${attached.length} images</span>
+      </span>`;
   }
 
   /** The toolbar's own tools, left of the delivery. */
@@ -2420,6 +2832,7 @@ export class AdroitChat extends LitElement {
       >
         ${icon("photo", 15)}
       </button>
+      ${this._noImages ? html`<span class="no-images" role="status">This agent takes no images</span>` : nothing}
       <input
         class="pick"
         type="file"
@@ -2434,7 +2847,7 @@ export class AdroitChat extends LitElement {
       />${this.#picks(state)}`;
   }
 
-  /** The mode, model and effort the agent offers, each picked from its choices in place. */
+  /** The mode, model and effort the session runs with: each the agent offers picked from its choices in place. */
   #picks(state: ChatState | null): unknown {
     const change = state?.configChange ?? null;
     const focus = async (selector: string) => {
@@ -2442,7 +2855,7 @@ export class AdroitChat extends LitElement {
       this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
     };
     return picksTemplate({
-      picks: settingPicks(state?.configOptions ?? [], change),
+      picks: composerSettings(state?.configOptions ?? [], this.startedWith ?? {}, change),
       changeable: this.#controller?.canSetConfigOption === true,
       changing: change?.configId ?? null,
       open: this._openPick,
@@ -2610,6 +3023,12 @@ export class AdroitChat extends LitElement {
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
     if (!state || e.isComposing) return;
+    if (this._sheet && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#closeSheet();
+      return;
+    }
     if (actionOf(e, this.effectiveKeymap) === "stop" && this.#stopKey(e)) {
       e.preventDefault();
       return;

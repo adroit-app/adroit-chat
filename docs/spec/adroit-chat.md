@@ -12,6 +12,7 @@ the element, gives it a connection, and may set how it renders.
 | `markdown` | — | How Markdown is rendered, over the safe defaults |
 | `toolRenderer` | — | How each tool call's input and output are drawn, over the defaults |
 | `cwd` | `cwd` | The directory relative paths in the agent's Markdown start from |
+| `startedWith` | — | The model and mode the host started the agent with, `{ model, mode }`, which the composer shows read only where the agent offers no choice of them |
 | `files` | — | The host's files, for a policy that reads local images |
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
 | `openTools` | `open-tools` | Tool calls start opened |
@@ -147,9 +148,10 @@ it only when there is something to send. Otherwise the
 send button stands alone, disabled with nothing to send. An ask or a
 sign-in that takes the composer's place takes the same card.
 
-Beside the attach button, the toolbar picks the session's mode, model and
-effort, each where the agent offers it as a config option, showing the
-value it has now. A pick opens a list of the agent's choices in place,
+Beside the attach button, the toolbar shows the session's mode, model and
+effort, the value each has now: picked where the agent offers it as a config
+option, and otherwise, where the host started the agent with one
+(`startedWith`), read only, with no chevron and nothing to open. A pick opens a list of the agent's choices in place,
 reached with Tab and worked with the arrow keys, Enter and Escape, which
 closes it and leaves focus on the pick. A choice changes the setting
 through the controller, whether a turn runs or not; the pick shows the
@@ -307,20 +309,26 @@ where they go while they are dragged over it, and by pasting. PNG, JPEG,
 GIF and WebP are taken; any other file is listed as refused, saying why,
 until dismissed. An image larger than `imageMaxDimension` on its longer
 side (1568 by default) is scaled down before it is sent. When the agent
-takes no images, the attach button is turned off and says so.
+takes no images, the attach button is turned off and says so, files dragged
+over the Chat are told so, and an image dropped or pasted, or given to
+`attach`, is not attached: the composer says for a few seconds that the
+agent takes no images.
 
-The attached images are shown above the text, each with its name and
-size and a way to take it off; Backspace in an empty text takes the last
-one off. They are sent as ACP image content after the text, and taken off
-once sent. `attachments`, `attach(files)`, `removeAttachment(id)` and
-`clearAttachments()` reach them for the host, and
-`attachments-change` says when they change; `send(text)` sends them as
+The attached images are shown under the text, each with its name and
+size and a way to take it off, in one row that never grows past five
+images: past that, the last place stands for the rest and opens a list of
+them all, where each can be taken off too; Backspace in an empty text takes
+the last one off. They are sent as ACP image content after the text, and
+taken off once sent. `attachments`, `attach(files)`, `removeAttachment(id)`
+and `clearAttachments()` reach them for the host, and `attachments-change`
+says when they change; `send(text)` sends them as
 the composer does, unless `images` are given.
 
-Images in the user's messages, in the agent's and in a tool's content are
-drawn as thumbnails. An image clicked there, an attached one, one the
-Markdown policy let into a message, or a diagram drawn in one goes to the
-host as an `open-image` event, or `openImage(image)`: its `data` and
+Images in the agent's messages and in a tool's content are drawn as
+thumbnails; those in the user's, as the composer lays them out, the last
+place opening a list of them all. An image clicked there, an attached
+one, one the Markdown policy let into a message, or a diagram drawn in one
+goes to the host as an `open-image` event, or `openImage(image)`: its `data` and
 `mimeType` (a diagram as SVG, in the colours it was drawn in), or its `src`,
 with `path` when it is a local image the host serves, `name` when known and `source` (`attachment`, `message`, `tool` or
 `markdown`). The event bubbles out of the element and can be cancelled,
@@ -336,7 +344,10 @@ clipboard, and its More menu offers what the host's `actions` do: open in
 the system's app, show in the file manager, the share sheet, and the
 image's path to copy when it has one. Shown over the Chat, it has a button
 to move the image to a window of its own when the host's
-`actions.openInWindow` does.
+`actions.openInWindow` does. Given the `images` its image came with, as the
+Chat gives it a prompt's, it says which of them it shows and steps through
+them with its buttons, the arrow keys or a strip of them all; the host's
+`open-image` still carries the one image clicked.
 
 ## Asks
 
@@ -351,9 +362,11 @@ scrolls when it is taller than the space it has. Several open asks are shown one
 
 The composer's draft is kept while an ask is shown, and "Write a message
 instead" shows the composer without answering. The transcript keeps a
-trace: the tool call an open ask is about is marked as waiting, an
-answered ask leaves one line saying how it was answered, and an ask the
-agent no longer waits on leaves one saying it is no longer asked. An
+trace, laid out as a tool's row: what the ask is about as its title, and
+how it stands at the right. The tool call an open ask is about, or the
+ask's own row, says it is waiting for you; an answered ask says how it was
+answered, with the answers or the reason after the title; and an ask the
+agent no longer waits on says it is no longer asked. An
 answered form opens to the form as it was asked, read only: what was
 entered in each field, and whether it was submitted, declined or
 cancelled.
@@ -435,8 +448,8 @@ call is drawn by its kind and what its input carries:
 - questions asked of the user (Claude Code's AskUserQuestion, by its
   `rawInput.questions`) as the form that asked them, read only: each
   question, its options with the chosen checked, what was written, and whether it was
-  submitted; the row saying `? question → answer`, or
-  that it was not answered or cancelled; the answers come from the call's
+  submitted; the row titled by the questions, with the answers after them
+  and, at its right, whether they were answered, not answered or cancelled; the answers come from the call's
   `rawOutput.answers` or from the form the Chat answered for it;
 - any other input as labelled rows when it is flat and JSON when it is not;
 - what a read gave back as the file it read, by the file's name: code
@@ -485,14 +498,18 @@ call is drawn by its kind and what its input carries:
   output does.
 - The stop key, Ctrl+C by default, stops the work running.
 - A prompt is shown as it was written, every line break kept, its Markdown
-  drawn. Each folds to its first line from its header and opens again on a
-  click or a key.
-- Once a compaction finishes, what came since the compaction before it folds
-  away, saying how many prompts it holds, and opens again on a click or a
-  key; the compaction itself, with its summary, stays in view. A session
-  loaded or forked from another folds the same way.
-- The agent's thinking is drawn fainter than its replies, and each block
-  folds to its header and opens again on a click or a key.
+  drawn. Each folds to its first line from the chevron in its corner, which
+  then says how many lines and images it holds; the folded prompt opens
+  again on a click anywhere on it or a key.
+- A compaction under way shows as a moving line where it will end. Once it
+  finishes, what came since the compaction before it folds into that line,
+  which says how many prompts it holds; a click or a key opens it on that
+  conversation as it was, followed by the summary the agent carried forward.
+  A session loaded or forked from another folds the same way.
+- The agent's thinking is drawn fainter than its replies. A block is open
+  while the agent thinks it and folds to its header once done, unless
+  `foldThinking` keeps it folded throughout; a click or a key opens or folds
+  it, and it stays as the user left it.
   Thinking the agent only counted is no block of its own: the turn's count
   shows, small, under its last reply.
 - Every tool call is a row of its own; a row, once drawn, keeps its place.
@@ -507,5 +524,15 @@ call is drawn by its kind and what its input carries:
   same rule: the agent's own time when it tells one (`_meta.acpAdapter`),
   otherwise when the Chat saw it happen live; what is replayed without the
   agent's time has none, never one made up.
+- A prompt shows when it was taken, when it has a time. A finished turn
+  says under it how long it took, how many tools it ran and when it ended,
+  as far as it has times; one with none has no such line.
+- A subagent is a row on the same grid: its name, its task, how many steps
+  it has taken and, when it has a time, how long it has run. While it runs, its latest three steps hang under it,
+  the earlier ones counted, and opened from that count; once it is done,
+  it is the row alone. A click on the row lays the subagent's own
+  transcript over the conversation, from the task it was given to its
+  report, with the conversation dimmed behind it; Esc or the sheet's
+  Conversation button goes back.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

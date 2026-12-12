@@ -409,17 +409,40 @@ export const chatStyles = css`
     transform: translate(-50%, 0);
   }
 
-  /* The user's words: where one exchange ends and the next begins. */
+  /* The user's words: where one exchange ends and the next begins, told by the
+     card's shape and the room above it. No colour: blue says the agent works. */
   .message.user {
-    margin-top: calc(18 * var(--px));
-    padding: calc(8 * var(--px)) calc(12 * var(--px));
-    background: var(--run-tint-soft);
+    margin-top: calc(28 * var(--px));
+    padding: calc(10 * var(--px)) calc(14 * var(--px));
+    background: var(--panel);
     border: 1px solid var(--line);
-    border-left: calc(3 * var(--px)) solid var(--run);
+    border-radius: calc(10 * var(--px));
   }
   .message.user .who {
-    color: var(--run);
     margin-bottom: calc(2 * var(--px));
+  }
+  .message.user.prompt .who {
+    position: absolute;
+    top: calc(9 * var(--px));
+    right: calc(12 * var(--px));
+    margin: 0;
+    color: var(--text-4);
+    font-weight: 400;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .message.user.prompt > adroit-markdown,
+  .message.user.prompt > .first-line {
+    display: block;
+    padding-right: calc(76 * var(--px));
+  }
+  .message.user.prompt .who {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(8 * var(--px));
+  }
+  .message.user .when {
+    font-size: calc(11 * var(--px));
   }
   .parts-inner > .message.user:first-child,
   .parts-inner > .turn:first-child + .message.user {
@@ -430,7 +453,10 @@ export const chatStyles = css`
     color: var(--text-3);
     font-weight: normal;
   }
-  /* A prompt folds from its header; its chevron shows where the pointer or the keys are. */
+  /*
+   * A prompt folds from its corner, where a tool row keeps its chevron; folded,
+   * the corner says how much it holds, in the muted words of a row's time.
+   */
   .fold-prompt {
     display: inline-flex;
     align-items: center;
@@ -438,30 +464,42 @@ export const chatStyles = css`
     padding: 0;
     border: 0;
     background: transparent;
+    color: inherit;
+    font-size: calc(11 * var(--px));
     letter-spacing: inherit;
     cursor: pointer;
   }
-  .fold-prompt .chevron {
-    opacity: 0;
-    transform: rotate(90deg);
-    transition:
-      opacity 0.12s,
-      transform 0.12s;
+  .fold-prompt:hover,
+  .message.user.folded:hover .fold-prompt {
+    color: var(--text-2);
   }
-  .fold-prompt:hover .chevron,
-  .fold-prompt:focus-visible .chevron,
-  .message.user.folded .fold-prompt .chevron {
-    opacity: 1;
+  .fold-prompt .chevron {
+    display: inline-flex;
+    transform: rotate(90deg);
+    transition: transform 0.12s;
   }
   .message.user.folded .fold-prompt .chevron {
     transform: none;
   }
+  /* Folded, the card is one line to open: its text in the card's own colour, fading out at the right. */
+  .message.user.folded {
+    cursor: pointer;
+  }
+  .message.user.folded:hover {
+    border-color: var(--line-strong);
+  }
+  .message.user.prompt.folded .who {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .message.user.prompt.folded > .first-line {
+    padding-right: calc(120 * var(--px));
+  }
   .message.user .first-line {
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-3);
-    font-size: calc(13 * var(--px));
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 120 * var(--px) - 32 * var(--px)), transparent calc(100% - 120 * var(--px)));
+    mask-image: linear-gradient(90deg, #000 calc(100% - 120 * var(--px) - 32 * var(--px)), transparent calc(100% - 120 * var(--px)));
   }
 
   /* A prompt sent while the agent works waits where it will land, last in the
@@ -554,53 +592,19 @@ export const chatStyles = css`
     color: var(--fail);
   }
 
-  /* What came before the last compaction: one line until it is opened. */
-  .earlier {
-    display: flex;
-    align-items: center;
-    gap: calc(6 * var(--px));
-    width: 100%;
-    margin-bottom: calc(10 * var(--px));
-    padding: calc(4 * var(--px)) calc(10 * var(--px));
-    border: 1px dashed var(--line-strong);
-    background: transparent;
-    font-family: var(--sans);
-    font-size: calc(12 * var(--px));
-    color: var(--text-3);
-    text-align: left;
-    cursor: pointer;
-    user-select: none;
-  }
-  .earlier:hover {
-    color: var(--text-2);
-  }
-  .earlier:focus-visible,
   .fold-prompt:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
   }
-  .earlier .status,
-  .earlier .kind {
-    flex: none;
-    display: inline-flex;
-    justify-content: center;
-    width: calc(16 * var(--px));
-  }
-  .earlier .kind {
-    color: var(--text-4);
-  }
-  .earlier .chevron {
-    transition: transform 0.12s;
-  }
-  .earlier.open .chevron {
-    transform: rotate(90deg);
-  }
+  /* The task a subagent was given: a prompt, said so in a muted line over it, with when it was given. */
   .message.from-parent {
-    border-left-color: var(--coord);
-    background: transparent;
     margin-top: 0;
   }
   .message.from-parent .who {
-    color: var(--coord);
+    margin: 0 0 calc(4 * var(--px));
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--text-4);
+    font-variant-numeric: tabular-nums;
   }
 
   /* The agent's words: what the transcript is read for. */
@@ -705,6 +709,64 @@ export const chatStyles = css`
     max-height: calc(160 * var(--px));
     object-fit: contain;
   }
+  /* A prompt's images: tiles of one size under its text, in one row that never grows past five. */
+  .prompt-images {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    min-width: 0;
+    margin: calc(14 * var(--px)) calc(48 * var(--px)) calc(2 * var(--px)) 0;
+  }
+  .prompt-images .image-thumb {
+    position: relative;
+    flex: none;
+    width: calc(72 * var(--px));
+    height: calc(72 * var(--px));
+    border-color: var(--line);
+    border-radius: calc(8 * var(--px));
+    background: var(--raised);
+  }
+  .prompt-images .image-thumb:hover {
+    border-color: var(--line-strong);
+  }
+  .prompt-images .image-thumb img {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    object-fit: cover;
+  }
+  .prompt-images .fold-tile {
+    position: relative;
+    display: flex;
+    flex: none;
+  }
+  /* The last tile of a row that does not fit: how many more, over the image it starts with. */
+  .prompt-images .more,
+  .strip .more {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--ground) 64%, transparent);
+    color: var(--text);
+    font: inherit;
+    font-size: calc(13 * var(--px));
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .prompt-images .more:hover,
+  .strip .more-thumb .thumb-image:hover .more {
+    background: color-mix(in srgb, var(--ground) 48%, transparent);
+  }
+  .prompt-images .more:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: 1px;
+  }
   .tool-images {
     margin: calc(6 * var(--px)) 0;
   }
@@ -715,15 +777,6 @@ export const chatStyles = css`
     font-family: var(--mono);
     font-size: calc(11 * var(--px));
     color: var(--text-2);
-  }
-  .streaming {
-    display: inline-block;
-    width: calc(7 * var(--px));
-    height: calc(14 * var(--px));
-    margin-left: calc(2 * var(--px));
-    vertical-align: text-bottom;
-    background: var(--run);
-    animation: blink 1s steps(2, start) infinite;
   }
 
   /* Thinking: shown, quieter than what the agent says. */
@@ -742,11 +795,40 @@ export const chatStyles = css`
     cursor: pointer;
     user-select: none;
   }
+  /* Shaped like a tool's row: its mark, its icon, "Thinking", the chevron at the far end. */
+  .thinking-head {
+    width: calc(100% + 8 * var(--px));
+    border-radius: calc(4 * var(--px));
+    text-align: left;
+  }
   .thinking-head:hover {
+    background: var(--raised);
     color: var(--text-3);
   }
+  .thinking-head .status {
+    color: var(--done);
+  }
+  .thinking.running .thinking-head .status {
+    color: var(--run);
+  }
+  .thinking.running .thinking-head .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .thinking-head .title {
+    color: var(--text-2);
+  }
+  .thinking-head .title.shimmer {
+    color: transparent;
+  }
   .thinking-head .chevron {
+    display: inline-flex;
+    margin-left: auto;
+    color: var(--text-4);
     transition: transform 0.12s;
+  }
+  .thinking-body {
+    margin: calc(2 * var(--px)) 0 calc(4 * var(--px)) calc(42 * var(--px));
+    color: var(--text-3);
   }
   .thinking.open .thinking-head .chevron {
     transform: rotate(90deg);
@@ -819,6 +901,21 @@ export const chatStyles = css`
     gap: calc(6 * var(--px));
     color: var(--text-4);
   }
+  .row.quiet .status {
+    color: var(--done);
+  }
+  .row.quiet.running .status {
+    color: var(--run);
+  }
+  .row.quiet.running .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .row.quiet.failed .status {
+    color: var(--fail);
+  }
+  .row.quiet.cancelled .status {
+    color: var(--text-4);
+  }
   .tool .duration {
     flex: none;
     margin-left: auto;
@@ -841,6 +938,11 @@ export const chatStyles = css`
     border-radius: calc(4 * var(--px));
     user-select: none;
   }
+  /* An icon in a plain span stands on the text's baseline, below the row's centre line. */
+  :is(.tool > summary, .row, .thinking-head, .subagent-head) > :is(.status, .kind, .chevron) {
+    display: inline-flex;
+    align-items: center;
+  }
   .tool > summary::-webkit-details-marker {
     display: none;
   }
@@ -861,7 +963,7 @@ export const chatStyles = css`
     color: var(--fail);
   }
   .tool.cancelled .status {
-    color: var(--wait);
+    color: var(--text-4);
   }
   .tool .kind,
   .tool .chevron {
@@ -897,7 +999,8 @@ export const chatStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tool .note {
+  .tool .note,
+  .row .note {
     flex: 1;
     min-width: 0;
     font-size: calc(12 * var(--px));
@@ -1129,7 +1232,25 @@ export const chatStyles = css`
     color: var(--fail);
   }
   .turn.cancelled {
-    color: var(--wait);
+    color: var(--text-3);
+  }
+  .turn-end {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    margin: calc(6 * var(--px)) 0 0;
+    padding-top: calc(2 * var(--px));
+    padding-bottom: calc(2 * var(--px));
+    font-size: calc(11 * var(--px));
+    color: var(--text-4);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  .turn-end .sep {
+    opacity: 0.6;
+  }
+  .turn-end .took {
+    color: var(--text-3);
   }
   /* A failed turn's line opens its error's details, as a tool's row opens its box. */
   details.turn {
@@ -1186,18 +1307,6 @@ export const chatStyles = css`
   .error-switch:hover {
     color: var(--text-2);
   }
-  .working {
-    display: flex;
-    align-items: center;
-    gap: calc(6 * var(--px));
-    padding: calc(2 * var(--px)) calc(10 * var(--px));
-    color: var(--text-4);
-    font-size: calc(11 * var(--px));
-    user-select: none;
-  }
-  .working.blocked {
-    color: var(--wait);
-  }
   .dots {
     display: inline-flex;
     gap: calc(2 * var(--px));
@@ -1226,26 +1335,26 @@ export const chatStyles = css`
   }
 
   /* A notice and a compaction: lines of the session, not of the conversation. */
-  .notice {
-    display: flex;
-    align-items: baseline;
-    gap: calc(6 * var(--px));
-    font-size: calc(12 * var(--px));
-    color: var(--text-3);
+  /* A notice is a row: a warning asks nothing of the user, so only an error, which ended something, is coloured. */
+  .part.row.notice {
+    align-items: flex-start;
   }
-  .notice .icon {
-    align-self: center;
+  .notice > :is(.status, .kind) {
+    height: 1lh;
   }
-  .notice.warning .icon,
-  .notice.warning .what {
-    color: var(--wait);
+  .notice .title {
+    flex: none;
+    max-width: 60%;
+    color: var(--text-2);
   }
-  .notice.error .icon,
-  .notice.error .what {
+  /* Read whole: a description is how to recover, so it wraps rather than being cut off. */
+  .row.notice .note {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .notice.error :is(.kind, .title) {
     color: var(--fail);
-  }
-  .notice .description {
-    color: var(--text-4);
   }
   .compaction {
     font-size: calc(11.5 * var(--px));
@@ -1272,6 +1381,111 @@ export const chatStyles = css`
     margin: calc(4 * var(--px)) 0 calc(6 * var(--px));
     padding: calc(6 * var(--px)) calc(10 * var(--px));
     border-left: calc(2 * var(--px)) solid var(--line-strong);
+  }
+  /* A finished compaction holds what it folded in its own line, which opens on it. */
+  .compaction.folded {
+    margin: calc(6 * var(--px)) 0 calc(10 * var(--px));
+  }
+  .compaction.folded > summary {
+    gap: calc(6 * var(--px));
+    padding: calc(4 * var(--px)) 0;
+    border-radius: calc(4 * var(--px));
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .compaction.folded > summary::before,
+  .compaction.folded > summary::after {
+    margin: 0 calc(4 * var(--px));
+  }
+  .compaction.folded > summary:hover {
+    color: var(--text-2);
+  }
+  .compaction.folded > summary:hover::before,
+  .compaction.folded > summary:hover::after {
+    border-top-color: var(--line-strong);
+  }
+  .compaction.folded > summary:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(2 * var(--px));
+  }
+  .compaction.folded .sep {
+    opacity: 0.6;
+  }
+  .compaction.folded .chevron {
+    display: inline-flex;
+    transition: transform 0.15s ease-out;
+  }
+  .compaction.folded[open] .chevron {
+    transform: rotate(90deg);
+  }
+  /*
+   * Opened, what the line holds hangs under it behind one rule that ends where
+   * it ends: the past as it was, dimmed, then the summary the agent carried
+   * forward, after a divider drawn as the compaction's own line, in a panel of
+   * its own. Below the rule, the live conversation resumes.
+   */
+  .compaction.folded .folded-body {
+    margin: calc(2 * var(--px)) 0 calc(4 * var(--px)) calc(6 * var(--px));
+    padding: calc(2 * var(--px)) 0 calc(2 * var(--px)) calc(12 * var(--px));
+    border-left: 1px solid var(--line-strong);
+    font-size: calc(13 * var(--px));
+    color: var(--text);
+  }
+  .compaction.folded .history {
+    margin: calc(4 * var(--px)) 0;
+    opacity: 0.62;
+  }
+  .compaction.folded .summary-rule {
+    display: flex;
+    align-items: center;
+    gap: calc(8 * var(--px));
+    margin: calc(10 * var(--px)) 0 calc(6 * var(--px));
+    font-size: calc(11.5 * var(--px));
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .compaction.folded .summary-rule::before,
+  .compaction.folded .summary-rule::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+  .compaction.folded .summary {
+    margin: 0;
+    padding: calc(8 * var(--px)) calc(12 * var(--px));
+    border: 1px solid var(--line);
+    border-radius: calc(8 * var(--px));
+    background: var(--panel);
+    font-size: calc(12.5 * var(--px));
+    line-height: 1.6;
+    color: var(--text-2);
+  }
+  /* A compaction under way: the line it will leave, a light flowing through it. */
+  .compacting {
+    display: flex;
+    align-items: center;
+    gap: calc(10 * var(--px));
+    margin: calc(10 * var(--px));
+    font-size: calc(12 * var(--px));
+    color: var(--text-3);
+    user-select: none;
+  }
+  .compacting::before,
+  .compacting::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--line) 0%, var(--run) 50%, var(--line) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .compacting .label {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+  }
+  .compacting .icon {
+    color: var(--run);
   }
 
   /* An ask: headed by what it asks, answered by its buttons. */
@@ -1433,7 +1647,61 @@ export const chatStyles = css`
   }
   .ask-reason:focus {
     outline: none;
-    border-color: var(--run);
+    border-color: var(--wait);
+  }
+  /* The open ask's frame is yellow already: only the answer Enter takes is filled,
+     the rest tinted or bare, and their key hints and the reason drop their frames. */
+  .asking .ask-answer {
+    border-color: transparent;
+    background: var(--wait-tint);
+  }
+  .asking .ask-answer:hover {
+    background: color-mix(in srgb, var(--wait) 28%, transparent);
+  }
+  .asking .ask-answer.default {
+    border-color: transparent;
+    background: var(--wait);
+    color: var(--ground);
+    font-weight: 500;
+  }
+  .asking .ask-answer.default:hover {
+    background: color-mix(in srgb, var(--wait) 85%, var(--text));
+  }
+  .asking .ask-answer.reject {
+    background: transparent;
+    color: var(--text-2);
+  }
+  .asking .ask-answer.reject:hover {
+    background: var(--select);
+    color: var(--text);
+  }
+  .asking .ask-answer kbd {
+    border: 0;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: inherit;
+    opacity: 0.75;
+  }
+  .asking .ask-reason {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .asking .ask-reason:focus {
+    border-color: var(--wait);
+  }
+  /* An open ask's fields drop their frames as its reason does, and take the yellow of waiting on the user. */
+  .asking :is(.form input[type="text"], .form input[type="number"], .form select, .signin-key input) {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .asking :is(.form input, .form select, .signin-key input):focus {
+    border-color: var(--wait);
+  }
+  .asking :is(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--wait);
+  }
+  .asking .ask-answer:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--wait);
+    outline-offset: 1px;
   }
   .ask-foot,
   .ask-waiting {
@@ -1504,22 +1772,6 @@ export const chatStyles = css`
     gap: calc(4 * var(--px));
     font-size: calc(12 * var(--px));
     color: var(--fail);
-  }
-  .retry {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: calc(8 * var(--px));
-    margin: 0 calc(14 * var(--px)) calc(6 * var(--px));
-    font-size: calc(12 * var(--px));
-    color: var(--text-2);
-  }
-  .retry .first {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   /* Paths the host can open: links only when it can, and only under the pointer. */
   a.loc {
@@ -1602,16 +1854,25 @@ export const chatStyles = css`
   }
 
   /* An ask's trace in the transcript: where it waits, then how it was answered. */
-  .ask-record.waiting,
-  .tool .waiting {
+  /* How an ask stands, at the right of its row where a tool's row says how long it took. */
+  :is(.row, .tool > summary) > :is(.waiting, .ask-state) {
+    flex: none;
+    font-size: calc(11.5 * var(--px));
+    color: var(--text-4);
+  }
+  :is(.row, .tool > summary) > .waiting {
     color: var(--wait);
   }
-  .tool .waiting {
+  .ask-record .title {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: calc(3 * var(--px));
-    font-size: calc(11.5 * var(--px));
+    max-width: 60%;
+    color: var(--text-2);
+  }
+  .ask-record.running .status {
+    color: var(--run);
+  }
+  .ask-record.running .status svg {
+    animation: spin 1s linear infinite;
   }
   .form {
     display: grid;
@@ -1679,6 +1940,9 @@ export const chatStyles = css`
   }
   .form.answers .question {
     color: var(--text);
+    white-space: pre-wrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .form.answers .choices {
     flex-direction: column;
@@ -1767,82 +2031,231 @@ export const chatStyles = css`
     font-size: calc(11.5 * var(--px));
   }
 
-  /* A subagent, as one card. */
-  .subagent {
-    margin: calc(6 * var(--px)) 0;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: calc(6 * var(--px));
-    overflow: hidden;
-  }
-  .subagent.running {
-    border-color: var(--run);
-  }
-  .subagent.failed {
-    border-color: var(--fail);
-  }
+  /*
+   * A subagent, a row on the tool rows' grid: its mark, a robot, its name and
+   * task, its steps counted at the right. Under it, behind a thin rule, its
+   * latest steps while it runs; once done, the row alone.
+   */
   .subagent-head {
     display: flex;
     align-items: center;
-    gap: calc(8 * var(--px));
-    width: 100%;
+    gap: calc(6 * var(--px));
+    width: calc(100% + 8 * var(--px));
     min-width: 0;
-    padding: calc(4 * var(--px)) calc(10 * var(--px));
+    margin: 0 calc(-4 * var(--px));
+    padding: 1px calc(4 * var(--px));
     border: 0;
-    background: var(--raised);
-    font-size: calc(12.5 * var(--px));
+    border-radius: calc(4 * var(--px));
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    font-size: calc(12 * var(--px));
     text-align: left;
     cursor: pointer;
     user-select: none;
   }
+  .subagent-head:hover {
+    background: var(--raised);
+  }
+  .subagent-head:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(-2 * var(--px));
+  }
+  .subagent-head :is(.status, .kind) {
+    flex: none;
+    justify-content: center;
+    width: calc(16 * var(--px));
+  }
   .subagent-head .status {
     color: var(--done);
   }
+  .subagent.running .subagent-head .status {
+    color: var(--run);
+  }
+  .subagent.running .subagent-head .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .subagent.failed .subagent-head .status {
+    color: var(--fail);
+  }
+  .subagent-head :is(.kind, .chevron) {
+    color: var(--text-4);
+  }
   .subagent-head .name {
     flex: none;
+    max-width: 30%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-weight: 600;
+    color: var(--text-2);
   }
   .subagent-head .description {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-2);
+    color: var(--text-3);
   }
   .subagent-head .count {
     flex: none;
-    font-family: var(--mono);
+    margin-left: auto;
     font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
     color: var(--text-4);
   }
-  .subagent-head .chevron {
+  .subagent-head .duration {
+    flex: none;
+    min-width: 4.5ch;
+    text-align: right;
+    font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
     color: var(--text-4);
-    transition: transform 0.12s;
-  }
-  .subagent.opened .subagent-head .chevron {
-    transform: rotate(90deg);
   }
   .subagent-steps {
-    padding: calc(4 * var(--px)) calc(8 * var(--px)) calc(4 * var(--px)) calc(14 * var(--px));
-    border-top: 1px solid var(--line);
+    margin: calc(1 * var(--px)) 0 calc(4 * var(--px)) calc(7.5 * var(--px));
+    padding-left: calc(14.5 * var(--px));
+    border-left: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: calc(2 * var(--px));
   }
-  .subagent-steps:empty {
-    display: none;
+  .subagent-steps > .part {
+    padding-left: 0;
+    padding-right: 0;
   }
   .subagent-more {
-    padding: 0 calc(10 * var(--px));
+    align-self: flex-start;
+    padding: 1px calc(4 * var(--px)) 1px calc(22 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: none;
+    color: var(--text-4);
+    font: inherit;
     font-size: calc(11 * var(--px));
+    cursor: pointer;
+  }
+  .subagent-more:hover {
+    background: var(--raised);
+    color: var(--text-3);
+  }
+  /*
+   * A subagent's sheet: its own transcript laid over the conversation, which
+   * stays in sight above and around it, dimmed, and takes no pointer.
+   */
+  .parts-wrap:has(> .agent-view) > .parts {
+    opacity: 0.32;
+    filter: saturate(0.6);
+    pointer-events: none;
+  }
+  .parts-wrap:has(> .agent-view) > .jump-latest {
+    display: none;
+  }
+  .agent-view {
+    position: absolute;
+    inset: calc(34 * var(--px)) calc(10 * var(--px)) 0;
+    z-index: 3;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 1px solid var(--line-strong);
+    border-bottom: 0;
+    border-radius: calc(10 * var(--px)) calc(10 * var(--px)) 0 0;
+    overflow: hidden;
+    background: var(--ground);
+    box-shadow: 0 calc(-10 * var(--px)) calc(28 * var(--px)) rgb(0 0 0 / 0.28);
+  }
+  .view-head {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    min-width: 0;
+    padding: calc(6 * var(--px)) calc(20 * var(--px)) calc(6 * var(--px)) calc(8 * var(--px));
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    font-size: calc(12.5 * var(--px));
+  }
+  .view-back {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(2 * var(--px));
+    flex: none;
+    height: calc(24 * var(--px));
+    margin-right: calc(4 * var(--px));
+    padding: 0 calc(8 * var(--px)) 0 calc(4 * var(--px));
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: calc(5 * var(--px)) 0 0 calc(5 * var(--px));
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: calc(12 * var(--px));
+    cursor: pointer;
+  }
+  .view-back:hover {
+    background: var(--select);
+    color: var(--text);
+  }
+  .view-back:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(-2 * var(--px));
+  }
+  .view-head > :is(.status, .kind) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: calc(16 * var(--px));
+  }
+  .view-head > .status {
+    color: var(--done);
+  }
+  .agent-view.running .view-head > .status {
+    color: var(--run);
+  }
+  .agent-view.running .view-head > .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .agent-view.failed .view-head > .status {
+    color: var(--fail);
+  }
+  .view-head > .kind {
     color: var(--text-4);
   }
-  .subagent-result {
-    padding: calc(6 * var(--px)) calc(10 * var(--px));
-    border-top: 1px solid var(--line);
-    max-height: 16em;
-    overflow: auto;
+  .view-name {
+    flex: none;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .view-desc {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+  }
+  .view-count {
+    flex: none;
+    font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
+    color: var(--text-4);
+  }
+  .view-state {
+    flex: none;
+    font-size: calc(11.5 * var(--px));
+    color: var(--text-3);
+  }
+  .view-state.running {
+    color: var(--run);
+  }
+  .view-state.failed {
+    color: var(--fail);
+  }
+  .view-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: calc(12 * var(--px)) calc(20 * var(--px)) calc(16 * var(--px));
+    scrollbar-width: thin;
   }
 
   /* Under the transcript: the plan. */
@@ -1910,21 +2323,62 @@ export const chatStyles = css`
     border-radius: calc(12 * var(--px));
     box-shadow: 0 calc(-6 * var(--px)) calc(24 * var(--px)) var(--shadow);
   }
+  /* While the agent works, a faint light runs round the border: thin and translucent,
+     since nothing is asked of the user. The ring lies over the 1px border and is masked
+     down to it; the conic gradient's turning angle, --orbit, moves the light. */
+  .composer.busy {
+    position: relative;
+  }
+  .composer.busy::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * 1px);
+    z-index: 1;
+    padding: 1px;
+    border-radius: inherit;
+    background: conic-gradient(
+      from var(--orbit),
+      transparent 0deg,
+      transparent 280deg,
+      color-mix(in srgb, var(--run) 55%, transparent) 345deg,
+      transparent 360deg
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+    animation: orbit 3.2s linear infinite;
+  }
+  /* Where the user is to answer now breathes, a halo swelling and fading, so the eye goes there. */
+  .composer.awaiting {
+    --breathe: var(--text-2);
+  }
+  .ask.asking {
+    --breathe: var(--wait);
+  }
+  .composer.awaiting,
+  .ask.asking {
+    animation: breathe 1.6s ease-in-out infinite alternate;
+  }
   .composer-top:empty {
     display: none;
   }
-  /* What is attached to the next prompt, above its text. */
+  /* What is attached to the next prompt, under its text, its tiles in line with the text. */
   .strip {
     display: flex;
     flex-wrap: wrap;
-    gap: calc(8 * var(--px));
-    padding: calc(12 * var(--px)) calc(12 * var(--px)) 0;
+    gap: calc(6 * var(--px));
+    padding: calc(6 * var(--px)) calc(12 * var(--px)) calc(2 * var(--px)) calc(14 * var(--px));
   }
   .thumb {
     position: relative;
     display: grid;
     grid-template-columns: calc(64 * var(--px));
-    gap: calc(2 * var(--px));
+    flex: none;
     font-size: calc(10.5 * var(--px));
     color: var(--text-3);
   }
@@ -1932,7 +2386,8 @@ export const chatStyles = css`
     width: calc(64 * var(--px));
     height: calc(64 * var(--px));
     padding: 0;
-    border: 1px solid var(--line-strong);
+    position: relative;
+    border: 1px solid var(--line);
     border-radius: calc(8 * var(--px));
     background: var(--panel);
     overflow: hidden;
@@ -1943,6 +2398,9 @@ export const chatStyles = css`
     height: 100%;
     object-fit: cover;
   }
+  .thumb-image:hover {
+    border-color: var(--line-strong);
+  }
   .thumb-name,
   .thumb-size {
     overflow: hidden;
@@ -1952,22 +2410,44 @@ export const chatStyles = css`
   .thumb-name {
     color: var(--text-2);
   }
+  .thumb-name {
+    margin-top: calc(4 * var(--px));
+    line-height: 1.35;
+  }
+  .thumb-size {
+    color: var(--text-4);
+    font-size: calc(10 * var(--px));
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .more-thumb .thumb-image {
+    cursor: pointer;
+  }
+  .more-thumb .thumb-name {
+    color: var(--text);
+  }
+  /* Inside the tile's corner, so a row of tiles keeps its edge. */
   .thumb-remove {
     position: absolute;
-    top: calc(-6 * var(--px));
-    right: calc(-6 * var(--px));
+    top: calc(3 * var(--px));
+    right: calc(3 * var(--px));
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: calc(20 * var(--px));
-    height: calc(20 * var(--px));
+    width: calc(18 * var(--px));
+    height: calc(18 * var(--px));
     padding: 0;
-    border: 1px solid var(--line-strong);
+    border: 0;
     border-radius: 999px;
-    background: var(--raised);
+    background: color-mix(in srgb, var(--ground) 72%, transparent);
+    -webkit-backdrop-filter: blur(calc(4 * var(--px)));
+    backdrop-filter: blur(calc(4 * var(--px)));
     color: var(--text);
     cursor: pointer;
     opacity: 0;
+  }
+  .thumb-remove:hover {
+    background: var(--ground);
   }
   .thumb:hover .thumb-remove,
   .thumb:focus-within .thumb-remove {
@@ -1978,20 +2458,38 @@ export const chatStyles = css`
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: 1px;
   }
+  /* A file not taken sits in the row of tiles as one: as tall, as wide as its words need up to four. */
   .refused {
-    display: inline-flex;
-    align-items: center;
+    position: relative;
+    box-sizing: border-box;
+    flex: 0 1 auto;
+    display: flex;
+    align-items: flex-start;
     gap: calc(6 * var(--px));
-    align-self: flex-start;
-    max-width: 100%;
-    padding: calc(3 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px)) calc(8 * var(--px));
+    height: calc(64 * var(--px));
+    max-width: calc(4 * 64 * var(--px) + 3 * 6 * var(--px));
+    padding: calc(6 * var(--px)) calc(24 * var(--px)) calc(6 * var(--px)) calc(8 * var(--px));
     border: 1px solid var(--fail);
     border-radius: calc(8 * var(--px));
     background: var(--fail-tint);
     color: var(--fail);
     font-size: calc(11.5 * var(--px));
+    line-height: 1.4;
+  }
+  .refused > .icon {
+    flex: none;
+    margin-top: calc(2 * var(--px));
+  }
+  .refused .why {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
   }
   .refused button {
+    position: absolute;
+    top: calc(3 * var(--px));
+    right: calc(3 * var(--px));
     display: inline-flex;
     padding: calc(2 * var(--px));
     border: 0;
@@ -2078,6 +2576,151 @@ export const chatStyles = css`
     cursor: default;
     box-shadow: 0 calc(16 * var(--px)) calc(48 * var(--px)) rgba(0, 0, 0, 0.4);
   }
+  /*
+   * Every image of a prompt, as the tiles the prompt shows, laid in rows in a
+   * panel drawn as the viewer is: its frame, its header, its buttons. Looking
+   * closely is the viewer's work, opened over the list.
+   */
+  .image-list {
+    flex: 0 1 calc(640 * var(--px));
+    align-self: center;
+    min-width: 0;
+    max-height: 100%;
+    margin: auto;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 1px solid var(--line-strong);
+    border-radius: calc(8 * var(--px));
+    overflow: hidden;
+    background: var(--ground);
+    color: var(--text);
+    font-size: calc(12.5 * var(--px));
+    line-height: 1.4;
+    box-shadow: 0 calc(16 * var(--px)) calc(48 * var(--px)) rgba(0, 0, 0, 0.4);
+    cursor: default;
+    outline: none;
+  }
+  .image-list header {
+    display: flex;
+    align-items: center;
+    gap: calc(12 * var(--px));
+    padding: calc(8 * var(--px)) calc(12 * var(--px));
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .image-list .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .image-list .controls button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: calc(28 * var(--px));
+    height: calc(28 * var(--px));
+    padding: 0 calc(8 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(7 * var(--px));
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .image-list .controls button:focus-visible,
+  .list-image:focus-visible,
+  .list-remove:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: 1px;
+  }
+  .list-body {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, calc(72 * var(--px)));
+    align-content: start;
+    gap: calc(6 * var(--px));
+    padding: calc(14 * var(--px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent;
+  }
+  .list-body.draft {
+    grid-template-columns: repeat(auto-fill, calc(64 * var(--px)));
+    row-gap: calc(10 * var(--px));
+  }
+  .list-image {
+    display: block;
+    width: calc(72 * var(--px));
+    height: calc(72 * var(--px));
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: calc(8 * var(--px));
+    background: var(--raised);
+    cursor: zoom-in;
+  }
+  .list-image:hover {
+    border-color: var(--line-strong);
+  }
+  .list-image img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .list-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: calc(64 * var(--px));
+    min-width: 0;
+  }
+  .list-item .list-image {
+    width: calc(64 * var(--px));
+    height: calc(64 * var(--px));
+    background: var(--panel);
+  }
+  .list-name {
+    margin-top: calc(4 * var(--px));
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: calc(10.5 * var(--px));
+    line-height: 1.35;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .list-size {
+    color: var(--text-4);
+    font-size: calc(10 * var(--px));
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .list-remove {
+    position: absolute;
+    top: calc(3 * var(--px));
+    right: calc(3 * var(--px));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(18 * var(--px));
+    height: calc(18 * var(--px));
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--ground) 72%, transparent);
+    color: var(--text);
+    -webkit-backdrop-filter: blur(calc(4 * var(--px)));
+    backdrop-filter: blur(calc(4 * var(--px)));
+    cursor: pointer;
+  }
+  .list-remove:hover {
+    background: var(--ground);
+  }
+  /* The viewer opened from the list lies over it, the list still behind. */
+  .lightbox + .lightbox {
+    background: transparent;
+  }
   .composer:focus-within {
     border-color: var(--focus-border);
   }
@@ -2113,6 +2756,47 @@ export const chatStyles = css`
    */
   .draft {
     position: relative;
+  }
+  /*
+   * A draft past its cap: the text itself fades out at an edge where more lies,
+   * so the fade never parts from it, while the strip the scrollbar runs in is
+   * kept clear. The scrollbar is a slim bar with no groove, in the text's own
+   * colour so it never reads as a state, shown while the draft moves or under
+   * the pointer.
+   */
+  .draft.long textarea {
+    --fade-top: 0;
+    --fade-bottom: 0;
+    --fade: linear-gradient(
+      transparent,
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-bottom)),
+      transparent
+    );
+    --keep: linear-gradient(#000, #000);
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    -webkit-mask:
+      var(--fade) 0 0 / 100% 100% no-repeat,
+      var(--keep) right 0 / calc(12 * var(--px)) 100% no-repeat;
+    mask:
+      var(--fade) 0 0 / 100% 100% no-repeat,
+      var(--keep) right 0 / calc(12 * var(--px)) 100% no-repeat;
+    transition:
+      --fade-top 0.2s,
+      --fade-bottom 0.2s;
+  }
+  .draft.long.above textarea {
+    --fade-top: calc(28 * var(--px));
+  }
+  .draft.long.below textarea {
+    --fade-bottom: calc(28 * var(--px));
+  }
+  .draft.long:is(.scrolling, :hover) textarea {
+    scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent;
+  }
+  .draft.long textarea:hover {
+    scrollbar-color: color-mix(in srgb, var(--text) 42%, transparent) transparent;
   }
   .ghost {
     position: absolute;
@@ -2177,6 +2861,14 @@ export const chatStyles = css`
   .composer-foot .tools:empty {
     display: none;
   }
+  /* Nothing failed and nothing waits on the user: said muted, beside the button it is about. */
+  .composer-foot .no-images {
+    align-self: center;
+    margin-left: calc(6 * var(--px));
+    font-size: calc(11 * var(--px));
+    color: var(--text-4);
+    white-space: nowrap;
+  }
   .composer-foot .spacer {
     flex: 1;
   }
@@ -2210,12 +2902,14 @@ export const chatStyles = css`
     padding: 0;
     border: 0;
     border-radius: calc(8 * var(--px));
-    background: var(--run);
-    color: #fff;
+    background: var(--text);
+    color: var(--ground);
     cursor: pointer;
   }
+  /* Send stands out only once there is something to send; blue is the working orbit's. */
   .composer-button:disabled {
-    background: var(--select);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text-4);
     cursor: default;
   }
@@ -2263,6 +2957,15 @@ export const chatStyles = css`
   }
   .composer-pick > button:disabled {
     padding-right: calc(8 * var(--px));
+    cursor: default;
+  }
+  /* What the host started the agent with, which the agent offers no choice of: read, never opened. */
+  .composer-pick.fixed {
+    align-items: center;
+    max-width: calc(14 * var(--font-size-base));
+    height: calc(28 * var(--px));
+    padding: 0 calc(8 * var(--px));
+    color: var(--text-2);
     cursor: default;
   }
   .composer-pick.changing > button {
@@ -2320,7 +3023,7 @@ export const chatStyles = css`
     color: var(--text);
   }
   .pick-choice .icon {
-    color: var(--run);
+    color: var(--text-2);
   }
   /* How full the context window is, beside the send button. */
   .composer-context {
@@ -2340,10 +3043,10 @@ export const chatStyles = css`
     stroke-width: 2.5;
   }
   .ring .ring-track {
-    stroke: var(--line-strong);
+    stroke: var(--select);
   }
   .ring .ring-fill {
-    stroke: var(--run);
+    stroke: var(--text-3);
   }
   /* A refused setting's whole error, under the line that says why. */
   .composer-top > .error-box {
@@ -2369,15 +3072,12 @@ export const chatStyles = css`
     text-align: left;
     cursor: pointer;
   }
-  /* The chosen item, which Tab or Enter takes, in the accent; the one under the pointer, quieter. */
+  /* The chosen item, which Tab or Enter takes, filled; the one under the pointer, fainter. */
   .command:hover {
-    background: var(--select);
+    background: color-mix(in srgb, var(--select) 50%, transparent);
   }
   .command.selected {
-    background: var(--run-tint);
-  }
-  .command.selected .name {
-    color: var(--run);
+    background: var(--select);
   }
   .command .name {
     font-family: var(--mono);
@@ -2392,7 +3092,7 @@ export const chatStyles = css`
   }
   .command.directory .icon,
   .command.skill .icon {
-    color: var(--run);
+    color: var(--text-3);
   }
   .command .hint {
     font-family: var(--mono);
@@ -2426,11 +3126,6 @@ export const chatStyles = css`
       transform: rotate(360deg);
     }
   }
-  @keyframes blink {
-    to {
-      visibility: hidden;
-    }
-  }
   @keyframes bounce {
     0%,
     80%,
@@ -2451,12 +3146,32 @@ export const chatStyles = css`
       background-position: 0 0;
     }
   }
+  @keyframes orbit {
+    to {
+      --orbit: 360deg;
+    }
+  }
+  @keyframes breathe {
+    from {
+      border-color: color-mix(in srgb, var(--breathe) 45%, transparent);
+      box-shadow: 0 0 0 0 transparent;
+    }
+    to {
+      border-color: color-mix(in srgb, var(--breathe) 85%, transparent);
+      box-shadow: 0 0 calc(8 * var(--px)) calc(1 * var(--px))
+        color-mix(in srgb, var(--breathe) 40%, transparent);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
       animation: none !important;
       transition: none !important;
+    }
+    /* Held still, the running light would be a stray mark on the border. */
+    .composer.busy::before {
+      display: none;
     }
   }
 `;

@@ -11,3 +11,5 @@ export * from "./view.ts";
 export * from "./viewer.ts";
 export * from "./image-actions.ts";
 export * from "./error-details.ts";
+export * from "./times.ts";
+export * from "./icons.ts";

@@ -2,7 +2,7 @@ import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount, tokenColour } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Composer",
@@ -117,26 +117,40 @@ export const PickByKeyboard: Story = {
   },
 };
 
-/** A change the agent refuses goes back, and a line over the text says why until dismissed. */
+/** Picks a mode the agent refuses; returns the line that says why. */
+async function refused(canvasElement: HTMLElement) {
+  await waitFor(() => expect(picks(canvasElement)).toHaveLength(3));
+  await userEvent.click(pick(canvasElement, "mode"));
+  const bypass = () =>
+    choices(canvasElement).find((c) => c.textContent?.trim() === "Bypass permissions");
+  await waitFor(() => expect(bypass()).toBeTruthy());
+  await userEvent.click(bypass() as HTMLElement);
+
+  const error = () => root(canvasElement).querySelector(".config-error");
+  await waitFor(() => expect(error()).toBeTruthy());
+  expect(error()?.getAttribute("role")).toBe("alert");
+  expect(error()?.textContent).toContain(
+    "Could not change Permission mode: Bypass permissions is turned off by your organization",
+  );
+  expect(picks(canvasElement)).toEqual(["Plan", "Opus 5.5", "High"]);
+  return error;
+}
+
+/** A change the agent refuses goes back, and a line over the text says why. */
 export const PickRefused: Story = {
   ...story("settings-change"),
   name: "A pick the agent refuses",
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(picks(canvasElement)).toHaveLength(3));
-    await userEvent.click(pick(canvasElement, "mode"));
-    const bypass = () =>
-      choices(canvasElement).find((c) => c.textContent?.trim() === "Bypass permissions");
-    await waitFor(() => expect(bypass()).toBeTruthy());
-    await userEvent.click(bypass() as HTMLElement);
+    await refused(canvasElement);
+  },
+};
 
-    const error = () => root(canvasElement).querySelector(".config-error");
-    await waitFor(() => expect(error()).toBeTruthy());
-    expect(error()?.getAttribute("role")).toBe("alert");
-    expect(error()?.textContent).toContain(
-      "Could not change Permission mode: Bypass permissions is turned off by your organization",
-    );
-    expect(picks(canvasElement)).toEqual(["Plan", "Opus 5.5", "High"]);
-
+/** The refusal's details open in the composer, and their buttons leave the draft unsent. */
+export const PickRefusedDetails: Story = {
+  ...story("settings-change"),
+  name: "A pick refused, details open",
+  play: async ({ canvasElement }) => {
+    const error = await refused(canvasElement);
     await userEvent.click(error()?.querySelector(".error-switch") as HTMLElement);
     await waitFor(() =>
       expect(root(canvasElement).querySelector(".composer .error-box")?.textContent).toContain(
@@ -154,7 +168,15 @@ export const PickRefused: Story = {
     area.value = "";
     area.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     await waitFor(() => expect(area.value).toBe(""));
+  },
+};
 
+/** The line stays until it is dismissed. */
+export const PickRefusedDismissed: Story = {
+  ...story("settings-change"),
+  name: "A pick refused, dismissed",
+  play: async ({ canvasElement }) => {
+    const error = await refused(canvasElement);
     await userEvent.click(error()?.querySelector(".dismiss") as HTMLElement);
     await waitFor(() => expect(error()).toBeNull());
   },
@@ -200,6 +222,37 @@ export const NoPicks: Story = {
   },
 };
 
+/** Asserts the composer shows `value` read only: no button, no chevron, and why in its title. */
+async function readOnly(canvas: HTMLElement, value: string): Promise<void> {
+  const fixed = () => root(canvas).querySelector<HTMLElement>(".composer-pick.fixed.model");
+  await waitFor(() => expect(fixed()?.textContent).toBe(value));
+  const shown = fixed() as HTMLElement;
+  expect(shown.querySelector("button, svg")).toBeNull();
+  expect(shown.title).toContain("as the agent was started");
+  expect(getComputedStyle(shown).cursor).toBe("default");
+}
+
+/** Codex reports no settings: the model the host started it with is read where the picks are. */
+export const StartedWithCodex: Story = {
+  ...story("settings-started"),
+  name: "Read-only pick: Codex started with gpt-5.5",
+  play: async ({ canvasElement }) => readOnly(canvasElement, "gpt-5.5"),
+};
+
+/** Claude Code started with opus and reporting no settings, read the same way. */
+export const StartedWithClaude: Story = {
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        { ...scenario("settings-started"), agent: { name: "Claude Code", model: "opus" } },
+        args,
+        theme(globals),
+      ),
+    ),
+  name: "Read-only pick: Claude Code started with opus",
+  play: async ({ canvasElement }) => readOnly(canvasElement, "opus"),
+};
+
 /** How full the context window is: a ring and a percentage beside the send button, no cost. */
 export const Context: Story = {
   ...story("usage"),
@@ -210,6 +263,8 @@ export const Context: Story = {
     expect(context()?.querySelector(".ring")).toBeTruthy();
     expect(context()?.getAttribute("title")).toBe("61,000 of 200,000 tokens of context used");
     expect(context()?.textContent).not.toContain("$");
+    const fill = context()?.querySelector(".ring-fill") as Element;
+    expect(getComputedStyle(fill).stroke).toBe(tokenColour(chatOf(canvasElement), "--text-3"));
     const send = root(canvasElement).querySelector(".composer-button") as HTMLElement;
     expect(context()?.nextElementSibling).toBe(send);
   },
@@ -225,10 +280,24 @@ export const NoContext: Story = {
   },
 };
 
-/** While a reply runs with nothing to send, Stop stands alone; stopping brings Send back. */
+/** While a reply runs with nothing to send, Stop stands alone. */
 export const StopButton: Story = {
   ...story("queued"),
   name: "Stop button",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.working).toBe(true));
+    const buttons = () => [...root(canvasElement).querySelectorAll(".composer-button")];
+    await waitFor(() =>
+      expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual(["Stop"]),
+    );
+  },
+};
+
+/** Stopping brings Send back. */
+export const StoppedByButton: Story = {
+  ...story("queued"),
+  name: "Stopped with the Stop button",
   play: async ({ canvasElement }) => {
     const chat = chatOf(canvasElement);
     await waitFor(() => expect(chat.working).toBe(true));
@@ -244,10 +313,33 @@ export const StopButton: Story = {
   },
 };
 
-/** A draft written while a reply runs: Send stands beside Stop, and a tap sends it for the agent to take in. */
+/** A draft written while a reply runs: Send stands beside Stop. */
 export const SendingWhileWorking: Story = {
   ...story("queued"),
   name: "Sending while the agent works",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.working).toBe(true));
+    const labels = () =>
+      [...root(canvasElement).querySelectorAll(".composer-button")].map((b) =>
+        b.getAttribute("aria-label"),
+      );
+    await waitFor(() => expect(labels()).toEqual(["Stop"]));
+    const area = root(canvasElement).querySelector("textarea") as HTMLTextAreaElement;
+    await userEvent.type(area, "Also check the retry.");
+    await waitFor(() => expect(labels()).toEqual(["Stop", "Send"]));
+    const look = (name: string) =>
+      getComputedStyle(root(canvasElement).querySelector(`.composer-button.${name}`) as Element)
+        .backgroundColor;
+    expect(look("send")).toBe(tokenColour(chat, "--text"));
+    expect(look("stop")).toBe(tokenColour(chat, "--select"));
+  },
+};
+
+/** A draft sent while a reply runs waits for the agent to take it in, and Stop stands alone again. */
+export const SentWhileWorking: Story = {
+  ...story("queued"),
+  name: "Sent while the agent works",
   play: async ({ canvasElement }) => {
     const chat = chatOf(canvasElement);
     await waitFor(() => expect(chat.working).toBe(true));
@@ -261,6 +353,11 @@ export const SendingWhileWorking: Story = {
     const area = root(canvasElement).querySelector("textarea") as HTMLTextAreaElement;
     await userEvent.type(area, "Also check the retry.");
     await waitFor(() => expect(labels()).toEqual(["Stop", "Send"]));
+    const look = (name: string) =>
+      getComputedStyle(root(canvasElement).querySelector(`.composer-button.${name}`) as Element)
+        .backgroundColor;
+    expect(look("send")).toBe(tokenColour(chat, "--text"));
+    expect(look("stop")).toBe(tokenColour(chat, "--select"));
 
     await userEvent.click(
       root(canvasElement).querySelector(".composer-button.send") as HTMLElement,
