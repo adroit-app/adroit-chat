@@ -1387,20 +1387,47 @@ export const chatStyles = css`
   .compaction.folded[open] .chevron {
     transform: rotate(90deg);
   }
+  /*
+   * Opened, what the line holds hangs under it behind one rule that ends where
+   * it ends: the past as it was, dimmed, then the summary the agent carried
+   * forward, after a divider drawn as the compaction's own line, in a panel of
+   * its own. Below the rule, the live conversation resumes.
+   */
+  .compaction.folded .folded-body {
+    margin: calc(2 * var(--px)) 0 calc(4 * var(--px)) calc(6 * var(--px));
+    padding: calc(2 * var(--px)) 0 calc(2 * var(--px)) calc(12 * var(--px));
+    border-left: 1px solid var(--line-strong);
+    font-size: calc(13 * var(--px));
+    color: var(--text);
+  }
   .compaction.folded .history {
-    margin: calc(6 * var(--px)) 0 calc(4 * var(--px));
+    margin: calc(4 * var(--px)) 0;
+    opacity: 0.62;
+  }
+  .compaction.folded .summary-rule {
+    display: flex;
+    align-items: center;
+    gap: calc(8 * var(--px));
+    margin: calc(10 * var(--px)) 0 calc(6 * var(--px));
+    font-size: calc(11.5 * var(--px));
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .compaction.folded .summary-rule::before,
+  .compaction.folded .summary-rule::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
   }
   .compaction.folded .summary {
-    margin: calc(4 * var(--px)) calc(10 * var(--px)) 0;
+    margin: 0;
     padding: calc(8 * var(--px)) calc(12 * var(--px));
+    border: 1px solid var(--line);
+    border-radius: calc(8 * var(--px));
+    background: var(--panel);
     font-size: calc(12.5 * var(--px));
     line-height: 1.6;
     color: var(--text-2);
-  }
-  .compaction.folded .summary-head {
-    margin: 0 0 calc(4 * var(--px));
-    font-size: calc(11.5 * var(--px));
-    color: var(--text-3);
   }
   /* A compaction under way: the line it will leave, a light flowing through it. */
   .compacting {

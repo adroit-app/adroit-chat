@@ -2395,21 +2395,25 @@ export class AdroitChat extends LitElement {
         ${prompts}
       </summary>
       ${
-        open && folded && folded.history.length > 0
-          ? html`<div class="history">
-              ${repeat(
-                folded.history,
-                (item) => item.key,
-                (item) => item.draw(),
-              )}
-            </div>`
-          : nothing
-      }
-      ${
-        open && entry.summary.length > 0
-          ? html`<div class="summary">
-              <p class="summary-head">What the agent carried forward</p>
-              ${this.#markdown(textOf(entry.summary))}
+        open
+          ? html`<div class="folded-body">
+              ${
+                folded && folded.history.length > 0
+                  ? html`<div class="history">
+                      ${repeat(
+                        folded.history,
+                        (item) => item.key,
+                        (item) => item.draw(),
+                      )}
+                    </div>`
+                  : nothing
+              }
+              ${
+                entry.summary.length > 0
+                  ? html`<div class="summary-rule">What the agent carried forward</div>
+                      <div class="summary">${this.#markdown(textOf(entry.summary))}</div>`
+                  : nothing
+              }
             </div>`
           : nothing
       }

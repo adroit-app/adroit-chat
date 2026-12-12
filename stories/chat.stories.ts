@@ -459,7 +459,34 @@ export const CompactedTwice: Story = {
   },
 };
 
-/** A prompt folds to its first line from its header, and opens again from there. */
+/**
+ * The second compaction opened: its own history and the summary it carried
+ * forward hang under its line behind one rule, the history dimmed, the summary
+ * after a divider in a panel; the first compaction stays folded above.
+ */
+export const CompactedTwiceOpened: Story = {
+  ...story("compacted-twice"),
+  name: "Compacted twice, opened",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const folds = () => [...root().querySelectorAll<HTMLDetailsElement>(".compaction.folded")];
+    await waitFor(() => expect(root().querySelector(".turn.failed")).not.toBeNull());
+    const second = folds()[1] as HTMLDetailsElement;
+    await userEvent.click(second.querySelector("summary") as HTMLElement);
+    await waitFor(() => expect(second.querySelector(".folded-body")).not.toBeNull());
+    const body = second.querySelector(".folded-body") as Element;
+    expect(body.querySelector(".history")?.textContent).toContain("What talks to the API?");
+    expect(body.querySelector(".summary-rule")?.textContent).toBe("What the agent carried forward");
+    expect(body.querySelector(".summary-rule + .summary")).not.toBeNull();
+    expect(folds()[0]?.open).toBe(false);
+    const summary = getComputedStyle(body.querySelector(".summary") as Element);
+    expect(summary.borderTopWidth).toBe("1px");
+    expect(summary.backgroundColor).not.toBe(getComputedStyle(chat).backgroundColor);
+    (second.querySelector("summary") as HTMLElement).blur();
+  },
+};
+
 const BRIEF = [
   "Split the session view in two:",
   "",
