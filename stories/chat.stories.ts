@@ -1,4 +1,4 @@
-import { formatClock } from "@adroit-app/chat-core";
+import { formatClock, type SessionUpdate } from "@adroit-app/chat-core";
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import {
   FAKE_FILES,
@@ -630,6 +630,51 @@ export const FailedWithDetails: Story = {
     expect(details).toContain("ECONNREFUSED");
   },
 };
+const LONG_NOTICE =
+  "The token in GITHUB_TOKEN expired on 1 December. Make a new one with the repo and workflow scopes at github.com/settings/tokens, put it in the environment the agent starts from, then sign in again with /login; until then pushes and pull requests fail, though reading the repository goes on.";
+
+/** A notice whose description runs long: it wraps under the title, whole, the icons on its first line. */
+export const NoticeLong: Story = {
+  name: "Notice, a long description",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        {
+          ...scenario("reply"),
+          steps: [
+            {
+              type: "update",
+              update: {
+                sessionUpdate: "notice",
+                severity: "error",
+                title: "GitHub sign-in expired",
+                description: LONG_NOTICE,
+              } as SessionUpdate,
+            },
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const note = () => chat.shadowRoot?.querySelector<HTMLElement>(".notice .note");
+    await waitFor(() => expect(note()?.textContent).toBe(LONG_NOTICE));
+    const shown = note() as HTMLElement;
+    const line = Number.parseFloat(getComputedStyle(shown).lineHeight);
+    // Whole: wrapped onto more lines, nothing cut off at the side.
+    expect(shown.getBoundingClientRect().height).toBeGreaterThan(line * 1.5);
+    expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
+    // The icons stand on the first line, not in the middle of the block.
+    const kind = chat.shadowRoot?.querySelector(".notice .kind") as Element;
+    const top = shown.getBoundingClientRect().top;
+    const icon = kind.getBoundingClientRect();
+    expect(icon.top - top).toBeLessThan(line);
+    expect(icon.bottom - top).toBeLessThanOrEqual(line + 1);
+  },
+};
+
 /** A notice in the transcript, and what came before the compaction folded into the compaction's own line. */
 export const Usage: Story = {
   ...story("usage"),

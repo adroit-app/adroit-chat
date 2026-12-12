@@ -1336,10 +1336,22 @@ export const chatStyles = css`
 
   /* A notice and a compaction: lines of the session, not of the conversation. */
   /* A notice is a row: a warning asks nothing of the user, so only an error, which ended something, is coloured. */
+  .part.row.notice {
+    align-items: flex-start;
+  }
+  .notice > :is(.status, .kind) {
+    height: 1lh;
+  }
   .notice .title {
     flex: none;
     max-width: 60%;
     color: var(--text-2);
+  }
+  /* Read whole: a description is how to recover, so it wraps rather than being cut off. */
+  .row.notice .note {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .notice.error :is(.kind, .title) {
     color: var(--fail);
