@@ -201,44 +201,59 @@ export const CompletionAndComposition: Story = {
     expect(prompts).toHaveLength(0);
   },
 };
+/** A send waits on a mention to resolve; the host replaces the draft meanwhile, which cancels that send. */
+async function replacedWhileResolving(canvasElement: HTMLElement) {
+  const { chat, area, root } = await composer(canvasElement);
+  const prompts = sent(chat);
+  let release!: (blocks: ContentBlock[]) => void;
+  const resource = new Promise<ContentBlock[]>((resolve) => {
+    release = resolve;
+  });
+  let resolving = false;
+  chat.completionProviders = [
+    {
+      trigger: "@",
+      complete: () => [
+        { label: "owned", insertText: "@owned ", kind: "file", uri: "file:///work/owned" },
+      ],
+      resolve: () => {
+        resolving = true;
+        return resource;
+      },
+    },
+  ];
+  type(area, "@owned");
+  await waitFor(() => expect(root.querySelectorAll(".commands .command")).toHaveLength(1));
+  await userEvent.keyboard("{Enter}");
+  (root.querySelector('.composer-button[aria-label="Send"]') as HTMLButtonElement).click();
+  await waitFor(() => expect(resolving).toBe(true));
+  const replacement = "Host restored a newer draft 日本語\nkeep this unsent";
+  chat.draft = replacement;
+  await waitFor(() => expect(area.value).toBe(replacement));
+  release([{ type: "text", text: "OLD_DEFERRED_RESOURCE" }]);
+  await resource;
+  await chat.updateComplete;
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  expect(prompts).toHaveLength(0);
+  expect(root.querySelectorAll(".message.user")).toHaveLength(0);
+  expect(chat.draft).toBe(replacement);
+  return { chat, root, prompts, replacement };
+}
+
 export const HostReplacementDuringResolve: Story = {
   name: "Host replacement cancels a pending send",
   render,
   play: async ({ canvasElement }) => {
-    const { chat, area, root } = await composer(canvasElement);
-    const prompts = sent(chat);
-    let release!: (blocks: ContentBlock[]) => void;
-    const resource = new Promise<ContentBlock[]>((resolve) => {
-      release = resolve;
-    });
-    let resolving = false;
-    chat.completionProviders = [
-      {
-        trigger: "@",
-        complete: () => [
-          { label: "owned", insertText: "@owned ", kind: "file", uri: "file:///work/owned" },
-        ],
-        resolve: () => {
-          resolving = true;
-          return resource;
-        },
-      },
-    ];
-    type(area, "@owned");
-    await waitFor(() => expect(root.querySelectorAll(".commands .command")).toHaveLength(1));
-    await userEvent.keyboard("{Enter}");
-    (root.querySelector('.composer-button[aria-label="Send"]') as HTMLButtonElement).click();
-    await waitFor(() => expect(resolving).toBe(true));
-    const replacement = "Host restored a newer draft 日本語\nkeep this unsent";
-    chat.draft = replacement;
-    await waitFor(() => expect(area.value).toBe(replacement));
-    release([{ type: "text", text: "OLD_DEFERRED_RESOURCE" }]);
-    await resource;
-    await chat.updateComplete;
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect(prompts).toHaveLength(0);
-    expect(root.querySelectorAll(".message.user")).toHaveLength(0);
-    expect(chat.draft).toBe(replacement);
+    await replacedWhileResolving(canvasElement);
+  },
+};
+
+/** The host's replacement, kept unsent, is sent as it is when the user sends it. */
+export const HostReplacementSent: Story = {
+  name: "Host replacement sent afterwards",
+  render,
+  play: async ({ canvasElement }) => {
+    const { chat, root, prompts, replacement } = await replacedWhileResolving(canvasElement);
     (root.querySelector('.composer-button[aria-label="Send"]') as HTMLButtonElement).click();
     await waitFor(() => expect(prompts).toHaveLength(1));
     expect(prompts[0]).toEqual([{ type: "text", text: replacement }]);

@@ -250,9 +250,27 @@ export const HostInputCloses: Story = {
   },
 };
 
-/** Focus moves between the host's input and the transcript; an ask takes the input's place. */
+/** An ask takes the host's input's place, and its keys. */
 export const HostInputKeys: Story = {
   name: "Host input keys",
+  render: (args, { globals }) =>
+    frame(withHostInput("permission", args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const open = () => chat.shadowRoot?.querySelector(".asking");
+    await waitFor(() => expect(open()).not.toBeNull());
+    // The ask takes the host's input's place, and its keys.
+    expect(chat.asking).toBe(true);
+    expect(field(chat).getClientRects().length).toBe(0);
+  },
+};
+
+/**
+ * Composing instead gives the host's input back, where a number is text; the
+ * ask, returned to, takes its number as the answer.
+ */
+export const HostInputAskAnswered: Story = {
+  name: "Host input keys: the ask answered by its key",
   render: (args, { globals }) =>
     frame(withHostInput("permission", args, globals.theme === "light" ? "light" : "dark")),
   play: async ({ canvasElement }) => {

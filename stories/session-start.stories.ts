@@ -285,8 +285,26 @@ export const ChoosingAnAgent: Story = {
   },
 };
 
-/** An agent that is a command asks for it; New session says what is missing, then starts. */
+/** An agent that is a command asks for it; New session without one says what is missing. */
 export const ACommandAgent: Story = {
+  render: (_, { globals }) => form(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await userEvent.click(root.querySelector("#agent-4") as HTMLElement);
+    await userEvent.click(root.querySelector(".start") as HTMLElement);
+    await waitFor(() =>
+      expect(root.querySelector(".problem")?.textContent).toBe(
+        "Write the command that starts the agent",
+      ),
+    );
+    expect(page.started).toEqual([]);
+    await listedAll(root);
+  },
+};
+
+/** The command written, the session starts with it. */
+export const ACommandAgentStarted: Story = {
+  name: "A command agent, started",
   render: (_, { globals }) => form(theme(globals)),
   play: async ({ canvasElement }) => {
     const { page, root } = await drawn(canvasElement);

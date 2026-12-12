@@ -265,35 +265,50 @@ export const Agents: Story = {
   },
 };
 
-/** An agent added is saved as it is changed, and made the default agent or removed from the editor. */
+/** Edits Pi with GPT: its model cleared, refused, set again, and it made the default. */
+async function editedAgent(canvasElement: HTMLElement) {
+  const { page, root } = await shadow(canvasElement);
+  await userEvent.click(pick(root, "Pi with GPT"));
+  await waitFor(() => expect(field(root, "agent-model").value).toBe("openai/gpt-5.5"));
+  // userEvent.clear cannot focus a field in a shadow root.
+  const model = field(root, "agent-model");
+  model.value = "";
+  model.dispatchEvent(new Event("input", { bubbles: true }));
+  // A Pi without a model is not saved: it says why where the model is.
+  await waitFor(() =>
+    expect(root.querySelector(".editor .problem")?.textContent).toBe("Pi needs a model"),
+  );
+  expect(page.changes).toEqual([]);
+  await userEvent.type(field(root, "agent-model"), "anthropic/opus");
+  await waitFor(() =>
+    expect(page.changes.at(-1)?.agents?.[2]).toEqual({
+      id: "pi-gpt",
+      name: "Pi with GPT",
+      kind: "pi",
+      model: "anthropic/opus",
+    }),
+  );
+  expect(rowSubtitles(root)[2]).toBe("Pi · anthropic/opus");
+  await userEvent.click(field(root, "agent-default"));
+  await waitFor(() => expect(page.changes.at(-1)).toEqual({ defaultAgent: "pi-gpt" }));
+  expect(rowSubtitles(root)[2]).toBe("Pi · anthropic/opus · default");
+  return { page, root };
+}
+
+/** An agent is saved as it is changed, and made the default agent from the editor. */
 export const EditingAnAgent: Story = {
   render: (_, { globals }) => startPreferences(theme(globals), "agents"),
   play: async ({ canvasElement }) => {
-    const { page, root } = await shadow(canvasElement);
-    await userEvent.click(pick(root, "Pi with GPT"));
-    await waitFor(() => expect(field(root, "agent-model").value).toBe("openai/gpt-5.5"));
-    // userEvent.clear cannot focus a field in a shadow root.
-    const model = field(root, "agent-model");
-    model.value = "";
-    model.dispatchEvent(new Event("input", { bubbles: true }));
-    // A Pi without a model is not saved: it says why where the model is.
-    await waitFor(() =>
-      expect(root.querySelector(".editor .problem")?.textContent).toBe("Pi needs a model"),
-    );
-    expect(page.changes).toEqual([]);
-    await userEvent.type(field(root, "agent-model"), "anthropic/opus");
-    await waitFor(() =>
-      expect(page.changes.at(-1)?.agents?.[2]).toEqual({
-        id: "pi-gpt",
-        name: "Pi with GPT",
-        kind: "pi",
-        model: "anthropic/opus",
-      }),
-    );
-    expect(rowSubtitles(root)[2]).toBe("Pi · anthropic/opus");
-    await userEvent.click(field(root, "agent-default"));
-    await waitFor(() => expect(page.changes.at(-1)).toEqual({ defaultAgent: "pi-gpt" }));
-    expect(rowSubtitles(root)[2]).toBe("Pi · anthropic/opus · default");
+    await editedAgent(canvasElement);
+  },
+};
+
+/** An agent removed from the editor leaves the list, and the default with it. */
+export const RemovingAnAgent: Story = {
+  name: "Removing an agent",
+  render: (_, { globals }) => startPreferences(theme(globals), "agents"),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await editedAgent(canvasElement);
     await userEvent.click(button(root, "Remove Pi with GPT"));
     await waitFor(() => expect(rowLabels(root)).toEqual(["Claude (work)", "Codex"]));
     // Removing the default agent takes it out of the settings too.
@@ -570,29 +585,39 @@ export const SignedIn: Story = {
   },
 };
 
-/**
- * A draft with an account of its own says whether it is signed in there, and
- * is signed in once it is added, by the id the host reads it by.
- */
+/** Drafts a Claude Code agent with an account of its own, not signed in there. */
+async function ownAccountDraft(canvasElement: HTMLElement) {
+  const { page: shown, root } = await shadow(canvasElement);
+  const page = shown as SigningIn;
+  await userEvent.click(button(root, "Add an agent"));
+  await userEvent.click(kindChoice(root, "Claude Code"));
+  await waitFor(() => expect(root.querySelector(".agent.draft")).not.toBeNull());
+  const own = [...root.querySelectorAll(".segment label")].find((l) =>
+    l.textContent?.includes("One of its own"),
+  ) as HTMLElement;
+  await userEvent.click(own);
+  await waitFor(() => expect(field(root, "agent-configDir")).not.toBeNull());
+  await userEvent.type(field(root, "agent-configDir"), "~/.claude-personal");
+  await waitFor(() => expect(signInSaid(root)).toBe("Not signed in"));
+  expect(button(root, "Sign in…")).toBeUndefined();
+  expect(root.querySelector(".sign-in ~ .hint")?.textContent).toBe("Add the agent to sign it in.");
+  return { page, root };
+}
+
+/** A draft with an account of its own says it is not signed in there, and that adding it lets it sign in. */
 export const SignedOut: Story = {
   render: (_, { globals }) => signingIn(theme(globals)),
   play: async ({ canvasElement }) => {
-    const { page: shown, root } = await shadow(canvasElement);
-    const page = shown as SigningIn;
-    await userEvent.click(button(root, "Add an agent"));
-    await userEvent.click(kindChoice(root, "Claude Code"));
-    await waitFor(() => expect(root.querySelector(".agent.draft")).not.toBeNull());
-    const own = [...root.querySelectorAll(".segment label")].find((l) =>
-      l.textContent?.includes("One of its own"),
-    ) as HTMLElement;
-    await userEvent.click(own);
-    await waitFor(() => expect(field(root, "agent-configDir")).not.toBeNull());
-    await userEvent.type(field(root, "agent-configDir"), "~/.claude-personal");
-    await waitFor(() => expect(signInSaid(root)).toBe("Not signed in"));
-    expect(button(root, "Sign in…")).toBeUndefined();
-    expect(root.querySelector(".sign-in ~ .hint")?.textContent).toBe(
-      "Add the agent to sign it in.",
-    );
+    await ownAccountDraft(canvasElement);
+  },
+};
+
+/** Added, it is signed in by the id the host reads it by, and the sign-in goes on in the terminal. */
+export const FinishSigningIn: Story = {
+  name: "Signing in: finish in the terminal",
+  render: (_, { globals }) => signingIn(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await ownAccountDraft(canvasElement);
     await userEvent.click(button(root, "Add agent"));
     await waitFor(() => expect(root.querySelector(".agent.draft")).toBeNull());
     await userEvent.click(button(root, "Sign in…"));

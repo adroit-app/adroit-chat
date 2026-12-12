@@ -100,6 +100,20 @@ export const Attached: Story = {
     expect(
       getComputedStyle(root.querySelector(".composer-button.send") as Element).backgroundColor,
     ).toBe(tokenColour(chat, "--text"));
+  },
+};
+
+/** Backspace in the empty text takes the last image off. */
+export const AttachedRemoved: Story = {
+  name: "Attached, the last taken off",
+  ...attaching(() => [
+    file("login-screen.png", picture(1200, 800, 210, "Login")),
+    file("error-dialog.png", picture(640, 480, 0, "Error")),
+  ]),
+  play: async ({ canvasElement }) => {
+    const chat = await attached(canvasElement);
+    expect(chat.attachments).toHaveLength(2);
+    const root = chat.shadowRoot as ShadowRoot;
     // Backspace in the empty text takes the last one off.
     root.querySelector("textarea")?.focus();
     await userEvent.keyboard("{Backspace}");
@@ -311,29 +325,38 @@ function recording(): ImageActions & { done: string[] } {
   };
 }
 
+/** Clicks the sent image open in the lightbox, the host leaving it to the Chat. */
+async function openLightbox(canvasElement: HTMLElement) {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = chat.shadowRoot as ShadowRoot;
+  const actions = chat.imageActions as ReturnType<typeof recording>;
+  const seen: unknown[] = [];
+  chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
+  await waitFor(() => expect(root.querySelector(".message.user .image-thumb")).not.toBeNull());
+  await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
+  expect(seen).toEqual([{ data: SHOT, mimeType: "image/png", source: "message" }]);
+  await waitFor(() => expect(lightboxImage(root)?.naturalWidth ?? 0).toBeGreaterThan(0));
+  const viewer = root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer;
+  const inside = viewer.shadowRoot as ShadowRoot;
+  const more = () => inside.querySelector("[aria-label=More]") as HTMLElement;
+  const items = () => [...inside.querySelectorAll<HTMLElement>(".menu [data-item]")];
+  return { root, actions, inside, more, items };
+}
+
+const lightboxRender: Story["render"] = (args, { globals }) => {
+  const chat = seeing(conversation, args, theme(globals));
+  chat.imageActions = recording();
+  return frame(chat);
+};
+
 /**
  * Unhandled by the host, an image clicked opens over the Chat in the viewer
- * a window shows: zoomed, panned, copied and shared as far as the host goes,
- * closed with Escape.
+ * a window shows: fitted, zoomed by the wheel and fitted again.
  */
 export const Lightbox: Story = {
-  render: (args, { globals }) => {
-    const chat = seeing(conversation, args, theme(globals));
-    chat.imageActions = recording();
-    return frame(chat);
-  },
+  render: lightboxRender,
   play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = chat.shadowRoot as ShadowRoot;
-    const actions = chat.imageActions as ReturnType<typeof recording>;
-    const seen: unknown[] = [];
-    chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
-    await waitFor(() => expect(root.querySelector(".message.user .image-thumb")).not.toBeNull());
-    await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
-    expect(seen).toEqual([{ data: SHOT, mimeType: "image/png", source: "message" }]);
-    await waitFor(() => expect(lightboxImage(root)?.naturalWidth ?? 0).toBeGreaterThan(0));
-    const viewer = root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer;
-    const inside = viewer.shadowRoot as ShadowRoot;
+    const { inside } = await openLightbox(canvasElement);
     // Fitted, then zoomed by a turn of the wheel about the pointer.
     const scale = () => inside.querySelector(".scale")?.textContent;
     const fitted = scale();
@@ -342,24 +365,41 @@ export const Lightbox: Story = {
     await waitFor(() => expect(scale()).not.toBe(fitted));
     canvas.dispatchEvent(new MouseEvent("dblclick"));
     await waitFor(() => expect(scale()).toBe(fitted));
-    // Copied through the host.
+  },
+};
+
+/**
+ * The lightbox copies through the host; an image the agent sent has no file,
+ * so More holds open, reveal and share, and no path to copy.
+ */
+export const LightboxMore: Story = {
+  name: "Lightbox, More menu",
+  render: lightboxRender,
+  play: async ({ canvasElement }) => {
+    const { actions, inside, more, items } = await openLightbox(canvasElement);
     await userEvent.click(inside.querySelector(".copy") as HTMLElement);
     await waitFor(() => expect(actions.done.at(-1)).toMatch(/^copy image \d+x\d+$/));
-    // An image the agent sent has no file: no path to copy. The actions open from More.
-    const more = () => inside.querySelector("[aria-label=More]") as HTMLElement;
     expect(inside.querySelector("[aria-label=Share]")).toBeNull();
     await userEvent.click(more());
-    const items = () => [...inside.querySelectorAll<HTMLElement>(".menu [data-item]")];
     expect(items().map((i) => i.dataset.item)).toEqual(["open", "reveal", "share"]);
     await userEvent.click(items()[1] as HTMLElement);
     expect(actions.done.at(-1)).toBe("reveal");
-    // A click outside the menu closes it, and leaves the lightbox open.
+    await userEvent.click(more());
+    await waitFor(() => expect(items()).toHaveLength(3));
+  },
+};
+
+/** A click outside the menu closes it alone; Escape closes the menu first, then the lightbox. */
+export const LightboxClosed: Story = {
+  name: "Lightbox, closed with Escape",
+  render: lightboxRender,
+  play: async ({ canvasElement }) => {
+    const { root, inside, more, items } = await openLightbox(canvasElement);
     await userEvent.click(more());
     await waitFor(() => expect(items()).toHaveLength(3));
     await userEvent.click(inside.querySelector(".name") as HTMLElement);
     await waitFor(() => expect(items()).toHaveLength(0));
     expect(root.querySelector(".lightbox")).not.toBeNull();
-    // Escape closes the menu first, then the lightbox.
     await userEvent.click(more());
     await waitFor(() => expect(items()).toHaveLength(3));
     await userEvent.keyboard("{Escape}");
@@ -367,15 +407,19 @@ export const Lightbox: Story = {
     expect(root.querySelector(".lightbox")).not.toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
-    // Opened again, it moves to a window of its own, and leaves the Chat.
-    await userEvent.click(root.querySelector(".message.user .image-thumb") as HTMLElement);
-    await waitFor(() => expect(root.querySelector(".lightbox")).not.toBeNull());
-    const again = (root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer)
-      .shadowRoot as ShadowRoot;
+  },
+};
+
+/** The lightbox moves to a window of its own through the host, and leaves the Chat. */
+export const LightboxToWindow: Story = {
+  name: "Lightbox, moved to a window",
+  render: lightboxRender,
+  play: async ({ canvasElement }) => {
+    const { root, actions, inside } = await openLightbox(canvasElement);
     await waitFor(() =>
-      expect(again.querySelector("[aria-label='Open in a window']")).not.toBeNull(),
+      expect(inside.querySelector("[aria-label='Open in a window']")).not.toBeNull(),
     );
-    await userEvent.click(again.querySelector("[aria-label='Open in a window']") as HTMLElement);
+    await userEvent.click(inside.querySelector("[aria-label='Open in a window']") as HTMLElement);
     await waitFor(() => expect(actions.done.at(-1)).toBe("window"));
     await waitFor(() => expect(root.querySelector(".lightbox")).toBeNull());
   },
@@ -499,9 +543,23 @@ const svgBlock: Scenario = {
   ],
 };
 
-/** An svg block is an image, switched to its code and back, and opens on its own like any image. */
+/** An svg block is drawn as an image. */
 export const SvgBlock: Story = {
   name: "SVG block",
+  render: (args, { globals }) => frame(seeing(svgBlock, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const image = () => root.querySelector<HTMLImageElement>(".svg-block > .svg-image");
+    const code = () => root.querySelector<HTMLElement>(".svg-block > pre");
+    await waitFor(() => expect(image()?.naturalWidth ?? 0).toBe(320));
+    expect(code()?.offsetParent).toBeNull();
+  },
+};
+
+/** An svg block switches to its code and back. */
+export const SvgBlockCode: Story = {
+  name: "SVG block, code shown",
   render: (args, { globals }) => frame(seeing(svgBlock, args, theme(globals))),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
@@ -515,6 +573,23 @@ export const SvgBlock: Story = {
     expect(image()?.offsetParent).toBeNull();
     expect(code()?.offsetParent).not.toBeNull();
     await userEvent.click(toggle);
+    expect(image()?.offsetParent).not.toBeNull();
+    await userEvent.click(toggle);
+    expect(code()?.offsetParent).not.toBeNull();
+  },
+};
+
+/** An svg block's image opens on its own like any image. */
+export const SvgBlockOpened: Story = {
+  name: "SVG block, opened",
+  render: (args, { globals }) => frame(seeing(svgBlock, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const image = () => root.querySelector<HTMLImageElement>(".svg-block > .svg-image");
+    const code = () => root.querySelector<HTMLElement>(".svg-block > pre");
+    await waitFor(() => expect(image()?.naturalWidth ?? 0).toBe(320));
+    expect(code()?.offsetParent).toBeNull();
     const seen: Array<{ src?: string; source: string }> = [];
     chat.addEventListener("open-image", (e) => seen.push((e as CustomEvent).detail));
     await userEvent.click(image() as HTMLElement);

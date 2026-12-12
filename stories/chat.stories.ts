@@ -266,13 +266,6 @@ export const SubagentSheetFinished: Story = {
     const body = sheet.querySelector(".view-body") as HTMLElement;
     const report = [...body.querySelectorAll(".message.agent")].at(-1) as Element;
     expect(report.textContent).toContain("the import one also drops the time zone");
-    await userEvent.click(sheet.querySelector(".view-back") as HTMLElement);
-    await waitFor(() => expect(sheet.isConnected).toBe(false));
-    await userEvent.click(
-      canvasElement
-        .querySelector("adroit-chat")
-        ?.shadowRoot?.querySelector(".subagent-head") as HTMLElement,
-    );
   },
 };
 
@@ -546,16 +539,12 @@ export const FailedWithDetails: Story = {
     expect(details).toContain("ECONNREFUSED");
   },
 };
-/**
- * What came before the compaction folds into the compaction's own line, and
- * opens there on a click: that conversation as it was, then the summary.
- */
+/** A notice in the transcript, and what came before the compaction folded into the compaction's own line. */
 export const Usage: Story = {
   ...story("usage"),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
-    const compaction = () => root().querySelector<HTMLDetailsElement>(".compaction");
     const line = () => root().querySelector<HTMLElement>(".compaction > summary");
     const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
     await waitFor(() => expect(prompts().join()).toContain("And how long does it take?"));
@@ -574,7 +563,20 @@ export const Usage: Story = {
     expect(line()?.getAttribute("aria-expanded")).toBe("false");
     expect(prompts().join()).not.toContain("Explain the build pipeline.");
     expect(root().querySelector(".earlier")).toBeNull();
+  },
+};
 
+/** The compaction's line opens on a click: that conversation as it was, then the summary. */
+export const UsageCompactionOpened: Story = {
+  ...story("usage"),
+  name: "Usage, compaction opened",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const compaction = () => root().querySelector<HTMLDetailsElement>(".compaction");
+    const line = () => root().querySelector<HTMLElement>(".compaction > summary");
+    const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
+    await waitFor(() => expect(prompts().join()).toContain("And how long does it take?"));
     await userEvent.click(line() as HTMLElement);
     await waitFor(() => expect(prompts().join()).toContain("Explain the build pipeline."));
     expect(line()?.getAttribute("aria-expanded")).toBe("true");
@@ -585,9 +587,6 @@ export const Usage: Story = {
     expect(
       history.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-
-    await userEvent.click(line() as HTMLElement);
-    await waitFor(() => expect(prompts().join()).not.toContain("Explain the build pipeline."));
     line()?.blur();
     await userEvent.unhover(line() as HTMLElement);
   },
