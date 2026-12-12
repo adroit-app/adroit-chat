@@ -1,5 +1,6 @@
 import { takesApiKey } from "@adroit-app/chat-core";
 import type {
+  Abilities,
   AuthHandle,
   AuthStatus,
   SignInMethod,
@@ -7,6 +8,8 @@ import type {
   ChatConnection,
   ContentBlock,
   CreateElicitationRequest,
+  DeliveryOutcome,
+  PromptDelivery,
   PromptResponse,
   RequestPermissionRequest,
   SessionConfigOption,
@@ -108,6 +111,8 @@ export interface FakeAgentOptions {
   configOptions?: SessionConfigOption[];
   /** Changes to its settings it refuses, with why, as an agent that cannot make them does. */
   configRefusals?: ConfigRefusal[];
+  /** It changes how each prompt it holds reaches it: sent now, or held until the turn ends. */
+  delivery?: boolean;
 }
 
 /** A change to a setting the fake agent refuses. */
@@ -129,6 +134,7 @@ export class FakeAgent implements ChatConnection {
   #generation = 0;
   #held: Array<{
     prompt: ContentBlock[];
+    idempotencyKey: string;
     resolve: (r: PromptResponse) => void;
     reject: (e: unknown) => void;
   }> = [];
@@ -136,6 +142,8 @@ export class FakeAgent implements ChatConnection {
   readonly #whileWorking: WhileWorking;
   readonly #takeIn: number | undefined;
   readonly #reply: (text: string) => Step[];
+  readonly abilities: Abilities;
+  readonly deliver?: (idempotencyKey: string, delivery: PromptDelivery) => Promise<DeliveryOutcome>;
   readonly signInRequired: boolean;
   readonly configOptions?: SessionConfigOption[];
   readonly auth?: AuthHandle;
@@ -154,6 +162,11 @@ export class FakeAgent implements ChatConnection {
     if (options.configOptions) this.configOptions = options.configOptions;
     this.#settings = options.configOptions ?? [];
     this.#refusals = options.configRefusals ?? [];
+    this.abilities = {
+      ...(this.#whileWorking === "hold" ? { withdraw: true } : {}),
+      ...(options.delivery ? { delivery: true } : {}),
+    };
+    if (options.delivery) this.deliver = (key, delivery) => this.#deliver(key, delivery);
     this.#signedOut = this.signInRequired;
     if (options.signIn) {
       this.auth = {
@@ -191,13 +204,23 @@ export class FakeAgent implements ChatConnection {
     }
     if (this.#working && this.#whileWorking === "hold") {
       return new Promise((resolve, reject) =>
-        this.#held.push({ prompt: request.prompt, resolve, reject }),
+        this.#held.push({
+          prompt: request.prompt,
+          idempotencyKey: request.idempotencyKey,
+          resolve,
+          reject,
+        }),
       );
     }
     const takeIn = this.#takeIn;
     if (takeIn !== undefined) {
       return new Promise((resolve, reject) => {
-        this.#held.push({ prompt: request.prompt, resolve, reject });
+        this.#held.push({
+          prompt: request.prompt,
+          idempotencyKey: request.idempotencyKey,
+          resolve,
+          reject,
+        });
         if (this.pace === "instant") return;
         setTimeout(() => {
           // A prompt held behind one already answering waits for that turn's end.
@@ -227,6 +250,29 @@ export class FakeAgent implements ChatConnection {
       o === option ? ({ ...o, currentValue: value } as SessionConfigOption) : o,
     );
     return this.#settings;
+  }
+
+  /**
+   * Gives back a prompt it holds. Its request is left unanswered: the Chat
+   * that took it back waits on it no longer.
+   */
+  async withdraw(idempotencyKey: string): Promise<boolean> {
+    const held = this.#held.find((h) => h.idempotencyKey === idempotencyKey);
+    if (!held) return false;
+    this.#held = this.#held.filter((h) => h !== held);
+    return true;
+  }
+
+  /** Takes a prompt it holds in now, after a moment when live; it holds every other one until the turn ends anyway. */
+  async #deliver(idempotencyKey: string, delivery: PromptDelivery): Promise<DeliveryOutcome> {
+    if (this.pace === "live") await new Promise((resolve) => setTimeout(resolve, 600));
+    const held = this.#held.find((h) => h.idempotencyKey === idempotencyKey);
+    if (!held) return "absent";
+    if (delivery === "now" && this.#working) {
+      this.#held = this.#held.filter((h) => h !== held);
+      held.resolve({ messageId: this.#insert(held.prompt) });
+    }
+    return "changed";
   }
 
   async cancel(): Promise<void> {

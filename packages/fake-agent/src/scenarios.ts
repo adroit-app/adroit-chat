@@ -18,6 +18,8 @@ export interface Scenario {
   configOptions?: SessionConfigOption[];
   /** Changes to its settings the agent refuses, with why. */
   configRefusals?: FakeAgentOptions["configRefusals"];
+  /** The agent changes how each prompt it holds reaches it. */
+  delivery?: boolean;
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
