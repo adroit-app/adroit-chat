@@ -198,6 +198,55 @@ export const SignedOut: Story = {
   },
 };
 
+const status = (canvas: HTMLElement) =>
+  root(canvas).querySelector(".status")?.textContent?.trim() ?? "";
+
+/** Work the agent says began 1m 12s before the stories' frozen clock, still running. */
+const working: Scenario = {
+  ...scenario("reply"),
+  steps: [
+    { type: "user", text: "Upgrade every dependency and fix what breaks." },
+    {
+      type: "update",
+      update: {
+        sessionUpdate: "state_update",
+        state: "running",
+        _meta: { acpAdapter: { at: Date.UTC(2026, 11, 1, 8, 58, 48) } },
+      } as SessionUpdate,
+    },
+    { type: "say", text: "Upgrading the dependencies one by one." },
+  ],
+};
+
+/** While the agent works, the header says so and counts on from when it began. */
+export const WorkingFor: Story = {
+  ...story(working),
+  name: "Working, counted",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(status(canvasElement)).toBe("Working · 1m 12s"));
+    expect(root(canvasElement).querySelector(".status.running")).not.toBeNull();
+  },
+};
+
+/** An ask waits on the user: the header says so, counting from when it came. */
+export const NeedsYou: Story = {
+  ...story(scenario("permission")),
+  name: "Needs you",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(status(canvasElement)).toBe("Needs you · 0s"));
+    expect(root(canvasElement).querySelector(".status.blocked")).not.toBeNull();
+  },
+};
+
+/** Once the agent is done, it is the user's turn, and nothing is counted. */
+export const YourTurn: Story = {
+  ...story(scenario("reply")),
+  name: "Your turn",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(status(canvasElement)).toBe("Your turn"));
+  },
+};
+
 /** A turn that failed says why in the header. */
 export const Failed: Story = {
   ...story(scenario("failed")),

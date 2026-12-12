@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { formatClock } from "@adroit-app/chat-core";
-import { promptClock, turnLine } from "./times.ts";
+import { promptClock, sessionMark, turnLine } from "./times.ts";
 
 const at = (iso: string) => new Date(iso).getTime();
 
@@ -48,5 +48,34 @@ describe("the line under a finished turn", () => {
 
   test("is none for a turn with no time at all, as one replayed without times", () => {
     expect(turnLine({ took: null, tools: 4, endedAt: null })).toBeNull();
+  });
+});
+
+describe("what a session's head says of it", () => {
+  const now = Date.UTC(2026, 11, 1, 9, 0, 0);
+  const since = now - 72_000;
+
+  test.each([
+    ["working", "Working", "run"],
+    ["compacting", "Compacting", "run"],
+    ["needs-you", "Needs you", "wait"],
+  ] as const)("while %s, it counts on from when it began", (phase, word, tone) => {
+    expect(sessionMark({ phase, since, background: 0 }, now)).toEqual({
+      word,
+      tone,
+      elapsed: "1m 12s",
+    });
+  });
+
+  test("on the user's turn, it counts nothing", () => {
+    expect(sessionMark({ phase: "your-turn", since, background: 0 }, now)).toEqual({
+      word: "Your turn",
+      tone: null,
+      elapsed: null,
+    });
+  });
+
+  test("without a time to count from, it says no time", () => {
+    expect(sessionMark({ phase: "working", since: null, background: 0 }, now).elapsed).toBeNull();
   });
 });

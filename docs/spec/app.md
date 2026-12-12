@@ -49,8 +49,9 @@ adroit-chat --acp -- <agent that speaks ACP>…
   Enter or F2. Beside it is the agent, by name alone: the model and mode
   it was started with (from the command line or as the agent is set up),
   and those the agent offers, are read in the Chat's composer. The header
-  also says how the work stands, "Signed out" or the account, what the last
-  turn used, and what the session has cost.
+  also says how the work stands, and for how long when it has a time to
+  count from, "Signed out" or the account, what the last turn used, and
+  what the session has cost.
 - `--resume <session>` continues one of the agent's sessions in the
   folder (`codex --resume <thread>` one of Codex's threads): the window
   shows what was said in it before it takes a prompt. A session whose

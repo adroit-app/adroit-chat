@@ -5,6 +5,7 @@ import {
   type ChatController,
   type ChatState,
   money,
+  sessionStatus,
   type TurnStatus,
   tokens,
   turnStatus,
@@ -15,6 +16,7 @@ import {
   chatTokens,
   FONT_SCALE_PROPERTY,
   fontScaleProperty,
+  sessionMark,
 } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 
@@ -59,6 +61,7 @@ export class AdroitChatHead extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#count(false);
     this.#follow(null);
   }
 
@@ -73,6 +76,23 @@ export class AdroitChatHead extends LitElement {
       const scale = fontScaleProperty(this.fontScale);
       if (scale === null) this.style.removeProperty(FONT_SCALE_PROPERTY);
       else this.style.setProperty(FONT_SCALE_PROPERTY, scale);
+    }
+  }
+
+  protected override updated(): void {
+    const state = this._state;
+    this.#count(state !== null && sessionMark(sessionStatus(state), Date.now()).elapsed !== null);
+  }
+
+  #ticker: ReturnType<typeof setInterval> | null = null;
+
+  /** While the header counts how long the session has stood, redraws once a second. */
+  #count(on: boolean): void {
+    if (on && this.#ticker === null) {
+      this.#ticker = setInterval(() => this.requestUpdate(), 1000);
+    } else if (!on && this.#ticker !== null) {
+      clearInterval(this.#ticker);
+      this.#ticker = null;
     }
   }
 
@@ -114,7 +134,7 @@ export class AdroitChatHead extends LitElement {
     return html`<header class="head">
         ${this.#name(state)}
         ${this._renaming ? nothing : html`${this.#about()}<span class="spacer"></span>`}
-        ${this.#account(state)} ${this.#status(state ? turnStatus(state) : null)}
+        ${this.#account(state)} ${this.#status(state)}
         ${this.#usage(state)}
       </header>`;
   }
@@ -182,12 +202,20 @@ export class AdroitChatHead extends LitElement {
       : nothing;
   }
 
-  #status(status: TurnStatus | null): TemplateResult | typeof nothing {
+  /** What the session is doing and for how long; on the user's turn, how the last turn ended if not well. */
+  #status(state: ChatState | null): TemplateResult | typeof nothing {
+    if (!state) return nothing;
+    const mark = sessionMark(sessionStatus(state), Date.now());
+    const ended = mark.tone === null ? this.#ended(turnStatus(state)) : nothing;
+    if (ended !== nothing) return ended;
+    const tone = mark.tone === "run" ? "running" : mark.tone === "wait" ? "blocked" : "";
+    return html`<span class="status ${tone}"
+      >${mark.word}${mark.elapsed === null ? nothing : ` · ${mark.elapsed}`}</span
+    >`;
+  }
+
+  #ended(status: TurnStatus | null): TemplateResult | typeof nothing {
     switch (status?.kind) {
-      case "working":
-        return html`<span class="status running">Working</span>`;
-      case "waiting":
-        return html`<span class="status blocked">Waiting for you</span>`;
       case "failed": {
         const why = status.error?.summary ?? "";
         return html`<span class="status failed" title=${why}>failed: ${why}</span>`;
@@ -324,6 +352,8 @@ export class AdroitChatHead extends LitElement {
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: calc(11.5 * var(--px));
+        color: var(--text-3);
+        font-variant-numeric: tabular-nums;
       }
       .status.failed {
         color: var(--fail);
