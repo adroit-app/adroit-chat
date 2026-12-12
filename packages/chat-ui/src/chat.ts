@@ -97,6 +97,7 @@ import { picksTemplate } from "./picks.ts";
 import { type Completion, Composer } from "./prompt-composer.ts";
 import { type PromptInput, selectionOf } from "./prompt-input.ts";
 import { promptTexts } from "./prompt-recall.ts";
+import { registerAnimatedProperties } from "./properties.ts";
 import { TextareaPromptInput } from "./textarea-input.ts";
 
 /** The unfinished text after a change in the composer or by its host. */
@@ -684,6 +685,7 @@ export class AdroitChat extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    registerAnimatedProperties();
     this.#dark.addEventListener("change", this.#retheme);
     this.addEventListener("keydown", this.#onKey);
   }
@@ -2290,7 +2292,9 @@ export class AdroitChat extends LitElement {
     const working = state ? isWorking(state) : false;
     const completion = this.#composer.completion;
     const empty = this.#composer.draft.trim() === "";
-    return html`<form class="composer" ?hidden=${this.#asking} @submit=${(e: Event) => {
+    return html`<form class="composer ${working ? "busy" : ""}" ?hidden=${this.#asking} @submit=${(
+      e: Event,
+    ) => {
       e.preventDefault();
       void this.#submit();
     }}>

@@ -1974,6 +1974,41 @@ export const chatStyles = css`
     border-radius: calc(12 * var(--px));
     box-shadow: 0 calc(-6 * var(--px)) calc(24 * var(--px)) var(--shadow);
   }
+  /* While the agent works, a faint light runs round the border: thin and translucent,
+     since nothing is asked of the user. The ring lies over the 1px border and is masked
+     down to it; the conic gradient's turning angle, --orbit, moves the light. */
+  .composer.busy {
+    position: relative;
+  }
+  .composer.busy::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * 1px);
+    z-index: 1;
+    padding: 1px;
+    border-radius: inherit;
+    background: conic-gradient(
+      from var(--orbit),
+      transparent 0deg,
+      transparent 280deg,
+      color-mix(in srgb, var(--run) 55%, transparent) 345deg,
+      transparent 360deg
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+    animation: orbit 3.2s linear infinite;
+  }
+  /* Where the user is to answer now breathes, a halo swelling and fading, so the eye goes there. */
+  .ask.asking {
+    --breathe: var(--wait);
+    animation: breathe 1.6s ease-in-out infinite alternate;
+  }
   .composer-top:empty {
     display: none;
   }
@@ -2515,12 +2550,32 @@ export const chatStyles = css`
       background-position: 0 0;
     }
   }
+  @keyframes orbit {
+    to {
+      --orbit: 360deg;
+    }
+  }
+  @keyframes breathe {
+    from {
+      border-color: color-mix(in srgb, var(--breathe) 45%, transparent);
+      box-shadow: 0 0 0 0 transparent;
+    }
+    to {
+      border-color: color-mix(in srgb, var(--breathe) 85%, transparent);
+      box-shadow: 0 0 calc(8 * var(--px)) calc(1 * var(--px))
+        color-mix(in srgb, var(--breathe) 40%, transparent);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
       animation: none !important;
       transition: none !important;
+    }
+    /* Held still, the running light would be a stray mark on the border. */
+    .composer.busy::before {
+      display: none;
     }
   }
 `;
