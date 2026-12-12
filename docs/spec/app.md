@@ -250,6 +250,7 @@ and ignored.
 | `completion` | `@` completes paths in the session's folder, leaving out what Git ignores, and names starting with a dot until a dot is typed: `{ paths = false }` leaves `@` uncompleted, `{ hiddenFiles = "always" }` offers those names with the rest |
 | `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid`, `svg` and `htmlEmbed`; local images are shown unless `localImages` is `block`, served from disk by the app |
 | `images` | `{ maxDimension = 1568 }`: the longest side, in pixels, an attached image is sent at |
+| `prompt` | `{ editor = "neovim" }` writes the prompt in Neovim (see [The window's plugin](#the-windows-plugin)); `"builtin"`, the default, in the Chat's own input. `neovim = { program = "nvim", appName = "adroit-chat-prompt" }` names the program and the `NVIM_APPNAME` whose configuration prompts read |
 | `defaultAgent` | The `id` of the agent `adroit-chat` runs when started from a terminal with no agent named, and the start form starts with when no session was started before |
 | `folders` | The sources the start form offers folders from (see `agents-and-folders.md`) |
 
@@ -312,6 +313,14 @@ page's requests of its host (see [host.md](host.md)) to the crate's
 services with the page's window, shows an image moved to a window of its
 own in an `image-*` window, and lets files dropped on a window reach its
 page.
+
+With `prompt.editor = "neovim"` in the settings, the window's prompt is
+written in Neovim, run by the plugin as [prompt.md](prompt.md) lays out
+through its `neovim` command and `adroit-chat:neovim` event. A page reaches
+only the editors it opened, and they close with its window. Neovim starts as
+`prompt.neovim` names it then; when it cannot start, or quits, the window
+writes the prompt in the Chat's own input, the draft kept, until the setting
+is changed again.
 
 The window's page builds its connection with `@adroit-app/chat-tauri`'s
 `tauriChat()`: ACP v2 with acp-adapter, an agent that speaks only v1

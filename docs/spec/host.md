@@ -16,6 +16,9 @@ page reaches them.
   that need the page's window take it as any windowing library gives it,
   and come with the `window` feature, which brings the GUI libraries they
   use; without it they are refused, as a host away from the user would.
+- **Neovim prompts.** With the `neovim` feature, the crate runs the Neovim a
+  page writes its prompt in, and answers the page's requests of it (see
+  [prompt.md](prompt.md)).
 
 ## Requests
 
