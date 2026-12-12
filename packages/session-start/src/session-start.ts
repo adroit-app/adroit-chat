@@ -92,7 +92,7 @@ export class AdroitSessionStart extends LitElement {
   declare defaultAgent: string | null;
   /** What the form starts with; `resume` names a session of `agent` to offer first. */
   declare defaults: Partial<StartFields> | null;
-  /** The system's folder chooser, from the folder chosen. */
+  /** The system's folder chooser, from the folder chosen; refused with why when it could not open. */
   declare pickFolder: ((from: string) => Promise<string | null>) | null;
   /**
    * The sessions `agent` has in `cwd`, and whether the agent can continue a
@@ -137,7 +137,7 @@ export class AdroitSessionStart extends LitElement {
   declare starting: boolean;
   declare theme: "light" | "dark" | undefined;
   declare _fields: StartFields;
-  /** What is missing, once a start was asked for without it. */
+  /** What is missing, once a start was asked for without it, or why the folder chooser did not open. */
   declare _shown: string | null;
   /** Each agent's sessions in the chosen folder, as last listed. */
   declare _listings: ReadonlyMap<string, Listing>;
@@ -456,7 +456,13 @@ export class AdroitSessionStart extends LitElement {
   }
 
   async #choose(): Promise<void> {
-    const folder = await this.pickFolder?.(this._fields.cwd);
+    let folder: string | null | undefined;
+    try {
+      folder = await this.pickFolder?.(this._fields.cwd);
+    } catch (refused) {
+      this._shown = chatError(refused).summary;
+      return;
+    }
     if (folder) {
       this._filter = "";
       this.#set({ cwd: folder });

@@ -540,22 +540,21 @@ pub fn recent_folders() -> Vec<RecentFolder> {
         .collect()
 }
 
-/// Lets the user choose the folder the agent works in.
+/// Lets the user choose the folder the agent works in, in a dialog in front
+/// of `window`; none when they cancel, refused with why when the system
+/// could not open the dialog.
 #[tauri::command]
-pub async fn pick_folder<R: Runtime>(app: AppHandle<R>, from: Option<PathBuf>) -> Option<PathBuf> {
-    use tauri_plugin_dialog::DialogExt;
-    let (chosen, picked) = tokio::sync::oneshot::channel();
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title("Choose the folder the agent works in");
-    if let Some(from) = from {
-        dialog = dialog.set_directory(from);
-    }
-    dialog.pick_folder(move |folder| {
-        let _ = chosen.send(folder);
-    });
-    picked.await.ok().flatten()?.into_path().ok()
+pub async fn pick_folder<R: Runtime>(
+    window: WebviewWindow<R>,
+    from: Option<PathBuf>,
+) -> Result<Option<PathBuf>, String> {
+    adroit_chat::dialog::pick_folder(
+        Some(&window),
+        "Choose the folder the agent works in",
+        from.as_deref(),
+    )
+    .await
+    .map_err(|unopened| unopened.to_string())
 }
 
 /// The sessions the agent chosen in the start form has in the chosen folder,

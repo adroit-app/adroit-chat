@@ -55,6 +55,7 @@ export interface StartHost {
   changeSettings(settings: Settings): void;
   /** Has the host start a session with the agent `agent` (its id), from its start form. */
   startSession(agent: string): void;
+  /** The system's folder chooser, from the folder written; refused with why when it could not open. */
   pickFolder: ((from: string) => Promise<string | null>) | null;
   /** Where the program each of `agents` runs is found; without it the page says nothing of it. */
   findPrograms: ((agents: Runs[]) => Promise<FoundProgram[]>) | null;
@@ -117,6 +118,8 @@ export class StartSections {
   #reading: { key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   /** The sign-in last run, of the account it was run in. */
   #signingIn: { key: string; state: "running" | "started" | "failed"; why?: string } | null = null;
+  /** Why the folder chooser last asked from the field `at` did not open. */
+  #unopened: { at: string; why: string } | null = null;
 
   constructor(host: StartHost) {
     this.#host = host;
@@ -284,6 +287,23 @@ export class StartSections {
       this.#signingIn = { key, state: "failed", why: String(refused) };
     }
     this.#update();
+  }
+
+  /** The folder the host's chooser gives, asked from the field `at`; none when it could not open, which `at` then says. */
+  async #choose(at: string, from: string): Promise<string | null> {
+    this.#unopened = null;
+    try {
+      return (await this.#host.pickFolder?.(from)) ?? null;
+    } catch (refused) {
+      this.#unopened = { at, why: String(refused) };
+      return null;
+    } finally {
+      this.#update();
+    }
+  }
+
+  #unopenedAt(at: string): TemplateResult | typeof nothing {
+    return this.#unopened?.at === at ? html`<p class="problem">${this.#unopened.why}</p>` : nothing;
   }
 
   /** `selector` in the page once it is drawn, focused. */
@@ -950,7 +970,7 @@ export class StartSections {
                         type="button"
                         ?disabled=${!writable}
                         @click=${async () => {
-                          const folder = await this.#host.pickFolder?.(typed);
+                          const folder = await this.#choose(value.key, typed);
                           if (folder) set(folder, true);
                         }}
                       >
@@ -968,6 +988,7 @@ export class StartSections {
               : html`Uses the folder ${kindOf(draft.kind)?.label} uses by itself, <code>${value.placeholder}</code>.`
           }
         </p>
+        ${this.#unopenedAt(value.key)}
         ${this.#signInRow(signInOf(draft), open.at)}
         ${problemsOf(value.key)}
       </div>`;
@@ -1147,6 +1168,7 @@ export class StartSections {
         <span class="label" id="${key}-label">${label}</span>
         <p>${description}</p>
         ${problems.map((p) => html`<p class="problem">${p.message}</p>`)}
+        ${this.#unopenedAt(key)}
       </div>
       ${
         items.length > 0
@@ -1196,7 +1218,7 @@ export class StartSections {
                 type="button"
                 ?disabled=${!writable}
                 @click=${async () => {
-                  const folder = await this.#host.pickFolder?.(typed);
+                  const folder = await this.#choose(key, typed);
                   if (folder && !items.includes(folder)) {
                     void this.#save(withFolders(this.#file, key, [...items, folder]));
                   }

@@ -565,6 +565,25 @@ export const NoAgent: Story = {
   },
 };
 
+/** The system could not open its folder chooser: the form says so. */
+export const ChooserUnopened: Story = {
+  render: (_, { globals }) => {
+    const page = form(theme(globals));
+    page.pickFolder = () => Promise.reject("macOS could not open the file dialog");
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { root } = await drawn(canvasElement);
+    await listedAll(root);
+    await userEvent.click(root.querySelector(".choose") as HTMLElement);
+    await waitFor(() =>
+      expect(root.querySelector(".problem")?.textContent).toBe(
+        "macOS could not open the file dialog",
+      ),
+    );
+  },
+};
+
 /** In a narrow window the folders sit above the agent and the sessions. */
 export const NarrowWindow: Story = {
   render: (_, { globals }) => {
