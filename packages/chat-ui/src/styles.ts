@@ -890,6 +890,21 @@ export const chatStyles = css`
     gap: calc(6 * var(--px));
     color: var(--text-4);
   }
+  .row.quiet .status {
+    color: var(--done);
+  }
+  .row.quiet.running .status {
+    color: var(--run);
+  }
+  .row.quiet.running .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .row.quiet.failed .status {
+    color: var(--fail);
+  }
+  .row.quiet.cancelled .status {
+    color: var(--text-4);
+  }
   .tool .duration {
     flex: none;
     margin-left: auto;
@@ -937,7 +952,7 @@ export const chatStyles = css`
     color: var(--fail);
   }
   .tool.cancelled .status {
-    color: var(--wait);
+    color: var(--text-4);
   }
   .tool .kind,
   .tool .chevron {
@@ -1206,7 +1221,7 @@ export const chatStyles = css`
     color: var(--fail);
   }
   .turn.cancelled {
-    color: var(--wait);
+    color: var(--text-3);
   }
   /* A failed turn's line opens its error's details, as a tool's row opens its box. */
   details.turn {

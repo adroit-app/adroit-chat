@@ -1522,8 +1522,8 @@ export class AdroitChat extends LitElement {
     switch (row.type) {
       case "quiet": {
         const tool = entries[row.index] as ToolEntry;
-        return html`<div class="part row quiet">
-          <span class="status"></span><span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span
+        return html`<div class="part row quiet ${toolState(tool.status)}">
+          <span class="status">${icon(statusIcon(tool.status), 13)}</span><span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span
           ><span class="title">${inline(tool.title || tool.toolKind)}</span>
         </div>`;
       }

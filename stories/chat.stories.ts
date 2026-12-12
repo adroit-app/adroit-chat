@@ -510,7 +510,23 @@ export const LongConversation: Story = {
   },
 };
 export const ToolKinds = story("tool-kinds", { openTools: true });
-export const MixedTurn = story("mixed-turn");
+/** A turn of tools, the agent's own machinery among them; every row carries its mark. */
+export const MixedTurn: Story = {
+  ...story("mixed-turn"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".row.quiet")).not.toBeNull());
+    await waitFor(() => expect(chat.working).toBe(false));
+    // A quiet row's status column holds the check a finished tool row holds, in its colour.
+    const quiet = root().querySelector(".row.quiet") as Element;
+    expect(quiet.querySelector(".status svg")).not.toBeNull();
+    const done = root().querySelector(".tool.done > summary .status") as Element;
+    expect(getComputedStyle(quiet.querySelector(".status") as Element).color).toBe(
+      getComputedStyle(done).color,
+    );
+  },
+};
 /** Reads drawn by their file's type, a part saying which lines it holds. */
 export const Reads: Story = {
   ...story("reads", { openTools: true }),
