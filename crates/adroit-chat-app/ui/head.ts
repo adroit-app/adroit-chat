@@ -144,7 +144,8 @@ export class AdroitChatHead extends LitElement {
         ${standing ? html`<span class="state-glyph ${standing.tone}" title=${standing.title}>${icon(standing.glyph, 13)}</span>` : nothing}
         ${this.#name(state)}
         ${this._renaming ? nothing : html`<span class="spacer"></span>`}
-        ${this.#signedOut(state)} ${standing?.word ?? nothing}
+        ${this.#signedOut(state)} ${state ? this.#background(state) : nothing}
+        ${standing?.word ?? nothing}
         <button
           class="head-menu"
           title="Session menu"
@@ -203,6 +204,23 @@ export class AdroitChatHead extends LitElement {
         void start();
       }}
     >${title}</button>`;
+  }
+
+  /**
+   * How much still runs in the background, beside how the session stands:
+   * a small blue count that brings the Chat's list of it into view.
+   */
+  #background(state: ChatState): TemplateResult | typeof nothing {
+    const running = sessionStatus(state).background;
+    if (running === 0) return nothing;
+    return html`<button
+      type="button"
+      class="state-bg"
+      title="Work still running in the background"
+      @click=${() => this.chat?.showBackground()}
+    >
+      ${icon("loader", 11)}${running} running
+    </button>`;
   }
 
   /** Signed out is said on the row: until the user signs in, nothing can go on. */
@@ -428,12 +446,40 @@ export class AdroitChatHead extends LitElement {
       .state-glyph.fail {
         color: var(--fail);
       }
+      /* Work still running in the background: blue, since it works, whatever the session's state. */
+      .state-bg {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: calc(4 * var(--px));
+        height: calc(20 * var(--px));
+        padding: 0 calc(6 * var(--px));
+        border: 0;
+        border-radius: calc(10 * var(--px));
+        background: color-mix(in srgb, var(--run) 12%, transparent);
+        color: var(--run);
+        font-size: calc(11 * var(--px));
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .state-bg:hover {
+        background: color-mix(in srgb, var(--run) 20%, transparent);
+      }
+      .state-bg:focus-visible {
+        outline: calc(2 * var(--px)) solid var(--run);
+        outline-offset: calc(1 * var(--px));
+      }
+      .state-bg .icon {
+        animation: spin 1s linear infinite;
+      }
       @keyframes spin {
         to {
           transform: rotate(360deg);
         }
       }
       @media (prefers-reduced-motion: reduce) {
+        .state-bg .icon,
         .state-glyph.run .icon {
           animation: none;
         }
@@ -523,8 +569,9 @@ export class AdroitChatHead extends LitElement {
         outline: calc(2 * var(--px)) solid var(--run);
         outline-offset: -1px;
       }
+      /* The title gives way first: what the session is doing stays whole, up to half the row. */
       .status {
-        flex: 0 1 auto;
+        flex: none;
         min-width: 0;
         max-width: 50%;
         overflow: hidden;
