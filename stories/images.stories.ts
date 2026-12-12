@@ -5,7 +5,7 @@ import {
   type ImageActions,
   SAFE_MARKDOWN,
 } from "@adroit-app/chat-ui";
-import type { SessionUpdate } from "@adroit-app/chat-core";
+import type { OpenImage, SessionUpdate } from "@adroit-app/chat-core";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
@@ -592,5 +592,110 @@ export const SentManyImages: Story = {
     const tiles = () => [...root.querySelectorAll<HTMLElement>(".message.user .prompt-images > *")];
     await waitFor(() => expect(tiles()).toHaveLength(5));
     expect(root.querySelector(".message.user .more")?.textContent).toBe("+16");
+  },
+};
+
+/** `count` images as the viewer is given them, each named as a screenshot is. */
+function screens(count: number): OpenImage[] {
+  return Array.from({ length: count }, (_, n) => ({
+    data: picture(960, 600, n * 18, `Screen ${n + 1}`),
+    mimeType: "image/png",
+    name: `screen-${n + 1}.png`,
+    source: "message" as const,
+  }));
+}
+
+/** The viewer given the images its image came with. */
+function gallery(images: OpenImage[], shown: number): StoryObj["render"] {
+  return (_, { globals }) => {
+    const viewer = document.createElement("adroit-image-viewer") as AdroitImageViewer;
+    viewer.theme = theme(globals);
+    viewer.images = images;
+    viewer.image = images[shown] ?? null;
+    viewer.closable = true;
+    viewer.style.height = "100vh";
+    return viewer;
+  };
+}
+
+/**
+ * One of a prompt's images: the viewer says which of them it shows, steps
+ * to the one before or after with its buttons or the arrow keys, and lays
+ * them all out under the image, the one shown marked.
+ */
+export const ViewerGallery: Story = {
+  name: "Viewer, several images",
+  render: gallery(screens(5), 2),
+  play: async ({ canvasElement }) => {
+    const viewer = canvasElement.querySelector("adroit-image-viewer") as AdroitImageViewer;
+    const inside = viewer.shadowRoot as ShadowRoot;
+    const count = () => inside.querySelector(".count")?.textContent?.trim();
+    const current = () =>
+      inside.querySelector(".filmstrip [aria-current=true]")?.getAttribute("title");
+    await waitFor(() => expect(count()).toBe("3 / 5"));
+    expect(inside.querySelectorAll(".filmstrip button")).toHaveLength(5);
+    expect(current()).toBe("screen-3.png");
+
+    await userEvent.click(inside.querySelector(".step.next") as HTMLElement);
+    await waitFor(() => expect(count()).toBe("4 / 5"));
+    expect(inside.querySelector(".name")?.textContent).toBe("screen-4.png");
+    expect(current()).toBe("screen-4.png");
+
+    viewer.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(count()).toBe("5 / 5"));
+    expect(inside.querySelector<HTMLButtonElement>(".step.next")?.disabled).toBe(true);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(count()).toBe("5 / 5");
+
+    await userEvent.click(
+      inside.querySelectorAll<HTMLElement>(".filmstrip button")[0] as HTMLElement,
+    );
+    await waitFor(() => expect(count()).toBe("1 / 5"));
+    expect(inside.querySelector<HTMLButtonElement>(".step.prev")?.disabled).toBe(true);
+    // Left on the fourth, as it is pictured.
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+    await waitFor(() => expect(count()).toBe("4 / 5"));
+    (document.activeElement as HTMLElement | null)?.blur();
+  },
+};
+
+/** More images than the strip holds: it scrolls, keeping the image shown in its middle and fading its ends. */
+export const ViewerGalleryMany: Story = {
+  name: "Viewer, many images",
+  render: gallery(screens(36), 17),
+  play: async ({ canvasElement }) => {
+    const viewer = canvasElement.querySelector("adroit-image-viewer") as AdroitImageViewer;
+    const inside = viewer.shadowRoot as ShadowRoot;
+    await waitFor(() =>
+      expect(inside.querySelector(".count")?.textContent?.trim()).toBe("18 / 36"),
+    );
+    const film = inside.querySelector(".film") as HTMLElement;
+    const shown = inside.querySelector(".filmstrip [aria-current=true]") as HTMLElement;
+    await waitFor(() => expect(film.classList.contains("left")).toBe(true));
+    expect(film.classList.contains("right")).toBe(true);
+    const middle = film.getBoundingClientRect();
+    const tile = shown.getBoundingClientRect();
+    expect(Math.abs(tile.left + tile.width / 2 - (middle.left + middle.width / 2))).toBeLessThan(2);
+  },
+};
+
+/** A tile of a sent prompt opens the viewer on that image, among the prompt's others. */
+export const SentImagesOpened: Story = {
+  name: "Sent images, one opened",
+  render: (args, { globals }) => frame(seeing(sentImages(5), args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const tiles = () => [
+      ...root.querySelectorAll<HTMLElement>(".message.user .prompt-images .image-thumb"),
+    ];
+    await waitFor(() => expect(tiles()).toHaveLength(5));
+    await userEvent.click(tiles()[3] as HTMLElement);
+    const inside = () =>
+      (root.querySelector(".lightbox adroit-image-viewer") as AdroitImageViewer | null)?.shadowRoot;
+    await waitFor(() =>
+      expect(inside()?.querySelector(".count")?.textContent?.trim()).toBe("4 / 5"),
+    );
   },
 };

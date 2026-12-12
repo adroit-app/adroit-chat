@@ -300,8 +300,8 @@ export class AdroitChat extends LitElement {
   declare _rejected: Array<{ id: string; text: string }>;
   /** Files are dragged over the Chat. */
   declare _dropping: boolean;
-  /** The image shown over the Chat, when the host does not open it. */
-  declare _lightbox: OpenImage | null;
+  /** The image shown over the Chat, when the host does not open it, and those it came with. */
+  declare _lightbox: { image: OpenImage; images: readonly OpenImage[] } | null;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -544,8 +544,11 @@ export class AdroitChat extends LitElement {
     );
   }
 
-  /** Shows `image` on its own: the host's way, or over the Chat when the host has none. */
-  #showImage(image: OpenImage): void {
+  /**
+   * Shows `image` on its own: the host's way, or over the Chat when the host
+   * has none, where it steps through the `images` it came with.
+   */
+  #showImage(image: OpenImage, images: readonly OpenImage[] = []): void {
     if (this.openImage?.(image) === true) return;
     const open = this.dispatchEvent(
       new CustomEvent<OpenImage>("open-image", {
@@ -556,7 +559,7 @@ export class AdroitChat extends LitElement {
       }),
     );
     if (!open) return;
-    this._lightbox = image;
+    this._lightbox = { image, images };
     // Its keys (zoom, copy, Escape) go to the viewer at once.
     void this.updateComplete.then(() =>
       this.renderRoot.querySelector<HTMLElement>(".lightbox adroit-image-viewer")?.focus(),
@@ -1172,7 +1175,13 @@ export class AdroitChat extends LitElement {
   };
 
   /** An image shown over the Chat, for a host that does not open images itself: zoomed, panned, copied and shared as in a window. */
-  #lightboxView(image: OpenImage): TemplateResult {
+  #lightboxView({
+    image,
+    images,
+  }: {
+    image: OpenImage;
+    images: readonly OpenImage[];
+  }): TemplateResult {
     const close = () => {
       this._lightbox = null;
       this.focusInput();
@@ -1188,6 +1197,7 @@ export class AdroitChat extends LitElement {
       <adroit-image-viewer
         closable
         .image=${image}
+        .images=${images}
         .actions=${this.imageActions}
         theme=${this.#themeName}
         @close=${close}
@@ -1558,9 +1568,14 @@ export class AdroitChat extends LitElement {
   /** A sent prompt's images: tiles of one size, the last standing for those past the row. */
   #promptImages(images: ReadonlyArray<{ data: string; mimeType: string }>): TemplateResult {
     const { shown, more } = tileRow(images.length);
+    const gallery: OpenImage[] = images.map((image) => ({
+      data: image.data,
+      mimeType: image.mimeType,
+      source: "message",
+    }));
     const open = (index: number) => {
-      const image = images[index];
-      if (image) this.#showImage({ data: image.data, mimeType: image.mimeType, source: "message" });
+      const image = gallery[index];
+      if (image) this.#showImage(image, gallery);
     };
     const tile = (index: number) => {
       const image = images[index] as { data: string; mimeType: string };
@@ -2494,8 +2509,16 @@ export class AdroitChat extends LitElement {
   #attachedTiles(): unknown {
     const attached = this._attachments;
     const { shown, more } = tileRow(attached.length);
-    const show = (a: AttachedImage) =>
-      this.#showImage({ data: a.data, mimeType: a.mimeType, name: a.name, source: "attachment" });
+    const gallery: OpenImage[] = attached.map((a) => ({
+      data: a.data,
+      mimeType: a.mimeType,
+      name: a.name,
+      source: "attachment",
+    }));
+    const show = (a: AttachedImage) => {
+      const image = gallery[attached.indexOf(a)];
+      if (image) this.#showImage(image, gallery);
+    };
     const tiles = attached.slice(0, shown).map(
       (a) => html`<span class="thumb" role="listitem">
         <button

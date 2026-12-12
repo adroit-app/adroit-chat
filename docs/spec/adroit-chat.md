@@ -338,7 +338,10 @@ clipboard, and its More menu offers what the host's `actions` do: open in
 the system's app, show in the file manager, the share sheet, and the
 image's path to copy when it has one. Shown over the Chat, it has a button
 to move the image to a window of its own when the host's
-`actions.openInWindow` does.
+`actions.openInWindow` does. Given the `images` its image came with, as the
+Chat gives it a prompt's, it says which of them it shows and steps through
+them with its buttons, the arrow keys or a strip of them all; the host's
+`open-image` still carries the one image clicked.
 
 ## Asks
 
