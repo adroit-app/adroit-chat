@@ -1646,7 +1646,6 @@ export class AdroitChat extends LitElement {
     const text = textOf(entry.content);
     return html`<div class="part message agent">
       ${text.trim() ? this.#markdown(text, {}, streaming) : nothing} ${this.#attachments(entry.content)}
-      ${streaming ? html`<span class="streaming"></span>` : nothing}
       ${
         this.#replyTokens.has(entry.id)
           ? html`<div class="reply-meta">${tokens(this.#replyTokens.get(entry.id) ?? 0)} thinking tokens</div>`

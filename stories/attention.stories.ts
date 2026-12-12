@@ -104,6 +104,8 @@ export const Compacting: Story = {
     expect(getComputedStyle(compacting, "::before").animationName).toBe("shimmer");
     // Nothing is folded until it is done.
     expect(root().querySelector(".message.user")).not.toBeNull();
+    // The reply still streaming ends in its text, with no caret after it.
+    expect(root().querySelector(".streaming")).toBeNull();
   },
 };
 

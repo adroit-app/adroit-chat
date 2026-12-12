@@ -768,15 +768,6 @@ export const chatStyles = css`
     font-size: calc(11 * var(--px));
     color: var(--text-2);
   }
-  .streaming {
-    display: inline-block;
-    width: calc(7 * var(--px));
-    height: calc(14 * var(--px));
-    margin-left: calc(2 * var(--px));
-    vertical-align: text-bottom;
-    background: var(--run);
-    animation: blink 1s steps(2, start) infinite;
-  }
 
   /* Thinking: shown, quieter than what the agent says. */
   .thinking {
@@ -3097,11 +3088,6 @@ export const chatStyles = css`
   @keyframes spin {
     to {
       transform: rotate(360deg);
-    }
-  }
-  @keyframes blink {
-    to {
-      visibility: hidden;
     }
   }
   @keyframes bounce {
