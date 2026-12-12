@@ -1,9 +1,11 @@
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { neovimPrompt } from "@adroit-app/chat-ui/prompt-neovim";
 import type { SessionUpdate } from "@adroit-app/chat-core";
 import { FakeAgent, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
 import type { AdroitChatHead } from "../crates/adroit-chat-app/ui/head.ts";
+import { FakeNeovim } from "./fake-neovim.ts";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, headed, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -225,19 +227,225 @@ export const Usage: Story = {
   },
 };
 
-/** Escape closes the header's menu and leaves the focus on its button. */
+/**
+ * The open menu holds the focus; Escape closes it and gives the focus back to
+ * where it was, its button when nothing held the focus.
+ */
 export const MenuClosed: Story = {
   ...story(scenario("usage")),
   name: "The menu, closed with Escape",
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(chatOf(canvasElement).controller?.state.context?.cost).toBeTruthy());
-    await openMenu(canvasElement);
+    const menu = await openMenu(canvasElement);
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(menu));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
     expect(root(canvasElement).activeElement?.classList.contains("head-menu")).toBe(true);
     expect(root(canvasElement).querySelector(".head-menu")?.getAttribute("aria-expanded")).toBe(
       "false",
     );
+  },
+};
+
+/** The element that holds the focus, looked for inside the shadow roots it is in. */
+function deepFocus(): Element | null {
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  return focused;
+}
+
+/**
+ * Opens the menu with the events WebKit on macOS, the window's engine, gives
+ * a click on its button: the button does not take the focus, and the press
+ * takes it from where it was to nothing before the click is told.
+ */
+async function openMenuAsWebKit(canvas: HTMLElement): Promise<HTMLElement> {
+  const button = root(canvas).querySelector(".head-menu") as HTMLButtonElement;
+  const at = { bubbles: true, composed: true, cancelable: true, button: 0 };
+  button.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "mouse" }));
+  button.dispatchEvent(new MouseEvent("mousedown", at));
+  (deepFocus() as HTMLElement | null)?.blur();
+  button.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerType: "mouse" }));
+  button.dispatchEvent(new MouseEvent("mouseup", at));
+  button.dispatchEvent(new MouseEvent("click", { ...at, detail: 1 }));
+  await waitFor(() => expect(root(canvas).querySelector(".menu-panel")).not.toBeNull());
+  return root(canvas).querySelector(".menu-panel") as HTMLElement;
+}
+
+/**
+ * Opened from the prompt in WebKit, the menu takes the focus all the same,
+ * so Escape reaches it, and gives the focus back to the prompt.
+ */
+export const MenuClosedFromPrompt: Story = {
+  ...story(scenario("usage")),
+  name: "The menu, closed with Escape from the prompt",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.controller?.state.context?.cost).toBeTruthy());
+    const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(area.disabled).toBe(false));
+    area.focus();
+    const menu = await openMenuAsWebKit(canvasElement);
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(menu));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(chat.shadowRoot?.activeElement).toBe(area);
+  },
+};
+
+/**
+ * Opened from the prompt in Chromium, whose click focuses the button, the
+ * menu gives the focus back to the prompt all the same, not to its button.
+ */
+export const MenuClosedFromPromptInChromium: Story = {
+  ...story(scenario("usage")),
+  name: "The menu, closed with Escape from the prompt, in Chromium",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.controller?.state.context?.cost).toBeTruthy());
+    const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(area.disabled).toBe(false));
+    area.focus();
+    const menu = await openMenu(canvasElement);
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(menu));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(chat.shadowRoot?.activeElement).toBe(area);
+  },
+};
+
+/**
+ * Opened from the keys, the menu gives the focus back to its button, even
+ * after a press on it from the prompt that never became a click.
+ */
+export const MenuClosedFromKeys: Story = {
+  ...story(scenario("usage")),
+  name: "The menu, opened and closed from the keys",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.controller?.state.context?.cost).toBeTruthy());
+    const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(area.disabled).toBe(false));
+    area.focus();
+    const button = root(canvasElement).querySelector(".head-menu") as HTMLButtonElement;
+    button.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, composed: true, pointerType: "mouse" }),
+    );
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).not.toBeNull());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(root(canvasElement).activeElement).toBe(button);
+  },
+};
+
+/**
+ * Opened while the title was being edited, which the press ends: what held
+ * the focus is gone, so Escape gives it to the menu's button.
+ */
+export const MenuClosedFromRename: Story = {
+  ...story(titled("Fix the login redirect loop")),
+  name: "The menu, closed with Escape from the title being edited",
+  play: async ({ canvasElement }) => {
+    const title = () => root(canvasElement).querySelector<HTMLElement>(".title") as HTMLElement;
+    await waitFor(() => expect(title().textContent).toBe("Fix the login redirect loop"));
+    title().focus();
+    await userEvent.keyboard("{F2}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".title-field")).toBeTruthy());
+    const menu = await openMenuAsWebKit(canvasElement);
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(menu));
+    expect(root(canvasElement).querySelector(".title-field")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(root(canvasElement).activeElement?.classList.contains("head-menu")).toBe(true);
+  },
+};
+
+/**
+ * The menu opened over the commands listed from the prompt: Escape closes
+ * the menu, which holds the focus, and leaves the list as it was; back in
+ * the prompt, the next Escape closes the list.
+ */
+export const MenuOverCompletion: Story = {
+  ...story({
+    ...scenario("usage"),
+    steps: [
+      ...scenario("usage").steps,
+      {
+        type: "update",
+        update: {
+          sessionUpdate: "available_commands_update",
+          availableCommands: [{ name: "review", description: "Review a pull request" }],
+        } as SessionUpdate,
+      },
+    ],
+  }),
+  name: "The menu, and the commands listed from the prompt",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.controller?.state.commands.length).toBe(1));
+    const area = chat.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(area.disabled).toBe(false));
+    area.focus();
+    area.setRangeText("/", area.selectionStart, area.selectionEnd, "end");
+    area.dispatchEvent(new InputEvent("input", { bubbles: true, data: "/" }));
+    const listed = () => chat.shadowRoot?.querySelectorAll(".commands .command").length ?? 0;
+    await waitFor(() => expect(listed()).toBe(1));
+    await openMenuAsWebKit(canvasElement);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(chat.shadowRoot?.activeElement).toBe(area);
+    expect(listed()).toBe(1);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(listed()).toBe(0));
+  },
+};
+
+/**
+ * The menu opened from an ask's reason field: Escape closes the menu alone,
+ * and gives the focus back to the field, the ask still waiting.
+ */
+export const MenuOverAskReason: Story = {
+  ...story(scenario("permission")),
+  name: "The menu, and an ask's reason field",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const field = () => chat.shadowRoot?.querySelector<HTMLInputElement>(".asking .ask-reason");
+    await waitFor(() => expect(field()).toBeTruthy());
+    field()?.focus();
+    await openMenuAsWebKit(canvasElement);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(chat.shadowRoot?.activeElement).toBe(field());
+    expect(field()).toBeTruthy();
+  },
+};
+
+/** The prompt written in Neovim, which takes every key it is given: the menu opened from it still closes with Escape. */
+export const MenuOverNeovim: Story = {
+  ...story(scenario("usage")),
+  render: (args, { globals }) => {
+    const chat = mount(scenario("usage"), args, theme(globals));
+    void chat.updateComplete.then(async () => {
+      chat.promptInput = await neovimPrompt(new FakeNeovim(), { background: theme(globals) });
+    });
+    return frame(headed(chat, scenario("usage")));
+  },
+  name: "The menu, and the prompt in Neovim",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.shadowRoot?.querySelector(".neovim-input")).not.toBeNull());
+    const field = chat.shadowRoot?.querySelector(".neovim-input") as HTMLTextAreaElement;
+    field.focus();
+    await openMenuAsWebKit(canvasElement);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(chat.shadowRoot?.activeElement).toBe(field);
   },
 };
 

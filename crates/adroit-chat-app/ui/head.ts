@@ -151,7 +151,8 @@ export class AdroitChatHead extends LitElement {
           title="Session menu"
           aria-haspopup="true"
           aria-expanded=${this._menu ? "true" : "false"}
-          @click=${() => (this._menu ? this.#closeMenu() : this.#openMenu())}
+          @pointerdown=${() => (this.#pressedFrom = deepFocus())}
+          @click=${(e: MouseEvent) => (this._menu ? this.#closeMenu(true) : void this.#openMenu(e))}
         >
           ${icon("dots", 15)}
         </button>
@@ -230,14 +231,41 @@ export class AdroitChatHead extends LitElement {
       : nothing;
   }
 
-  #openMenu(): void {
+  /** Where the focus was when the menu opened, to go back to when it closes. */
+  #focusedBefore: HTMLElement | null = null;
+
+  // A press on the button moves the focus before its click is told, to
+  // nothing in WebKit and to the button in Chromium, so where it was is read
+  // at the press.
+  #pressedFrom: HTMLElement | null = null;
+
+  // The open menu takes the focus, as a click on its button does not in
+  // WebKit: left in the Chat, Escape would be the Chat's (the prompt in
+  // Neovim takes every key), and the menu could not be closed from the keys.
+  async #openMenu(click: MouseEvent): Promise<void> {
+    // A click from the keys (`detail` 0) has no press of its own: one left
+    // from a press that never became a click is not where the focus was.
+    this.#focusedBefore = (click.detail > 0 ? this.#pressedFrom : null) ?? deepFocus();
+    this.#pressedFrom = null;
     this._menu = true;
     document.addEventListener("pointerdown", this.#onOutside, true);
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>(".menu-panel")?.focus();
   }
 
-  #closeMenu(): void {
+  /** Closes the menu; `refocus` gives the focus back to where it was, as a click elsewhere does not. */
+  #closeMenu(refocus = false): void {
     this._menu = false;
     document.removeEventListener("pointerdown", this.#onOutside, true);
+    const before = this.#focusedBefore;
+    this.#focusedBefore = null;
+    if (!refocus) return;
+    before?.focus();
+    // What held the focus may be gone: the title being edited ends when the
+    // press takes the focus from it.
+    if (!before || deepFocus() !== before) {
+      this.renderRoot.querySelector<HTMLElement>(".head-menu")?.focus();
+    }
   }
 
   #onOutside = (event: Event): void => {
@@ -245,11 +273,10 @@ export class AdroitChatHead extends LitElement {
   };
 
   #onKey = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape" || !this._menu) return;
+    if (event.key !== "Escape" || event.isComposing || !this._menu) return;
     event.preventDefault();
     event.stopPropagation();
-    this.#closeMenu();
-    this.renderRoot.querySelector<HTMLElement>(".head-menu")?.focus();
+    this.#closeMenu(true);
   };
 
   /**
@@ -264,7 +291,7 @@ export class AdroitChatHead extends LitElement {
     const cost = state?.context?.cost;
     const row = (label: string, value: unknown, kind = "") =>
       html`<dt>${label}</dt><dd class=${kind}>${value}</dd>`;
-    return html`<div class="menu-panel" role="dialog" aria-label="Session">
+    return html`<div class="menu-panel" role="dialog" aria-label="Session" tabindex="-1">
       <dl>
         ${name ? row("Agent", html`<span class="agent">${name}</span>`, "about") : nothing}
         ${account ? row("Account", account, "account") : nothing}
@@ -278,7 +305,7 @@ export class AdroitChatHead extends LitElement {
               class="menu-stop"
               @click=${() => {
                 this.chat?.stop();
-                this.#closeMenu();
+                this.#closeMenu(true);
               }}
             >
               ${icon("playerStop", 13)}Stop
@@ -522,6 +549,7 @@ export class AdroitChatHead extends LitElement {
         background: var(--panel);
         box-shadow: 0 calc(8 * var(--px)) calc(24 * var(--px)) var(--shadow);
         user-select: text;
+        outline: none;
       }
       .menu-panel dl {
         display: grid;
@@ -592,6 +620,13 @@ export class AdroitChatHead extends LitElement {
       }
     `,
   ];
+}
+
+/** The element that holds the focus, looked for inside the shadow roots it is in. */
+function deepFocus(): HTMLElement | null {
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  return focused instanceof HTMLElement && focused !== document.body ? focused : null;
 }
 
 customElements.define("adroit-chat-head", AdroitChatHead);
