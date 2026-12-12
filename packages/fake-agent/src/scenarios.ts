@@ -18,8 +18,8 @@ export interface Scenario {
   configOptions?: SessionConfigOption[];
   /** Changes to its settings the agent refuses, with why. */
   configRefusals?: FakeAgentOptions["configRefusals"];
-  /** The agent changes how each prompt it holds reaches it. */
-  delivery?: boolean;
+  /** How the agent delivers a prompt sent while it works, which it then lists and changes. */
+  delivery?: FakeAgentOptions["delivery"];
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
@@ -1362,9 +1362,9 @@ const upgrade: Step[] = [
 export const V1_SCENARIOS: V1Scenario[] = [
   {
     id: "v1-adapter-queue",
-    title: "ACP v1 through acp-adapter: prompts held",
+    title: "ACP v1 through acp-adapter: prompts queued",
     description:
-      "Prompts sent during a turn are held by acp-adapter; each can be removed or sent now.",
+      "Prompts sent during a turn are queued by acp-adapter to go next; each can be sent now, held until the turn ends, or removed.",
     extensions: true,
     steps: upgrade,
   },

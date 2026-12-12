@@ -1,6 +1,8 @@
 import type {
   ContentBlock,
+  Delivering,
   HeldPrompt,
+  PromptDelivery,
   SessionUpdate,
   UpdateSessionNotification,
   V1,
@@ -12,32 +14,41 @@ import { type Driver, FakeAgent, type Step } from "./agent.ts";
 export interface FakeV1AgentOptions {
   sessionId?: string;
   pace?: "live" | "instant";
-  /** Whether it speaks acp-adapter's extensions: held prompts, steering, removal. */
+  /** Whether it speaks acp-adapter's extensions: the queue, delivery per prompt, removal. */
   extensions?: boolean;
+  /** With extensions, how it delivers a prompt sent during a turn; as Claude Code does by default. */
+  delivery?: Delivering;
   reply?: (text: string) => Step[];
 }
 
 interface Turn {
   prompt: ContentBlock[];
   promptId: string;
+  /** How it reaches the agent while queued, as the agent honours it. */
+  delivery: PromptDelivery;
   resolve: (r: V1.PromptResponse) => void;
   reject: (error: unknown) => void;
 }
 
 /**
  * The fake agent speaking ACP v1, with or without acp-adapter's extensions,
- * as agents reached through acp-adapter do today. It plays the same steps as
- * `FakeAgent`, told in v1's terms: a prompt's request lasts its turn.
+ * as agents reached through acp-adapter do. It plays the same steps as
+ * `FakeAgent`, told in v1's terms: a prompt's request lasts its turn. A
+ * prompt queued to go next waits for the turn to end, as an agent that never
+ * reaches a next step would; one sent now ends the turn.
  */
 export class FakeV1Agent implements V1Connection {
   readonly sessionId: string;
   readonly queue?: V1Connection["queue"];
+  readonly delivery?: Delivering;
   readonly #inner: FakeAgent;
   readonly #reply: (text: string) => Step[];
   #client: V1Client | null = null;
   #current: Turn | null = null;
   #held: Turn[] = [];
   #scripted = false;
+  /** The turn running was ended for a prompt sent now, which ends it as a turn ends, not as one cancelled. */
+  #endedForNow = false;
   #serial = 0;
   readonly #seen = new Set<string>();
 
@@ -50,14 +61,25 @@ export class FakeV1Agent implements V1Connection {
     this.#reply =
       options.reply ?? ((text) => [{ type: "say", text: `You said: *${text.split("\n")[0]}*.` }]);
     if (options.extensions) {
+      const delivering = options.delivery ?? { now: "now", next: "next", recall: true };
+      this.delivery = delivering;
+      const givesBack = (turn: Turn) => turn.delivery === "later" || delivering.recall;
       this.queue = {
         remove: async (promptId) => {
           const turn = this.#held.find((t) => t.promptId === promptId);
-          if (!turn) return false;
+          if (!turn || !givesBack(turn)) return false;
           this.#held = this.#held.filter((t) => t !== turn);
           turn.resolve({ stopReason: "cancelled" });
           this.#queueChanged();
           return true;
+        },
+        deliver: async (promptId, delivery) => {
+          const turn = this.#held.find((t) => t.promptId === promptId);
+          if (!turn) return "absent";
+          if (!givesBack(turn)) return "kept";
+          this.#held = this.#held.filter((t) => t !== turn);
+          this.#queue({ ...turn, delivery: this.#honoured(delivery) });
+          return "changed";
         },
       };
     }
@@ -108,6 +130,7 @@ export class FakeV1Agent implements V1Connection {
       const turn: Turn = {
         prompt: request.prompt as ContentBlock[],
         promptId: `held-${this.#serial++}`,
+        delivery: "later",
         resolve,
         reject,
       };
@@ -115,17 +138,38 @@ export class FakeV1Agent implements V1Connection {
         this.#begin(turn);
         return;
       }
-      const steer = (request._meta?.acpAdapter as { steer?: boolean } | undefined)?.steer === true;
-      if (steer && this.queue) {
-        this.#held.unshift(turn);
-        // What follows the steered prompt is its own reply, not the script it cut off.
-        this.#scripted = false;
-        void this.#inner.cancel();
-      } else {
-        this.#held.push(turn);
+      const asked = (request._meta?.acpAdapter as { delivery?: unknown } | undefined)?.delivery;
+      if (asked !== undefined && asked !== null && !isDelivery(asked)) {
+        reject({ code: -32602, message: `a delivery is "now", "next" or "later", not ${asked}` });
+        return;
       }
-      this.#queueChanged();
+      this.#queue({ ...turn, delivery: this.#honoured(asked ?? "later") });
     });
+  }
+
+  /**
+   * Queues `turn`, those given to the agent ahead of those held; one sent
+   * now goes first and ends the turn running.
+   */
+  #queue(turn: Turn): void {
+    if (turn.delivery === "now") {
+      this.#held.unshift(turn);
+      // What follows it is its own reply, not the script it cut off.
+      this.#scripted = false;
+      this.#endedForNow = true;
+      void this.#inner.cancel();
+    } else if (turn.delivery === "next") {
+      const at = this.#held.findIndex((t) => t.delivery === "later");
+      this.#held.splice(at === -1 ? this.#held.length : at, 0, turn);
+    } else {
+      this.#held.push(turn);
+    }
+    this.#queueChanged();
+  }
+
+  #honoured(delivery: PromptDelivery): PromptDelivery {
+    if (!this.delivery || delivery === "later") return "later";
+    return this.delivery[delivery];
   }
 
   async cancel(): Promise<void> {
@@ -158,6 +202,7 @@ export class FakeV1Agent implements V1Connection {
     const prompts: HeldPrompt[] = this.#held.map((t) => ({
       promptId: t.promptId,
       prompt: t.prompt as V1.ContentBlock[],
+      delivery: t.delivery,
     }));
     this.#client?.queueChanged(prompts);
   }
@@ -172,11 +217,15 @@ export class FakeV1Agent implements V1Connection {
         if (sessionId !== this.sessionId || u.state !== "idle" || !this.#current) return;
         const turn = this.#current;
         this.#current = null;
+        const endedForNow = this.#endedForNow;
+        this.#endedForNow = false;
         // v1 has no stop reason for a failure: the prompt's request fails instead.
         if (u.stopReason === "error") turn.reject(u.error);
         else
           turn.resolve({
-            stopReason: (u.stopReason as V1.StopReason) ?? "end_turn",
+            stopReason: endedForNow
+              ? "end_turn"
+              : ((u.stopReason as V1.StopReason) ?? "end_turn"),
             ...(u.usage ? { usage: u.usage as V1.Usage } : {}),
           });
         const next = this.#held.shift();
@@ -217,4 +266,8 @@ export class FakeV1Agent implements V1Connection {
         send(u as SessionUpdate as Record<string, unknown>);
     }
   }
+}
+
+function isDelivery(value: unknown): value is PromptDelivery {
+  return value === "now" || value === "next" || value === "later";
 }
