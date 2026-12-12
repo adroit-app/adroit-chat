@@ -9,6 +9,7 @@ const INFO: SessionInfo = {
   agent: { name: "acp-adapter" },
   extensions: true,
   protocol: 2,
+  delivery: { now: "now", next: "next", recall: true },
 };
 
 class Host implements Transport {
@@ -48,28 +49,32 @@ describe("tauriChat over ACP v2", () => {
     const update = { sessionId: "s1", update: { sessionUpdate: "state_update", state: "idle" } };
     host.send({ type: "sessionUpdate", notification: update as never });
     expect(seen).toEqual([update]);
-    expect(connection.abilities).toEqual({ steer: true, withdraw: true });
+    expect(connection.abilities).toEqual({
+      withdraw: true,
+      delivery: { now: "now", next: "next", recall: true },
+    });
   });
 
-  test("an agent acp-adapter only passes through is not offered steering or withdrawing", async () => {
+  test("an agent acp-adapter only passes through is not offered a change of delivery or withdrawing", async () => {
     const host = new Host();
     host.replies.set("session", { ...INFO, extensions: false });
     const { connection } = await tauriChat(host);
     expect(connection.abilities).toEqual({});
     expect(connection.withdraw).toBeUndefined();
+    expect(connection.deliver).toBeUndefined();
   });
 
-  test("a prompt goes with its key, steering in acp-adapter's _meta", async () => {
+  test("a prompt goes with its key, its delivery in acp-adapter's _meta", async () => {
     const host = new Host();
     host.replies.set("prompt", { messageId: "m1" });
     const { connection } = await tauriChat(host);
     const prompt = [{ type: "text" as const, text: "hi" }];
-    expect(await connection.prompt({ prompt, idempotencyKey: "k1", steer: true })).toEqual({
+    expect(await connection.prompt({ prompt, idempotencyKey: "k1", delivery: "next" })).toEqual({
       messageId: "m1",
     });
     expect(host.calls).toContainEqual({
       command: "prompt",
-      args: { prompt, idempotencyKey: "k1", meta: { acpAdapter: { steer: true } } },
+      args: { prompt, idempotencyKey: "k1", meta: { acpAdapter: { delivery: "next" } } },
     });
   });
 
@@ -101,7 +106,7 @@ describe("tauriChat over ACP v2", () => {
     resolve({ messageId: "m" });
   });
 
-  test("a prompt steered ahead of held ones is withdrawn by its own id, not by its place", async () => {
+  test("a prompt listed ahead of others is withdrawn by its own id, not by its place", async () => {
     const host = new Host();
     host.replies.set("prompt", () => new Promise(() => {}));
     host.replies.set("queue_remove", true);
@@ -119,7 +124,7 @@ describe("tauriChat over ACP v2", () => {
         { promptId: "pC", prompt: text("C") },
       ],
     });
-    void connection.prompt({ prompt: text("D"), idempotencyKey: "kD", steer: true });
+    void connection.prompt({ prompt: text("D"), idempotencyKey: "kD" });
     host.send({
       type: "queueChanged",
       sessionId: "s1",
@@ -158,7 +163,48 @@ describe("tauriChat over ACP v2", () => {
     expect(removed).toEqual([{ promptId: "pB" }]);
   });
 
-  test("a sign-in's _meta goes to the host with the method", async () => {
+  test("a queued prompt's delivery is changed by the id acp-adapter queues it under", async () => {
+    const host = new Host();
+    host.replies.set("prompt", () => new Promise(() => {}));
+    host.replies.set("queue_deliver", "changed");
+    const { connection } = await tauriChat(host);
+    connection.connect(client([]));
+    await tick();
+    void connection.prompt({ prompt: [], idempotencyKey: "k1" });
+    host.send({ type: "queueChanged", sessionId: "s1", prompts: [{ promptId: "p1", prompt: [] }] });
+
+    expect(await connection.deliver?.("k1", "later")).toBe("changed");
+    expect(await connection.deliver?.("unknown", "later")).toBe("absent");
+    expect(host.calls).toContainEqual({
+      command: "queue_deliver",
+      args: { promptId: "p1", delivery: "later" },
+    });
+  });
+
+  test("the queue reaches the Chat by each prompt's key, with the delivery acp-adapter lists", async () => {
+    const host = new Host();
+    host.replies.set("prompt", () => new Promise(() => {}));
+    const { connection } = await tauriChat(host);
+    const listed: unknown[] = [];
+    connection.connect({ ...client([]), queueChanged: (queue) => listed.push(queue) });
+    await tick();
+    const text = (t: string) => [{ type: "text" as const, text: t }];
+    void connection.prompt({ prompt: text("A"), idempotencyKey: "kA" });
+
+    host.send({
+      type: "queueChanged",
+      sessionId: "s1",
+      prompts: [
+        { promptId: "pA", prompt: text("A"), delivery: "next" },
+        { promptId: "pX", prompt: text("unknown"), delivery: "later" },
+      ],
+    });
+
+    expect(listed).toEqual([[{ idempotencyKey: "kA", delivery: "next" }]]);
+  });
+
+  test("a sign-in's _meta goes to the host with the method"
+, async () => {
     const host = new Host();
     host.replies.set("session", { ...INFO, sessionId: "", signInRequired: true, authMethods: [] });
     host.replies.set("authenticate", { ...INFO, sessionId: "s2", signInRequired: false });
@@ -315,9 +361,9 @@ describe("tauriChat over ACP v2", () => {
 
   test("an agent that speaks only v1 is reached through fromV1", async () => {
     const host = new Host();
-    host.replies.set("session", { ...INFO, protocol: 1, extensions: false });
+    host.replies.set("session", { ...INFO, protocol: 1, extensions: false, delivery: null });
     const { connection } = await tauriChat(host);
-    expect(connection.abilities).toEqual({ steer: true, withdraw: true });
+    expect(connection.abilities).toEqual({ withdraw: true });
     host.replies.set("prompt", { stopReason: "end_turn" });
     const seen: unknown[] = [];
     connection.connect(client(seen));

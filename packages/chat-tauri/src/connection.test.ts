@@ -122,6 +122,21 @@ describe("tauriConnection", () => {
     expect(host.calls[2]?.args).toEqual({ promptId: "p1" });
   });
 
+  test("a queued prompt's delivery is changed through the Rust side, as acp-adapter said it delivers", async () => {
+    const host = new Host();
+    const delivery = { now: "now", next: "next", recall: true } as const;
+    host.replies.set("session", { ...INFO, delivery });
+    host.replies.set("queue_deliver", "kept");
+    const { connection } = await tauriConnection(host);
+
+    expect(connection.delivery).toEqual(delivery);
+    expect(await connection.queue?.deliver?.("p1", "now")).toBe("kept");
+    expect(host.calls.at(-1)).toEqual({
+      command: "queue_deliver",
+      args: { promptId: "p1", delivery: "now" },
+    });
+  });
+
   test("session updates and held prompts reach the client once it connects", async () => {
     const host = new Host();
     const { connection } = await tauriConnection(host);
