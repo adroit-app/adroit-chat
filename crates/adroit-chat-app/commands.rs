@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "prompt",
     "cancel",
     "queue_remove",
+    "queue_deliver",
     "answer",
     "authenticate",
     "sign_in_terminal",

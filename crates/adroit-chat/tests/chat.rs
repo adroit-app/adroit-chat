@@ -13,8 +13,8 @@ use acp_adapter::acp::v1::schema::{
 use acp_adapter::acp::v2::schema as v2;
 use acp_adapter::acp::{Agent, BoxFuture, Client, ConnectTo, on_receive_request};
 use acp_adapter::adapter::{
-    Adapter, AgentCommand, AgentEvent, AgentInfo, AgentLink, Answer, AskId, Backend, Open, Opened,
-    Question,
+    Adapter, AgentCommand, AgentEvent, AgentInfo, AgentLink, Answer, AskId, Backend, Delivering,
+    Delivery, Open, Opened, Question, Redelivery,
 };
 use adroit_chat::Chat;
 use adroit_chat::bridge::ToUi;
@@ -25,7 +25,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An agent that echoes each prompt, asks permission when told "ask",
 /// holds its turn when told "hold" until the next prompt is withdrawn, and
-/// fails its turn when told "fail".
+/// fails its turn when told "fail". It is handed prompts during a turn, next
+/// or now, though it takes none in, and gives each back when asked.
 struct Scripted;
 
 impl Backend for Scripted {
@@ -43,6 +44,14 @@ impl Backend for Scripted {
             set_title: false,
             fork_session: false,
             mcp_servers: false,
+        }
+    }
+
+    fn delivering(&self) -> Delivering {
+        Delivering {
+            now: Delivery::Now,
+            next: Delivery::Next,
+            recall: true,
         }
     }
 
@@ -138,8 +147,12 @@ impl Backend for Scripted {
                         };
                         let _ = events.send(event);
                     }
-                    // Never receptive, so it is handed no prompt to take back.
-                    AgentCommand::Withdraw { .. } => {}
+                    AgentCommand::Deliver { .. } => {}
+                    AgentCommand::Withdraw { ids } => {
+                        for id in ids {
+                            let _ = events.send(AgentEvent::Recalled { id, recalled: true });
+                        }
+                    }
                 }
             }
         });
@@ -390,6 +403,57 @@ async fn a_prompt_sent_during_a_turn_is_held_and_can_be_withdrawn() {
     chat.cancel();
     until(|| ended(&seen).is_some()).await;
     assert_eq!(ended(&seen).as_deref(), Some("cancelled"));
+}
+
+#[tokio::test]
+async fn the_session_says_how_the_agent_delivers_prompts_sent_during_a_turn() {
+    for chat in [start(), start_v1()] {
+        let info = tokio::time::timeout(TIMEOUT, chat.info())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            info.delivery,
+            json!({ "now": "now", "next": "next", "recall": true }),
+            "protocol {}",
+            info.protocol
+        );
+    }
+}
+
+/// The delivery of the prompt the session queues last, as the page was told.
+fn queued_last(seen: &Mutex<Vec<Value>>) -> Option<(String, String)> {
+    let seen = seen.lock().unwrap();
+    let prompt = &seen.iter().rev().find(|m| m["type"] == "queueChanged")?["prompts"][0];
+    Some((
+        prompt["promptId"].as_str()?.to_string(),
+        prompt["delivery"].as_str()?.to_string(),
+    ))
+}
+
+#[tokio::test]
+async fn a_prompt_sent_next_during_a_turn_can_be_held_until_the_turn_ends() {
+    let chat = start();
+    let seen = attach(&chat);
+    let first = chat.clone();
+    let _running = tokio::spawn(async move { first.prompt(text("hold"), None, None).await });
+    until(|| said(&seen) == ["echo: hold"]).await;
+    let second = chat.clone();
+    let _next = tokio::spawn(async move {
+        let meta = json!({ "acpAdapter": { "delivery": "next" } });
+        second.prompt(text("soon"), Some(meta), None).await
+    });
+    until(|| queued_last(&seen).is_some_and(|(_, d)| d == "next")).await;
+    let (id, _) = queued_last(&seen).unwrap();
+
+    let delivered = tokio::time::timeout(TIMEOUT, chat.queue_deliver(id, Delivery::Later))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(delivered, Redelivery::Changed);
+    until(|| queued_last(&seen).is_some_and(|(_, d)| d == "later")).await;
+    chat.cancel();
 }
 
 #[tokio::test]

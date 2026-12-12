@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use acp_adapter::adapter::{Delivery, Redelivery};
 use adroit_chat::Chat;
 use adroit_chat::bridge::{ToUi, UiError};
 use adroit_chat::host::{Request, Services};
@@ -203,6 +204,7 @@ fn commands<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static 
         prompt,
         cancel,
         queue_remove,
+        queue_deliver,
         answer,
         authenticate,
         sign_in_terminal,
@@ -408,6 +410,19 @@ async fn queue_remove<R: Runtime>(
     prompt_id: String,
 ) -> Result<bool, UiError> {
     hosted.chat(window.label())?.queue_remove(prompt_id).await
+}
+
+#[tauri::command]
+async fn queue_deliver<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    prompt_id: String,
+    delivery: Delivery,
+) -> Result<Redelivery, UiError> {
+    hosted
+        .chat(window.label())?
+        .queue_deliver(prompt_id, delivery)
+        .await
 }
 
 #[tauri::command]

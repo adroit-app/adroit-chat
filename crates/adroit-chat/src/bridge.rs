@@ -229,7 +229,7 @@ pub fn terminal_method(methods: &Value, method_id: &str) -> Option<TerminalMetho
 }
 
 /// `session/prompt` for `session` from the Chat's prompt and `_meta`, which
-/// carries acp-adapter's `idempotencyKey` and `acpAdapter.steer`.
+/// carries acp-adapter's `idempotencyKey` and `acpAdapter.delivery`.
 pub fn prompt_request(
     session: &SessionId,
     prompt: Value,
@@ -645,7 +645,7 @@ mod tests {
 
     #[test]
     fn a_prompt_s_meta_is_passed_on_for_acp_adapter() {
-        let meta = json!({ "idempotencyKey": "k1", "acpAdapter": { "steer": true } });
+        let meta = json!({ "idempotencyKey": "k1", "acpAdapter": { "delivery": "next" } });
         let request = prompt_request(&session(), json!([]), Some(meta.clone())).unwrap();
         assert_eq!(serde_json::to_value(request.meta).unwrap(), meta);
     }

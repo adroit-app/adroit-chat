@@ -11,8 +11,10 @@ use acp_adapter::acp::v1::schema::{
 };
 use acp_adapter::acp::{Client, ConnectTo, RequestCancellation};
 use acp_adapter::adapter::ext::{
-    QueueChangedNotification, QueueRemoveRequest, UsageLimitsChangedNotification,
+    QueueChangedNotification, QueueDeliverRequest, QueueRemoveRequest,
+    UsageLimitsChangedNotification,
 };
+use acp_adapter::adapter::{Delivery, Redelivery};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -51,6 +53,11 @@ pub struct SessionInfo {
     /// The session's modes (ACP v1's `modes`), as the response that opened
     /// it gave them; null from a v2 agent or one that gave none.
     pub modes: Value,
+    /// What acp-adapter delivers a prompt sent during a turn as
+    /// (`_meta.acpAdapter.delivery`: `now` and `next` each as what, and
+    /// whether the agent gives back a prompt it was given); null from
+    /// another agent.
+    pub delivery: Value,
 }
 
 /// Where messages for the webview go once it is attached.
@@ -75,6 +82,11 @@ pub(crate) enum Command {
     QueueRemove {
         prompt_id: String,
         reply: oneshot::Sender<Result<bool, UiError>>,
+    },
+    QueueDeliver {
+        prompt_id: String,
+        delivery: Delivery,
+        reply: oneshot::Sender<Result<Redelivery, UiError>>,
     },
     /// Ends the session (`session/close`) and the connection with it.
     Close {
@@ -520,6 +532,27 @@ impl Chat {
         )
     }
 
+    /// acp-adapter's `_acp-adapter/queue/deliver`: what became of changing
+    /// how the queued prompt reaches the agent.
+    pub async fn queue_deliver(
+        &self,
+        prompt_id: impl Into<String>,
+        delivery: Delivery,
+    ) -> Result<Redelivery, UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::QueueDeliver {
+                prompt_id: prompt_id.into(),
+                delivery,
+                reply,
+            })
+            .map_err(|_| UiError::closed())?;
+        logged(
+            "_acp-adapter/queue/deliver",
+            replied.await.map_err(|_| UiError::closed())?,
+        )
+    }
+
     /// Ends the session (`session/close`) and the agent with it; prompts
     /// sent after are refused. Dropping the last clone does the same.
     pub async fn close(&self) -> Result<(), UiError> {
@@ -697,6 +730,7 @@ where
             let images =
                 ToUi::json(&init.agent_capabilities)["promptCapabilities"]["image"] == true;
             let methods = ToUi::json(&init.auth_methods);
+            let delivery = ToUi::json(&init.meta)["acpAdapter"]["delivery"].clone();
             let info = |id: Option<&SessionId>, given: &Value| SessionInfo {
                 session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
                 cwd: cwd.clone(),
@@ -710,6 +744,7 @@ where
                 can_set_title: false,
                 config_options: given["configOptions"].clone(),
                 modes: given["modes"].clone(),
+                delivery: delivery.clone(),
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.
@@ -864,6 +899,29 @@ where
                             let _ = reply.send(
                                 removed
                                     .map(|r| r.removed)
+                                    .map_err(|e| UiError::from_acp(&e)),
+                            );
+                        });
+                    }
+                    Command::QueueDeliver {
+                        prompt_id,
+                        delivery,
+                        reply,
+                    } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Ok(Redelivery::Absent));
+                            continue;
+                        };
+                        let sent = cx.send_request(QueueDeliverRequest {
+                            session_id: id.clone(),
+                            prompt_id,
+                            delivery,
+                        });
+                        tokio::spawn(async move {
+                            let delivered = sent.block_task().await;
+                            let _ = reply.send(
+                                delivered
+                                    .map(|r| r.status)
                                     .map_err(|e| UiError::from_acp(&e)),
                             );
                         });
