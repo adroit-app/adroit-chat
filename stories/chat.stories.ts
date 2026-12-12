@@ -553,9 +553,16 @@ export const ElicitationAnsweredLong: Story = {
     expect(row.querySelector(".title")?.textContent).toBe("Which version should the release take?");
     const question = root().querySelector(".ask-form .form.answers .question") as HTMLElement;
     expect(question.textContent).toBe(
-      "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file.",
+      "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file: https://github.com/example/app/compare/v1.4.2...main?expand=1&diff=split&w=1&settings_file_breaking_changes_since_the_last_release_tag=3",
     );
     expect(getComputedStyle(question).whiteSpace).toBe("pre-wrap");
+    // A long link in it breaks within the form, which stays inside its box.
+    const form = root().querySelector(".ask-form .form.answers") as HTMLElement;
+    const box = form.parentElement as HTMLElement;
+    expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+    expect(form.getBoundingClientRect().right).toBeLessThanOrEqual(
+      box.getBoundingClientRect().right,
+    );
   },
 };
 export const ParallelAsks = story("parallel-asks");

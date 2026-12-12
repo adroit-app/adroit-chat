@@ -1941,6 +1941,8 @@ export const chatStyles = css`
   .form.answers .question {
     color: var(--text);
     white-space: pre-wrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .form.answers .choices {
     flex-direction: column;

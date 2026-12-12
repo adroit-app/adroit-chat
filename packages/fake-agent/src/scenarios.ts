@@ -824,7 +824,7 @@ export const SCENARIOS: Scenario[] = [
         request: {
           mode: "form",
           message:
-            "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file.",
+            "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file: https://github.com/example/app/compare/v1.4.2...main?expand=1&diff=split&w=1&settings_file_breaking_changes_since_the_last_release_tag=3",
           requestedSchema: {
             type: "object",
             properties: {
