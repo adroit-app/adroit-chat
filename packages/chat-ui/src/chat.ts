@@ -109,6 +109,12 @@ export interface DraftChange {
 export interface PromptInputClosed {
   input: PromptInput;
 }
+
+/** One thing drawn in the transcript, by the key it keeps while it is redrawn. */
+interface Item {
+  key: string;
+  draw: () => unknown;
+}
 import { markdownSheet } from "./markdown/frontend.ts";
 import { svgElementImage } from "./markdown/picture.ts";
 import {
@@ -1220,35 +1226,45 @@ export class AdroitChat extends LitElement {
     const rows = layOut(state.entries);
     const last = lastMessage(state.entries);
     // A turn is drawn by how it went wrong, if it did, after its last line.
-    const items: Array<{ key: string; draw: () => unknown }> = [];
+    const items: Item[] = [];
+    // What each finished compaction folds, drawn inside its line when it is opened.
+    const history = new Map<string, Item[]>();
     let turn: TurnEntry | null = null;
-    // The line goes after the row before it: folded with that row, shown with it.
-    let lastFolded = false;
+    // The line goes after the row before it, in the conversation or in the history that row is in.
+    let lastList = items;
     const ended = () => {
       const t = turn;
-      if (t && !lastFolded && (t.outcome === "failed" || t.outcome === "cancelled")) {
-        items.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
+      if (t && (t.outcome === "failed" || t.outcome === "cancelled")) {
+        lastList.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
       }
     };
     const folds = compacted(state.entries);
-    const folded = (index: number) =>
-      folds.some((f) => f.start <= index && index < f.end && !this.#unfolded.has(f.compactionId));
-    let next = 0;
+    const foldAt = new Map(folds.map((f) => [f.end, f]));
+    const listFor = (index: number): Item[] => {
+      const fold = folds.find((f) => f.start <= index && index < f.end);
+      if (!fold) return items;
+      const list = history.get(fold.compactionId) ?? [];
+      history.set(fold.compactionId, list);
+      return list;
+    };
     for (const row of rows) {
-      for (let fold = folds[next]; fold && fold.start <= row.index; fold = folds[++next]) {
-        const f = fold;
-        const open = this.#unfolded.has(f.compactionId);
-        items.push({ key: `compacted:${f.compactionId}`, draw: () => this.#compacted(f, open) });
-      }
       const entry = row.type === "entry" ? state.entries[row.index] : undefined;
       if (entry?.kind === "turn") {
         ended();
         turn = entry;
         continue;
       }
-      lastFolded = folded(row.index);
-      if (lastFolded) continue;
-      items.push({ key: keyOf(row, state.entries), draw: () => this.#row(row, state, last) });
+      lastList = listFor(row.index);
+      const fold = foldAt.get(row.index);
+      if (entry?.kind === "compaction" && fold) {
+        const earlier = history.get(fold.compactionId) ?? [];
+        lastList.push({
+          key: keyOf(row, state.entries),
+          draw: () => this.#compaction(entry, { fold, history: earlier }),
+        });
+        continue;
+      }
+      lastList.push({ key: keyOf(row, state.entries), draw: () => this.#row(row, state, last) });
     }
     ended();
     for (const p of state.pending) {
@@ -1454,22 +1470,6 @@ export class AdroitChat extends LitElement {
           : html`${this.#markdown(text, {}, false, true)} ${this.#attachments(content)}`
       }
     </div>`;
-  }
-
-  /** What a compaction folds, one line until opened. */
-  #compacted(fold: Compacted, open: boolean): TemplateResult {
-    const prompts = `${fold.prompts} ${fold.prompts === 1 ? "prompt" : "prompts"}`;
-    return html`<button
-      class="part earlier ${open ? "open" : ""}"
-      aria-expanded=${open ? "true" : "false"}
-      title=${open ? "Fold the earlier conversation" : "Show the earlier conversation"}
-      @click=${() => this.#toggle(this.#unfolded, fold.compactionId)}
-    >
-      <span class="status"><span class="chevron">${icon("chevronRight", 12)}</span></span
-      ><span class="kind">${icon("fold", 13)}</span><span class="title"
-        >Earlier conversation · ${prompts}</span
-      >
-    </button>`;
   }
 
   /** The user's `@path` mentions as links, when the host opens files. */
@@ -2158,16 +2158,60 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
-  #compaction(entry: CompactionEntry): TemplateResult {
+  /**
+   * A compaction: while it runs, the line it will leave with a light flowing
+   * through it; once done, that line, holding what it folded, which opens
+   * there as it was, followed by the summary the agent carried forward.
+   */
+  #compaction(
+    entry: CompactionEntry,
+    folded?: { fold: Compacted; history: readonly Item[] },
+  ): TemplateResult {
+    if (entry.status === "in_progress") {
+      return html`<div class="part compacting" role="status">
+        <span class="label">${icon("fold", 12)} Compacting the context</span>
+      </div>`;
+    }
+    const open = this.#unfolded.has(entry.id);
+    const prompts = folded
+      ? html`<span class="sep">·</span> ${folded.fold.prompts}
+          ${folded.fold.prompts === 1 ? "prompt" : "prompts"}`
+      : nothing;
     const label =
-      entry.status === "in_progress"
-        ? "Compacting the context…"
-        : entry.status === "failed"
-          ? `Compaction failed${entry.error ? `: ${entry.error}` : ""}`
-          : "Context compacted";
-    return html`<details class="part compaction">
-      <summary>${icon("fold", 12)} ${label}</summary>
-      ${entry.summary.length > 0 ? html`<div class="summary">${this.#markdown(textOf(entry.summary))}</div>` : nothing}
+      entry.status === "failed"
+        ? `Compaction failed${entry.error ? `: ${entry.error}` : ""}`
+        : "Context compacted";
+    return html`<details class="part compaction folded" ?open=${open}>
+      <summary
+        aria-expanded=${open ? "true" : "false"}
+        title=${open ? "Fold the earlier conversation" : "Show the earlier conversation"}
+        @click=${(e: Event) => {
+          e.preventDefault();
+          this.#toggle(this.#unfolded, entry.id);
+        }}
+      >
+        <span class="chevron">${icon("chevronRight", 11)}</span>${icon("fold", 12)} ${label}
+        ${prompts}
+      </summary>
+      ${
+        open && folded && folded.history.length > 0
+          ? html`<div class="history">
+              ${repeat(
+                folded.history,
+                (item) => item.key,
+                (item) => item.draw(),
+              )}
+            </div>`
+          : nothing
+      }
+      ${
+        open && entry.summary.length > 0
+          ? html`<div class="summary">
+              <p class="summary-head">What the agent carried forward</p>
+              ${this.#markdown(textOf(entry.summary))}
+            </div>`
+          : nothing
+      }
     </details>`;
   }
 

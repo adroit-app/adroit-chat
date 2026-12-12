@@ -282,28 +282,39 @@ export const FailedWithDetails: Story = {
     expect(details).toContain("ECONNREFUSED");
   },
 };
-/** What came before the compaction folds to one line, and opens on a click. */
+/**
+ * What came before the compaction folds into the compaction's own line, and
+ * opens there on a click: that conversation as it was, then the summary.
+ */
 export const Usage: Story = {
   ...story("usage"),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
-    const fold = () => root().querySelector<HTMLElement>(".earlier");
+    const compaction = () => root().querySelector<HTMLDetailsElement>(".compaction");
+    const line = () => root().querySelector<HTMLElement>(".compaction > summary");
     const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
     await waitFor(() => expect(prompts().join()).toContain("And how long does it take?"));
-    expect(fold()?.textContent).toContain("Earlier conversation · 1 prompt");
-    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+    expect(line()?.textContent?.replace(/\s+/g, " ").trim()).toBe("Context compacted · 1 prompt");
+    expect(line()?.getAttribute("aria-expanded")).toBe("false");
     expect(prompts().join()).not.toContain("Explain the build pipeline.");
-    expect(root().querySelector(".compaction")).not.toBeNull();
+    expect(root().querySelector(".earlier")).toBeNull();
 
-    await userEvent.click(fold() as HTMLElement);
+    await userEvent.click(line() as HTMLElement);
     await waitFor(() => expect(prompts().join()).toContain("Explain the build pipeline."));
-    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+    expect(line()?.getAttribute("aria-expanded")).toBe("true");
+    const history = compaction()?.querySelector(".history") as Element;
+    const summary = compaction()?.querySelector(".summary") as Element;
+    expect(history.textContent).toContain("Explain the build pipeline.");
+    expect(summary.textContent).toContain("it lints, tests and packages");
+    expect(
+      history.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
-    await userEvent.click(fold() as HTMLElement);
+    await userEvent.click(line() as HTMLElement);
     await waitFor(() => expect(prompts().join()).not.toContain("Explain the build pipeline."));
-    fold()?.blur();
-    await userEvent.unhover(fold() as HTMLElement);
+    line()?.blur();
+    await userEvent.unhover(line() as HTMLElement);
   },
 };
 
@@ -316,19 +327,18 @@ export const CompactedTwice: Story = {
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
-    const folds = () => [...root().querySelectorAll<HTMLElement>(".earlier")];
+    const lines = () => [...root().querySelectorAll<HTMLElement>(".compaction > summary")];
     const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
     const replies = () => [...root().querySelectorAll(".message.agent")].map((p) => p.textContent);
     await waitFor(() => expect(replies().join()).toContain("The suite needs a token."));
-    expect(folds().map((f) => f.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Earlier conversation · 2 prompts",
-      "Earlier conversation · 2 prompts",
+    expect(lines().map((f) => f.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Context compacted · 2 prompts",
+      "Context compacted · 2 prompts",
     ]);
-    expect(root().querySelectorAll(".compaction")).toHaveLength(2);
     expect(prompts()).toHaveLength(0);
     await waitFor(() => expect(root().querySelector(".turn.failed")).not.toBeNull());
 
-    const second = folds()[1] as HTMLElement;
+    const second = lines()[1] as HTMLElement;
     await userEvent.click(second);
     await waitFor(() => expect(prompts().join()).toContain("What talks to the API?"));
     expect(prompts().join()).not.toContain("What does the parser do?");

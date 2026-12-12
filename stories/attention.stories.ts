@@ -63,6 +63,37 @@ export const NotWorking: Story = {
   },
 };
 
+/** A compaction under way is drawn as the line it will leave, a light flowing through it. */
+export const Compacting: Story = {
+  render: render({
+    id: "compacting",
+    title: "Compacting",
+    description: "The agent compacts its context in the middle of a turn.",
+    steps: [
+      { type: "user", text: "What does the parser do?" },
+      { type: "start" },
+      {
+        type: "say",
+        text: "It turns the config file into the typed settings the server starts from.",
+      },
+      {
+        type: "update",
+        update: { sessionUpdate: "compaction_update", compactionId: "c1", status: "in_progress" },
+      },
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".compacting")).not.toBeNull());
+    const compacting = root().querySelector(".compacting") as Element;
+    expect(compacting.textContent?.trim()).toBe("Compacting the context");
+    expect(getComputedStyle(compacting, "::before").animationName).toBe("shimmer");
+    // Nothing is folded until it is done.
+    expect(root().querySelector(".message.user")).not.toBeNull();
+  },
+};
+
 /** A permission the agent waits on breathes in yellow where it is answered. */
 export const NeedsYou: Story = {
   render: render(SCENARIOS.find((s) => s.id === "permission") as Scenario),

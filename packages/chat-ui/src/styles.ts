@@ -574,45 +574,8 @@ export const chatStyles = css`
     color: var(--fail);
   }
 
-  /* What came before the last compaction: one line until it is opened. */
-  .earlier {
-    display: flex;
-    align-items: center;
-    gap: calc(6 * var(--px));
-    width: 100%;
-    margin-bottom: calc(10 * var(--px));
-    padding: calc(4 * var(--px)) calc(10 * var(--px));
-    border: 1px dashed var(--line-strong);
-    background: transparent;
-    font-family: var(--sans);
-    font-size: calc(12 * var(--px));
-    color: var(--text-3);
-    text-align: left;
-    cursor: pointer;
-    user-select: none;
-  }
-  .earlier:hover {
-    color: var(--text-2);
-  }
-  .earlier:focus-visible,
   .fold-prompt:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
-  }
-  .earlier .status,
-  .earlier .kind {
-    flex: none;
-    display: inline-flex;
-    justify-content: center;
-    width: calc(16 * var(--px));
-  }
-  .earlier .kind {
-    color: var(--text-4);
-  }
-  .earlier .chevron {
-    transition: transform 0.12s;
-  }
-  .earlier.open .chevron {
-    transform: rotate(90deg);
   }
   .message.from-parent {
     border-left: calc(3 * var(--px)) solid var(--coord);
@@ -1293,6 +1256,84 @@ export const chatStyles = css`
     margin: calc(4 * var(--px)) 0 calc(6 * var(--px));
     padding: calc(6 * var(--px)) calc(10 * var(--px));
     border-left: calc(2 * var(--px)) solid var(--line-strong);
+  }
+  /* A finished compaction holds what it folded in its own line, which opens on it. */
+  .compaction.folded {
+    margin: calc(6 * var(--px)) 0 calc(10 * var(--px));
+  }
+  .compaction.folded > summary {
+    gap: calc(6 * var(--px));
+    padding: calc(4 * var(--px)) 0;
+    border-radius: calc(4 * var(--px));
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .compaction.folded > summary::before,
+  .compaction.folded > summary::after {
+    margin: 0 calc(4 * var(--px));
+  }
+  .compaction.folded > summary:hover {
+    color: var(--text-2);
+  }
+  .compaction.folded > summary:hover::before,
+  .compaction.folded > summary:hover::after {
+    border-top-color: var(--line-strong);
+  }
+  .compaction.folded > summary:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(2 * var(--px));
+  }
+  .compaction.folded .sep {
+    opacity: 0.6;
+  }
+  .compaction.folded .chevron {
+    display: inline-flex;
+    transition: transform 0.15s ease-out;
+  }
+  .compaction.folded[open] .chevron {
+    transform: rotate(90deg);
+  }
+  .compaction.folded .history {
+    margin: calc(6 * var(--px)) 0 calc(4 * var(--px));
+  }
+  .compaction.folded .summary {
+    margin: calc(4 * var(--px)) calc(10 * var(--px)) 0;
+    padding: calc(8 * var(--px)) calc(12 * var(--px));
+    font-size: calc(12.5 * var(--px));
+    line-height: 1.6;
+    color: var(--text-2);
+  }
+  .compaction.folded .summary-head {
+    margin: 0 0 calc(4 * var(--px));
+    font-size: calc(11.5 * var(--px));
+    color: var(--text-3);
+  }
+  /* A compaction under way: the line it will leave, a light flowing through it. */
+  .compacting {
+    display: flex;
+    align-items: center;
+    gap: calc(10 * var(--px));
+    margin: calc(10 * var(--px));
+    font-size: calc(12 * var(--px));
+    color: var(--text-3);
+    user-select: none;
+  }
+  .compacting::before,
+  .compacting::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--line) 0%, var(--run) 50%, var(--line) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .compacting .label {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+  }
+  .compacting .icon {
+    color: var(--run);
   }
 
   /* An ask: headed by what it asks, answered by its buttons. */
