@@ -21,6 +21,27 @@ import type { ConfigChange } from "./config.ts";
 import type { PromptDelivery } from "./connection.ts";
 import type { ChatError } from "./errors.ts";
 
+/**
+ * When something happened, in ms since the epoch: as the agent told it
+ * (`_meta.acpAdapter.at`), or, when it told none, when this Chat saw it.
+ */
+export interface Instant {
+  time: number;
+  agent: boolean;
+}
+
+/**
+ * When something started and ended, in ms since the epoch: as the agent told
+ * them (`_meta.acpAdapter.startedAt` and `endedAt`), or, when it told none,
+ * when this Chat saw it start and end. `null` for an end not yet come, or a
+ * time the agent did not record.
+ */
+export interface Span {
+  startedAt: number | null;
+  endedAt: number | null;
+  agent: boolean;
+}
+
 /** A message, by the `messageId` the agent gave it, and what it holds so far. */
 export interface MessageEntry {
   kind: "user" | "agent" | "thought";
@@ -30,6 +51,10 @@ export interface MessageEntry {
   thinkingTokens?: number;
   /** A thought known only by its count: nothing of it to read. */
   tally?: boolean;
+  /** When the agent took a user's prompt; none when not known, as in a replay without times. */
+  at?: Instant;
+  /** How long a thought ran; none when not known. */
+  times?: Span;
 }
 
 /** A message sent between sessions, as a subagent's task from its parent. */
@@ -59,7 +84,7 @@ export interface ToolEntry {
    * times when it gave them, otherwise when this Chat saw it start and end.
    * None for a call first seen already finished, as in a replay.
    */
-  times?: { startedAt: number | null; endedAt: number | null; agent: boolean };
+  times?: Span;
 }
 
 /** How a stretch of foreground work went. */
@@ -77,6 +102,8 @@ export interface TurnEntry {
   error: ChatError | null;
   /** Tokens the agent thought in this turn without saying what, when it counted them. */
   thinkingTokens: number | null;
+  /** When the turn started and ended; none when not known. */
+  times?: Span;
 }
 
 export type AskRequest =
@@ -95,6 +122,8 @@ export interface AskEntry {
   ask: AskRequest;
   /** How it was answered; none while it waits. */
   answer: AskAnswer | null;
+  /** When the agent asked, as this Chat saw it (ms since the epoch). */
+  at?: number;
 }
 
 export interface NoticeEntry {
@@ -111,6 +140,8 @@ export interface CompactionEntry {
   status: string | null;
   summary: ContentBlock[];
   error: string | null;
+  /** How long it ran; none when not known. */
+  times?: Span;
 }
 
 /** Where a subagent was announced; what it did is in `ChatState.subagents`. */
@@ -150,6 +181,8 @@ export interface Subagent extends Transcript {
   sessionId: string;
   title: string | null;
   description: string | null;
+  /** How long it ran, from when it was announced; none when not known. */
+  times?: Span;
 }
 
 /** A prompt the user sent, and the key every attempt to send it carries. */

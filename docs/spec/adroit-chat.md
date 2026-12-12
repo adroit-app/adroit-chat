@@ -502,5 +502,10 @@ call is drawn by its kind and what its input carries:
   (`_meta.acpAdapter.startedAt` and `endedAt`), otherwise as the Chat saw
   it, counting on while it runs; a call first seen finished, as in a
   replay, shows no time unless the agent gave one.
+- Every time the Chat keeps of what happened, when a prompt was taken, how
+  long the agent thought, compacted, ran a subagent or a turn, follows the
+  same rule: the agent's own time when it tells one (`_meta.acpAdapter`),
+  otherwise when the Chat saw it happen live; what is replayed without the
+  agent's time has none, never one made up.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

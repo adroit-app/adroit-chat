@@ -106,7 +106,12 @@ describe("the controller", () => {
 
     expect(chat.state.pending).toEqual([]);
     expect(chat.state.entries).toEqual([
-      { kind: "user", id: "u1", content: [{ type: "text", text: "hello" }] },
+      {
+        kind: "user",
+        id: "u1",
+        content: [{ type: "text", text: "hello" }],
+        at: { time: expect.any(Number), agent: false },
+      },
     ]);
   });
 
@@ -204,6 +209,47 @@ describe("the controller", () => {
     expect(chat.state.entries[0]).toMatchObject({
       answer: { type: "permission", outcome: { outcome: "selected", optionId: "yes" } },
     });
+  });
+
+  test("a prompt taken in is timed by when it was, which ends the thought before it", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+    wire.update({
+      sessionUpdate: "agent_thought_chunk",
+      messageId: "th1",
+      content: { type: "text", text: "Hmm" },
+    });
+    chat.send("hello");
+    const before = Date.now();
+
+    wire.prompts[0]?.resolve({ messageId: "u1" });
+    await settle();
+    const thought = chat.state.entries.find((e) => e.kind === "thought");
+
+    expect(thought?.kind === "thought" && thought.times?.endedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  test("an ask is timed by when it came, which is when the agent began to wait", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    const before = Date.now();
+
+    void wire.client?.requestPermission({
+      sessionId: "s1",
+      title: "Run it?",
+      options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+    });
+    void wire.client?.createElicitation({
+      sessionId: "s1",
+      mode: "form",
+      message: "Which?",
+      requestedSchema: { type: "object", properties: {} },
+    });
+    const times = chat.state.entries.map((e) => (e.kind === "ask" ? e.at : undefined));
+
+    expect(times).toHaveLength(2);
+    for (const time of times) expect(time).toBeGreaterThanOrEqual(before);
   });
 
   test("a permission request the host withdraws closes, answered as ACP answers a cancelled request", async () => {

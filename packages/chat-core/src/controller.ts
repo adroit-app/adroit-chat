@@ -31,14 +31,14 @@ export class ChatController {
       requestPermission: (request, signal) =>
         this.#asked(
           signal,
-          (id) => ({ type: "permission-asked", id, request }),
+          (id) => ({ type: "permission-asked", id, request, at: Date.now() }),
           (outcome) => ({ outcome: outcome as RequestPermissionOutcome }),
           { outcome: "cancelled" },
         ),
       createElicitation: (request, signal) =>
         this.#asked(
           signal,
-          (id) => ({ type: "elicitation-asked", id, request }),
+          (id) => ({ type: "elicitation-asked", id, request, at: Date.now() }),
           (response) => response as CreateElicitationResponse,
           { action: "cancel" },
         ),
@@ -341,7 +341,8 @@ export class ChatController {
     const delivery = this.abilities.delivery?.next ?? null;
     this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey, at: Date.now(), delivery });
     this.#connection.prompt({ prompt, idempotencyKey, delivery: "next" }).then(
-      (response) => this.#apply({ type: "prompt-inserted", id, messageId: response.messageId }),
+      (response) =>
+        this.#apply({ type: "prompt-inserted", id, messageId: response.messageId, at: Date.now() }),
       (error: unknown) => this.#apply({ type: "prompt-failed", id, error: chatError(error) }),
     );
   }
