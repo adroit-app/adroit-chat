@@ -45,7 +45,8 @@ export type ChatEvent =
       at: number;
       delivery?: PromptDelivery | null;
     }
-  | { type: "prompt-inserted"; id: string; messageId: string }
+  /** The agent took a prompt in, and when it did (ms since the epoch). */
+  | { type: "prompt-inserted"; id: string; messageId: string; at?: number }
   | { type: "prompt-failed"; id: string; error: ChatError }
   | { type: "sign-in-required"; reason: SignIn["reason"] }
   | { type: "sign-in-failed"; error: ChatError }
@@ -119,7 +120,12 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
         content: sent.prompt,
         at: { time: sent.at, agent: false },
       };
-      return { ...state, pending, entries: [...state.entries, user] };
+      const entries = [...state.entries, user];
+      return {
+        ...state,
+        pending,
+        entries: event.at === undefined ? entries : closeThought(entries, event.at),
+      };
     }
     case "prompt-failed": {
       const failed = state.pending.find((p) => p.id === event.id);
@@ -204,7 +210,12 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       const subject = event.request.subject;
       const withSubject =
         subject?.type === "tool_call" && "toolCall" in subject
-          ? withToolPatched(state, event.request.sessionId, subject.toolCall as ToolCallUpdate)
+          ? withToolPatched(
+              state,
+              event.request.sessionId,
+              subject.toolCall as ToolCallUpdate,
+              event.at,
+            )
           : state;
       return appendAsk(withSubject, {
         kind: "ask",
@@ -395,14 +406,21 @@ function applyUpdate(
  * `sessionId`: the parent's, or a subagent's. Tool call ids are the session's
  * own, so a subagent's call may share an id with one of the parent's.
  */
-function withToolPatched(state: ChatState, sessionId: string, update: ToolCallUpdate): ChatState {
-  const patch = (entries: Entry[]) =>
-    upsertTool(entries, update.toolCallId, (known) => patchTool(known, update));
+function withToolPatched(
+  state: ChatState,
+  sessionId: string,
+  update: ToolCallUpdate,
+  at?: number,
+): ChatState {
+  const patch = (entries: Entry[]) => {
+    const next = upsertTool(entries, update.toolCallId, (known) => patchTool(known, update));
+    return at === undefined ? next : closeThought(next, at);
+  };
   if (sessionId === state.sessionId) return { ...state, entries: patch(state.entries) };
   const known = state.subagents[sessionId];
   const subagent = known ?? newSubagent(sessionId);
   return withSubagent(
-    known ? state : announce(state, sessionId),
+    known ? state : announce(state, sessionId, at),
     { ...subagent, entries: patch(subagent.entries) },
     state.serial,
   );

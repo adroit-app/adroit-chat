@@ -341,7 +341,8 @@ export class ChatController {
     const delivery = this.abilities.delivery?.next ?? null;
     this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey, at: Date.now(), delivery });
     this.#connection.prompt({ prompt, idempotencyKey, delivery: "next" }).then(
-      (response) => this.#apply({ type: "prompt-inserted", id, messageId: response.messageId }),
+      (response) =>
+        this.#apply({ type: "prompt-inserted", id, messageId: response.messageId, at: Date.now() }),
       (error: unknown) => this.#apply({ type: "prompt-failed", id, error: chatError(error) }),
     );
   }

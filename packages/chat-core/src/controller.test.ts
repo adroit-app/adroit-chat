@@ -211,6 +211,25 @@ describe("the controller", () => {
     });
   });
 
+  test("a prompt taken in is timed by when it was, which ends the thought before it", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+    wire.update({
+      sessionUpdate: "agent_thought_chunk",
+      messageId: "th1",
+      content: { type: "text", text: "Hmm" },
+    });
+    chat.send("hello");
+    const before = Date.now();
+
+    wire.prompts[0]?.resolve({ messageId: "u1" });
+    await settle();
+    const thought = chat.state.entries.find((e) => e.kind === "thought");
+
+    expect(thought?.kind === "thought" && thought.times?.endedAt).toBeGreaterThanOrEqual(before);
+  });
+
   test("an ask is timed by when it came, which is when the agent began to wait", () => {
     const wire = new Wire();
     const chat = new ChatController(wire);

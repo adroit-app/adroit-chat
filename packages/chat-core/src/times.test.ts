@@ -268,6 +268,42 @@ describe("how long the agent thought", () => {
     expect(find(permission, "thought").times?.endedAt).toBe(3_000);
     expect(find(asked, "thought").times?.endedAt).toBe(3_000);
   });
+
+  test("ends, live, in a subagent when an ask adds the tool it is about after it", () => {
+    const state = play(
+      at(1_000, { sessionUpdate: "state_update", state: "running" }, "child"),
+      at(
+        2_000,
+        { sessionUpdate: "agent_thought_chunk", messageId: "x", content: text("…") },
+        "child",
+      ),
+      {
+        type: "permission-asked",
+        id: "a1",
+        request: {
+          sessionId: "child",
+          title: "Run it?",
+          options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+          subject: { type: "tool_call", toolCall: { toolCallId: "k1", title: "Bash" } },
+        },
+        at: 3_000,
+      },
+    );
+    const thought = state.subagents.child?.entries.find((e) => e.kind === "thought");
+
+    expect(thought?.kind === "thought" && thought.times?.endedAt).toBe(3_000);
+  });
+
+  test("ends, live, when the user's prompt is taken in after it", () => {
+    const state = play(
+      running(1_000),
+      { type: "prompt-sent", id: "p1", prompt: [text("Hi")], idempotencyKey: "k1", at: 1_500 },
+      thoughtChunk(2_000),
+      { type: "prompt-inserted", id: "p1", messageId: "u1", at: 3_000 },
+    );
+
+    expect(find(state, "thought").times?.endedAt).toBe(3_000);
+  });
 });
 
 describe("how long a compaction ran", () => {
