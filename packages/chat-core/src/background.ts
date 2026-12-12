@@ -1,5 +1,12 @@
-import { isWorking, lastTurn, workOf } from "./reduce.ts";
-import type { BackgroundEndEntry, ChatState, Span, Subagent, TerminalView } from "./state.ts";
+import { isWorking, lastTurn, terminalFailed, workOf } from "./reduce.ts";
+import type {
+  BackgroundEndEntry,
+  BackgroundResult,
+  ChatState,
+  Span,
+  Subagent,
+  TerminalView,
+} from "./state.ts";
 
 /** How long a finished line stays in the background list after its work left it, in ms. */
 export const BACKGROUND_LINGER = 5_000;
@@ -40,9 +47,9 @@ export function backgroundLines(state: ChatState, now: number): BackgroundLine[]
     if (e.kind !== "background-end" || !e.at || now - e.at.time >= BACKGROUND_LINGER) return [];
     if (shown.has(`${e.work.type}:${e.work.id}`)) return [];
     const line = lineOf(state, e.work, now);
-    if (!line || line.state === "running") return [];
+    if (!line || !e.result) return [];
     shown.add(`${e.work.type}:${e.work.id}`);
-    return [{ ...line, doing: null }];
+    return [{ ...line, doing: null, state: e.result.state, elapsed: elapsedOf(e.result) }];
   });
   return [...running, ...finished];
 }
@@ -57,15 +64,28 @@ export interface BackgroundEnd {
   endedAt: number | null;
 }
 
-/** How the work `entry` saw leave the background ended; none while it still runs. */
+/** How the run of work `entry` saw leave the background ended; none until it has. */
 export function backgroundEnd(state: ChatState, entry: BackgroundEndEntry): BackgroundEnd | null {
-  const line = lineOf(state, entry.work, entry.at?.time ?? 0);
-  if (!line || line.state === "running") return null;
+  const result = entry.result;
+  if (!result) return null;
   const endedAt =
     entry.work.type === "subagent"
-      ? (state.subagents[entry.work.id]?.times?.endedAt ?? entry.at?.time ?? null)
+      ? (result.times?.endedAt ?? entry.at?.time ?? null)
       : (entry.at?.time ?? null);
-  return { name: line.name, state: line.state, elapsed: line.elapsed, endedAt };
+  const line = lineOf(state, entry.work, endedAt ?? 0);
+  return { name: line?.name ?? null, state: result.state, elapsed: elapsedOf(result), endedAt };
+}
+
+/**
+ * How the subagent or terminal `work` stands at `now`, as its line in the
+ * background list says; none when it is not known.
+ */
+export function backgroundLine(
+  state: ChatState,
+  work: { type: "subagent" | "terminal"; id: string },
+  now: number,
+): BackgroundLine | null {
+  return lineOf(state, work, now);
 }
 
 function lineOf(
@@ -107,10 +127,13 @@ function terminalLine(terminal: TerminalView, now: number): BackgroundLine {
   };
 }
 
-/** A shell failed when the agent says so, or its exit code is not zero. */
-function terminalFailed(terminal: TerminalView): boolean {
-  const code = terminal.exitStatus?.exitCode;
-  return terminal.ended === "failed" || (typeof code === "number" && code !== 0);
+/** How long a run took, as the agent told it or as it was timed. */
+function elapsedOf(result: BackgroundResult): number | null {
+  const { times } = result;
+  if (result.durationMs !== undefined) return result.durationMs;
+  return times?.startedAt != null && times.endedAt !== null
+    ? times.endedAt - times.startedAt
+    : null;
 }
 
 function spanned(times: Span | undefined, now: number): number | null {

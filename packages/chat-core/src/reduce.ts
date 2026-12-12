@@ -17,6 +17,7 @@ import {
   type AskEntry,
   AUTH_REQUIRED,
   type BackgroundEndEntry,
+  type BackgroundResult,
   type ChatState,
   type Entry,
   type Instant,
@@ -286,7 +287,7 @@ function applyNotification(
   notification: UpdateSessionNotification,
   at?: number,
 ): ChatState {
-  const next = applyUpdate(state, notification, at);
+  const next = settled(applyUpdate(state, notification, at), notification.update);
   if (notification.sessionId !== state.sessionId || !authRequired(notification.update)) return next;
   return { ...next, signIn: { reason: "signed_out", retry: state.lastSubmission, error: null } };
 }
@@ -988,6 +989,11 @@ function withoutOwnTimes<T extends Entry | Subagent>(entry: T): T {
     const { times: _, ...rest } = own;
     return rest as T;
   }
+  const ended = entry as { result?: BackgroundResult };
+  if (ended.result?.times && !ended.result.times.agent) {
+    const { times: _, ...result } = ended.result;
+    return { ...entry, result };
+  }
   return entry;
 }
 
@@ -1091,4 +1097,73 @@ export function workOf(work: BackgroundWork): { type: "subagent" | "terminal"; i
   if (work.type === "terminal")
     return { type: "terminal", id: (work as { terminalId: string }).terminalId };
   return null;
+}
+
+/** Updates that can end background work, or list it. */
+const ENDING = new Set(["state_update", "subagent_update", "terminal_update"]);
+
+/**
+ * `state` with each line where background work left the list following how
+ * that run ended, until the work runs again: the line keeps the run it saw.
+ */
+function settled(state: ChatState, update: SessionUpdate): ChatState {
+  if (!ENDING.has(update.sessionUpdate)) return state;
+  const latest = new Map<string, number>();
+  state.entries.forEach((e, i) => {
+    if (e.kind === "background-end") latest.set(`${e.work.type}:${e.work.id}`, i);
+  });
+  let entries: Entry[] | null = null;
+  state.entries.forEach((e, i) => {
+    if (e.kind !== "background-end" || e.closed) return;
+    const result = workResult(state, e.work);
+    const runsAgain = latest.get(`${e.work.type}:${e.work.id}`) !== i || (!result && e.result);
+    const next: BackgroundEndEntry = runsAgain
+      ? { ...e, closed: true }
+      : result && !sameResult(result, e.result)
+        ? { ...e, result }
+        : e;
+    if (next === e) return;
+    entries ??= [...state.entries];
+    entries[i] = next;
+  });
+  return entries ? { ...state, entries } : state;
+}
+
+function sameResult(a: BackgroundResult, b: BackgroundResult | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.state === b.state &&
+    a.durationMs === b.durationMs &&
+    a.times?.startedAt === b.times?.startedAt &&
+    a.times?.endedAt === b.times?.endedAt &&
+    a.times?.agent === b.times?.agent
+  );
+}
+
+/** How the subagent or terminal `work` ended; none while it runs or is not known. */
+function workResult(
+  state: ChatState,
+  work: { type: "subagent" | "terminal"; id: string },
+): BackgroundResult | null {
+  if (work.type === "subagent") {
+    const subagent = state.subagents[work.id];
+    if (!subagent || isWorking(subagent)) return null;
+    return {
+      state: lastTurn(subagent)?.outcome === "failed" ? "failed" : "done",
+      ...(subagent.times ? { times: subagent.times } : {}),
+    };
+  }
+  const terminal = state.terminals[work.id];
+  if (!terminal || terminal.exitStatus === null) return null;
+  return {
+    state: terminalFailed(terminal) ? "failed" : "done",
+    ...(terminal.times ? { times: terminal.times } : {}),
+    ...(terminal.durationMs !== undefined ? { durationMs: terminal.durationMs } : {}),
+  };
+}
+
+/** A shell failed when the agent says so, or its exit code is not zero. */
+export function terminalFailed(terminal: TerminalView): boolean {
+  const code = terminal.exitStatus?.exitCode;
+  return terminal.ended === "failed" || (typeof code === "number" && code !== 0);
 }

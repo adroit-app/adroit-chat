@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { BackgroundWork, SessionUpdate } from "./acp.ts";
-import { BACKGROUND_LINGER, backgroundEnd, backgroundLines } from "./background.ts";
+import { BACKGROUND_LINGER, backgroundEnd, backgroundLine, backgroundLines } from "./background.ts";
 import { type ChatEvent, reduce } from "./reduce.ts";
 import { type BackgroundEndEntry, type ChatState, initialState } from "./state.ts";
 
@@ -132,6 +132,21 @@ describe("work that leaves the background list", () => {
     const end = state.entries.find((e) => e.kind === "background-end");
     expect(end).toBeDefined();
     expect(end?.at).toBeUndefined();
+  });
+
+  test("replayed, keeps no time of its own for how the run ended", () => {
+    const state = play(
+      running(1_000),
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", command: "just ci" }, 1_000),
+      listed([terminal("t1")], 1_000),
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", exitStatus: {} }, 3_000),
+      listed([], 3_000),
+      update({ sessionUpdate: "replay_complete" } as SessionUpdate),
+    );
+
+    const end = state.entries.find((e) => e.kind === "background-end");
+    expect(end).toMatchObject({ result: { state: "done" } });
+    expect(backgroundEnd(state, end as BackgroundEndEntry)?.elapsed).toBeNull();
   });
 });
 
@@ -284,5 +299,83 @@ describe("backgroundEnd", () => {
     );
 
     expect(backgroundEnd(state, endOf(state))).toBeNull();
+  });
+  test("is told once work that left the list while running ends", () => {
+    const state = play(
+      ...announced("a", "chat-ui", 1_000, "`bun test`"),
+      listed([subagent("a")], 2_000),
+      listed([], 3_000),
+      ...ended("a", 1_000, 9_000),
+    );
+
+    expect(backgroundEnd(state, endOf(state))).toMatchObject({
+      state: "done",
+      elapsed: 8_000,
+      endedAt: 9_000,
+    });
+  });
+
+  test("keeps how a run ended when the subagent is resumed and ends again", () => {
+    const state = play(
+      ...announced("a", "chat-ui", 1_000),
+      listed([subagent("a")], 2_000),
+      ...ended("a", 1_000, 5_000),
+      listed([], 6_000),
+      update({
+        sessionUpdate: "subagent_update",
+        sessionId: "a",
+        state: { state: "running" },
+        _meta: { acpAdapter: { startedAt: 7_000 } },
+      } as SessionUpdate),
+      update({ sessionUpdate: "state_update", state: "running" }, undefined, "a"),
+      listed([subagent("a")], 7_000),
+    );
+    const first = endOf(state);
+
+    expect(backgroundEnd(state, first)).toEqual({
+      name: "chat-ui",
+      state: "done",
+      elapsed: 4_000,
+      endedAt: 5_000,
+    });
+
+    const later = [
+      update(
+        { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" },
+        undefined,
+        "a",
+      ),
+      update({
+        sessionUpdate: "subagent_update",
+        sessionId: "a",
+        state: { state: "idle" },
+        _meta: { acpAdapter: { startedAt: 7_000, endedAt: 20_000 } },
+      } as SessionUpdate),
+      listed([], 20_000),
+    ].reduce(reduce, state);
+
+    expect(backgroundEnd(later, first)).toMatchObject({ elapsed: 4_000, endedAt: 5_000 });
+  });
+});
+
+describe("backgroundLine", () => {
+  test("a shell that failed stays failed once its line has left the list", () => {
+    const state = play(
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", command: "just ci" }),
+      listed([terminal("t1")], 1_000),
+      update({
+        sessionUpdate: "terminal_update",
+        terminalId: "t1",
+        exitStatus: { exitCode: 2 },
+        _meta: { acpAdapter: { status: "failed", durationMs: 4_200 } },
+      } as SessionUpdate),
+      listed([], 5_000),
+    );
+
+    expect(backgroundLines(state, 5_000 + BACKGROUND_LINGER)).toEqual([]);
+    expect(backgroundLine(state, { type: "terminal", id: "t1" }, 99_000)).toMatchObject({
+      state: "failed",
+      elapsed: 4_200,
+    });
   });
 });

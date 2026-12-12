@@ -9,6 +9,7 @@ import {
   type BackgroundEndEntry,
   type BackgroundLine,
   backgroundEnd,
+  backgroundLine,
   backgroundLines,
   formatElapsed,
   startedSubagent,
@@ -2767,13 +2768,11 @@ export class AdroitChat extends LitElement {
    * as a sheet over the conversation, under a header that names it.
    */
   #shellSheet(state: ChatState, terminalId: string): TemplateResult {
-    const line = backgroundLines(state, Date.now()).find(
-      (l) => l.type === "terminal" && l.id === terminalId,
-    );
+    const line = backgroundLine(state, { type: "terminal", id: terminalId }, Date.now());
     const terminal = state.terminals[terminalId];
-    const status = line?.state ?? (terminal?.exitStatus ? "done" : "running");
+    const status = line?.state ?? "running";
     const command = terminal?.command ?? "Shell";
-    const elapsed = line?.elapsed ?? terminal?.durationMs ?? null;
+    const elapsed = line?.elapsed ?? null;
     return html`<section class="agent-view shell ${status}" aria-label=${command}>
       <div class="view-head">
         <button class="view-back" title="Back to the conversation (Esc)" @click=${() => this.#closeSheet()}>

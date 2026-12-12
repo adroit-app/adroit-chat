@@ -150,6 +150,15 @@ export interface SubagentEntry {
   id: string;
 }
 
+/** How a run of background work ended. */
+export interface BackgroundResult {
+  state: "done" | "failed";
+  /** When it ran, if timed. */
+  times?: Span;
+  /** How long it ran, in ms, as the agent told it. */
+  durationMs?: number;
+}
+
 /**
  * Background work that left the agent's list of what runs in the background:
  * where, in the transcript, it was seen to finish.
@@ -161,6 +170,10 @@ export interface BackgroundEndEntry {
   work: { type: "subagent" | "terminal"; id: string };
   /** When it left the list. */
   at?: Instant;
+  /** How it ended, once it has: as of that end, whatever runs under its name later. */
+  result?: BackgroundResult;
+  /** Whether the work has run again since, so `result` no longer follows it. */
+  closed?: true;
 }
 
 export type Entry =
