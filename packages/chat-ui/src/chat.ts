@@ -1430,21 +1430,21 @@ export class AdroitChat extends LitElement {
   #user(content: ContentBlock[], sending = false, id?: string): TemplateResult {
     const folded = id !== undefined && this.#prompts.has(id);
     const text = this.#mentions(textOf(content));
-    const who = html`${icon("messageUp", 13)} You`;
-    return html`<div class="part message user ${sending ? "sending" : ""} ${folded ? "folded" : ""}">
+    return html`<div class="part message user prompt ${sending ? "sending" : ""} ${folded ? "folded" : ""}">
       <div class="who">
-        ${
+        ${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}${
           id === undefined
-            ? who
+            ? nothing
             : html`<button
                 class="fold-prompt"
+                aria-label="Your prompt"
                 aria-expanded=${folded ? "false" : "true"}
                 title=${folded ? "Show this prompt" : "Fold this prompt"}
                 @click=${() => this.#toggle(this.#prompts, id)}
               >
-                ${who}<span class="chevron">${icon("chevronRight", 12)}</span>
+                <span class="chevron">${icon("chevronRight", 12)}</span>
               </button>`
-        }${sending ? html`<span class="sending-mark">Sending…</span>` : nothing}
+        }
       </div>
       ${
         folded

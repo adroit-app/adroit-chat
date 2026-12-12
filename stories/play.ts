@@ -70,6 +70,19 @@ export function headed(chat: AdroitChat, scenario: { agent?: Scenario["agent"] }
   return box;
 }
 
+/** The colour the Chat's token `name` (`--run`, `--wait`) resolves to, as computed styles give colours. */
+export function tokenColour(chat: AdroitChat, name: string): string {
+  const value = getComputedStyle(chat.shadowRoot?.querySelector(".chat") as Element)
+    .getPropertyValue(name)
+    .trim();
+  const probe = document.createElement("span");
+  probe.style.color = value;
+  document.body.append(probe);
+  const colour = getComputedStyle(probe).color;
+  probe.remove();
+  return colour;
+}
+
 /** A frame as tall as the story's canvas, holding what is rendered in it. */
 /** The controls of every Chat story: each policy's values offered as choices. */
 export const CHAT_ARG_TYPES = {

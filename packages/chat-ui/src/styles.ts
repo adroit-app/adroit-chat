@@ -409,17 +409,32 @@ export const chatStyles = css`
     transform: translate(-50%, 0);
   }
 
-  /* The user's words: where one exchange ends and the next begins. */
+  /* The user's words: where one exchange ends and the next begins, told by the
+     card's shape and the room above it. No colour: blue says the agent works. */
   .message.user {
-    margin-top: calc(18 * var(--px));
-    padding: calc(8 * var(--px)) calc(12 * var(--px));
-    background: var(--run-tint-soft);
+    margin-top: calc(28 * var(--px));
+    padding: calc(10 * var(--px)) calc(14 * var(--px));
+    background: var(--panel);
     border: 1px solid var(--line);
-    border-left: calc(3 * var(--px)) solid var(--run);
+    border-radius: calc(10 * var(--px));
   }
   .message.user .who {
-    color: var(--run);
     margin-bottom: calc(2 * var(--px));
+  }
+  .message.user.prompt .who {
+    position: absolute;
+    top: calc(9 * var(--px));
+    right: calc(12 * var(--px));
+    margin: 0;
+    color: var(--text-4);
+    font-weight: 400;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .message.user.prompt > adroit-markdown,
+  .message.user.prompt > .first-line {
+    display: block;
+    padding-right: calc(48 * var(--px));
   }
   .parts-inner > .message.user:first-child,
   .parts-inner > .turn:first-child + .message.user {
@@ -430,7 +445,7 @@ export const chatStyles = css`
     color: var(--text-3);
     font-weight: normal;
   }
-  /* A prompt folds from its header; its chevron shows where the pointer or the keys are. */
+  /* A prompt folds from its corner; its chevron shows where the pointer or the keys are. */
   .fold-prompt {
     display: inline-flex;
     align-items: center;
@@ -438,9 +453,14 @@ export const chatStyles = css`
     padding: 0;
     border: 0;
     background: transparent;
+    color: inherit;
     letter-spacing: inherit;
     cursor: pointer;
   }
+  .fold-prompt:hover {
+    color: var(--text-2);
+  }
+  .message.user.prompt:hover .fold-prompt .chevron,
   .fold-prompt .chevron {
     opacity: 0;
     transform: rotate(90deg);
@@ -595,7 +615,8 @@ export const chatStyles = css`
     transform: rotate(90deg);
   }
   .message.from-parent {
-    border-left-color: var(--coord);
+    border-left: calc(3 * var(--px)) solid var(--coord);
+    border-radius: 0;
     background: transparent;
     margin-top: 0;
   }
@@ -1433,7 +1454,50 @@ export const chatStyles = css`
   }
   .ask-reason:focus {
     outline: none;
-    border-color: var(--run);
+    border-color: var(--wait);
+  }
+  /* The open ask's frame is yellow already: only the answer Enter takes is filled,
+     the rest tinted or bare, and their key hints and the reason drop their frames. */
+  .asking .ask-answer {
+    border-color: transparent;
+    background: var(--wait-tint);
+  }
+  .asking .ask-answer:hover {
+    background: color-mix(in srgb, var(--wait) 28%, transparent);
+  }
+  .asking .ask-answer.default {
+    border-color: transparent;
+    background: var(--wait);
+    color: var(--ground);
+    font-weight: 500;
+  }
+  .asking .ask-answer.default:hover {
+    background: color-mix(in srgb, var(--wait) 85%, var(--text));
+  }
+  .asking .ask-answer.reject {
+    background: transparent;
+    color: var(--text-2);
+  }
+  .asking .ask-answer.reject:hover {
+    background: var(--select);
+    color: var(--text);
+  }
+  .asking .ask-answer kbd {
+    border: 0;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: inherit;
+    opacity: 0.75;
+  }
+  .asking .ask-reason {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .asking .ask-reason:focus {
+    border-color: var(--wait);
+  }
+  .asking .ask-answer:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--wait);
+    outline-offset: 1px;
   }
   .ask-foot,
   .ask-waiting {

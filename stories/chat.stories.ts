@@ -8,7 +8,15 @@ import {
 } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, labelled, mount } from "./play.ts";
+import {
+  CHAT_ARG_TYPES,
+  type ChatArgs,
+  clockNow,
+  frame,
+  labelled,
+  mount,
+  tokenColour,
+} from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Scenarios",
@@ -90,7 +98,24 @@ export const Plan: Story = {
   },
 };
 export const Subagent = story("subagent");
-export const Permission = story("permission");
+export const Permission: Story = {
+  ...story("permission"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".asking .ask-answer.default")).not.toBeNull());
+    // Waiting on the user is yellow: the answer Enter takes is filled with it, and no blue is
+    // drawn but on a link.
+    const wait = tokenColour(chat, "--wait");
+    const run = tokenColour(chat, "--run");
+    const answer = root().querySelector(".asking .ask-answer.default") as Element;
+    expect(getComputedStyle(answer).backgroundColor).toBe(wait);
+    for (const el of root().querySelectorAll(".asking, .asking :not(.link, .link *)")) {
+      const style = getComputedStyle(el);
+      expect([style.borderTopColor, style.backgroundColor, style.color]).not.toContain(run);
+    }
+  },
+};
 /** An ask the agent stopped waiting on: closed, and kept in the transcript as no longer asked. */
 export const WithdrawnAsk: Story = {
   ...story("withdrawn-ask"),
@@ -327,6 +352,14 @@ export const FoldedPrompt: Story = {
     const head = () => prompt().querySelector(".fold-prompt") as HTMLElement;
     await waitFor(() => expect(prompt()?.querySelector(".markdown-body")).not.toBeNull());
     const written = prompt().querySelector(".markdown-body")?.textContent?.trim() ?? "";
+    // A quiet card: no label, and none of the blue that says the agent works.
+    expect(prompt().querySelector(".who")?.textContent?.trim()).toBe("");
+    const card = getComputedStyle(prompt());
+    const run = tokenColour(chat, "--run");
+    for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+      expect(card[`border${side}Color`]).not.toBe(run);
+    }
+    expect(card.borderLeftWidth).toBe(card.borderTopWidth);
 
     await userEvent.click(head());
     await waitFor(() => expect(prompt().querySelector(".first-line")).not.toBeNull());
