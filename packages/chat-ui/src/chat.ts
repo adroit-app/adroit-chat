@@ -2583,7 +2583,11 @@ export class AdroitChat extends LitElement {
           >${standing(status)}${times.elapsed === null ? nothing : ` · ${times.elapsed}`}</span
         >
       </div>
-      <div class="view-body">
+      <div
+        class="view-body"
+        @click=${this.#onTranscriptClick}
+        @pointerover=${this.#onTranscriptOver}
+      >
         ${entries.map((e) =>
           e.kind === "session-message"
             ? this.#fromParent(e, times.started)

@@ -269,6 +269,37 @@ export const SubagentSheetFinished: Story = {
   },
 };
 
+/** A path in a subagent's report opens through the host, as one in the conversation does. */
+export const SubagentSheetOpens: Story = {
+  name: "Subagent sheet, a path opened",
+  render: (args, { globals }) => {
+    const chat = mount(
+      scenario("subagent-finished"),
+      args,
+      globals.theme === "light" ? "light" : "dark",
+    );
+    const opened: unknown[] = [];
+    (window as unknown as { opened: unknown[] }).opened = opened;
+    chat.openLocation = (location) => {
+      opened.push(location);
+      return true;
+    };
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const { sheet } = await openSheet(canvasElement, (row) => row.classList.contains("done"));
+    const opened = (window as unknown as { opened: Array<Record<string, unknown>> }).opened;
+    const code = [...sheet.querySelectorAll(".view-body .message.agent code")].find(
+      (c) => c.textContent === "src/report.ts:12",
+    ) as HTMLElement;
+    // Under the pointer it reads as a path to open.
+    await userEvent.hover(code);
+    expect(code.classList.contains("loc-code")).toBe(true);
+    code.click();
+    expect(opened.at(-1)).toMatchObject({ source: "code", path: "src/report.ts", line: 12 });
+  },
+};
+
 /** A turn the agent timed: its prompt shows when it was taken, and the line under it how long it took; a prompt replayed without a time shows none. */
 export const Timed: Story = {
   ...story("timed"),
