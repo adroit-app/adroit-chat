@@ -1,5 +1,5 @@
 import type { CompletionProvider } from "@adroit-app/chat-core";
-import type { HiddenFiles } from "./connection.ts";
+import type { HiddenFiles } from "@adroit-app/chat-core/host";
 import { describe, expect, test } from "vitest";
 import { applySettings, type SettingsTarget } from "./settings.ts";
 

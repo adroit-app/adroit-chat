@@ -3,7 +3,8 @@
 // copied and shared through the system.
 import "@adroit-app/chat-ui";
 import type { OpenImage } from "@adroit-app/chat-core";
-import { systemImageActions } from "@adroit-app/chat-tauri";
+import { systemImageActions } from "@adroit-app/chat-core/host";
+import { pluginTransport } from "@adroit-app/chat-tauri";
 import { invoke } from "@tauri-apps/api/core";
 
 async function main(): Promise<void> {
@@ -12,7 +13,7 @@ async function main(): Promise<void> {
   const viewer = document.createElement("adroit-image-viewer");
   viewer.style.height = "100%";
   viewer.image = image;
-  viewer.actions = await systemImageActions();
+  viewer.actions = await systemImageActions(pluginTransport());
   document.body.append(viewer);
   viewer.focus();
 }

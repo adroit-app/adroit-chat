@@ -1,7 +1,8 @@
 // The adroit-chat window's Preferences page: the app's settings.toml, read
 // and saved through the app's own commands, applied to every Chat at once,
 // and agents.toml, the agents set up, shared with Adroit.
-import { listenSettings, systemOpener } from "@adroit-app/chat-tauri";
+import { systemOpener } from "@adroit-app/chat-core/host";
+import { listenSettings, pluginTransport } from "@adroit-app/chat-tauri";
 import "@adroit-app/preferences";
 import type {
   About,
@@ -68,7 +69,7 @@ async function main(): Promise<void> {
   };
   section();
   addEventListener("hashchange", section);
-  const opener = systemOpener();
+  const opener = systemOpener(pluginTransport());
   page.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });

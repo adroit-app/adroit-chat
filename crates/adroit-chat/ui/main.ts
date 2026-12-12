@@ -1,16 +1,18 @@
 // The adroit-chat window's page: the Chat, connected to the session the
 // Rust side runs, through the `adroit-chat` Tauri plugin.
 import {
-  applySettings,
   fileFinder,
+  type HiddenFiles,
   imagePicker,
   imageWindow,
-  listenSettings,
-  type HiddenFiles,
   pathProvider,
-  pluginTransport,
   systemImageActions,
   systemOpener,
+} from "@adroit-app/chat-core/host";
+import {
+  applySettings,
+  listenSettings,
+  pluginTransport,
   tauriChat,
   terminalSignIn,
 } from "@adroit-app/chat-tauri";
@@ -19,6 +21,7 @@ import "./head.ts";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 async function main(): Promise<void> {
+  const host = pluginTransport();
   const chat = document.createElement("adroit-chat");
   const head = document.createElement("adroit-chat-head");
   head.chat = chat;
@@ -36,19 +39,19 @@ async function main(): Promise<void> {
     head.agent = { name: info.label, model: info.model ?? null, mode: info.mode ?? null };
   chat.terminalSignIn = terminalSignIn();
   // What the user clicks opens with the system: files in their app, links in the browser.
-  const opener = systemOpener();
+  const opener = systemOpener(host);
   chat.openLocationEnabled = true;
-  chat.fileFinder = fileFinder(pluginTransport(), { root: info.cwd });
+  chat.fileFinder = fileFinder(host, { root: info.cwd });
   chat.addEventListener("open-location", (event) => {
     const { absolutePath } = (event as CustomEvent<{ absolutePath?: string }>).detail;
     if (absolutePath) void opener.openFile(absolutePath);
   });
   // Images attach from the system's dialog. One clicked opens over the Chat,
   // and moves to a window of its own from there.
-  chat.pickImages = imagePicker();
-  const openImage = imageWindow();
+  chat.pickImages = imagePicker(host);
+  const openImage = imageWindow(host);
   chat.imageActions = {
-    ...(await systemImageActions()),
+    ...(await systemImageActions(host)),
     openInWindow: (image) => openImage({ ...image }),
   };
   // The window is named after the session, then its folder and the agent.
@@ -63,8 +66,7 @@ async function main(): Promise<void> {
   chat.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });
-  const paths = (hidden: HiddenFiles) =>
-    pathProvider(pluginTransport(), { root: info.cwd, hidden });
+  const paths = (hidden: HiddenFiles) => pathProvider(host, { root: info.cwd, hidden });
   // The plugin serves the images the agent's Markdown names on disk beside the page.
   const imageBaseUrl = new URL("/local-image", location.href).href;
   const apply = (settings: Record<string, unknown>) => {

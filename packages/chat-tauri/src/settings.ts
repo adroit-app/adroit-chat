@@ -1,6 +1,6 @@
 import { type CompletionProvider, IMAGE_MAX_DIMENSION } from "@adroit-app/chat-core";
 import { listen } from "@tauri-apps/api/event";
-import type { HiddenFiles } from "./connection.ts";
+import type { HiddenFiles } from "@adroit-app/chat-core/host";
 
 /** The event a host sends the page the user's settings by, whenever they change. */
 export const SETTINGS_EVENT = "adroit-chat:settings";
