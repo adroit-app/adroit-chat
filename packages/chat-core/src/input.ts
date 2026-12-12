@@ -80,3 +80,30 @@ export function promptOf(
   if (prompt.length === 0) return null;
   return { prompt, steer: options.delivery === "steer" && input.canSteer };
 }
+
+type Block<Tag extends string> = Extract<ContentBlock, { type: Tag }>;
+
+/**
+ * What a prompt sent was written as, to write it again: its text, which
+ * `promptOf` puts first, and its images. What its mentions were read into
+ * is left out, since the text names them and they are read again on sending.
+ */
+export function draftOf(prompt: readonly ContentBlock[]): {
+  text: string;
+  images: Array<{ mimeType: string; data: string }>;
+} {
+  const first = prompt[0];
+  const text = first?.type === "text" ? (first as Block<"text">).text : "";
+  const images = prompt.flatMap((b) => {
+    if (b.type !== "image") return [];
+    const { mimeType, data } = b as Block<"image">;
+    return [{ mimeType, data }];
+  });
+  return { text, images };
+}
+
+/** The composer's text once `text`, taken back, is written after what it holds. */
+export function restoredDraft(current: string, text: string): string {
+  if (!text) return current;
+  return current.trim() ? `${current}\n\n${text}` : text;
+}

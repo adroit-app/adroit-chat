@@ -95,6 +95,47 @@ describe("the fake agent", () => {
     });
   });
 
+  test("gives back a prompt it holds, which then never runs", async () => {
+    const { agent, chat } = setup();
+    await agent.play([{ type: "start" }, { type: "send", text: "held" }]);
+
+    const withdrawn = await chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await agent.play([{ type: "stop" }]);
+    await settle();
+
+    expect(agent.abilities.withdraw).toBe(true);
+    expect(withdrawn).toBe(true);
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.some((e) => e.kind === "user")).toBe(false);
+  });
+
+  test("delivers per prompt only when told it does", () => {
+    expect(setup().agent.abilities.delivery).toBeUndefined();
+    expect(setup().agent.deliver).toBeUndefined();
+    expect(setup({ delivery: true }).agent.abilities.delivery).toBe(true);
+  });
+
+  test("takes a prompt it holds in at once when asked to send it now", async () => {
+    const { agent, chat } = setup({ delivery: true });
+    await agent.play([{ type: "start" }, { type: "send", text: "now, please" }]);
+
+    await chat.deliver(chat.state.pending[0]?.id ?? "", "now");
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.some((e) => e.kind === "user")).toBe(true);
+    expect(chat.state.activity).toBe("running");
+  });
+
+  test("holds a prompt until the turn ends when asked to", async () => {
+    const { agent, chat } = setup({ delivery: true });
+    await agent.play([{ type: "start" }, { type: "send", text: "afterwards" }]);
+
+    await chat.deliver(chat.state.pending[0]?.id ?? "", "later");
+
+    expect(chat.state.pending[0]).toMatchObject({ delivery: "later", asking: false });
+  });
+
   test("stops at an ask when it plays at once, leaving the ask open", async () => {
     const { agent, chat } = setup();
 

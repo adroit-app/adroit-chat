@@ -36,6 +36,7 @@ export function mount(
     ...(scenario.signIn ? { signIn: scenario.signIn } : {}),
     ...(scenario.configOptions ? { configOptions: scenario.configOptions } : {}),
     ...(scenario.configRefusals ? { configRefusals: scenario.configRefusals } : {}),
+    ...(scenario.delivery ? { delivery: true } : {}),
   });
   agent.driver = {
     send: (text) => chat.send(text),

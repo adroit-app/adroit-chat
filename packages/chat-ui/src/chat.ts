@@ -27,6 +27,7 @@ import {
   contextFill,
   contextShare,
   displayTitle,
+  draftOf,
   type ElicitationPropertySchema,
   errorDetails,
   type Entry,
@@ -55,8 +56,10 @@ import {
   parseLocation,
   promptOf,
   questionsLine,
+  queued,
   relativeTo,
   resolveLocation,
+  restoredDraft,
   type RequestPermissionRequest,
   type Row,
   type SendOptions,
@@ -86,6 +89,7 @@ import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { type Delivery, deliveryOf, emptyCompletionText, placeholderOf } from "./composer.ts";
 import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
+import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { picksTemplate } from "./picks.ts";
@@ -1102,7 +1106,7 @@ export class AdroitChat extends LitElement {
         >
           <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
           ${
-            !state || (state.entries.length === 0 && !state.pending.some((p) => p.sending))
+            !state || (state.entries.length === 0 && state.pending.length === 0)
               ? this.#empty(state)
               : nothing
           }
@@ -1273,7 +1277,106 @@ export class AdroitChat extends LitElement {
             }
           </div>`
         : nothing
-    }`;
+    }
+    ${repeat(
+      queued(state),
+      (p) => p.id,
+      (p) => this.#ghost(p),
+    )}`;
+  }
+
+  /**
+   * A prompt not yet taken in, where it will land: the user's message, faint
+   * and hollow, with how it stands and the buttons the agent side allows.
+   */
+  #ghost(p: Submission): TemplateResult {
+    const ghost = ghostOf(p, this.#controller?.abilities ?? {});
+    const mark: Record<Ghost["state"], IconName> = {
+      queued: "clock",
+      later: "clock",
+      sending: "loader",
+      failed: "alertCircle",
+    };
+    const label: Record<Ghost["state"], string> = {
+      queued: "Queued",
+      later: "After this turn",
+      sending: "Sending…",
+      failed: "Not taken in",
+    };
+    const text = this.#mentions(textOf(p.prompt));
+    return html`<div
+      class="part message user queued-msg ${ghost.state}"
+      role="group"
+      aria-label="Queued prompt, not sent yet"
+    >
+      <div class="who">
+        ${icon("messageUp", 13)} You
+        <span class="queued-controls">
+          <span class="queued-state" title=${p.error?.summary ?? ""}
+            >${icon(mark[ghost.state], 11)}${label[ghost.state]} · ${ghost.time}</span
+          >${ghost.buttons.map(({ action, disabled }) => this.#ghostButton(p, action, disabled))}
+        </span>
+      </div>
+      ${this.#markdown(text, {}, false, true)} ${this.#attachments(p.prompt)}
+      ${p.error ? this.#errorBox(`pending:${p.id}`, p.error) : nothing}
+    </div>`;
+  }
+
+  #ghostButton(p: Submission, action: GhostAction, disabled: boolean): TemplateResult {
+    const looks: Record<GhostAction, { icon: IconName; title: string; label: string }> = {
+      now: { icon: "arrowUp", title: "Send now, into the work under way", label: "Send now" },
+      later: {
+        icon: "hourglass",
+        title: "Hold it until this turn ends",
+        label: "Send after this turn",
+      },
+      back: { icon: "x", title: "Don't send; put it back in the composer", label: "Don't send" },
+      retry: { icon: "refresh", title: "Send it again", label: "Send again" },
+    };
+    const look = looks[action];
+    return html`<button
+      type="button"
+      class="queued-btn"
+      data-action=${action}
+      title=${look.title}
+      aria-label=${look.label}
+      ?disabled=${disabled}
+      @click=${() => this.#onGhost(p, action)}
+    >
+      ${icon(look.icon, 13)}
+    </button>`;
+  }
+
+  #onGhost(p: Submission, action: GhostAction): void {
+    const controller = this.#controller;
+    if (!controller) return;
+    switch (action) {
+      case "now":
+      case "later":
+        void controller.deliver(p.id, action);
+        return;
+      case "retry":
+        controller.retry(p.id);
+        return;
+      case "back":
+        void this.#takeBack(p);
+        return;
+    }
+  }
+
+  /** Takes a prompt back from the queue and writes it in the composer again, after what is there. */
+  async #takeBack(p: Submission): Promise<void> {
+    const controller = this.#controller;
+    if (!controller) return;
+    if (p.error) controller.dismiss(p.id);
+    else if (!(await controller.withdraw(p.id))) return;
+    const { text, images } = draftOf(p.prompt);
+    this.draft = restoredDraft(this.draft, text);
+    if (images.length > 0) {
+      this._attachments = [...this._attachments, ...reattached(images)];
+      this.#attachmentsChanged();
+    }
+    this.focusInput();
   }
 
   #row(row: Row, state: ChatState, last: Entry | undefined): unknown {
@@ -2121,11 +2224,8 @@ export class AdroitChat extends LitElement {
   #foot(state: ChatState): unknown {
     const plans = Object.values(state.plans);
     const plan = plans[plans.length - 1];
-    const listed = state.pending.some((p) => !p.sending);
-    if (!plan && !listed) return nothing;
-    return html`<div class="foot">
-      ${plan ? this.#plan(plan) : nothing} ${listed ? this.#pending(state) : nothing}
-    </div>`;
+    if (!plan) return nothing;
+    return html`<div class="foot">${this.#plan(plan)}</div>`;
   }
 
   #plan(plan: PlanUpdateContent): TemplateResult {
@@ -2150,82 +2250,6 @@ export class AdroitChat extends LitElement {
         </div>`;
       })}
     </div>`;
-  }
-
-  #pending(state: ChatState): TemplateResult {
-    const waiting = state.pending.filter((p) => p.error === null && !p.sending);
-    const failed = state.pending.filter((p) => p.error !== null);
-    return html`<div class="queued-list">
-      ${
-        waiting.length > 0
-          ? html`<div class="queued-head">${icon("progress", 12)} Waiting for the agent to read · ${waiting.length}</div>`
-          : nothing
-      }
-      ${waiting.map((p) => this.#submission(p))}
-      ${
-        failed.length > 0
-          ? html`<div class="queued-head">${icon("alertCircle", 12)} Not taken in · ${failed.length}</div>`
-          : nothing
-      }
-      ${failed.map((p) => this.#submission(p))}
-    </div>`;
-  }
-
-  #submission(p: Submission): TemplateResult {
-    const text = textOf(p.prompt);
-    return html`<details class="queued ${p.error ? "failed" : ""}">
-      <summary>
-        <span class="chevron">${icon("chevronRight", 11)}</span>
-        <span class="first" title=${p.error?.summary ?? ""}>${firstLine(text)}</span>
-        ${
-          p.error
-            ? html`<span class="actions">
-                <button @click=${(e: Event) => {
-                  e.preventDefault();
-                  this.#controller?.retry(p.id);
-                }}>
-                  ${icon("refresh", 11)} Send again
-                </button>
-                <button @click=${(e: Event) => {
-                  e.preventDefault();
-                  this.#controller?.dismiss(p.id);
-                }}>
-                  ${icon("x", 11)} Dismiss
-                </button>
-              </span>`
-            : html`<span class="actions">
-                ${
-                  this.#controller?.abilities.steer && this.#controller.abilities.withdraw
-                    ? html`<button
-                        title="Stop the work running and take this first"
-                        @click=${(e: Event) => {
-                          e.preventDefault();
-                          this.#controller?.steer(p.id);
-                        }}
-                      >
-                        ${icon("arrowUp", 11)} Send now
-                      </button>`
-                    : nothing
-                }
-                ${
-                  this.#controller?.abilities.withdraw
-                    ? html`<button
-                        title="Take it back before the agent does"
-                        @click=${(e: Event) => {
-                          e.preventDefault();
-                          this.#controller?.withdraw(p.id);
-                        }}
-                      >
-                        ${icon("x", 11)} Remove
-                      </button>`
-                    : nothing
-                }
-              </span>`
-        }
-      </summary>
-      <div class="queued-whole">${p.error ? html`<strong>${p.error.summary}</strong>\n\n` : nothing}${text}</div>
-      ${p.error ? this.#errorBox(`pending:${p.id}`, p.error) : nothing}
-    </details>`;
   }
 
   /** The completion list last drawn, to keep its chosen item in view as it changes. */

@@ -464,6 +464,77 @@ export const chatStyles = css`
     font-size: calc(13 * var(--px));
   }
 
+  /* A prompt sent while the agent works waits where it will land, last in the
+     conversation: the user's message, hollow and faint. A press turns its
+     buttons off until the agent side answers, so it cannot go twice. */
+  .message.user.queued-msg {
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--line-strong);
+  }
+  .message.user.queued-msg + .message.user.queued-msg {
+    margin-top: calc(6 * var(--px));
+  }
+  .message.user.queued-msg .who {
+    color: var(--text-3);
+  }
+  .message.user.queued-msg > :not(.who) {
+    opacity: 0.55;
+  }
+  .queued-controls {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: calc(2 * var(--px));
+    font-weight: normal;
+  }
+  .queued-state {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(4 * var(--px));
+    margin-right: calc(6 * var(--px));
+  }
+  .queued-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(24 * var(--px));
+    height: calc(22 * var(--px));
+    padding: 0;
+    border: 0;
+    border-radius: calc(5 * var(--px));
+    background: none;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .queued-btn:hover:not(:disabled) {
+    background: var(--select);
+    color: var(--text);
+  }
+  .queued-btn:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: 1px;
+  }
+  .queued-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  .message.user.queued-msg.sending {
+    border-color: var(--run);
+  }
+  .queued-msg.sending .queued-state {
+    color: var(--run);
+  }
+  .queued-msg.sending .queued-state .icon {
+    animation: spin 1s linear infinite;
+  }
+  .message.user.queued-msg.failed {
+    border-color: var(--fail);
+  }
+  .queued-msg.failed .queued-state {
+    color: var(--fail);
+  }
+
   /* What came before the last compaction: one line until it is opened. */
   .earlier {
     display: flex;
@@ -1755,7 +1826,7 @@ export const chatStyles = css`
     overflow: auto;
   }
 
-  /* Under the transcript: the plan and the prompts waiting. */
+  /* Under the transcript: the plan. */
   .foot {
     flex: none;
     padding: 0 calc(20 * var(--px)) calc(6 * var(--px));
@@ -1772,8 +1843,7 @@ export const chatStyles = css`
     font-size: calc(12 * var(--px));
     color: var(--text-2);
   }
-  .plan-head,
-  .queued-head {
+  .plan-head {
     display: flex;
     align-items: center;
     gap: calc(5 * var(--px));
@@ -1812,79 +1882,6 @@ export const chatStyles = css`
   .plan .item.done .mark {
     color: var(--done);
   }
-  .queued-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    padding-top: calc(6 * var(--px));
-    border-top: 1px solid var(--line);
-  }
-  .queued {
-    font-size: calc(12 * var(--px));
-    color: var(--text-3);
-  }
-  .queued > summary {
-    display: flex;
-    align-items: center;
-    gap: calc(4 * var(--px));
-    min-width: 0;
-    padding: 1px calc(4 * var(--px));
-    border-radius: calc(3 * var(--px));
-    cursor: pointer;
-    list-style: none;
-  }
-  .queued > summary::-webkit-details-marker {
-    display: none;
-  }
-  .queued > summary:hover {
-    background: var(--raised);
-  }
-  .queued > summary .chevron {
-    color: var(--text-4);
-    transition: transform 0.12s;
-  }
-  .queued[open] > summary .chevron {
-    transform: rotate(90deg);
-  }
-  .queued .first {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .queued.failed .first {
-    color: var(--fail);
-  }
-  .queued .actions {
-    display: inline-flex;
-    gap: calc(4 * var(--px));
-  }
-  .queued .actions button {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(3 * var(--px));
-    padding: 0 calc(6 * var(--px));
-    border: 1px solid var(--line-strong);
-    border-radius: calc(4 * var(--px));
-    background: transparent;
-    font-size: calc(11 * var(--px));
-    color: var(--text-2);
-    cursor: pointer;
-  }
-  .queued-whole {
-    margin: calc(2 * var(--px)) 0 calc(4 * var(--px)) calc(15 * var(--px));
-    padding: calc(6 * var(--px)) calc(8 * var(--px));
-    max-height: 30vh;
-    overflow: auto;
-    border: 1px solid var(--line);
-    border-radius: calc(4 * var(--px));
-    background: var(--panel);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    color: var(--text-2);
-  }
-
   /* Where a prompt is written. */
   .composer {
     flex: none;

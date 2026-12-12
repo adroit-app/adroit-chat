@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { inputStateOf, promptOf, sameInputState } from "./input.ts";
+import { draftOf, inputStateOf, promptOf, restoredDraft, sameInputState } from "./input.ts";
 import { initialState } from "./state.ts";
 
 const idle = initialState("s1");
@@ -110,5 +110,47 @@ describe("promptOf with resources", () => {
     const link = { type: "resource_link", uri: "file:///w/a.ts", name: "a.ts" } as never;
     const sent = promptOf("see @a.ts", { resources: [link] }, inputStateOf(idle, {}));
     expect(sent?.prompt).toEqual([{ type: "text", text: "see @a.ts" }, link]);
+  });
+});
+
+describe("draftOf", () => {
+  const image = { mimeType: "image/png", data: "AAAA" };
+
+  test("gives back the text and images a prompt was sent with, as the composer took them", () => {
+    const sent = promptOf("look at this", { images: [image] }, inputStateOf(idle, {}));
+
+    expect(draftOf(sent?.prompt ?? [])).toEqual({ text: "look at this", images: [image] });
+  });
+
+  test("leaves out what mentions were read into, which the text still names", () => {
+    const resource = {
+      type: "resource_link",
+      uri: "file:///w/a.ts",
+      name: "a.ts",
+    } as never;
+    const sent = promptOf("see @a.ts", { resources: [resource] }, inputStateOf(idle, {}));
+
+    expect(draftOf(sent?.prompt ?? [])).toEqual({ text: "see @a.ts", images: [] });
+  });
+
+  test("an images-only prompt gives back no text", () => {
+    const sent = promptOf("", { images: [image] }, inputStateOf(idle, {}));
+
+    expect(draftOf(sent?.prompt ?? [])).toEqual({ text: "", images: [image] });
+  });
+});
+
+describe("restoredDraft", () => {
+  test("a prompt taken back into an empty composer is its text", () => {
+    expect(restoredDraft("", "fix it")).toBe("fix it");
+    expect(restoredDraft("  \n", "fix it")).toBe("fix it");
+  });
+
+  test("a prompt taken back follows what is written, a blank line between", () => {
+    expect(restoredDraft("half a thought", "fix it")).toBe("half a thought\n\nfix it");
+  });
+
+  test("a prompt with no text leaves what is written as it is", () => {
+    expect(restoredDraft("half a thought", "")).toBe("half a thought");
   });
 });

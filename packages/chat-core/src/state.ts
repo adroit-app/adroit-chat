@@ -156,6 +156,15 @@ export interface Submission {
   id: string;
   prompt: ContentBlock[];
   idempotencyKey: string;
+  /** When the user first sent it, in ms since the epoch. */
+  at: number;
+  /** How the user asked, once it was queued, that it reach the agent; null while it goes as sent. */
+  delivery: "now" | "later" | null;
+  /**
+   * A change the user asked for, of its delivery or to take it back, waits
+   * on the agent side's answer; nothing more is asked of it meanwhile.
+   */
+  asking: boolean;
   /** Why the last attempt to send it did not reach the transcript. */
   error: ChatError | null;
   /**
