@@ -41,6 +41,7 @@ lint-web:
 lint-rust:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo clippy -p adroit-chat --all-targets -- -D warnings
+    cargo clippy -p adroit-chat --all-targets --features neovim -- -D warnings
 
 # Type-check every package, the stories, the app's page and the configs.
 typecheck:
@@ -55,6 +56,8 @@ test-web:
 test-rust:
     cargo test --workspace
     cargo test -p adroit-chat --lib host
+    cargo test -p adroit-chat --features neovim --lib neovim
+    cargo test -p adroit-chat --features neovim --test neovim
 
 # The npm `playwright` must be the version of the browsers the dev shell
 # carries (flake.nix).

@@ -12,6 +12,8 @@
 //!   over whatever carries them, with the page's window where one needs it; [`paths`], [`images`],
 //!   [`opener`] and [`terminal`] are those services, each a function of what
 //!   it is given.
+//! - `neovim`, with the `neovim` feature, runs the prompts the page has
+//!   written in Neovim.
 
 pub mod agent;
 pub mod bridge;
@@ -19,6 +21,8 @@ pub mod chat;
 mod chat_v2;
 pub mod host;
 pub mod images;
+#[cfg(feature = "neovim")]
+pub mod neovim;
 pub mod opener;
 pub mod paths;
 pub mod terminal;
