@@ -32,6 +32,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::bridge::{ToUi, UiError};
 use crate::chat::Chat;
+use crate::host::{Request, Services};
 use crate::windows::Windows;
 
 /// The plugin's name, and the scheme the Chat's page is served under.
@@ -314,57 +315,71 @@ async fn authenticate<R: Runtime>(
     ))
 }
 
+/// Answers `request` with the host's services, an image with no file of its
+/// own kept in the app's cache.
+async fn serve<R: Runtime>(app: &AppHandle<R>, request: Request) -> Result<Value, UiError> {
+    services(app)?.serve(request).await
+}
+
+fn services<R: Runtime>(app: &AppHandle<R>) -> Result<Services, UiError> {
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| UiError::invalid(error.to_string()))?;
+    Ok(Services::new(cache.join("images")))
+}
+
 /// The paths completing `query` in the folder `root`, the session's, for the
 /// Chat's `@`, offering names starting with a dot as `hidden` says.
 #[tauri::command]
-async fn complete_path(
+async fn complete_path<R: Runtime>(
+    app: AppHandle<R>,
     root: std::path::PathBuf,
     query: String,
     hidden: Option<crate::paths::Hidden>,
-) -> Result<Vec<crate::paths::PathItem>, UiError> {
-    // Walking a folder blocks; it runs off the runtime's threads.
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::paths::complete(&root, &query, PATHS, hidden.unwrap_or_default())
-    })
+) -> Result<Value, UiError> {
+    serve(
+        &app,
+        Request::CompletePath {
+            root,
+            query,
+            hidden,
+        },
+    )
     .await
-    .map_err(|e| UiError::invalid(e.to_string()))
 }
 
 /// Those of `paths`, absolute ones, that are there, for the Chat to tell
 /// whether a path written in it names a file.
 #[tauri::command]
-fn existing_files(paths: Vec<String>) -> Vec<String> {
-    crate::paths::existing(paths)
+async fn existing_files<R: Runtime>(
+    app: AppHandle<R>,
+    paths: Vec<String>,
+) -> Result<Value, UiError> {
+    serve(&app, Request::ExistingFiles { paths }).await
 }
 
 /// The files under the folder `root`, the session's, whose paths end with
 /// `path`, for the Chat to resolve a path written without its folder.
 #[tauri::command]
-async fn find_files(root: std::path::PathBuf, path: String) -> Result<Vec<String>, UiError> {
-    // Walking a folder blocks; it runs off the runtime's threads.
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::paths::find(&root, &path, FOUND, SEARCHING)
-            .into_iter()
-            .map(|file| file.to_string_lossy().into_owned())
-            .collect()
-    })
-    .await
-    .map_err(|e| UiError::invalid(e.to_string()))
+async fn find_files<R: Runtime>(
+    app: AppHandle<R>,
+    root: std::path::PathBuf,
+    path: String,
+) -> Result<Value, UiError> {
+    serve(&app, Request::FindFiles { root, path }).await
 }
 
 /// Opens a file the user clicked in the Chat in the system's app for it.
 #[tauri::command]
-fn open_location(path: String) -> Result<(), UiError> {
-    crate::opener::open_file(&path).map_err(|e| UiError::invalid(e.to_string()))
+async fn open_location<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Value, UiError> {
+    serve(&app, Request::OpenLocation { path }).await
 }
 
 /// Opens a web or mail link the user clicked in the system's browser.
 #[tauri::command]
-fn open_link(url: String) -> Result<(), UiError> {
-    if !crate::opener::is_web_link(&url) {
-        return Err(UiError::invalid(format!("not a web link: {url}")));
-    }
-    crate::opener::open(&url).map_err(|e| UiError::invalid(e.to_string()))
+async fn open_link<R: Runtime>(app: AppHandle<R>, url: String) -> Result<Value, UiError> {
+    serve(&app, Request::OpenLink { url }).await
 }
 
 /// Images the user picked in the system's file dialog: those read, and why
@@ -474,37 +489,22 @@ fn image_actions() -> Value {
     serde_json::json!({ "share": crate::share::AVAILABLE })
 }
 
-/// The file `image` is, kept in the app's cache when it has none of its own.
-fn image_file<R: Runtime>(
-    app: &AppHandle<R>,
-    image: &crate::images::ShownImage,
-) -> Result<std::path::PathBuf, UiError> {
-    let cache = app
-        .path()
-        .app_cache_dir()
-        .map_err(|error| UiError::invalid(error.to_string()))?
-        .join("images");
-    crate::images::file_of(image, &cache).map_err(UiError::invalid)
-}
-
 /// Opens an image the page shows in the system's app for its type.
 #[tauri::command]
-fn image_open<R: Runtime>(
+async fn image_open<R: Runtime>(
     app: AppHandle<R>,
     image: crate::images::ShownImage,
-) -> Result<(), UiError> {
-    let file = image_file(&app, &image)?;
-    crate::opener::open(&file.to_string_lossy()).map_err(|e| UiError::invalid(e.to_string()))
+) -> Result<Value, UiError> {
+    serve(&app, Request::ImageOpen { image }).await
 }
 
 /// Shows the file of an image the page shows in the system's file manager.
 #[tauri::command]
-fn image_reveal<R: Runtime>(
+async fn image_reveal<R: Runtime>(
     app: AppHandle<R>,
     image: crate::images::ShownImage,
-) -> Result<(), UiError> {
-    let file = image_file(&app, &image)?;
-    crate::opener::reveal(&file).map_err(|e| UiError::invalid(e.to_string()))
+) -> Result<Value, UiError> {
+    serve(&app, Request::ImageReveal { image }).await
 }
 
 /// Offers an image the page shows to the system's share sheet, next to
@@ -516,7 +516,7 @@ fn image_share<R: Runtime>(
     image: crate::images::ShownImage,
     anchor: crate::share::Anchor,
 ) -> Result<(), UiError> {
-    let file = image_file(&app, &image)?;
+    let file = services(&app)?.image_file(&image)?;
     crate::share::share(&window, &file, anchor).map_err(UiError::invalid)
 }
 
@@ -551,15 +551,6 @@ fn copy_text(text: String) -> Result<(), UiError> {
         .and_then(|mut clipboard| clipboard.set_text(text))
         .map_err(|error| UiError::invalid(error.to_string()))
 }
-
-/// The most paths one completion lists.
-const PATHS: usize = 200;
-
-/// The most files one search for a written path finds.
-const FOUND: usize = 50;
-
-/// How long one search for a written path walks the session's folder.
-const SEARCHING: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Runs terminal sign-in method `method_id` in a terminal window; resolves
 /// with the command for the user to run when no terminal could be opened.
