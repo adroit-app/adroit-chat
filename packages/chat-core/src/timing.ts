@@ -1,4 +1,5 @@
-import type { ToolEntry } from "./state.ts";
+import { isQuiet } from "./layout.ts";
+import type { Entry, ToolEntry, TurnEntry } from "./state.ts";
 import { toolLine, toolNote } from "./text.ts";
 
 /** A duration in the fewest characters that still read: `0.4s`, `12s`, `1m 05s`, `1h 02m`. */
@@ -9,6 +10,46 @@ export function formatDuration(ms: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ${String(Math.floor(seconds % 60)).padStart(2, "0")}s`;
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+/**
+ * A duration in whole seconds, as a status counts on and a turn sums up:
+ * `6s`, `12s`, `1m 05s`, `1h 02m`.
+ */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1000);
+}
+
+/** The local time of day `ms` (since the epoch) fell at, on a 24-hour clock: `15:26`. */
+export function formatClock(ms: number): string {
+  const date = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** What a turn came to, for the line under it. */
+export interface TurnSummary {
+  /** How long it took (ms); none while it runs, or when either end is not known. */
+  took: number | null;
+  /** How many tool calls it ran, the agent's own machinery left out. */
+  tools: number;
+  /** When it ended (ms since the epoch); none while it runs, or when not known. */
+  endedAt: number | null;
+}
+
+/** What `turn` came to: the entries after it up to the next turn are its own. */
+export function turnSummary(entries: readonly Entry[], turn: TurnEntry): TurnSummary {
+  let tools = 0;
+  for (let i = entries.indexOf(turn) + 1; i < entries.length; i++) {
+    const e = entries[i] as Entry;
+    if (e.kind === "turn") break;
+    if (e.kind === "tool" && !isQuiet(e)) tools++;
+  }
+  const startedAt = turn.times?.startedAt ?? null;
+  const endedAt = turn.times?.endedAt ?? null;
+  const took = startedAt !== null && endedAt !== null ? endedAt - startedAt : null;
+  return { took, tools, endedAt };
 }
 
 /**
