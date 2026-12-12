@@ -291,7 +291,9 @@ describe("prompts", () => {
     const state = play(sent, { type: "prompt-inserted", id: "p1", messageId: "u1" });
 
     expect(state.pending).toEqual([]);
-    expect(state.entries).toEqual([{ kind: "user", id: "u1", content: prompt }]);
+    expect(state.entries).toEqual([
+      { kind: "user", id: "u1", content: prompt, at: { time: 1000, agent: false } },
+    ]);
   });
 
   test("the agent's report of the message wins over the prompt as sent", () => {

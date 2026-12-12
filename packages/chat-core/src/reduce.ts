@@ -17,9 +17,11 @@ import {
   type AskEntry,
   type ChatState,
   type Entry,
+  type Instant,
   type MessageEntry,
   type SessionMessageEntry,
   type SignIn,
+  type Span,
   type Subagent,
   type Submission,
   type ToolEntry,
@@ -59,9 +61,10 @@ export type ChatEvent =
   | { type: "prompt-withdraw-asked"; id: string }
   | { type: "prompt-withdraw-refused"; id: string }
   | { type: "cancel-requested" }
-  | { type: "permission-asked"; id: string; request: RequestPermissionRequest }
+  /** The agent asked for a permission, and when it did (ms since the epoch). */
+  | { type: "permission-asked"; id: string; request: RequestPermissionRequest; at?: number }
   | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
-  | { type: "elicitation-asked"; id: string; request: CreateElicitationRequest }
+  | { type: "elicitation-asked"; id: string; request: CreateElicitationRequest; at?: number }
   | { type: "elicitation-answered"; id: string; response: CreateElicitationResponse }
   | { type: "ask-withdrawn"; id: string }
   | { type: "config-change-sent"; configId: string; value: string | boolean }
@@ -110,7 +113,12 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       const reported = state.entries.some((e) => e.kind === "user" && e.id === event.messageId);
       if (reported || !sent) return { ...state, pending };
       // The agent reports the message too; until it does, it reads as sent.
-      const user: MessageEntry = { kind: "user", id: event.messageId, content: sent.prompt };
+      const user: MessageEntry = {
+        kind: "user",
+        id: event.messageId,
+        content: sent.prompt,
+        at: { time: sent.at, agent: false },
+      };
       return { ...state, pending, entries: [...state.entries, user] };
     }
     case "prompt-failed": {
@@ -203,6 +211,7 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
         id: event.id,
         ask: { type: "permission", request: event.request },
         answer: null,
+        ...(event.at !== undefined ? { at: event.at } : {}),
       });
     }
     case "elicitation-asked":
@@ -211,6 +220,7 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
         id: event.id,
         ask: { type: "elicitation", request: event.request },
         answer: null,
+        ...(event.at !== undefined ? { at: event.at } : {}),
       });
     case "permission-answered":
       return answer(state, event.id, { type: "permission", outcome: event.outcome });
@@ -242,11 +252,7 @@ function withSubmission(state: ChatState, id: string, patch: Partial<Submission>
 
 /** The latest stretch of foreground work, running or not. */
 export function lastTurn(transcript: Transcript): TurnEntry | undefined {
-  for (let i = transcript.entries.length - 1; i >= 0; i--) {
-    const entry = transcript.entries[i];
-    if (entry?.kind === "turn") return entry;
-  }
-  return undefined;
+  return lastTurnOf(transcript.entries);
 }
 
 function appendAsk(state: ChatState, ask: AskEntry): ChatState {
@@ -296,10 +302,11 @@ function applyUpdate(
   if (sessionId !== state.sessionId) {
     const known = state.subagents[sessionId];
     const subagent = known ?? newSubagent(sessionId);
-    const next: Subagent = {
+    const moved: Subagent = {
       ...subagent,
       ...applyToTranscript(subagent, update, `e${state.serial}`, at),
     };
+    const next = withSubagentTimes(subagent, moved, null, liveFor(state, subagent, at));
     return withSubagent(known ? state : announce(state, sessionId), next, serial);
   }
   switch (update.sessionUpdate) {
@@ -345,12 +352,15 @@ function applyUpdate(
     case "subagent_update": {
       const u = update as UpdateOf<"subagent_update">;
       const known = state.subagents[u.sessionId];
-      const subagent: Subagent = {
-        ...(known ?? newSubagent(u.sessionId)),
+      const before = known ?? newSubagent(u.sessionId);
+      const moved: Subagent = {
+        ...before,
         ...(u.title !== undefined ? { title: u.title } : {}),
         ...(u.description !== undefined ? { description: u.description } : {}),
         ...(u.state ? { activity: u.state.state } : {}),
       };
+      const live = liveFor(state, moved, at);
+      const subagent = withSubagentTimes(known ? before : null, moved, u._meta, live);
       return withSubagent(known ? state : announce(state, u.sessionId), subagent, serial);
     }
     default: {
@@ -360,9 +370,16 @@ function applyUpdate(
         update.sessionUpdate === "state_update"
           ? (((update as UpdateOf<"state_update">).background as ChatState["background"]) ?? null)
           : state.background;
+      const subagents =
+        update.sessionUpdate === "replay_complete"
+          ? Object.fromEntries(
+              Object.entries(state.subagents).map(([k, s]) => [k, withoutOwnTimes(s)]),
+            )
+          : state.subagents;
       return {
         ...state,
         ...transcript,
+        subagents,
         background,
         cancelling: settled ? false : state.cancelling,
         serial,
@@ -408,18 +425,40 @@ function withSubagent(state: ChatState, subagent: Subagent, serial: number): Cha
   return { ...state, serial, subagents: { ...state.subagents, [subagent.sessionId]: subagent } };
 }
 
-/** What `update` changes of a transcript; `id` names an entry that has no id of its own. */
+/**
+ * What `update` changes of a transcript; `id` names an entry that has no id of
+ * its own, and `at` is when the update came, which times what the agent did
+ * not.
+ */
 function applyToTranscript(
   transcript: Transcript,
   update: SessionUpdate,
   id: string,
   at?: number,
 ): Transcript {
+  // Only work going on now is timed by this Chat: what arrives while nothing
+  // runs is history, as a replay without turns tells it.
+  const live = at !== undefined && isWorking(transcript) ? at : undefined;
+  const next = changed(transcript, update, id, at, live);
+  return at === undefined ? next : { ...next, entries: closeThought(next.entries, at) };
+}
+
+function changed(
+  transcript: Transcript,
+  update: SessionUpdate,
+  id: string,
+  at: number | undefined,
+  live: number | undefined,
+): Transcript {
   const { entries, terminals } = transcript;
   switch (update.sessionUpdate) {
     case "state_update": {
       const u = update as UpdateOf<"state_update">;
-      return { ...transcript, activity: u.state, entries: applyState(transcript, u, id) };
+      return { ...transcript, activity: u.state, entries: applyState(transcript, u, id, at) };
+    }
+    case "replay_complete": {
+      // Everything before the marker was history: a time taken here is not when it happened.
+      return { ...transcript, entries: entries.map(withoutOwnTimes) };
     }
     case "user_message_chunk":
     case "agent_message_chunk":
@@ -429,7 +468,13 @@ function applyToTranscript(
       return {
         ...transcript,
         entries: withTokens(
-          upsertMessage(entries, kind, u.messageId, (c) => [...c, u.content]),
+          upsertMessage(
+            entries,
+            kind,
+            u.messageId,
+            (c) => [...c, u.content],
+            (m) => stamped(m, null, live),
+          ),
           u.messageId,
           thinkingTokens(u._meta),
           entries,
@@ -443,8 +488,12 @@ function applyToTranscript(
       const kind = messageKind(update.sessionUpdate);
       return {
         ...transcript,
-        entries: upsertMessage(entries, kind, u.messageId, (c) =>
-          u.content === undefined ? c : (u.content ?? []),
+        entries: upsertMessage(
+          entries,
+          kind,
+          u.messageId,
+          (c) => (u.content === undefined ? c : (u.content ?? [])),
+          (m) => stamped(m, u._meta, live),
         ),
       };
     }
@@ -545,22 +594,28 @@ function applyToTranscript(
       const u = update as UpdateOf<"compaction_update">;
       return {
         ...transcript,
-        entries: upsertCompaction(entries, u.compactionId, (c) => ({
-          ...c,
-          ...(u.status !== undefined ? { status: u.status } : {}),
-          ...(u.summary !== undefined ? { summary: u.summary ?? [] } : {}),
-          ...(u.error !== undefined ? { error: u.error } : {}),
-        })),
+        entries: upsertCompaction(entries, u.compactionId, (c) => {
+          const next = {
+            ...c,
+            ...(u.status !== undefined ? { status: u.status } : {}),
+            ...(u.summary !== undefined ? { summary: u.summary ?? [] } : {}),
+            ...(u.error !== undefined ? { error: u.error } : {}),
+          };
+          const over = (next.status !== null && next.status !== "in_progress") || !!next.error;
+          return withSpan(next, span(c.times, u._meta, over ? at : live, !over, over));
+        }),
       };
     }
     case "compaction_summary_chunk": {
       const u = update as UpdateOf<"compaction_summary_chunk">;
       return {
         ...transcript,
-        entries: upsertCompaction(entries, u.compactionId, (c) => ({
-          ...c,
-          summary: [...c.summary, u.content],
-        })),
+        entries: upsertCompaction(entries, u.compactionId, (c) =>
+          withSpan(
+            { ...c, summary: [...c.summary, u.content] },
+            span(c.times, null, live, true, false),
+          ),
+        ),
       };
     }
     default:
@@ -569,24 +624,36 @@ function applyToTranscript(
 }
 
 /** The turns after `update`: one opens when work starts, and closes when the agent is idle. */
-function applyState(transcript: Transcript, update: UpdateOf<"state_update">, id: string): Entry[] {
+function applyState(
+  transcript: Transcript,
+  update: UpdateOf<"state_update">,
+  id: string,
+  at: number | undefined,
+): Entry[] {
   const { entries } = transcript;
   const active = update.state === "running" || update.state === "requires_action";
+  const told = toldAt((update as { _meta?: Meta })._meta);
+  const when: Instant | null =
+    told !== null
+      ? { time: told, agent: true }
+      : at !== undefined
+        ? { time: at, agent: false }
+        : null;
   if (active) {
-    return lastTurn(transcript)?.outcome === "running"
-      ? entries
-      : [
-          ...entries,
-          {
-            kind: "turn",
-            id,
-            outcome: "running",
-            stopReason: null,
-            usage: null,
-            error: null,
-            thinkingTokens: null,
-          },
-        ];
+    if (lastTurn(transcript)?.outcome === "running") return entries;
+    const turn: TurnEntry = {
+      kind: "turn",
+      id,
+      outcome: "running",
+      stopReason: null,
+      usage: null,
+      error: null,
+      thinkingTokens: null,
+    };
+    return [
+      ...entries,
+      when ? { ...turn, times: { startedAt: when.time, endedAt: null, agent: when.agent } } : turn,
+    ];
   }
   if (update.state !== "idle") return entries;
   const open = lastTurn(transcript);
@@ -610,6 +677,13 @@ function applyState(transcript: Transcript, update: UpdateOf<"state_update">, id
       thinkingTokens((update as { _meta?: Record<string, unknown> | null })._meta) ??
       open.thinkingTokens,
   };
+  if (when) {
+    closed.times = {
+      startedAt: open.times?.startedAt ?? null,
+      endedAt: when.time,
+      agent: (open.times?.agent ?? true) && when.agent,
+    };
+  }
   return entries.map((e) => (e === open ? closed : e));
 }
 
@@ -622,11 +696,12 @@ function upsertMessage(
   kind: MessageEntry["kind"],
   id: string,
   content: (current: ContentBlock[]) => ContentBlock[],
+  stamp: (message: MessageEntry) => MessageEntry = (m) => m,
 ): Entry[] {
   const index = entries.findIndex((e) => e.kind === kind && e.id === id);
-  if (index < 0) return [...entries, { kind, id, content: content([]) }];
+  if (index < 0) return [...entries, stamp({ kind, id, content: content([]) })];
   return entries.map((e, i) =>
-    i === index && e.kind === kind ? { ...e, content: content(e.content) } : e,
+    i === index && e.kind === kind ? stamp({ ...e, content: content(e.content) }) : e,
   );
 }
 
@@ -763,4 +838,121 @@ function withTokens(entries: Entry[], id: string, tokens: number | null, before:
     }
     return e;
   });
+}
+
+type Meta = Record<string, unknown> | null | undefined;
+
+/** The times acp-adapter tells in an update's `_meta`: `at`, `startedAt` and `endedAt`. */
+function toldTimes(meta: Meta): { at?: number; startedAt?: number; endedAt?: number } {
+  const told = (meta?.acpAdapter ?? null) as Record<string, unknown> | null;
+  const number = (key: string) => (typeof told?.[key] === "number" ? told[key] : undefined);
+  return { at: number("at"), startedAt: number("startedAt"), endedAt: number("endedAt") };
+}
+
+function toldAt(meta: Meta): number | null {
+  return toldTimes(meta).at ?? null;
+}
+
+/**
+ * A span after an update: the agent's times when it tells any, since each of
+ * its updates repeats every time it knows; otherwise as seen at `at`, opened
+ * (`start`) or closed (`end`). `at` is undefined where nothing is to be timed.
+ */
+function span(
+  known: Span | undefined,
+  meta: Meta,
+  at: number | undefined,
+  start: boolean,
+  end: boolean,
+): Span | undefined {
+  const told = toldTimes(meta);
+  if (told.startedAt !== undefined || told.endedAt !== undefined) {
+    return { startedAt: told.startedAt ?? null, endedAt: told.endedAt ?? null, agent: true };
+  }
+  if (known?.agent || at === undefined) return known;
+  if (start) {
+    if (!known) return { startedAt: at, endedAt: null, agent: false };
+    return known.endedAt === null ? known : { ...known, endedAt: null };
+  }
+  if (end && known && known.endedAt === null) return { ...known, endedAt: at };
+  return known;
+}
+
+function withSpan<T extends { times?: Span }>(entry: T, times: Span | undefined): T {
+  return times ? { ...entry, times } : entry;
+}
+
+/** `message` with when it was said: a user's prompt its instant, a thought its span. */
+function stamped(message: MessageEntry, meta: Meta, live: number | undefined): MessageEntry {
+  if (message.kind === "user") {
+    const told = toldAt(meta);
+    if (told !== null) return { ...message, at: { time: told, agent: true } };
+    return message.at || live === undefined
+      ? message
+      : { ...message, at: { time: live, agent: false } };
+  }
+  if (message.kind === "thought")
+    return withSpan(message, span(message.times, meta, live, true, false));
+  return message;
+}
+
+/**
+ * `entries` with the latest thought timed here ended at `at` once something
+ * follows it or its turn is over: a thought has no update of its own that
+ * says it ended.
+ */
+function closeThought(entries: Entry[], at: number): Entry[] {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i] as Entry;
+    if (e.kind !== "thought") continue;
+    const times = e.times;
+    if (!times || times.agent || times.endedAt !== null) return entries;
+    const followed = i < entries.length - 1;
+    const running = lastTurnOf(entries)?.outcome === "running";
+    if (!followed && running) return entries;
+    return entries.map((x, j) => (j === i ? { ...e, times: { ...times, endedAt: at } } : x));
+  }
+  return entries;
+}
+
+function lastTurnOf(entries: readonly Entry[]): TurnEntry | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.kind === "turn") return entry;
+  }
+  return undefined;
+}
+
+/** `entry` without the times this Chat took itself; the agent's own stay. */
+function withoutOwnTimes<T extends Entry | Subagent>(entry: T): T {
+  const own = entry as { at?: Instant; times?: Span };
+  if (own.at && !own.at.agent) {
+    const { at: _, ...rest } = own;
+    return withoutOwnTimes(rest as T);
+  }
+  if (own.times && !own.times.agent) {
+    const { times: _, ...rest } = own;
+    return rest as T;
+  }
+  return entry;
+}
+
+/** When the subagent's work is timed here: it came at `at` while it or its parent works. */
+function liveFor(state: ChatState, subagent: Subagent, at: number | undefined): number | undefined {
+  return at !== undefined && (isWorking(state) || isWorking(subagent)) ? at : undefined;
+}
+
+/**
+ * `next` with how long the subagent ran: from when it was announced (`known`
+ * none) or set to work again, until it is idle.
+ */
+function withSubagentTimes(
+  known: Subagent | null,
+  next: Subagent,
+  meta: Meta,
+  live: number | undefined,
+): Subagent {
+  const start = !known || (isWorking(next) && !isWorking(known));
+  const end = known !== null && isWorking(known) && next.activity === "idle";
+  return withSpan(next, span(next.times, meta, live, start, end));
 }

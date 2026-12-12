@@ -31,14 +31,14 @@ export class ChatController {
       requestPermission: (request, signal) =>
         this.#asked(
           signal,
-          (id) => ({ type: "permission-asked", id, request }),
+          (id) => ({ type: "permission-asked", id, request, at: Date.now() }),
           (outcome) => ({ outcome: outcome as RequestPermissionOutcome }),
           { outcome: "cancelled" },
         ),
       createElicitation: (request, signal) =>
         this.#asked(
           signal,
-          (id) => ({ type: "elicitation-asked", id, request }),
+          (id) => ({ type: "elicitation-asked", id, request, at: Date.now() }),
           (response) => response as CreateElicitationResponse,
           { action: "cancel" },
         ),
