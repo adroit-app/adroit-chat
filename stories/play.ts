@@ -35,6 +35,7 @@ export function mount(
     pace: pace === "live" ? "live" : "instant",
     whileWorking: scenario.whileWorking ?? "hold",
     ...(scenario.takeIn !== undefined ? { takeIn: scenario.takeIn } : {}),
+    ...(scenario.turnFirst ? { turnFirst: true } : {}),
     ...(scenario.signIn ? { signIn: scenario.signIn } : {}),
     ...(scenario.configOptions ? { configOptions: scenario.configOptions } : {}),
     ...(scenario.configRefusals ? { configRefusals: scenario.configRefusals } : {}),

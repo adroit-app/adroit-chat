@@ -109,6 +109,11 @@ export interface FakeAgentOptions {
    * prompt is left not taken in.
    */
   takeIn?: number;
+  /**
+   * Begins a turn before it tells the prompt it took in, as acp-adapter
+   * does; by default it tells the prompt first.
+   */
+  turnFirst?: boolean;
   /** What it does with a prompt the user sends; by default, it says it got it. */
   reply?: (text: string) => Step[];
   /** Sign-in: the ways it offers, and whether the session waits for one when it opens. */
@@ -151,6 +156,7 @@ export class FakeAgent implements ChatConnection {
   #serial = 0;
   readonly #whileWorking: WhileWorking;
   readonly #takeIn: number | undefined;
+  readonly #turnFirst: boolean;
   readonly #reply: (text: string) => Step[];
   readonly #delivering: Delivering | undefined;
   readonly abilities: Abilities;
@@ -169,6 +175,7 @@ export class FakeAgent implements ChatConnection {
     this.pace = options.pace ?? "live";
     this.#whileWorking = options.whileWorking ?? "hold";
     this.#takeIn = options.takeIn;
+    this.#turnFirst = options.turnFirst === true;
     this.signInRequired = options.signIn?.required === true;
     if (options.configOptions) this.configOptions = options.configOptions;
     this.#settings = options.configOptions ?? [];
@@ -247,9 +254,8 @@ export class FakeAgent implements ChatConnection {
         }, takeIn);
       });
     }
-    const messageId = this.#insert(request.prompt);
-    if (!this.#working) void this.#answer(request.prompt);
-    return Promise.resolve({ messageId });
+    if (this.#working) return Promise.resolve({ messageId: this.#insert(request.prompt) });
+    return Promise.resolve({ messageId: this.#take(request.prompt) });
   }
 
   /**
@@ -350,12 +356,26 @@ export class FakeAgent implements ChatConnection {
     }
   }
 
-  async #answer(prompt: ContentBlock[]): Promise<void> {
+  /** Takes `prompt` in while idle, begins its turn and answers it; the id it gave the prompt. */
+  #take(prompt: ContentBlock[]): string {
+    if (!this.#turnFirst) {
+      const messageId = this.#insert(prompt);
+      void this.#answer(prompt, true);
+      return messageId;
+    }
+    this.#working = true;
+    this.#send({ sessionUpdate: "state_update", state: "running" });
+    const messageId = this.#insert(prompt);
+    void this.#answer(prompt, false);
+    return messageId;
+  }
+
+  async #answer(prompt: ContentBlock[], begin: boolean): Promise<void> {
     const text = prompt
       .map((b) => (b.type === "text" ? (b as { text: string }).text : ""))
       .join("");
     await this.play([
-      { type: "start" },
+      ...(begin ? [{ type: "start" } as const] : []),
       ...this.#reply(text),
       { type: "stop", reason: "end_turn" },
     ]);
@@ -540,8 +560,7 @@ export class FakeAgent implements ChatConnection {
     const held = this.#held.shift();
     if (!held) return;
     this.#listQueue();
-    held.resolve({ messageId: this.#insert(held.prompt) });
-    void this.#answer(held.prompt);
+    held.resolve({ messageId: this.#take(held.prompt) });
   }
 
   #send(update: SessionUpdate, session?: string): void {

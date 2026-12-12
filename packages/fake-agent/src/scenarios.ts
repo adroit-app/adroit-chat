@@ -16,6 +16,8 @@ export interface Scenario {
   whileWorking?: WhileWorking;
   /** How long the agent takes to take in a prompt sent while idle. */
   takeIn?: number;
+  /** Whether the agent begins a turn before it tells the prompt it took in, as acp-adapter does. */
+  turnFirst?: boolean;
   /** Sign-in the agent offers, and whether the session waits for one. */
   signIn?: FakeAgentOptions["signIn"];
   /** The agent as the host names it, with the model and mode it started it with. */
@@ -83,6 +85,27 @@ const update = (u: Record<string, unknown>, session?: string): Step => ({
 
 /** When the timed scenario's prompt was taken: 15:20:10 on the stories' day, in UTC. */
 const TIMED_START = Date.UTC(2026, 11, 1, 15, 20, 10);
+
+/** When the first turn of the turn-first scenario began: 02:36:10 on the stories' day, in UTC. */
+const TURN_FIRST_START = Date.UTC(2026, 11, 1, 2, 36, 10);
+
+/** A turn bound as acp-adapter tells it: the state it moved to, and when. */
+const bound = (state: "running" | "idle", at: number): Step =>
+  update({
+    sessionUpdate: "state_update",
+    state,
+    ...(state === "idle" ? { stopReason: "end_turn" } : {}),
+    _meta: { acpAdapter: { at } },
+  });
+
+/** A prompt acp-adapter took in at `at`, with the id it gave it. */
+const taken = (messageId: string, text: string, at: number): Step =>
+  update({
+    sessionUpdate: "user_message",
+    messageId,
+    content: [{ type: "text", text }],
+    _meta: { acpAdapter: { at } },
+  });
 
 const state = (s: "running" | "requires_action"): Step =>
   update({ sessionUpdate: "state_update", state: s });
@@ -914,6 +937,55 @@ export const SCENARIOS: Scenario[] = [
         _meta: { acpAdapter: { at: TIMED_START + 362_000 } },
       }),
       { type: "user", text: "And the changelog?" },
+    ],
+  },
+  {
+    id: "turn-first",
+    title: "Turns begun before their prompts",
+    description:
+      "Turns in the order acp-adapter tells them, each begun before the prompt it took in: two replayed with the agent's times, then one sent live.",
+    turnFirst: true,
+    steps: [
+      bound("running", TURN_FIRST_START),
+      taken("tf-prompt-1", "Show the kernel and today's date.", TURN_FIRST_START + 40),
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tf-uname",
+        title: "Show kernel info and current date",
+        kind: "execute",
+        status: "completed",
+        rawInput: { command: "uname -a && date", description: "Show kernel info and current date" },
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: "Darwin work 25.6.0 Darwin Kernel Version 25.6.0 arm64\nTue Dec  1 02:36:14 UTC 2026",
+            },
+          },
+        ],
+        _meta: {
+          acpAdapter: { startedAt: TURN_FIRST_START + 4_000, endedAt: TURN_FIRST_START + 4_100 },
+        },
+      }),
+      update({
+        sessionUpdate: "agent_message",
+        messageId: "tf-reply-1",
+        content: [
+          { type: "text", text: "Darwin 25.6.0 on arm64; it is Tuesday, 1 December 2026." },
+        ],
+      }),
+      bound("idle", TURN_FIRST_START + 9_000),
+      bound("running", TURN_FIRST_START + 60_000),
+      taken("tf-prompt-2", "And the time in Tokyo?", TURN_FIRST_START + 60_040),
+      update({
+        sessionUpdate: "agent_message",
+        messageId: "tf-reply-2",
+        content: [{ type: "text", text: "11:37 in Tokyo, nine hours ahead of UTC." }],
+      }),
+      bound("idle", TURN_FIRST_START + 64_000),
+      update({ sessionUpdate: "replay_complete" }),
+      { type: "send", text: "Thanks." },
     ],
   },
   {

@@ -15,6 +15,7 @@ describe.each(all)("the $id scenario", (scenario) => {
       pace: "instant",
       whileWorking: scenario.whileWorking ?? "hold",
       ...(scenario.takeIn !== undefined ? { takeIn: scenario.takeIn } : {}),
+      ...(scenario.turnFirst ? { turnFirst: true } : {}),
     });
     const chat = new ChatController(agent);
     agent.driver = { send: (text) => chat.send(text), scrollUp: () => {} };

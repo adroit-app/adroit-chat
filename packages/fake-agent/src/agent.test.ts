@@ -11,6 +11,18 @@ function setup(options: ConstructorParameters<typeof FakeAgent>[0] = {}) {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
+/** The kinds of update `agent` tells, in the order it tells them. */
+function listen(agent: FakeAgent): string[] {
+  const told: string[] = [];
+  const unasked = () => Promise.reject(new Error("not asked in this test"));
+  agent.connect({
+    sessionUpdate: (n) => told.push(n.update.sessionUpdate),
+    requestPermission: unasked,
+    createElicitation: unasked,
+  });
+  return told;
+}
+
 const CLAUDE = { now: "now", next: "next", recall: true } as const;
 const CODEX = { now: "next", next: "next", recall: false } as const;
 
@@ -37,6 +49,28 @@ describe("the fake agent", () => {
       toolKind: "read",
       status: "completed",
     });
+  });
+
+  test("by default tells the prompt it took in before the turn it begins", async () => {
+    const agent = new FakeAgent({ pace: "instant" });
+    const told = listen(agent);
+
+    await agent.prompt({ prompt: [{ type: "text", text: "hi" }], idempotencyKey: "k1" });
+    await settle();
+
+    expect(told.slice(0, 2)).toEqual(["user_message", "state_update"]);
+  });
+
+  test("turn first, begins the turn before it tells the prompt it took in, as acp-adapter does", async () => {
+    const agent = new FakeAgent({ pace: "instant", turnFirst: true });
+    const told = listen(agent);
+
+    await agent.prompt({ prompt: [{ type: "text", text: "hi" }], idempotencyKey: "k1" });
+    await settle();
+
+    expect(told[0]).toBe("state_update");
+    expect(told[1]).toBe("user_message");
+    expect(told.filter((t) => t === "state_update")).toHaveLength(2);
   });
 
   test("holds a prompt sent while it works, and inserts it when the work ends", async () => {
