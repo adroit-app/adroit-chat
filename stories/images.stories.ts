@@ -142,6 +142,14 @@ export const Refused: Story = {
     const root = chat.shadowRoot as ShadowRoot;
     await waitFor(() => expect(root.querySelector(".refused")?.textContent).toContain("notes.pdf"));
     expect(chat.attachments.map((a) => a.name)).toEqual(["diagram.png"]);
+    // The note sits in the row of tiles as one: as tall as an image's tile, no wider than a few.
+    const note = root.querySelector(".refused") as HTMLElement;
+    const tile = root.querySelector(".strip .thumb-image") as HTMLElement;
+    expect(note.getBoundingClientRect().height).toBe(tile.getBoundingClientRect().height);
+    expect(note.getBoundingClientRect().width).toBeLessThanOrEqual(
+      4 * tile.getBoundingClientRect().width + 3 * 6,
+    );
+    expect(note.getAttribute("title")).toContain("PNG, JPEG, GIF or WebP");
   },
 };
 

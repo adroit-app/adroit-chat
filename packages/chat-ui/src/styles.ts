@@ -2275,20 +2275,38 @@ export const chatStyles = css`
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: 1px;
   }
+  /* A file not taken sits in the row of tiles as one: as tall, as wide as its words need up to four. */
   .refused {
-    display: inline-flex;
-    align-items: center;
+    position: relative;
+    box-sizing: border-box;
+    flex: 0 1 auto;
+    display: flex;
+    align-items: flex-start;
     gap: calc(6 * var(--px));
-    align-self: flex-start;
-    max-width: 100%;
-    padding: calc(3 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px)) calc(8 * var(--px));
+    height: calc(64 * var(--px));
+    max-width: calc(4 * 64 * var(--px) + 3 * 6 * var(--px));
+    padding: calc(6 * var(--px)) calc(24 * var(--px)) calc(6 * var(--px)) calc(8 * var(--px));
     border: 1px solid var(--fail);
     border-radius: calc(8 * var(--px));
     background: var(--fail-tint);
     color: var(--fail);
     font-size: calc(11.5 * var(--px));
+    line-height: 1.4;
+  }
+  .refused > .icon {
+    flex: none;
+    margin-top: calc(2 * var(--px));
+  }
+  .refused .why {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
   }
   .refused button {
+    position: absolute;
+    top: calc(3 * var(--px));
+    right: calc(3 * var(--px));
     display: inline-flex;
     padding: calc(2 * var(--px));
     border: 0;

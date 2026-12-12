@@ -2628,8 +2628,8 @@ export class AdroitChat extends LitElement {
     if (this._attachments.length === 0 && this._rejected.length === 0) return nothing;
     return html`<div class="strip" role="list" aria-label="Attached images">
       ${this._rejected.map(
-        (r) => html`<span class="refused" role="listitem">
-          ${icon("alertCircle", 12)}<span>${r.text}</span>
+        (r) => html`<span class="refused" role="listitem" title=${r.text}>
+          ${icon("alertCircle", 12)}<span class="why">${r.text}</span>
           <button
             type="button"
             title="Dismiss"
