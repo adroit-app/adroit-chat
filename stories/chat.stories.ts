@@ -407,6 +407,35 @@ export const Timed: Story = {
     expect(line?.compareDocumentPosition(untimed as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   },
 };
+/** Turns begun before their prompts, as acp-adapter tells them: each line under its own reply, before the next prompt. */
+export const TurnFirst: Story = {
+  ...story("turn-first"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const lines = () => [...root().querySelectorAll(".turn-end")];
+    await waitFor(() => expect(lines()).toHaveLength(3));
+    const order = [...root().querySelectorAll(".message.user, .message.agent, .turn-end")].map(
+      (e) =>
+        e.classList.contains("turn-end")
+          ? "line"
+          : e.classList.contains("user")
+            ? "prompt"
+            : "reply",
+    );
+    expect(order).toEqual([
+      ...["prompt", "reply", "line"],
+      ...["prompt", "reply", "line"],
+      ...["prompt", "reply", "line"],
+    ]);
+    // From when each turn began, before its prompt was taken in, to when it ended.
+    const start = Date.UTC(2026, 11, 1, 2, 36, 10);
+    const parts = (line: Element | undefined) =>
+      [...(line?.querySelectorAll("span:not(.sep)") ?? [])].map((s) => s.textContent);
+    expect(parts(lines()[0])).toEqual(["Took 9s", "1 tool", formatClock(start + 9_000)]);
+    expect(parts(lines()[1])).toEqual(["Took 4s", formatClock(start + 64_000)]);
+  },
+};
 /** A subagent done: its one row, checked, its steps and its report left to its sheet. */
 export const SubagentFinished: Story = {
   ...story("subagent-finished"),
