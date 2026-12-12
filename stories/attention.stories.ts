@@ -51,12 +51,16 @@ export const Working: Story = {
     expect(ring.animationName).toBe("orbit");
     // Registered, the angle computes to an angle and can be animated; unregistered it would not.
     expect(ring.getPropertyValue("--orbit").trim()).toBe("0deg");
+    expect(root().querySelector(".composer.awaiting")).toBeNull();
     expect(root().querySelector(".working")).toBeNull();
   },
 };
 
-/** Nothing under way: the composer's border stays still. */
-export const NotWorking: Story = {
+/**
+ * The agent has finished and the next move is the user's: the composer's
+ * border breathes grey, a halo swelling and fading.
+ */
+export const YourTurn: Story = {
   render: render(SCENARIOS.find((s) => s.id === "reply") as Scenario),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
@@ -64,6 +68,11 @@ export const NotWorking: Story = {
     await waitFor(() => expect(root().querySelector(".message.agent")).not.toBeNull());
     await waitFor(() => expect(chat.working).toBe(false));
     expect(root().querySelector(".composer.busy")).toBeNull();
+    await waitFor(() => expect(root().querySelector(".composer.awaiting")).not.toBeNull());
+    const composer = getComputedStyle(root().querySelector(".composer") as Element);
+    expect(composer.animationName).toBe("breathe");
+    // Grey, the text's own colour, not the yellow of an ask.
+    expect(composer.getPropertyValue("--breathe")).toBe(composer.getPropertyValue("--text-2"));
   },
 };
 
@@ -108,6 +117,7 @@ export const NeedsYou: Story = {
     const ask = getComputedStyle(root().querySelector(".ask.asking") as Element);
     expect(ask.animationName).toBe("breathe");
     expect(ask.animationIterationCount).toBe("infinite");
+    expect(root().querySelector(".composer.awaiting")).toBeNull();
     expect(root().querySelector(".working")).toBeNull();
   },
 };

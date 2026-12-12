@@ -2115,8 +2115,14 @@ export const chatStyles = css`
     animation: orbit 3.2s linear infinite;
   }
   /* Where the user is to answer now breathes, a halo swelling and fading, so the eye goes there. */
+  .composer.awaiting {
+    --breathe: var(--text-2);
+  }
   .ask.asking {
     --breathe: var(--wait);
+  }
+  .composer.awaiting,
+  .ask.asking {
     animation: breathe 1.6s ease-in-out infinite alternate;
   }
   .composer-top:empty {

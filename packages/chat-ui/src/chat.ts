@@ -92,6 +92,7 @@ import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
+import { composerCue } from "./attention.ts";
 import { tileRow } from "./gallery.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { picksTemplate } from "./picks.ts";
@@ -2516,7 +2517,13 @@ export class AdroitChat extends LitElement {
     const working = state ? isWorking(state) : false;
     const completion = this.#composer.completion;
     const empty = this.#composer.draft.trim() === "";
-    return html`<form class="composer ${working ? "busy" : ""}" ?hidden=${this.#asking} @submit=${(
+    const cue = composerCue({
+      ready: state !== null,
+      working,
+      asking: state?.signIn != null || this.#inputState.openAsks > 0,
+      sending: state?.pending.some((p) => p.sending) ?? false,
+    });
+    return html`<form class="composer ${cue === "still" ? "" : cue}" ?hidden=${this.#asking} @submit=${(
       e: Event,
     ) => {
       e.preventDefault();
