@@ -51,24 +51,50 @@ function about(canvas: HTMLElement): string[] {
   );
 }
 
-/** The header names the session by the Chat's title, following it as it changes. */
+/** Before the agent names the session, the header names it by its first prompt's first line. */
+export const FirstPromptTitle: Story = {
+  ...story(scenario("reply")),
+  name: "The first prompt as the title",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.sessionTitle).not.toBe("New session"));
+    expect(root(canvasElement).querySelector(".title")?.textContent).toBe(chat.sessionTitle);
+    expect(chat.sessionTitle).toBe(
+      (chat.shadowRoot?.querySelector(".message.user")?.textContent ?? "").trim().split("\n")[0],
+    );
+  },
+};
+
+/** The agent's title, as it reports it; the Chat itself draws no title. */
 export const Title: Story = {
   ...story(titled("Fix the login redirect loop")),
-  name: "The session's title",
+  name: "The agent's title",
   play: async ({ canvasElement }) => {
     await waitFor(() =>
       expect(root(canvasElement).querySelector(".title")?.textContent).toBe(
         "Fix the login redirect loop",
       ),
     );
+    expect(chatOf(canvasElement).shadowRoot?.textContent).not.toContain(
+      "Fix the login redirect loop",
+    );
   },
 };
 
-/** F2 renames it in place; Escape leaves it, Enter renames the Chat's session. */
+/**
+ * F2 renames it in place; Escape leaves it, Enter renames the Chat's session,
+ * which asks the host by `rename-session` when the agent cannot take it, and
+ * the header shows the new name, told by the Chat's `title-change`.
+ */
 export const Renaming: Story = {
   ...story(titled("Fix the login redirect loop")),
+  name: "Renamed in the header",
   play: async ({ canvasElement }) => {
     const chat = chatOf(canvasElement);
+    const asked: string[] = [];
+    chat.addEventListener("rename-session", (e) => asked.push((e as CustomEvent).detail.title));
+    const told: string[] = [];
+    chat.addEventListener("title-change", (e) => told.push((e as CustomEvent).detail.title));
     const title = () => root(canvasElement).querySelector<HTMLElement>(".title") as HTMLElement;
     const field = () => root(canvasElement).querySelector<HTMLInputElement>(".title-field");
     await waitFor(() => expect(title().textContent).toBe("Fix the login redirect loop"));
@@ -85,17 +111,21 @@ export const Renaming: Story = {
     await userEvent.keyboard("{Control>}a{/Control}Login loop{Enter}");
     await waitFor(() => expect(chat.sessionTitle).toBe("Login loop"));
     await waitFor(() => expect(title().textContent).toBe("Login loop"));
+    expect(asked).toEqual(["Login loop"]);
+    expect(told).toContain("Login loop");
   },
 };
 
-/** Being renamed: the title is a text field in the header. */
+/** Being renamed: the title is a text field in the header, holding the name it had. */
 export const RenameField: Story = {
   ...story(titled("Fix the login redirect loop")),
-  name: "Rename field",
+  name: "Renaming: the field open",
   play: async ({ canvasElement }) => {
     const title = () => root(canvasElement).querySelector<HTMLElement>(".title") as HTMLElement;
     await waitFor(() => expect(title().textContent).toBe("Fix the login redirect loop"));
     await userEvent.click(title());
+    const field = () => root(canvasElement).querySelector<HTMLInputElement>(".title-field");
+    await waitFor(() => expect(field()?.value).toBe("Fix the login redirect loop"));
   },
 };
 

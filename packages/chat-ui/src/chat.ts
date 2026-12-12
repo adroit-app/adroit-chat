@@ -131,6 +131,7 @@ import "./markdown/view.ts";
 import type { ImageActions } from "./image-actions.ts";
 import "./viewer.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
+import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -652,8 +653,8 @@ export class AdroitChat extends LitElement {
    * way, until the agent reports a title after it.
    */
   async rename(title: string): Promise<void> {
-    const name = title.trim();
-    if (!name || name === this.sessionTitle) return;
+    const name = renameTo(title, this.sessionTitle);
+    if (name === null) return;
     this._localTitle = name;
     this.#titleAtRename = this._state?.title ?? null;
     const setTitle = this.connection?.setTitle;
@@ -683,10 +684,9 @@ export class AdroitChat extends LitElement {
   /** Tells the host, by `title-change`, when the title shown has changed. */
   #titleChanged(): void {
     const agent = this._state?.title ?? null;
-    // A title the agent reports after a rename is the session's own again.
-    if (this._localTitle !== null && agent !== this.#titleAtRename) this._localTitle = null;
-    const title = this.sessionTitle;
-    if (title === this.#toldTitle) return;
+    this._localTitle = keptName(this._localTitle, agent, this.#titleAtRename);
+    const title = titleToTell(this.sessionTitle, this.#toldTitle);
+    if (title === null) return;
     this.#toldTitle = title;
     this.dispatchEvent(
       new CustomEvent<{ title: string }>("title-change", {
