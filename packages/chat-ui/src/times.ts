@@ -7,6 +7,7 @@ import {
   type Span,
   type TurnSummary,
 } from "@adroit-app/chat-core";
+import type { IconName } from "./icons.ts";
 
 /** The time a prompt shows at its corner; none when it was not timed, as in a replay. */
 export function promptClock(at: Instant | undefined): string | null {
@@ -27,25 +28,28 @@ export function turnLine(summary: TurnSummary): string[] | null {
   return parts;
 }
 
-/** What a session's head says of it: the word, the colour it means, and how long it has been so. */
+/** What a session's head says of it: the glyph that marks it, the word, the colour it means, and how long it has been so. */
 export interface SessionMark {
+  glyph: IconName;
   word: string;
   tone: "run" | "wait" | null;
   elapsed: string | null;
 }
 
-const MARKS: Record<SessionPhase, { word: string; tone: SessionMark["tone"] }> = {
-  working: { word: "Working", tone: "run" },
-  compacting: { word: "Compacting", tone: "run" },
-  "needs-you": { word: "Needs you", tone: "wait" },
-  "your-turn": { word: "Your turn", tone: null },
+const MARKS: Record<SessionPhase, Omit<SessionMark, "elapsed">> = {
+  working: { glyph: "loader", word: "Working", tone: "run" },
+  compacting: { glyph: "loader", word: "Compacting", tone: "run" },
+  "needs-you": { glyph: "bell", word: "Needs you", tone: "wait" },
+  "your-turn": { glyph: "circle", word: "Your turn", tone: null },
 };
 
 /** How `status` reads at `now` (ms since the epoch); the user's turn is not counted. */
 export function sessionMark(status: SessionStatus, now: number): SessionMark {
-  const { word, tone } = MARKS[status.phase];
   const counted = status.phase !== "your-turn" && status.since !== null;
-  return { word, tone, elapsed: counted ? formatElapsed(now - (status.since ?? now)) : null };
+  return {
+    ...MARKS[status.phase],
+    elapsed: counted ? formatElapsed(now - (status.since ?? now)) : null,
+  };
 }
 
 /** How long a subagent has run, counting on at `now` while it runs, and when it started; none unknown. */

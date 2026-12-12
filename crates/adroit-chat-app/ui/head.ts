@@ -1,9 +1,11 @@
-// The adroit-chat window's header over the Chat: the session's name, the
-// agent, how its work stands, and what it has used. What the session runs
-// with, and the context window's use, are the Chat's composer's to show.
+// The adroit-chat window's header over the Chat: how the session stands, its
+// name and for how long, and a menu with the agent, what it has used and
+// Stop. What the session runs with, and the context window's use, are the
+// Chat's composer's to show.
 import {
   type ChatController,
   type ChatState,
+  isWorking,
   money,
   sessionStatus,
   type TurnStatus,
@@ -16,6 +18,8 @@ import {
   chatTokens,
   FONT_SCALE_PROPERTY,
   fontScaleProperty,
+  type IconName,
+  icon,
   sessionMark,
 } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
@@ -32,6 +36,7 @@ export class AdroitChatHead extends LitElement {
     _state: { state: true },
     _title: { state: true },
     _renaming: { state: true },
+    _menu: { state: true },
   };
 
   /** The Chat this header names: its title, its session's state, and renaming it. */
@@ -44,6 +49,7 @@ export class AdroitChatHead extends LitElement {
   declare _state: ChatState | null;
   declare _title: string;
   declare _renaming: boolean;
+  declare _menu: boolean;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -57,11 +63,13 @@ export class AdroitChatHead extends LitElement {
     this._state = null;
     this._title = "";
     this._renaming = false;
+    this._menu = false;
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#count(false);
+    this.#closeMenu();
     this.#follow(null);
   }
 
@@ -131,11 +139,22 @@ export class AdroitChatHead extends LitElement {
 
   protected override render(): TemplateResult {
     const state = this._state;
-    return html`<header class="head">
+    const standing = state ? this.#standing(state) : null;
+    return html`<header class="head" @keydown=${this.#onKey}>
+        ${standing ? html`<span class="state-glyph ${standing.tone}" title=${standing.title}>${icon(standing.glyph, 13)}</span>` : nothing}
         ${this.#name(state)}
-        ${this._renaming ? nothing : html`${this.#about()}<span class="spacer"></span>`}
-        ${this.#account(state)} ${this.#status(state)}
-        ${this.#usage(state)}
+        ${this._renaming ? nothing : html`<span class="spacer"></span>`}
+        ${this.#signedOut(state)} ${standing?.word ?? nothing}
+        <button
+          class="head-menu"
+          title="Session menu"
+          aria-haspopup="true"
+          aria-expanded=${this._menu ? "true" : "false"}
+          @click=${() => (this._menu ? this.#closeMenu() : this.#openMenu())}
+        >
+          ${icon("dots", 15)}
+        </button>
+        ${this._menu ? this.#menu(state) : nothing}
       </header>`;
   }
 
@@ -186,66 +205,124 @@ export class AdroitChatHead extends LitElement {
     >${title}</button>`;
   }
 
-  /** Which agent runs the session; what it runs with is the Chat's composer's to show. */
-  #about(): TemplateResult | typeof nothing {
-    const name = this.agent?.name;
-    if (!name) return nothing;
-    return html`<span class="about" title="Agent: ${name}"><span class="agent">${name}</span></span>`;
-  }
-
-  #account(state: ChatState | null): TemplateResult | typeof nothing {
-    const account = state?.account;
-    if (!account) return nothing;
-    if (!account.signedIn) return html`<span class="status blocked">Signed out</span>`;
-    return account.label
-      ? html`<span class="meta account" title="Signed in">${account.label}</span>`
+  /** Signed out is said on the row: until the user signs in, nothing can go on. */
+  #signedOut(state: ChatState | null): TemplateResult | typeof nothing {
+    return state?.account && !state.account.signedIn
+      ? html`<span class="status blocked">Signed out</span>`
       : nothing;
   }
 
-  /** What the session is doing and for how long; on the user's turn, how the last turn ended if not well. */
-  #status(state: ChatState | null): TemplateResult | typeof nothing {
-    if (!state) return nothing;
-    const mark = sessionMark(sessionStatus(state), Date.now());
-    const ended = mark.tone === null ? this.#ended(turnStatus(state)) : nothing;
-    if (ended !== nothing) return ended;
-    const tone = mark.tone === "run" ? "running" : mark.tone === "wait" ? "blocked" : "";
-    return html`<span class="status ${tone}"
-      >${mark.word}${mark.elapsed === null ? nothing : ` · ${mark.elapsed}`}</span
-    >`;
+  #openMenu(): void {
+    this._menu = true;
+    document.addEventListener("pointerdown", this.#onOutside, true);
   }
 
-  #ended(status: TurnStatus | null): TemplateResult | typeof nothing {
+  #closeMenu(): void {
+    this._menu = false;
+    document.removeEventListener("pointerdown", this.#onOutside, true);
+  }
+
+  #onOutside = (event: Event): void => {
+    if (!event.composedPath().includes(this)) this.#closeMenu();
+  };
+
+  #onKey = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || !this._menu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.#closeMenu();
+    this.renderRoot.querySelector<HTMLElement>(".head-menu")?.focus();
+  };
+
+  /**
+   * What the row leaves out: the agent, the account, the folder, what the
+   * last turn used and what the session has cost, and Stop while it works.
+   */
+  #menu(state: ChatState | null): TemplateResult {
+    const name = this.agent?.name;
+    const account = state?.account?.signedIn ? state.account.label : null;
+    const folder = this.chat?.cwd ?? null;
+    const usage = state ? turnUsage(state) : null;
+    const cost = state?.context?.cost;
+    const row = (label: string, value: unknown, kind = "") =>
+      html`<dt>${label}</dt><dd class=${kind}>${value}</dd>`;
+    return html`<div class="menu-panel" role="dialog" aria-label="Session">
+      <dl>
+        ${name ? row("Agent", html`<span class="agent">${name}</span>`, "about") : nothing}
+        ${account ? row("Account", account, "account") : nothing}
+        ${folder ? row("Folder", folder, "folder") : nothing}
+        ${usage ? row("Last turn", `${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out`) : nothing}
+        ${cost ? row("Cost", money(cost), "cost") : nothing}
+      </dl>
+      ${
+        state && isWorking(state)
+          ? html`<button
+              class="menu-stop"
+              @click=${() => {
+                this.chat?.stop();
+                this.#closeMenu();
+              }}
+            >
+              ${icon("playerStop", 13)}Stop
+            </button>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  /**
+   * How the session stands: the glyph at the row's left, in the colour it
+   * means, and the words with how long; on the user's turn, how the last turn
+   * ended when it did not end well.
+   */
+  #standing(state: ChatState): {
+    glyph: IconName;
+    tone: "run" | "wait" | "fail" | "";
+    title: string;
+    word: TemplateResult;
+  } {
+    const mark = sessionMark(sessionStatus(state), Date.now());
+    const ended = mark.tone === null ? this.#ended(turnStatus(state)) : null;
+    if (ended) return ended;
+    const words = `${mark.word}${mark.elapsed === null ? "" : ` · ${mark.elapsed}`}`;
+    const tone = mark.tone ?? "";
+    const kind = tone === "run" ? "running" : tone === "wait" ? "blocked" : "";
+    return {
+      glyph: mark.glyph,
+      tone,
+      title: mark.word,
+      word: html`<span class="status ${kind}">${words}</span>`,
+    };
+  }
+
+  #ended(status: TurnStatus | null) {
     switch (status?.kind) {
       case "failed": {
         const why = status.error?.summary ?? "";
-        return html`<span class="status failed" title=${why}>failed: ${why}</span>`;
+        return {
+          glyph: "alertCircle" as const,
+          tone: "fail" as const,
+          title: "Failed",
+          word: html`<span class="status failed" title=${why}>failed: ${why}</span>`,
+        };
       }
       case "interrupted":
-        return html`<span class="status cancelled">interrupted</span>`;
+        return {
+          glyph: "playerStop" as const,
+          tone: "" as const,
+          title: "Interrupted",
+          word: html`<span class="status cancelled">interrupted</span>`,
+        };
       case "stopped":
-        return html`<span class="status cancelled"
-          >stopped: ${status.reason.replaceAll("_", " ")}</span
-        >`;
+        return {
+          glyph: "playerStop" as const,
+          tone: "" as const,
+          title: "Stopped",
+          word: html`<span class="status cancelled">stopped: ${status.reason.replaceAll("_", " ")}</span>`,
+        };
       default:
-        return nothing;
+        return null;
     }
-  }
-
-  /** What the last turn used and what the session has cost; how full the context is, the composer shows. */
-  #usage(state: ChatState | null): TemplateResult {
-    const usage = state ? turnUsage(state) : null;
-    const cost = state?.context?.cost;
-    return html`${
-      usage
-        ? html`<span class="meta">${tokens(usage.inputTokens)} in · ${tokens(usage.outputTokens)} out</span>`
-        : nothing
-    }${
-      cost
-        ? html`<span class="sep"></span><span class="meta cost" title="What the session has cost"
-            >${money(cost)}</span
-          >`
-        : nothing
-    }`;
   }
 
   static override styles = [
@@ -253,6 +330,9 @@ export class AdroitChatHead extends LitElement {
     css`
       :host {
         display: block;
+        /* Over the Chat below it, so the menu can open across it. */
+        position: relative;
+        z-index: 2;
         background: var(--ground);
         color: var(--text-2);
         font-family: var(--sans);
@@ -270,9 +350,9 @@ export class AdroitChatHead extends LitElement {
       .head {
         display: flex;
         align-items: center;
-        gap: calc(10 * var(--px));
+        gap: calc(8 * var(--px));
         min-height: calc(34 * var(--px));
-        padding: 0 calc(16 * var(--px));
+        padding: 0 calc(8 * var(--px)) 0 calc(14 * var(--px));
         border-bottom: 1px solid var(--line);
         font-size: calc(12 * var(--px));
         user-select: none;
@@ -318,31 +398,130 @@ export class AdroitChatHead extends LitElement {
       .spacer {
         flex: 1;
       }
-      /* Which agent runs: the title keeps its room before it. */
-      .about {
-        flex: 0 100 auto;
+      .icon {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+      }
+      .icon svg {
+        width: var(--icon, calc(14 * var(--px)));
+        height: var(--icon, calc(14 * var(--px)));
+        stroke-width: 1.75;
+      }
+      /* Blue only while the agent works, yellow only while it waits on the user, red when the turn failed. */
+      .state-glyph {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        color: var(--text-3);
+      }
+      .state-glyph.run {
+        color: var(--run);
+      }
+      .state-glyph.run .icon {
+        animation: spin 1s linear infinite;
+      }
+      .state-glyph.wait {
+        color: var(--wait);
+      }
+      .state-glyph.fail {
+        color: var(--fail);
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .state-glyph.run .icon {
+          animation: none;
+        }
+      }
+      .head-menu {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: calc(26 * var(--px));
+        height: calc(24 * var(--px));
+        padding: 0;
+        border: 0;
+        border-radius: calc(6 * var(--px));
+        background: transparent;
+        color: var(--text-3);
+        cursor: pointer;
+      }
+      .head-menu:hover,
+      .head-menu[aria-expanded="true"] {
+        background: var(--raised);
+        color: var(--text);
+      }
+      .head-menu:focus-visible {
+        outline: calc(2 * var(--px)) solid var(--run);
+      }
+      /* What the row leaves out, under its button at the right. */
+      .menu-panel {
+        position: absolute;
+        top: calc(100% - calc(2 * var(--px)));
+        right: calc(8 * var(--px));
+        display: flex;
+        flex-direction: column;
+        gap: calc(4 * var(--px));
+        min-width: calc(220 * var(--px));
+        max-width: min(calc(360 * var(--px)), calc(100% - calc(16 * var(--px))));
+        padding: calc(8 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(8 * var(--px));
+        background: var(--panel);
+        box-shadow: 0 calc(8 * var(--px)) calc(24 * var(--px)) var(--shadow);
+        user-select: text;
+      }
+      .menu-panel dl {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: calc(4 * var(--px)) calc(12 * var(--px));
+        margin: 0;
+        padding: calc(2 * var(--px)) calc(4 * var(--px));
+      }
+      .menu-panel dt {
+        color: var(--text-3);
+      }
+      .menu-panel dd {
+        margin: 0;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: calc(11.5 * var(--px));
-        color: var(--text-3);
-      }
-      .about .agent {
         color: var(--text-2);
+        font-variant-numeric: tabular-nums;
       }
-      .meta {
-        flex: none;
+      .menu-panel dd.about {
+        color: var(--text);
+      }
+      .menu-panel dd.folder {
         font-family: var(--mono);
         font-size: calc(11 * var(--px));
-        color: var(--text-3);
-        white-space: nowrap;
       }
-      .account {
-        flex: 0 1 auto;
-        max-width: 30%;
-        overflow: hidden;
-        text-overflow: ellipsis;
+      .menu-stop {
+        display: flex;
+        align-items: center;
+        gap: calc(6 * var(--px));
+        padding: calc(4 * var(--px)) calc(6 * var(--px));
+        border: 0;
+        border-top: 1px solid var(--line);
+        border-radius: 0;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+      .menu-stop:hover {
+        background: var(--raised);
+      }
+      .menu-stop:focus-visible {
+        outline: calc(2 * var(--px)) solid var(--run);
+        outline-offset: -1px;
       }
       .status {
         flex: 0 1 auto;
@@ -358,18 +537,11 @@ export class AdroitChatHead extends LitElement {
       .status.failed {
         color: var(--fail);
       }
-      .status.cancelled,
       .status.blocked {
         color: var(--wait);
       }
       .status.running {
         color: var(--run);
-      }
-      .sep {
-        flex: none;
-        width: 1px;
-        height: calc(14 * var(--px));
-        background: var(--line-strong);
       }
     `,
   ];

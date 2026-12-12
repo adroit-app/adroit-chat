@@ -56,13 +56,14 @@ describe("what a session's head says of it", () => {
   const since = now - 72_000;
 
   test.each([
-    ["working", "Working", "run"],
-    ["compacting", "Compacting", "run"],
-    ["needs-you", "Needs you", "wait"],
-  ] as const)("while %s, it counts on from when it began", (phase, word, tone) => {
+    ["working", "Working", "run", "loader"],
+    ["compacting", "Compacting", "run", "loader"],
+    ["needs-you", "Needs you", "wait", "bell"],
+  ] as const)("while %s, it counts on from when it began", (phase, word, tone, glyph) => {
     expect(sessionMark({ phase, since, background: 0 }, now)).toEqual({
       word,
       tone,
+      glyph,
       elapsed: "1m 12s",
     });
   });
@@ -71,6 +72,7 @@ describe("what a session's head says of it", () => {
     expect(sessionMark({ phase: "your-turn", since, background: 0 }, now)).toEqual({
       word: "Your turn",
       tone: null,
+      glyph: "circle",
       elapsed: null,
     });
   });

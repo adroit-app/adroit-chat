@@ -44,6 +44,33 @@ const chatOf = (canvas: HTMLElement) => canvas.querySelector("adroit-chat") as A
 const root = (canvas: HTMLElement) => headOf(canvas).shadowRoot as ShadowRoot;
 const text = (canvas: HTMLElement) => root(canvas).querySelector(".head")?.textContent ?? "";
 
+/** Opens the header's menu, where the agent, what the session used and Stop are kept. */
+async function openMenu(canvas: HTMLElement): Promise<HTMLElement> {
+  const button = root(canvas).querySelector(".head-menu") as HTMLButtonElement;
+  if (button.getAttribute("aria-expanded") !== "true") await userEvent.click(button);
+  await waitFor(() => expect(root(canvas).querySelector(".menu-panel")).not.toBeNull());
+  return root(canvas).querySelector(".menu-panel") as HTMLElement;
+}
+
+/** The colour the header's token `name` resolves to, as computed styles give colours. */
+function token(canvas: HTMLElement, name: string): string {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${name})`;
+  root(canvas).append(probe);
+  const colour = getComputedStyle(probe).color;
+  probe.remove();
+  return colour;
+}
+
+/** The glyph at the header's left: its icon's path, and its colour. */
+function glyph(canvas: HTMLElement): { path: string; colour: string } {
+  const mark = root(canvas).querySelector(".state-glyph") as HTMLElement;
+  return {
+    path: mark.querySelector('path:not([stroke="none"])')?.getAttribute("d") ?? "",
+    colour: getComputedStyle(mark).color,
+  };
+}
+
 /** What the header says of the agent and its settings, as it reads: each setting by its value. */
 function about(canvas: HTMLElement): string[] {
   return [...(root(canvas).querySelector(".about")?.children ?? [])].map(
@@ -143,6 +170,7 @@ export const Settings: Story = {
         "Accept edits",
       ),
     );
+    await openMenu(canvasElement);
     expect(about(canvasElement)).toEqual(["Claude Code"]);
     expect(root(canvasElement).querySelector("select")).toBeNull();
   },
@@ -159,6 +187,7 @@ export const SettingsStarted: Story = {
     await waitFor(() =>
       expect(chat.shadowRoot?.querySelector(".composer-pick.fixed")?.textContent).toBe("gpt-5.5"),
     );
+    await openMenu(canvasElement);
     expect(about(canvasElement)).toEqual(["Codex"]);
     expect(text(canvasElement)).not.toContain("gpt-5.5");
     expect(root(canvasElement).querySelector("select")).toBeNull();
@@ -184,9 +213,31 @@ export const SettingsRefused: Story = {
 export const Usage: Story = {
   ...story(scenario("usage")),
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(text(canvasElement)).toContain("$0.42"));
-    expect(text(canvasElement)).toContain("14.9k in · 420 out");
-    expect(text(canvasElement)).not.toContain("of context");
+    await waitFor(() => expect(chatOf(canvasElement).controller?.state.context?.cost).toBeTruthy());
+    // The row keeps to the name and the state; what was used is in the menu.
+    expect(text(canvasElement)).not.toContain("$0.42");
+    const menu = await openMenu(canvasElement);
+    expect(menu.textContent).toContain("$0.42");
+    expect(menu.textContent).toContain("14.9k in · 420 out");
+    expect(menu.textContent).not.toContain("of context");
+    // Nothing runs, so there is nothing to stop.
+    expect(menu.querySelector(".menu-stop")).toBeNull();
+  },
+};
+
+/** Escape closes the header's menu and leaves the focus on its button. */
+export const MenuClosed: Story = {
+  ...story(scenario("usage")),
+  name: "The menu, closed with Escape",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(chatOf(canvasElement).controller?.state.context?.cost).toBeTruthy());
+    await openMenu(canvasElement);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root(canvasElement).querySelector(".menu-panel")).toBeNull());
+    expect(root(canvasElement).activeElement?.classList.contains("head-menu")).toBe(true);
+    expect(root(canvasElement).querySelector(".head-menu")?.getAttribute("aria-expanded")).toBe(
+      "false",
+    );
   },
 };
 
@@ -225,6 +276,43 @@ export const WorkingFor: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(status(canvasElement)).toBe("Working · 1m 12s"));
     expect(root(canvasElement).querySelector(".status.running")).not.toBeNull();
+    // Blue, and turning, only while the agent works.
+    expect(glyph(canvasElement).colour).toBe(token(canvasElement, "--run"));
+    expect(glyph(canvasElement).path).toBe("M12 3a9 9 0 1 0 9 9");
+    const mark = root(canvasElement).querySelector(".state-glyph .icon") as Element;
+    expect(getComputedStyle(mark).animationName).toBe("spin");
+  },
+};
+
+/** While the agent works, the header's menu offers Stop beside the agent and the folder. */
+export const MenuWorking: Story = {
+  ...story({ ...working, agent: { name: "Claude Code" } }),
+  name: "The menu, while working",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(status(canvasElement)).toBe("Working · 1m 12s"));
+    const menu = await openMenu(canvasElement);
+    expect(about(canvasElement)).toEqual(["Claude Code"]);
+    expect(menu.querySelector(".menu-stop")?.textContent?.trim()).toBe("Stop");
+  },
+};
+
+/** Stop in the header's menu stops the turn, which then reads as interrupted. */
+export const StoppedFromMenu: Story = {
+  ...story({
+    ...scenario("reply"),
+    steps: [
+      { type: "user", text: "Upgrade every dependency and fix what breaks." },
+      { type: "start" },
+      { type: "say", text: "Upgrading the dependencies one by one." },
+    ],
+  }),
+  name: "Stopped from the menu",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(status(canvasElement)).toMatch(/^Working/));
+    const menu = await openMenu(canvasElement);
+    await userEvent.click(menu.querySelector(".menu-stop") as HTMLElement);
+    await waitFor(() => expect(status(canvasElement)).toBe("interrupted"));
+    expect(root(canvasElement).querySelector(".menu-panel")).toBeNull();
   },
 };
 
@@ -235,6 +323,7 @@ export const NeedsYou: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(status(canvasElement)).toBe("Needs you · 0s"));
     expect(root(canvasElement).querySelector(".status.blocked")).not.toBeNull();
+    expect(glyph(canvasElement).colour).toBe(token(canvasElement, "--wait"));
   },
 };
 
@@ -243,7 +332,14 @@ export const YourTurn: Story = {
   ...story(scenario("reply")),
   name: "Your turn",
   play: async ({ canvasElement }) => {
+    // The session reads so before its first prompt too: wait for the reply.
+    await waitFor(() =>
+      expect(chatOf(canvasElement).shadowRoot?.querySelector(".message.agent")).toBeTruthy(),
+    );
     await waitFor(() => expect(status(canvasElement)).toBe("Your turn"));
+    // A quiet ring: nothing runs, nothing is asked.
+    expect(glyph(canvasElement).colour).toBe(token(canvasElement, "--text-3"));
+    expect(glyph(canvasElement).path).toContain("M3 12a9 9 0 1 0 18 0");
   },
 };
 
@@ -256,6 +352,7 @@ export const Failed: Story = {
         "the GitHub token has expired",
       ),
     );
+    expect(glyph(canvasElement).colour).toBe(token(canvasElement, "--fail"));
   },
 };
 
@@ -268,6 +365,11 @@ export const Interrupted: Story = {
         "interrupted",
       ),
     );
+    // Stopped by the user: neither working nor asking, so neither blue nor yellow.
+    expect(glyph(canvasElement).colour).toBe(token(canvasElement, "--text-3"));
+    expect(getComputedStyle(root(canvasElement).querySelector(".status") as Element).color).toBe(
+      token(canvasElement, "--text-3"),
+    );
   },
 };
 
@@ -279,6 +381,7 @@ export const NewConnection: Story = {
     const chat = chatOf(canvasElement);
     // The header names the agent alone, whatever the agent offers.
     await waitFor(() => expect(chat.controller?.state.configOptions.length).toBe(3));
+    await openMenu(canvasElement);
     expect(about(canvasElement)).toEqual(["Claude Code"]);
     chat.connection = new FakeAgent({ pace: "instant" });
     // The next offers none: the composer shows the model the host started it with.
