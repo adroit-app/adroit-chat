@@ -13,8 +13,8 @@ import type {
 import type { AuthStatus, PromptDelivery, QueuedPrompt } from "./connection.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import {
-  AUTH_REQUIRED,
   type AskEntry,
+  AUTH_REQUIRED,
   type ChatState,
   type Entry,
   type Instant,
@@ -576,7 +576,7 @@ function changed(
           [u.terminalId]: {
             ...known,
             ...(u.command !== undefined ? { command: u.command } : {}),
-            ...(u.output != null ? { output: u.output.data } : {}),
+            ...(u.output != null ? { output: decoded(u.output.data) } : {}),
             ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
           },
         },
@@ -592,7 +592,10 @@ function changed(
       };
       return {
         ...transcript,
-        terminals: { ...terminals, [u.terminalId]: { ...known, output: known.output + u.data } },
+        terminals: {
+          ...terminals,
+          [u.terminalId]: { ...known, output: known.output + decoded(u.data) },
+        },
       };
     }
     case "notice": {
@@ -979,4 +982,14 @@ function withSubagentTimes(
   const start = !known || (isWorking(next) && !isWorking(known));
   const end = known !== null && isWorking(known) && next.activity === "idle";
   return withSpan(next, span(next.times, meta, live, start, end));
+}
+
+/**
+ * Terminal output bytes, which ACP sends base64-encoded, as UTF-8 text. Each
+ * chunk is decoded on its own: a character split across two chunks reads as
+ * a replacement character rather than holding back the text after it.
+ */
+function decoded(data: string): string {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
 }

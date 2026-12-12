@@ -533,19 +533,29 @@ describe("tool calls", () => {
     });
   });
 
-  test("a terminal gathers its output and exit status", () => {
+  test("a terminal gathers its output, decoded from base64, and exit status", () => {
     const state = play(
       update({ sessionUpdate: "terminal_update", terminalId: "t1", command: "npm test" }),
-      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "ok\n" }),
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2sK" }),
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "5a6M5LqGCg==" }),
       update({ sessionUpdate: "terminal_update", terminalId: "t1", exitStatus: { exitCode: 0 } }),
     );
 
     expect(state.terminals.t1).toEqual({
       id: "t1",
       command: "npm test",
-      output: "ok\n",
+      output: "ok\n完了\n",
       exitStatus: { exitCode: 0 },
     });
+  });
+
+  test("a terminal's output snapshot replaces what it held", () => {
+    const state = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2sK" }),
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", output: { data: "ZG9uZQo=" } }),
+    );
+
+    expect(state.terminals.t1?.output).toBe("done\n");
   });
 });
 
