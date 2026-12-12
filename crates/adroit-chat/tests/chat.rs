@@ -621,13 +621,16 @@ impl Backend for Kept {
         Box::pin(async move {
             let mut opened = opening.await?;
             if load {
-                opened.history = vec![(
-                    session,
-                    SessionUpdate::AgentMessageChunk(
-                        ContentChunk::new("said before".to_string().into())
-                            .message_id(MessageId::new("m-before")),
-                    ),
-                )];
+                opened.history = vec![
+                    (
+                        session,
+                        SessionUpdate::AgentMessageChunk(
+                            ContentChunk::new("said before".to_string().into())
+                                .message_id(MessageId::new("m-before")),
+                        ),
+                    )
+                        .into(),
+                ];
             }
             Ok(opened)
         })
