@@ -26,6 +26,14 @@ describe("the Chat's styles", () => {
     expect(chatStyles.cssText).not.toMatch(/(^|[\s,}])\.pick\s*[{,]/);
   });
 
+  test("a form's label column stops growing and wraps, so a long question leaves its field room", () => {
+    const form = chatStyles.cssText.match(/(^|\n)\s*\.form \{([^}]*)\}/)?.[2] ?? "";
+    const columns = form.match(/grid-template-columns:\s*([^;]+);/)?.[1] ?? "";
+    expect(columns).not.toContain("max-content");
+    // fit-content() is not a valid minmax() argument; nested, it voids the declaration.
+    expect(columns).toMatch(/^fit-content\(\d+%\)/);
+  });
+
   test("Markdown's own base size follows the scale", () => {
     expect(documentTokens.cssText).toMatch(/--font-size-base: calc\(14 \* var\(--px\)\)/);
   });

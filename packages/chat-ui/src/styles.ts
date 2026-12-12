@@ -1876,7 +1876,7 @@ export const chatStyles = css`
   }
   .form {
     display: grid;
-    grid-template-columns: minmax(calc(110 * var(--px)), max-content) 1fr;
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
     gap: calc(6 * var(--px)) calc(12 * var(--px));
     align-items: start;
     font-size: calc(12.5 * var(--px));
@@ -1884,6 +1884,10 @@ export const chatStyles = css`
   .form label {
     padding-top: calc(3 * var(--px));
     color: var(--text-2);
+  }
+  .form > label {
+    min-width: calc(110 * var(--px));
+    overflow-wrap: anywhere;
   }
   .form label .required {
     color: var(--wait);
@@ -1936,7 +1940,9 @@ export const chatStyles = css`
   }
   .form.answers .answer-label {
     padding-top: calc(1 * var(--px));
+    min-width: calc(110 * var(--px));
     color: var(--text-3);
+    overflow-wrap: anywhere;
   }
   .form.answers .question {
     color: var(--text);
