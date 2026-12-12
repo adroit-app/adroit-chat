@@ -47,11 +47,23 @@ jobs:
       # Load the development shell (flake.nix) into the job, so the steps
       # below run the same commands as a workstation.
       - uses: nicknovitski/nix-develop@v1
+      # The Rust build, which is most of `just ci`'s time. After the shell,
+      # whose cargo and rustc the key is taken from; saved by main only, as
+      # the store is. The key names the shell too: build scripts link against
+      # its /nix/store, which a flake update moves without changing rustc.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('flake.nix', 'flake.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: just install
       # The same gate as local development (justfile).
       - run: just ci
         env:
           CI: "1"
+          # Line numbers in a failing test's backtrace are all the debug
+          # information is read for here; the rest only slows the build and
+          # swells the cache.
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # Storybook, as `just ci` built it, is what main publishes to GitHub Pages.
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5

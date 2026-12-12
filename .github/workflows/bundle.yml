@@ -88,8 +88,8 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     # Release builds use rustup, not Nix, so the executable never refers into
-    # /nix/store, and they start without caches, so nothing a pull request
-    # wrote can reach a published bundle.
+    # /nix/store, and a release's starts without caches, so nothing a pull
+    # request wrote can reach a published bundle.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -103,6 +103,14 @@ jobs:
           tool: just
       - uses: dtolnay/rust-toolchain@stable
       - run: rustup toolchain install
+      # A check's bundle keeps its Rust build between runs, saved by main
+      # only. A release's starts without one (see above), so this is skipped
+      # whenever a version is given.
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.version == '0.0.0-ci'
+        with:
+          key: ${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Runs the Tauri CLI (scripts/bundle.sh).
       - uses: oven-sh/setup-bun@v2
         with:
