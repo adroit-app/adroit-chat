@@ -59,6 +59,9 @@ export const Thinking: Story = {
     // Done, the thinking has folded itself into a row; a click opens it.
     await waitFor(() => expect(root()?.querySelector(".thinking.done")).toBeTruthy());
     expect(head()?.getAttribute("aria-expanded")).toBe("false");
+    expect(root()?.querySelector(".thinking-head .status svg")?.getAttribute("class")).toContain(
+      "check",
+    );
     expect(root()?.querySelector(".thinking .thinking-body")).toBeNull();
     head()?.click();
     await waitFor(() => expect(root()?.querySelector(".thinking .markdown-body li")).toBeTruthy());
@@ -90,7 +93,10 @@ export const Thinking: Story = {
     expect(root()?.querySelector(".thinking .read-more")).toBeNull();
   },
 };
-/** While the agent is still thinking, its thinking is open, to show what it weighs. */
+/**
+ * While the agent is still thinking, its thinking is open, to show what it
+ * weighs, and its mark spins blue as a running tool's does.
+ */
 export const ThinkingUnderWay: Story = {
   name: "Thinking under way",
   render: (args, { globals }) =>
@@ -120,6 +126,9 @@ export const ThinkingUnderWay: Story = {
     await waitFor(() => expect(root().querySelector(".thinking.running")).not.toBeNull());
     expect(root().querySelector(".thinking-head")?.getAttribute("aria-expanded")).toBe("true");
     expect(root().querySelector(".thinking .thinking-body")?.textContent).toContain("re-mounts");
+    const mark = root().querySelector(".thinking-head .status svg") as Element;
+    expect(getComputedStyle(mark).animationName).toBe("spin");
+    expect(getComputedStyle(mark).color).toBe(tokenColour(chat, "--run"));
   },
 };
 export const Plan: Story = {

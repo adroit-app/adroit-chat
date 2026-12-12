@@ -1636,7 +1636,7 @@ export class AdroitChat extends LitElement {
           this.requestUpdate();
         }}
       >
-        <span class="status">${now ? nothing : icon("check", 13)}</span
+        <span class="status">${icon(now ? "loader" : "check", 13)}</span
         ><span class="kind">${icon("brain", 13)}</span><span class="title ${now ? "shimmer" : ""}">Thinking${
           entry.thinkingTokens ? ` for ~${tokens(entry.thinkingTokens)} tokens` : ""
         }</span><span class="chevron">${icon("chevronRight", 12)}</span>

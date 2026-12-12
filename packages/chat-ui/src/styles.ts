@@ -797,6 +797,12 @@ export const chatStyles = css`
   .thinking-head .status {
     color: var(--done);
   }
+  .thinking.running .thinking-head .status {
+    color: var(--run);
+  }
+  .thinking.running .thinking-head .status svg {
+    animation: spin 1s linear infinite;
+  }
   .thinking-head .title {
     color: var(--text-2);
   }
