@@ -407,6 +407,17 @@ describe("prompts", () => {
     expect(state.pending.map((p) => p.delivery)).toEqual([null, "later"]);
   });
 
+  test("a delivery asked for stands over the queue's listing until the agent side answers it", () => {
+    const state = play(
+      running,
+      sent,
+      { type: "prompt-delivery-asked", id: "p1", delivery: "now" },
+      { type: "queue-changed", queue: [{ idempotencyKey: "k1", delivery: "next" }] },
+    );
+
+    expect(state.pending[0]).toMatchObject({ delivery: "now", asking: true });
+  });
+
   test("a prompt being taken back is held until the agent side answers", () => {
     const asked = play(running, sent, { type: "prompt-withdraw-asked", id: "p1" });
     const refused = play(

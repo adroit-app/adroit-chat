@@ -181,7 +181,8 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
         ...state,
         pending: state.pending.map((p) => {
           const delivery = listed.get(p.idempotencyKey);
-          return delivery === undefined ? p : { ...p, delivery };
+          // One the user asked to change is settled by the answer, not by a listing sent before it.
+          return delivery === undefined || p.asking ? p : { ...p, delivery };
         }),
       };
     }
