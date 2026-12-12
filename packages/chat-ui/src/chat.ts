@@ -2720,10 +2720,9 @@ export class AdroitChat extends LitElement {
       if (subagent) this.#openSheet(line.id, this.#announcedAt(state, line.id));
       else this.#openShell(line.id);
     };
-    return html`<button
+    return html`<div class="bg-line" role="listitem"><button
       type="button"
       class="bg-item ${line.state} ${finished ? "leaving" : ""} ${current ? "current" : ""}"
-      role="listitem"
       title=${subagent ? "Show what it is doing" : "Show its output"}
       @click=${press}
     >
@@ -2732,7 +2731,7 @@ export class AdroitChat extends LitElement {
       ><span class="bg-name">${subagent ? name : html`<code>${name}</code>`}</span
       ><span class="bg-now">${finished ? standing(line.state) : subagent ? inline(line.doing ?? "") : (line.doing ?? "")}</span
       >${line.elapsed === null ? nothing : html`<span class="duration">${formatElapsed(line.elapsed)}</span>`}<span class="chevron">${icon("chevronRight", 11)}</span>
-    </button>`;
+    </button></div>`;
   }
 
   /** The sheet open was opened from the background list, to which Esc goes back. */

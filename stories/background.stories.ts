@@ -64,6 +64,13 @@ export const BackgroundWork: Story = {
       ["just ci-vm", "visual › 214 passed, 3 running", "0s"],
     ]);
     const [rust, , shell] = lines(canvasElement) as HTMLElement[];
+    // Each line is a button a screen reader can press, in an item of the list.
+    for (const line of lines(canvasElement)) {
+      expect(line.tagName).toBe("BUTTON");
+      expect(line.getAttribute("role")).toBeNull();
+      expect(line.parentElement?.getAttribute("role")).toBe("listitem");
+      expect(line.parentElement?.parentElement?.getAttribute("role")).toBe("list");
+    }
     // A subagent's command is code, as a shell's name is.
     expect(rust?.querySelector(".bg-now code")).not.toBeNull();
     expect(shell?.querySelector(".bg-name code")).not.toBeNull();

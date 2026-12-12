@@ -2346,6 +2346,10 @@ export const chatStyles = css`
     -webkit-mask: linear-gradient(#000 calc(100% - 22 * var(--px)), transparent);
     mask: linear-gradient(#000 calc(100% - 22 * var(--px)), transparent);
   }
+  .bg-line {
+    flex: none;
+    min-width: 0;
+  }
   .bg-item {
     display: flex;
     flex: none;
