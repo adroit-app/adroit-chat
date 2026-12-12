@@ -14,11 +14,12 @@ name = "adroit-chat"
 path = "src/main.rs"
 
 [dependencies]
-adroit-chat.workspace = true
+adroit-chat = { workspace = true, features = ["window"] }
 acp-adapter.workspace = true
 clap.workspace = true
 base64.workspace = true
 dirs.workspace = true
+futures.workspace = true
 include_dir.workspace = true
 jiff.workspace = true
 jsonschema.workspace = true

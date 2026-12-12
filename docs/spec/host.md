@@ -12,23 +12,17 @@ page reaches them.
   one does. The host may run its own ACP client over it.
 - **An in-process client.** The crate's own client runs one session of an
   agent in the host's process, for a host that shows it in one page.
-- **The host's services.** Completing and finding paths under a folder the
-  request names, opening a file or a link, and opening or revealing an image
-  shown in the Chat, answered by name as below. They need no window and no
-  Tauri.
-- **The Tauri plugin**: the services, the requests
-  that need a window, and the in-process sessions, each bound to the window
-  that shows it, carried to a webview. It serves the
-  Chat's built page too.
+- **The host's services.** Every request below, answered by name. Those
+  that need the page's window take it as any windowing library gives it,
+  and come with the `window` feature, which brings the GUI libraries they
+  use; without it they are refused, as a host away from the user would.
 
 ## Requests
 
 The page asks its host through a transport the host supplies: a request
-by name with its arguments, answered once. The Tauri plugin's commands are
-one such transport; a host that serves its page from elsewhere answers the
-same requests over its own.
-
-Served anywhere, with the crate's services:
+by name with its arguments, answered once. A host passes a request it does
+not answer itself to the crate's services; one the crate adds is then
+served without code of the host's.
 
 | Request | Arguments | Answer |
 | --- | --- | --- |
@@ -39,14 +33,14 @@ Served anywhere, with the crate's services:
 | `open_link` | `url`, a web or mail link | nothing, once the system opened it; any other link is refused |
 | `image_open` | `image`, as the Chat gives an image it shows | nothing, once the system opened it |
 | `image_reveal` | `image` | nothing, once the file manager shows it |
-
-Served beside a window, by the Tauri plugin:
-
-| Request | Arguments | Answer |
-| --- | --- | --- |
-| `pick_images` | | `images`, each a `name`, `mimeType` and base64 `data`, and `refused`, why each other file was not read |
+| `pick_images` | | `images`, each a `name`, `mimeType` and base64 `data`, and `refused`, why each other file was not read; the file dialog stands in front of the page's window |
 | `image_actions` | | `share`: whether the system has a share sheet |
-| `image_share` | `image`, `anchor` (`x`, `y`, `width`, `height`) | nothing, once the share sheet shows |
-| `open_image` | `image` | nothing, once a window of its own shows it |
+| `image_share` | `image`, `anchor` (`x`, `y`, `width`, `height`) | nothing, once the share sheet shows beside `anchor` in the page's window; refused without a window |
 | `copy_image` | `width`, `height`, base64 `rgba` | nothing, once it is on the clipboard |
 | `copy_text` | `text` | nothing, once it is on the clipboard |
+
+Requests that need the page's window run where the user is: the clipboard,
+the dialog and the share sheet are that machine's.
+
+`open_image` asks the host to show an image in a window of its own; how
+is the host's, and the crate does not answer it.

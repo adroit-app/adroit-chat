@@ -1,106 +1,31 @@
-//! The Tauri plugin a window shows the Chat with: the commands the Chat's
-//! page calls (`@adroit-app/chat-tauri`), and the page itself, served under
-//! its own scheme so that any Tauri app can open it beside its own pages.
+//! The window's Tauri plugin, `adroit-chat`: the commands the Chat's page
+//! calls (`@adroit-app/chat-tauri`, `@adroit-app/chat-core/host`), and the
+//! sessions the app runs in-process, each bound to the window that shows it.
 //!
-//! ```no_run
-//! # fn run(chat: adroit_chat::Chat, context: tauri::Context) -> tauri::Result<()> {
-//! tauri::Builder::default()
-//!     .plugin(adroit_chat::plugin::init(|_app| serde_json::json!({})))
-//!     .setup(move |app| {
-//!         adroit_chat::plugin::bind(app.handle(), "chat", chat, serde_json::json!({}));
-//!         tauri::WebviewWindowBuilder::new(app, "chat", adroit_chat::plugin::page_url()).build()?;
-//!         Ok(())
-//!     })
-//!     .run(context)
-//! # }
-//! ```
-//!
-//! Each window's page reaches the session the host bound to that window, and
+//! Each window's page reaches the session the app bound to that window, and
 //! closing the window ends it. The app's capability grants the page
 //! `adroit-chat:default`.
 
-use std::borrow::Cow;
+mod bound;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use include_dir::{Dir, include_dir};
+use adroit_chat::Chat;
+use adroit_chat::bridge::{ToUi, UiError};
+use adroit_chat::host::{Request, Services};
 use serde_json::Value;
 use tauri::ipc::Channel;
+use tauri::ipc::{Invoke, InvokeBody, InvokeError};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
-use crate::bridge::{ToUi, UiError};
-use crate::chat::Chat;
-use crate::host::{Request, Services};
-use crate::windows::Windows;
+use bound::Windows;
 
-/// The plugin's name, and the scheme the Chat's page is served under.
+/// The plugin's name, as the page calls its commands and the capability
+/// grants them.
 pub const NAME: &str = "adroit-chat";
-
-static PAGE: Dir<'static> = include_dir!("$ADROIT_CHAT_UI");
-
-/// Where a webview opens the Chat's page.
-pub fn page_url() -> tauri::WebviewUrl {
-    page_url_of("index.html")
-}
-
-/// Where a webview opens the page `path` the plugin serves beside the Chat's,
-/// such as the window's Preferences (`preferences.html`).
-pub fn page_url_of(path: &str) -> tauri::WebviewUrl {
-    // Custom schemes are served as `http://<scheme>.localhost` on Windows and
-    // Android, and as `<scheme>://localhost` elsewhere.
-    let url = if cfg!(any(windows, target_os = "android")) {
-        format!("http://{NAME}.localhost/{path}")
-    } else {
-        format!("{NAME}://localhost/{path}")
-    };
-    tauri::WebviewUrl::CustomProtocol(url.parse().expect("a valid URL"))
-}
-
-/// The page's file at `path`, with its media type; none when there is no such file.
-pub fn page_file(path: &str) -> Option<(&'static [u8], &'static str)> {
-    let path = path.trim_start_matches('/');
-    let path = if path.is_empty() { "index.html" } else { path };
-    let file = PAGE.get_file(path)?;
-    let kind = match path.rsplit_once('.').map(|(_, ext)| ext) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js" | "mjs") => "text/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json" | "map") => "application/json",
-        Some("wasm") => "application/wasm",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("woff2") => "font/woff2",
-        Some("woff") => "font/woff",
-        Some("ttf") => "font/ttf",
-        _ => "application/octet-stream",
-    };
-    Some((file.contents(), kind))
-}
-
-fn respond(path: &str) -> tauri::http::Response<Cow<'static, [u8]>> {
-    if path.starts_with(crate::images::LOCAL_IMAGE_PATH) {
-        return match crate::images::local_image(path) {
-            Ok((body, kind)) => tauri::http::Response::builder()
-                .header("Content-Type", kind)
-                .body(Cow::Owned(body)),
-            Err(status) => tauri::http::Response::builder()
-                .status(status)
-                .body(Cow::Borrowed(&b""[..])),
-        }
-        .expect("a response");
-    }
-    match page_file(path) {
-        Some((body, kind)) => tauri::http::Response::builder()
-            .header("Content-Type", kind)
-            .body(Cow::Borrowed(body)),
-        None => tauri::http::Response::builder()
-            .status(404)
-            .body(Cow::Borrowed(&b"not found"[..])),
-    }
-    .expect("a response")
-}
 
 /// A session bound to a window, with what that window's page is told besides it.
 #[derive(Clone)]
@@ -194,34 +119,12 @@ where
     R: Runtime,
     F: FnOnce(&AppHandle<R>) -> Value + Send + 'static,
 {
+    let commands = commands();
     Builder::new(NAME)
-        .invoke_handler(tauri::generate_handler![
-            session,
-            connect,
-            prompt,
-            cancel,
-            queue_remove,
-            answer,
-            authenticate,
-            sign_in_terminal,
-            complete_path,
-            open_location,
-            existing_files,
-            find_files,
-            open_link,
-            pick_images,
-            open_image,
-            image,
-            image_actions,
-            image_open,
-            image_reveal,
-            image_share,
-            copy_image,
-            copy_text,
-            set_title,
-            set_config_option
-        ])
-        .register_uri_scheme_protocol(NAME, |_ctx, request| respond(request.uri().path()))
+        .invoke_handler(move |invoke| match host_request(&invoke) {
+            Some(request) => serve(invoke, request),
+            None => commands(invoke),
+        })
         .setup(move |app, _api| {
             let page = page(app);
             app.manage(Hosted {
@@ -275,6 +178,24 @@ where
         .build()
 }
 
+/// The plugin's own commands: the session's and the image viewer's.
+fn commands<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        session,
+        connect,
+        prompt,
+        cancel,
+        queue_remove,
+        answer,
+        authenticate,
+        sign_in_terminal,
+        open_image,
+        image,
+        set_title,
+        set_config_option
+    ]
+}
+
 /// How long the program waits, as it exits, for the agent to close the session.
 const CLOSING: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -288,7 +209,7 @@ async fn session<R: Runtime>(
     Ok(with_page(chat.info().await?, &page))
 }
 
-fn with_page(info: crate::chat::SessionInfo, page: &Value) -> Value {
+fn with_page(info: adroit_chat::SessionInfo, page: &Value) -> Value {
     let mut value = serde_json::to_value(info).unwrap_or(Value::Null);
     if let (Some(value), Some(page)) = (value.as_object_mut(), page.as_object()) {
         for (key, field) in page {
@@ -315,10 +236,24 @@ async fn authenticate<R: Runtime>(
     ))
 }
 
-/// Answers `request` with the host's services, an image with no file of its
-/// own kept in the app's cache.
-async fn serve<R: Runtime>(app: &AppHandle<R>, request: Request) -> Result<Value, UiError> {
-    services(app)?.serve(request).await
+/// The request `invoke` makes when it is one the crate's host services answer.
+fn host_request<R: Runtime>(invoke: &Invoke<R>) -> Option<Request> {
+    let InvokeBody::Json(args) = invoke.message.payload() else {
+        return None;
+    };
+    Request::parse(invoke.message.command(), args.clone()).ok()
+}
+
+/// Answers `request` with the host's services, in the window `invoke` came from.
+fn serve<R: Runtime>(invoke: Invoke<R>, request: Request) -> bool {
+    let window = invoke.message.webview().window();
+    invoke.resolver.respond_async(async move {
+        services(window.app_handle())?
+            .serve(request, Some(&window))
+            .await
+            .map_err(InvokeError::from)
+    });
+    true
 }
 
 fn services<R: Runtime>(app: &AppHandle<R>) -> Result<Services, UiError> {
@@ -327,99 +262,6 @@ fn services<R: Runtime>(app: &AppHandle<R>) -> Result<Services, UiError> {
         .app_cache_dir()
         .map_err(|error| UiError::invalid(error.to_string()))?;
     Ok(Services::new(cache.join("images")))
-}
-
-/// The paths completing `query` in the folder `root`, the session's, for the
-/// Chat's `@`, offering names starting with a dot as `hidden` says.
-#[tauri::command]
-async fn complete_path<R: Runtime>(
-    app: AppHandle<R>,
-    root: std::path::PathBuf,
-    query: String,
-    hidden: Option<crate::paths::Hidden>,
-) -> Result<Value, UiError> {
-    serve(
-        &app,
-        Request::CompletePath {
-            root,
-            query,
-            hidden,
-        },
-    )
-    .await
-}
-
-/// Those of `paths`, absolute ones, that are there, for the Chat to tell
-/// whether a path written in it names a file.
-#[tauri::command]
-async fn existing_files<R: Runtime>(
-    app: AppHandle<R>,
-    paths: Vec<String>,
-) -> Result<Value, UiError> {
-    serve(&app, Request::ExistingFiles { paths }).await
-}
-
-/// The files under the folder `root`, the session's, whose paths end with
-/// `path`, for the Chat to resolve a path written without its folder.
-#[tauri::command]
-async fn find_files<R: Runtime>(
-    app: AppHandle<R>,
-    root: std::path::PathBuf,
-    path: String,
-) -> Result<Value, UiError> {
-    serve(&app, Request::FindFiles { root, path }).await
-}
-
-/// Opens a file the user clicked in the Chat in the system's app for it.
-#[tauri::command]
-async fn open_location<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Value, UiError> {
-    serve(&app, Request::OpenLocation { path }).await
-}
-
-/// Opens a web or mail link the user clicked in the system's browser.
-#[tauri::command]
-async fn open_link<R: Runtime>(app: AppHandle<R>, url: String) -> Result<Value, UiError> {
-    serve(&app, Request::OpenLink { url }).await
-}
-
-/// Images the user picked in the system's file dialog: those read, and why
-/// each other could not be.
-#[derive(serde::Serialize)]
-struct Picked {
-    images: Vec<crate::images::ImageFile>,
-    refused: Vec<String>,
-}
-
-/// Lets the user choose images to attach in the system's file dialog. The
-/// host registers `tauri_plugin_dialog` for it; without it this fails.
-#[tauri::command]
-async fn pick_images<R: Runtime>(app: AppHandle<R>) -> Result<Picked, UiError> {
-    use tauri_plugin_dialog::DialogExt;
-    if app.try_state::<tauri_plugin_dialog::Dialog<R>>().is_none() {
-        return Err(UiError::invalid("the host has no file dialog"));
-    }
-    let (chosen, picked) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .set_title("Attach images")
-        .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
-        .pick_files(move |paths| {
-            let _ = chosen.send(paths);
-        });
-    let paths = picked.await.ok().flatten().unwrap_or_default();
-    let mut images = Vec::new();
-    let mut refused = Vec::new();
-    for path in paths {
-        let read = path
-            .into_path()
-            .map_err(|error| error.to_string())
-            .and_then(|path| crate::images::read(&path));
-        match read {
-            Ok(image) => images.push(image),
-            Err(why) => refused.push(why),
-        }
-    }
-    Ok(Picked { images, refused })
 }
 
 /// Opens `image`, as the Chat's `open-image` gives it, in a window of its
@@ -441,7 +283,7 @@ async fn open_image<R: Runtime>(
     tauri::WebviewWindowBuilder::new(
         &app,
         format!("image-{id}"),
-        page_url_of(&format!("viewer.html?id={id}")),
+        crate::windows::page_url(&format!("viewer.html?id={id}")),
     )
     .title(title)
     .inner_size(900.0, 700.0)
@@ -482,76 +324,6 @@ fn image(hosted: State<'_, Hosted>, id: u64) -> Option<Value> {
     hosted.images.lock().ok()?.get(&id).cloned()
 }
 
-/// What the system does with an image the page shows, beyond what the page
-/// does: `share` is there where the system has a share sheet.
-#[tauri::command]
-fn image_actions() -> Value {
-    serde_json::json!({ "share": crate::share::AVAILABLE })
-}
-
-/// Opens an image the page shows in the system's app for its type.
-#[tauri::command]
-async fn image_open<R: Runtime>(
-    app: AppHandle<R>,
-    image: crate::images::ShownImage,
-) -> Result<Value, UiError> {
-    serve(&app, Request::ImageOpen { image }).await
-}
-
-/// Shows the file of an image the page shows in the system's file manager.
-#[tauri::command]
-async fn image_reveal<R: Runtime>(
-    app: AppHandle<R>,
-    image: crate::images::ShownImage,
-) -> Result<Value, UiError> {
-    serve(&app, Request::ImageReveal { image }).await
-}
-
-/// Offers an image the page shows to the system's share sheet, next to
-/// `anchor` in the window that asked.
-#[tauri::command]
-fn image_share<R: Runtime>(
-    app: AppHandle<R>,
-    window: tauri::WebviewWindow<R>,
-    image: crate::images::ShownImage,
-    anchor: crate::share::Anchor,
-) -> Result<(), UiError> {
-    let file = services(&app)?.image_file(&image)?;
-    crate::share::share(&window, &file, anchor).map_err(UiError::invalid)
-}
-
-/// Puts an image on the system's clipboard: `rgba`, base64 of its rows of
-/// RGBA, top first, `width` by `height`.
-#[tauri::command]
-fn copy_image(width: usize, height: usize, rgba: String) -> Result<(), UiError> {
-    use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(rgba)
-        .map_err(|error| UiError::invalid(error.to_string()))?;
-    if bytes.len() != width * height * 4 {
-        return Err(UiError::invalid(format!(
-            "{} bytes are no {width} by {height} image",
-            bytes.len()
-        )));
-    }
-    let image = arboard::ImageData {
-        width,
-        height,
-        bytes: Cow::Owned(bytes),
-    };
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| clipboard.set_image(image))
-        .map_err(|error| UiError::invalid(error.to_string()))
-}
-
-/// Puts `text` on the system's clipboard.
-#[tauri::command]
-fn copy_text(text: String) -> Result<(), UiError> {
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| clipboard.set_text(text))
-        .map_err(|error| UiError::invalid(error.to_string()))
-}
-
 /// Runs terminal sign-in method `method_id` in a terminal window; resolves
 /// with the command for the user to run when no terminal could be opened.
 #[tauri::command]
@@ -565,7 +337,7 @@ async fn sign_in_terminal<R: Runtime>(
         .terminal_command(&method_id)
         .ok_or_else(|| UiError::invalid(format!("no terminal sign-in method {method_id}")))?;
     let cwd = chat.info().await?.cwd;
-    match crate::terminal::open(&line, &cwd) {
+    match adroit_chat::terminal::open(&line, &cwd) {
         Ok(true) => Ok(None),
         Ok(false) => Ok(Some(line)),
         Err(error) => {
@@ -634,18 +406,12 @@ fn answer<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    include!("../commands.rs");
 
     #[test]
-    fn the_page_is_served_from_the_root() {
-        let (body, kind) = page_file("/").expect("a page");
-        assert!(kind.starts_with("text/html"));
-        assert!(!body.is_empty());
-    }
-
-    #[test]
-    fn a_file_the_page_lacks_is_not_found() {
-        assert!(page_file("/nothing-here.js").is_none());
-        assert_eq!(respond("/nothing-here.js").status(), 404);
+    fn the_pages_may_make_every_request_the_crate_serves() {
+        for request in adroit_chat::host::REQUESTS {
+            assert!(COMMANDS.contains(request), "{request}");
+        }
     }
 }

@@ -1,6 +1,6 @@
 import "@adroit-app/chat-ui";
 import type { AdroitChat, MarkdownPolicy, ToolRenderer } from "@adroit-app/chat-ui";
-import "../crates/adroit-chat/ui/head.ts";
+import "../crates/adroit-chat-app/ui/head.ts";
 import { fromV1 } from "@adroit-app/chat-core";
 import { FakeAgent, FakeV1Agent, type Scenario, type V1Scenario } from "@adroit-app/fake-agent";
 import type { InputType } from "storybook/internal/types";

@@ -3,41 +3,31 @@
 
 use std::path::Path;
 
-/// The share sheet's place: a rectangle in the window's content, in CSS
-/// pixels from its top left, as the page measures the button it was asked from.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
-pub struct Anchor {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
+use raw_window_handle::HasWindowHandle;
+
+use crate::host::Anchor;
 
 /// Whether this system has a share sheet the program shows.
 pub const AVAILABLE: bool = cfg!(target_os = "macos");
 
 /// Offers the file at `path` to the share sheet, next to `anchor` in `window`.
 #[cfg(target_os = "macos")]
-pub fn share<R: tauri::Runtime>(
-    window: &tauri::WebviewWindow<R>,
-    path: &Path,
-    anchor: Anchor,
-) -> Result<(), String> {
+pub fn share(window: &dyn HasWindowHandle, path: &Path, anchor: Anchor) -> Result<(), String> {
+    use raw_window_handle::RawWindowHandle;
+    let handle = window.window_handle().map_err(|error| error.to_string())?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return Err("the window is no AppKit window".into());
+    };
     // The view crosses to the main thread as a number: AppKit is used there only.
-    let view = window.ns_view().map_err(|error| error.to_string())? as usize;
+    let view = handle.ns_view.as_ptr() as usize;
     let path = path.to_owned();
-    window
-        .run_on_main_thread(move || macos::show(view, &path, anchor))
-        .map_err(|error| error.to_string())
+    dispatch2::DispatchQueue::main().exec_async(move || macos::show(view, &path, anchor));
+    Ok(())
 }
 
 /// Offers the file at `path` to the share sheet; there is none on this system.
 #[cfg(not(target_os = "macos"))]
-pub fn share<R: tauri::Runtime>(
-    _window: &tauri::WebviewWindow<R>,
-    _path: &Path,
-    _anchor: Anchor,
-) -> Result<(), String> {
+pub fn share(_window: &dyn HasWindowHandle, _path: &Path, _anchor: Anchor) -> Result<(), String> {
     Err("this system has no share sheet".into())
 }
 
@@ -51,7 +41,7 @@ mod macos {
     use objc2_app_kit::{NSSharingServicePicker, NSView};
     use objc2_foundation::{NSArray, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL};
 
-    use super::Anchor;
+    use crate::host::Anchor;
 
     thread_local! {
         /// The picker on screen: AppKit does not keep it alive while it is shown.
@@ -64,7 +54,7 @@ mod macos {
             return;
         };
         // SAFETY: `view` is the window's content view, which outlives this call
-        // on the main thread, where it was taken from.
+        // on the main thread, where AppKit keeps it.
         let view: &NSView = unsafe { &*(view as *const NSView) };
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         let items =

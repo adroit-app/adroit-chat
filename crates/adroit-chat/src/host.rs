@@ -1,12 +1,19 @@
-//! The requests the Chat's page makes of its host that need no window —
-//! paths under a folder, opening a file or a link, opening or revealing an
-//! image — served wherever the host serves them: the Tauri plugin in-process,
+//! The requests the Chat's page makes of its host — paths under a folder,
+//! opening a file or a link, images to attach, the clipboard, the share
+//! sheet — served wherever the host serves them: a Tauri plugin in-process,
 //! or a server over a connection of its own. Requests are named and carry
 //! their arguments as `@adroit-app/chat-core/host` sends them.
+//!
+//! What the host does with windows of its own (a viewer for an image) and
+//! the session itself are not requests here.
+
+#[cfg(feature = "window")]
+mod window;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -22,6 +29,23 @@ const FOUND: usize = 50;
 
 /// How long one search for a written path walks the folder.
 const SEARCHING: Duration = Duration::from_secs(2);
+
+/// The names of the requests, as the page sends them: what a host lets the
+/// page call.
+pub const REQUESTS: &[&str] = &[
+    "complete_path",
+    "existing_files",
+    "find_files",
+    "open_location",
+    "open_link",
+    "image_open",
+    "image_reveal",
+    "pick_images",
+    "image_actions",
+    "image_share",
+    "copy_image",
+    "copy_text",
+];
 
 /// A request the page makes of its host, by its name.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -51,6 +75,23 @@ pub enum Request {
     ImageOpen { image: ShownImage },
     /// Shows the file of an image the page shows in the file manager.
     ImageReveal { image: ShownImage },
+    /// Images the user chooses to attach in the system's file dialog.
+    PickImages {},
+    /// What the system does with an image the page shows, beyond what the
+    /// page does itself.
+    ImageActions {},
+    /// Offers an image the page shows to the system's share sheet, next to
+    /// `anchor` in the page's window.
+    ImageShare { image: ShownImage, anchor: Anchor },
+    /// Puts an image on the clipboard: `rgba`, base64 of its rows of RGBA,
+    /// top first, `width` by `height`.
+    CopyImage {
+        width: usize,
+        height: usize,
+        rgba: String,
+    },
+    /// Puts `text` on the clipboard.
+    CopyText { text: String },
 }
 
 impl Request {
@@ -58,10 +99,32 @@ impl Request {
     /// this module does not serve is refused.
     pub fn parse(command: impl AsRef<str>, args: Value) -> Result<Self, UiError> {
         let command = command.as_ref();
+        let args = if args.is_null() {
+            Value::Object(Default::default())
+        } else {
+            args
+        };
         serde_json::from_value(serde_json::json!({ "command": command, "args": args }))
             .map_err(|error| UiError::invalid(format!("{command}: {error}")))
     }
 }
+
+/// The share sheet's place: a rectangle in the page's window, in CSS
+/// pixels from its top left, as the page measures the button it was asked from.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Anchor {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The window the page that made a request is in, for the requests that
+/// need one: the file dialog in front of it, the share sheet in it. Any
+/// window `raw-window-handle` reaches is one: Tauri's, winit's and others.
+pub trait PageWindow: HasWindowHandle + HasDisplayHandle + Sync {}
+
+impl<T: HasWindowHandle + HasDisplayHandle + Sync + ?Sized> PageWindow for T {}
 
 /// The host's services, with where an image with no file of its own is kept
 /// for the system to open it.
@@ -77,8 +140,14 @@ impl Services {
         }
     }
 
-    /// Answers `request` as the page reads the answer.
-    pub async fn serve(&self, request: Request) -> Result<Value, UiError> {
+    /// Answers `request` as the page reads the answer, for the page in
+    /// `window`. Without a window the file dialog stands on its own and no
+    /// image is shared.
+    pub async fn serve(
+        &self,
+        request: Request,
+        window: Option<&dyn PageWindow>,
+    ) -> Result<Value, UiError> {
         match request {
             Request::CompletePath {
                 root,
@@ -124,6 +193,37 @@ impl Services {
                 crate::opener::reveal(&file).map_err(|e| UiError::invalid(e.to_string()))?;
                 Ok(Value::Null)
             }
+            Request::PickImages {}
+            | Request::ImageActions {}
+            | Request::ImageShare { .. }
+            | Request::CopyImage { .. }
+            | Request::CopyText { .. } => self.beside(request, window).await,
+        }
+    }
+
+    #[cfg(feature = "window")]
+    async fn beside(
+        &self,
+        request: Request,
+        window: Option<&dyn PageWindow>,
+    ) -> Result<Value, UiError> {
+        window::serve(self, request, window).await
+    }
+
+    /// Without the `window` feature this host serves nothing beside a window,
+    /// as a server away from the user would not: it has no share sheet, and
+    /// the rest is refused.
+    #[cfg(not(feature = "window"))]
+    async fn beside(
+        &self,
+        request: Request,
+        _window: Option<&dyn PageWindow>,
+    ) -> Result<Value, UiError> {
+        match request {
+            Request::ImageActions {} => Ok(serde_json::json!({ "share": false })),
+            _ => Err(UiError::invalid(
+                "this host serves no request beside a window",
+            )),
         }
     }
 
@@ -176,16 +276,142 @@ mod tests {
     }
 
     #[test]
-    fn a_request_served_beside_a_window_is_not_one_of_these() {
-        for command in [
-            "pick_images",
-            "copy_text",
-            "image_share",
-            "open_image",
-            "prompt",
-        ] {
+    fn the_window_side_requests_carry_their_arguments_as_the_page_sends_them() {
+        assert_eq!(
+            Request::parse("pick_images", Value::Null).unwrap(),
+            Request::PickImages {}
+        );
+        assert_eq!(
+            Request::parse("image_actions", json!({})).unwrap(),
+            Request::ImageActions {}
+        );
+        assert_eq!(
+            Request::parse(
+                "copy_image",
+                json!({ "width": 1, "height": 1, "rgba": "AAAAAA==" })
+            )
+            .unwrap(),
+            Request::CopyImage {
+                width: 1,
+                height: 1,
+                rgba: "AAAAAA==".into(),
+            }
+        );
+        assert_eq!(
+            Request::parse("copy_text", json!({ "text": "hi" })).unwrap(),
+            Request::CopyText { text: "hi".into() }
+        );
+        assert_eq!(
+            Request::parse(
+                "image_share",
+                json!({
+                    "image": { "data": "AAAA", "mimeType": "image/png" },
+                    "anchor": { "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0 },
+                })
+            )
+            .unwrap(),
+            Request::ImageShare {
+                image: ShownImage {
+                    data: Some("AAAA".into()),
+                    mime_type: Some("image/png".into()),
+                    ..ShownImage::default()
+                },
+                anchor: Anchor {
+                    x: 1.0,
+                    y: 2.0,
+                    width: 3.0,
+                    height: 4.0,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn every_request_named_is_one_this_module_serves() {
+        for name in REQUESTS {
+            let refused = Request::parse(name, json!({ "unknown": true }));
+            if let Err(error) = refused {
+                assert!(!error.message.contains("unknown variant"), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_the_host_does_with_its_own_windows_or_the_session_is_not_a_request_here() {
+        for command in ["open_image", "image", "prompt", "session"] {
             assert!(Request::parse(command, json!({})).is_err(), "{command}");
         }
+    }
+
+    #[cfg(not(feature = "window"))]
+    #[tokio::test]
+    async fn without_the_window_feature_nothing_is_served_beside_a_window() {
+        let services = Services::new("/nowhere");
+        let answer = services
+            .serve(Request::ImageActions {}, None)
+            .await
+            .unwrap();
+        assert_eq!(answer, json!({ "share": false }));
+        for request in [
+            Request::PickImages {},
+            Request::CopyText { text: "hi".into() },
+        ] {
+            assert!(services.serve(request, None).await.is_err());
+        }
+    }
+
+    #[cfg(feature = "window")]
+    #[tokio::test]
+    async fn the_host_says_whether_the_system_has_a_share_sheet() {
+        let answer = Services::new("/nowhere")
+            .serve(Request::ImageActions {}, None)
+            .await
+            .unwrap();
+        assert_eq!(answer, json!({ "share": cfg!(target_os = "macos") }));
+    }
+
+    #[cfg(feature = "window")]
+    #[tokio::test]
+    async fn an_image_is_shared_only_from_a_window() {
+        let request = Request::ImageShare {
+            image: ShownImage {
+                data: Some("AAAA".into()),
+                mime_type: Some("image/png".into()),
+                ..ShownImage::default()
+            },
+            anchor: Anchor {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            },
+        };
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            Services::new(dir.path())
+                .serve(request, None)
+                .await
+                .is_err()
+        );
+    }
+
+    #[cfg(feature = "window")]
+    #[tokio::test]
+    async fn an_image_whose_bytes_are_not_its_size_is_not_copied() {
+        let request = Request::CopyImage {
+            width: 2,
+            height: 2,
+            rgba: "AAAAAA==".into(),
+        };
+        let error = Services::new("/nowhere")
+            .serve(request, None)
+            .await
+            .unwrap_err();
+        assert!(
+            error.message.contains("no 2 by 2 image"),
+            "{}",
+            error.message
+        );
     }
 
     #[tokio::test]
@@ -199,7 +425,7 @@ mod tests {
             json!({ "root": dir.path(), "query": "src/ma" }),
         )
         .unwrap();
-        let items = services.serve(request).await.unwrap();
+        let items = services.serve(request, None).await.unwrap();
         assert_eq!(items[0]["insertText"], "@src/main.ts");
     }
 
@@ -211,7 +437,7 @@ mod tests {
         let services = Services::new(dir.path().join("cache"));
         let request =
             Request::parse("find_files", json!({ "root": dir.path(), "path": "b.ts" })).unwrap();
-        let found = services.serve(request).await.unwrap();
+        let found = services.serve(request, None).await.unwrap();
         assert_eq!(
             found,
             json!([dir.path().join("src/b.ts").to_string_lossy()])
@@ -222,6 +448,6 @@ mod tests {
     async fn only_a_web_or_mail_link_is_opened() {
         let services = Services::new("/nowhere");
         let request = Request::parse("open_link", json!({ "url": "file:///etc/passwd" })).unwrap();
-        assert!(services.serve(request).await.is_err());
+        assert!(services.serve(request, None).await.is_err());
     }
 }

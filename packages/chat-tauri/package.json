@@ -1,8 +1,8 @@
 {
   "name": "@adroit-app/chat-tauri",
   "version": "0.0.0",
-  "description": "The Chat's connection to the adroit-chat Tauri plugin: an ACP v1 connection for fromV1",
-  "license": "MIT",
+  "private": true,
+  "description": "The adroit-chat window's connection to its Tauri plugin: the transport, the session as an ACP v1 connection for fromV1, and the settings",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/adroit-app/adroit-chat.git",
@@ -11,18 +11,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
-  },
-  "files": [
-    "dist"
-  ],
-  "publishConfig": {
-    "access": "public",
-    "exports": {
-      ".": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.js"
-      }
-    }
   },
   "dependencies": {
     "@adroit-app/chat-core": "workspace:*",

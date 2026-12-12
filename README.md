@@ -3,7 +3,6 @@
 [![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat)
 [![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core)
 [![npm](https://img.shields.io/npm/v/@adroit-app/chat-ui.svg?label=chat-ui)](https://www.npmjs.com/package/@adroit-app/chat-ui)
-[![npm](https://img.shields.io/npm/v/@adroit-app/chat-tauri.svg?label=chat-tauri)](https://www.npmjs.com/package/@adroit-app/chat-tauri)
 
 A chat window for any coding agent that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com).
@@ -137,9 +136,9 @@ host runs with them, and the requests its page makes of it, are in
 | --- | --- | --- |
 | `@adroit-app/chat-core` | the view model of a session, its controller, the ACP v1 adapter, and the requests the Chat makes of its host | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-core.svg?label=chat-core)](https://www.npmjs.com/package/@adroit-app/chat-core) |
 | `@adroit-app/chat-ui` | the `<adroit-chat>` element | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-ui.svg?label=chat-ui)](https://www.npmjs.com/package/@adroit-app/chat-ui) |
-| `@adroit-app/chat-tauri` | the Chat's connection to the `adroit-chat` Tauri plugin | [![npm](https://img.shields.io/npm/v/@adroit-app/chat-tauri.svg?label=chat-tauri)](https://www.npmjs.com/package/@adroit-app/chat-tauri) |
-| `adroit-chat` | what a host of the Chat runs: the agents, an ACP client, the services the Chat asks for, and a Tauri plugin with the Chat's page | [![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat) |
+| `adroit-chat` | what a host of the Chat runs: the agents, an ACP client, and the services the Chat asks of its host, a window's among them | [![crates.io](https://img.shields.io/crates/v/adroit-chat.svg?label=adroit-chat)](https://crates.io/crates/adroit-chat) |
 | `@adroit-app/fake-agent` | a scripted agent for the design and the tests | no |
+| `@adroit-app/chat-tauri` | the window's connection to its Tauri plugin | no |
 | `@adroit-app/preferences` | the window's Preferences page | no |
 | `@adroit-app/session-start` | the window's start form | no |
 | `adroit-chat-app` | the window | the release's assets, and the Homebrew cask |
@@ -179,7 +178,7 @@ just check    # format check, lint, types, unit tests (TS and Rust), Storybook b
 just ci       # all of the above, and every story played in Chromium
 just ci-vm    # the web half of `just ci` and the screenshot comparison, in a vitro VM
 just ci-vm-baselines  # write every story's screenshot baseline anew, in a vitro VM
-just ui       # build the Chat's page the adroit-chat crate embeds
+just ui       # build the pages the window embeds: the Chat's, the start form, Preferences, the image viewer
 just package  # the npm packages staged into dist/npm, and the crate's package, checked
 just build    # the bundled app, into target/release/bundle
 just bundle   # what a release attaches for this platform, into dist/ (after `just ui`)
@@ -206,7 +205,7 @@ baseline anew in that image; look the changed PNGs over before keeping them.
 
 Write the notes and publish a GitHub release with a new tag `vX.Y.Z` on
 main. The release workflow stamps that version over the manifests' `0.0.0`,
-then publishes the `adroit-chat` crate, with the Chat's page built in, to
+then publishes the `adroit-chat` crate to
 crates.io, and the npm packages to npm, their `workspace:` dependencies
 pinned to the same version. Both go through trusted publishing; no token is
 stored. It also bundles the window for each platform, outside Nix, signs the

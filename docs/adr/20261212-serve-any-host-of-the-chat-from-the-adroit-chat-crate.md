@@ -45,5 +45,5 @@ crate, without a page, and the npm packages any host builds its page from.
 - A request the crate adds is served by every host that serves the crate's
   requests by name, without code of its own.
 - The requests that need a window take it as any windowing library gives
-  it, so the crate depends on no window toolkit.
+  it, and a host that serves none of them builds without GUI libraries.
 - `@adroit-app/chat-tauri` is the window's own and is not published.
