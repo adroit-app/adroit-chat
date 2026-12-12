@@ -1,6 +1,5 @@
 import type { AvailableCommand, ContentBlock } from "./acp.ts";
 import { openAsks } from "./asks.ts";
-import type { Abilities } from "./connection.ts";
 import { isWorking } from "./reduce.ts";
 import type { ChatState } from "./state.ts";
 
@@ -10,8 +9,6 @@ export interface InputState {
   connected: boolean;
   /** The agent is working, or waiting on the user, in the foreground. */
   working: boolean;
-  /** A prompt can be sent now to stop the work running and run first. */
-  canSteer: boolean;
   /** The slash commands the agent last reported. */
   commands: AvailableCommand[];
   /** How many asks the agent waits on the user's answer to. */
@@ -26,25 +23,18 @@ export interface ImageAttachment {
   uri?: string;
 }
 
-/** How a prompt is sent. */
+/** What a prompt is sent with besides its text. */
 export interface SendOptions {
-  /**
-   * `after` (the default) lets the agent take it in when the work running
-   * allows; `steer` stops the work running and takes it first, when the
-   * agent side can.
-   */
-  delivery?: "after" | "steer";
   images?: ImageAttachment[];
   /** More content to send after the text and images, such as `resource_link`s for paths. */
   resources?: ContentBlock[];
 }
 
-export function inputStateOf(state: ChatState | null, abilities: Abilities): InputState {
+export function inputStateOf(state: ChatState | null): InputState {
   const working = state ? isWorking(state) : false;
   return {
     connected: state !== null,
     working,
-    canSteer: working && abilities.steer === true,
     commands: state?.commands ?? [],
     openAsks: state ? openAsks(state).length : 0,
   };
@@ -54,18 +44,13 @@ export function sameInputState(a: InputState, b: InputState): boolean {
   return (
     a.connected === b.connected &&
     a.working === b.working &&
-    a.canSteer === b.canSteer &&
     a.commands === b.commands &&
     a.openAsks === b.openAsks
   );
 }
 
-/** The prompt `text` and `options` make, and whether it steers; none when there is nothing to send. */
-export function promptOf(
-  text: string,
-  options: SendOptions,
-  input: InputState,
-): { prompt: ContentBlock[]; steer: boolean } | null {
+/** The prompt `text` and `options` make; none when there is nothing to send. */
+export function promptOf(text: string, options: SendOptions): ContentBlock[] | null {
   const prompt: ContentBlock[] = [];
   if (text.trim()) prompt.push({ type: "text", text });
   for (const image of options.images ?? []) {
@@ -78,7 +63,7 @@ export function promptOf(
   }
   prompt.push(...(options.resources ?? []));
   if (prompt.length === 0) return null;
-  return { prompt, steer: options.delivery === "steer" && input.canSteer };
+  return prompt;
 }
 
 type Block<Tag extends string> = Extract<ContentBlock, { type: Tag }>;

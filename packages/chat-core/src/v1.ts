@@ -12,14 +12,19 @@ import type {
   AuthStatus,
   ChatClient,
   ChatConnection,
+  Delivering,
+  DeliveryOutcome,
   PromptCapabilities,
+  PromptDelivery,
 } from "./connection.ts";
 import { unifiedDiff } from "./diff.ts";
 
-/** A held prompt as acp-adapter lists it. */
+/** A queued prompt as acp-adapter lists it. */
 export interface HeldPrompt {
   promptId: string;
   prompt: V1.ContentBlock[];
+  /** How it reaches the agent, as the agent honours it. */
+  delivery?: PromptDelivery;
 }
 
 /** One ACP v1 session, as a host reaches it. */
@@ -35,10 +40,18 @@ export interface V1Connection {
   /** Routes the agent's calls on this session and its subagents' to `client`. */
   connect(client: V1Client): () => void;
   /**
-   * acp-adapter's held-prompt extension, when the agent side offers it:
-   * prompts sent during a turn are held there, and can be removed.
+   * acp-adapter's queue, when the agent side offers it: prompts sent during
+   * a turn are queued there, and can be removed or delivered another way.
    */
-  queue?: { remove(promptId: string): Promise<boolean> };
+  queue?: {
+    remove(promptId: string): Promise<boolean>;
+    deliver?(promptId: string, delivery: PromptDelivery): Promise<DeliveryOutcome>;
+  };
+  /**
+   * What acp-adapter delivers a prompt sent during a turn as, as its
+   * `initialize` said in `_meta.acpAdapter.delivery`.
+   */
+  readonly delivery?: Delivering;
   /** The session could not open until the user signs in. */
   readonly signInRequired?: boolean;
   /** ACP v1's `promptCapabilities`: what a prompt may carry besides text. */
@@ -75,13 +88,19 @@ export interface V1Client {
 interface Submission {
   prompt: ContentBlock[];
   key: string;
-  steer: boolean;
+  /** How it is to reach the agent if a turn runs, as the Chat asked. */
+  delivery?: PromptDelivery;
   resolve: (r: PromptResponse) => void;
   reject: (e: unknown) => void;
   /** Sent to the agent; with acp-adapter's queue, as soon as it is written. */
   sent: boolean;
-  /** The id acp-adapter holds it under. */
+  /** The id acp-adapter queues it under, and how it last listed it as delivered. */
   promptId?: string;
+  listed?: PromptDelivery;
+  /** Being withdrawn: gone from the queue, it was not taken in. */
+  withdrawing?: boolean;
+  /** Taken into another prompt's turn, which its response ends with. */
+  joined?: boolean;
 }
 
 const CANCELLED = { code: -32800, message: "Request cancelled" };
@@ -95,15 +114,20 @@ const GONE = { code: -32603, message: "The agent has stopped" };
  * updates, and gives messages the ids v1 leaves out.
  *
  * With acp-adapter's queue, prompts sent during a turn go to the agent at
- * once and are held there. A plain v1 agent takes one prompt at a time, so
- * they wait here until the turn ends.
+ * once, delivered as they ask, and are queued there. One taken into the turn
+ * running leaves the queue and is shown in that turn; any other runs as its
+ * own turn, in the order the queue lists. A plain v1 agent takes one prompt
+ * at a time, so they wait here until the turn ends.
  */
 export function fromV1(connection: V1Connection): ChatConnection {
   const queued = connection.queue !== undefined;
+  const queue = connection.queue;
   let client: ChatClient | null = null;
   let running: Submission | null = null;
   /** The connection closed: no turn starts again. */
   let closed = false;
+  /** The turn is being cancelled: the prompts that leave the queue are dropped, not taken in. */
+  let cancelling = false;
   let held: Submission[] = [];
   let serial = 0;
   const ids = new MessageIds(() => `v1-${serial++}`);
@@ -130,6 +154,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
 
   const finish = (stop: Record<string, unknown>) => {
     running = null;
+    cancelling = false;
     emit({ sessionUpdate: "state_update", state: "idle", ...stop });
     if (closed) return;
     const next = held.shift();
@@ -139,9 +164,10 @@ export function fromV1(connection: V1Connection): ChatConnection {
   const send = (submission: Submission) => {
     submission.sent = true;
     const meta: Record<string, unknown> = { idempotencyKey: submission.key };
-    if (submission.steer && queued) meta.acpAdapter = { steer: true };
+    if (submission.delivery && queued) meta.acpAdapter = { delivery: submission.delivery };
     connection.prompt({ prompt: submission.prompt as V1.ContentBlock[], _meta: meta }).then(
       (response) => {
+        if (submission.joined) return;
         if (running === submission) {
           const thought = thinkingTokensOf(response);
           finish({
@@ -156,6 +182,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
         }
       },
       (error: unknown) => {
+        if (submission.joined) return;
         if (running === submission) {
           finish({ stopReason: "error", error: errorOf(error) });
         } else {
@@ -166,9 +193,64 @@ export function fromV1(connection: V1Connection): ChatConnection {
     );
   };
 
+  /** A prompt the agent took into the turn running: shown there, its request answered. */
+  const join = (submission: Submission) => {
+    submission.joined = true;
+    held = held.filter((h) => h !== submission);
+    ids.interrupt(connection.sessionId);
+    const messageId = `user-${serial++}`;
+    emit({ sessionUpdate: "user_message", messageId, content: submission.prompt });
+    submission.resolve({ messageId });
+  };
+
+  /**
+   * Follows acp-adapter's queue: a new id goes to the earliest prompt sent
+   * without one, as the queue lists each prompt once it is sent. A prompt
+   * sent next that leaves it while the turn runs was taken into that turn;
+   * any other that leaves it runs next, so it goes first, unless the turn
+   * is being cancelled, which drops them all.
+   */
+  const followQueue = (prompts: HeldPrompt[]) => {
+    const known = new Set(held.map((h) => h.promptId));
+    for (const p of prompts) {
+      if (known.has(p.promptId)) continue;
+      const submission = held.find((h) => h.sent && h.promptId === undefined);
+      if (submission) submission.promptId = p.promptId;
+    }
+    const listed = new Map(prompts.map((p, i) => [p.promptId, { at: i, delivery: p.delivery }]));
+    const gone: Submission[] = [];
+    for (const h of held) {
+      const at = h.promptId === undefined ? undefined : listed.get(h.promptId);
+      if (at) {
+        if (at.delivery) h.listed = at.delivery;
+      } else if (h.promptId !== undefined && !h.withdrawing) {
+        gone.push(h);
+      }
+    }
+    for (const h of gone) {
+      if (cancelling) held = held.filter((s) => s !== h);
+      else if (running && h.listed === "next") join(h);
+    }
+    const place = (h: Submission) =>
+      h.promptId === undefined
+        ? prompts.length
+        : (listed.get(h.promptId)?.at ?? (h.withdrawing ? prompts.length : -1));
+    held = [...held].sort((a, b) => place(a) - place(b));
+    client?.queueChanged?.(
+      held.flatMap((h) =>
+        h.promptId !== undefined && h.listed && listed.has(h.promptId)
+          ? [{ idempotencyKey: h.key, delivery: h.listed }]
+          : [],
+      ),
+    );
+  };
+
   return {
     sessionId: connection.sessionId,
-    abilities: { steer: true, withdraw: true },
+    abilities: {
+      withdraw: true,
+      ...(connection.delivery && queue?.deliver ? { delivery: connection.delivery } : {}),
+    },
     ...(connection.signInRequired ? { signInRequired: true } : {}),
     ...(connection.promptCapabilities ? { promptCapabilities: connection.promptCapabilities } : {}),
     ...(connection.auth ? { auth: connection.auth } : {}),
@@ -179,7 +261,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
             ((await connection.setConfigOption?.(configId, value)) ?? []).map(optionFromV1),
         }
       : {}),
-    prompt({ prompt, idempotencyKey, steer }) {
+    prompt({ prompt, idempotencyKey, delivery }) {
       return new Promise((resolve, reject) => {
         if (closed) {
           reject(GONE);
@@ -188,7 +270,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
         const submission: Submission = {
           prompt,
           key: idempotencyKey,
-          steer: steer === true,
+          ...(delivery ? { delivery } : {}),
           resolve,
           reject,
           sent: false,
@@ -197,29 +279,46 @@ export function fromV1(connection: V1Connection): ChatConnection {
           start(submission);
           return;
         }
-        if (steer) held.unshift(submission);
-        else held.push(submission);
+        held.push(submission);
         if (queued) send(submission);
-        else if (steer) void connection.cancel();
       });
     },
     async cancel() {
       if (!queued) {
         for (const h of held.splice(0)) h.reject(CANCELLED);
+      } else if (running) {
+        cancelling = true;
       }
       await connection.cancel();
     },
     async withdraw(key) {
       const submission = held.find((h) => h.key === key);
       if (!submission) return false;
-      if (!queued) {
+      if (!queue) {
         held = held.filter((h) => h !== submission);
         submission.reject(CANCELLED);
         return true;
       }
-      if (!submission.promptId || !connection.queue) return false;
-      return connection.queue.remove(submission.promptId);
+      if (!submission.promptId) return false;
+      submission.withdrawing = true;
+      const removed = await queue.remove(submission.promptId).catch((error: unknown) => {
+        submission.withdrawing = false;
+        throw error;
+      });
+      if (removed) held = held.filter((h) => h !== submission);
+      else submission.withdrawing = false;
+      return removed;
     },
+    ...(queue?.deliver
+      ? {
+          async deliver(key: string, delivery: PromptDelivery): Promise<DeliveryOutcome> {
+            const submission = held.find((h) => h.key === key);
+            if (!submission) return "absent";
+            if (!submission.promptId) return "kept";
+            return (await queue.deliver?.(submission.promptId, delivery)) ?? "kept";
+          },
+        }
+      : {}),
     connect(next) {
       client = next;
       const stop = connection.connect({
@@ -262,12 +361,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
           next.closed?.(error);
         },
         queueChanged(prompts) {
-          // acp-adapter holds prompts in the order they were sent, as `held` does.
-          const waiting = held.filter((h) => h.sent);
-          prompts.forEach((p, i) => {
-            const submission = waiting[i];
-            if (submission) submission.promptId = p.promptId;
-          });
+          followQueue(prompts);
         },
       });
       return () => {

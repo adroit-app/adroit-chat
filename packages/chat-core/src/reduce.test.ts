@@ -388,6 +388,25 @@ describe("prompts", () => {
     expect(state.pending[0]).toMatchObject({ delivery: null, asking: false });
   });
 
+  test("a prompt queued reads as the delivery it went with; one on its way while nothing ran reads as none", () => {
+    const queuedNext = play(running, { ...sent, delivery: "next" } as ChatEvent);
+    const onItsWay = play({ ...sent, delivery: "next" } as ChatEvent);
+
+    expect(queuedNext.pending[0]?.delivery).toBe("next");
+    expect(onItsWay.pending[0]?.delivery).toBeNull();
+  });
+
+  test("the queue the agent side lists sets each prompt's delivery by its key", () => {
+    const state = play(
+      running,
+      sent,
+      { type: "prompt-sent", id: "p2", prompt, idempotencyKey: "k2", at: 1000 },
+      { type: "queue-changed", queue: [{ idempotencyKey: "k2", delivery: "later" }] },
+    );
+
+    expect(state.pending.map((p) => p.delivery)).toEqual([null, "later"]);
+  });
+
   test("a prompt being taken back is held until the agent side answers", () => {
     const asked = play(running, sent, { type: "prompt-withdraw-asked", id: "p1" });
     const refused = play(

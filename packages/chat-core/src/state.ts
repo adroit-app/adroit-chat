@@ -18,6 +18,7 @@ import type {
   Usage,
 } from "./acp.ts";
 import type { ConfigChange } from "./config.ts";
+import type { PromptDelivery } from "./connection.ts";
 import type { ChatError } from "./errors.ts";
 
 /** A message, by the `messageId` the agent gave it, and what it holds so far. */
@@ -158,8 +159,11 @@ export interface Submission {
   idempotencyKey: string;
   /** When the user first sent it, in ms since the epoch. */
   at: number;
-  /** How the user asked, once it was queued, that it reach the agent; null while it goes as sent. */
-  delivery: "now" | "later" | null;
+  /**
+   * How it reaches the agent once queued, as the agent side last said or as
+   * asked since; null where the agent side does not deliver per prompt.
+   */
+  delivery: PromptDelivery | null;
   /**
    * A change the user asked for, of its delivery or to take it back, waits
    * on the agent side's answer; nothing more is asked of it meanwhile.

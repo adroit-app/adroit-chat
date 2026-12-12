@@ -12,12 +12,33 @@ import type {
 
 /** What an agent side offers besides ACP v2's core, which the Chat shows controls for. */
 export interface Abilities {
-  /** A prompt can be sent to stop the work running and run first. */
-  steer?: boolean;
-  /** A prompt sent and not yet taken in can be withdrawn. */
+  /**
+   * A prompt sent and not yet taken in can be withdrawn: one still held, and
+   * one given to the agent when `delivery.recall` says it gives it back.
+   */
   withdraw?: boolean;
-  /** A prompt sent and not yet taken in can be sent now, or held until the turn ends (`deliver`). */
-  delivery?: boolean;
+  /** How the agent side delivers a prompt sent during a turn, and can change it (`deliver`). */
+  delivery?: Delivering;
+}
+
+/**
+ * What the agent delivers a prompt asking for each delivery as, as
+ * acp-adapter's `initialize` says: one it does not honour goes as the one it
+ * does, at worst `later`. `recall`: the agent gives back a prompt it was
+ * given and has not taken in, so that prompt can still be changed or
+ * withdrawn.
+ */
+export interface Delivering {
+  now: PromptDelivery;
+  next: PromptDelivery;
+  recall: boolean;
+}
+
+/** A prompt the agent side queues, as it last listed it. */
+export interface QueuedPrompt {
+  idempotencyKey: string;
+  /** How it reaches the agent, as the agent honours it. */
+  delivery: PromptDelivery;
 }
 
 /**
@@ -74,7 +95,8 @@ export interface ChatConnection {
   prompt(request: {
     prompt: ContentBlock[];
     idempotencyKey: string;
-    steer?: boolean;
+    /** How it reaches the agent if a turn runs, where the agent side delivers per prompt. */
+    delivery?: PromptDelivery;
   }): Promise<PromptResponse>;
   /** Asks the agent to stop the foreground work and drop the prompts it holds. */
   cancel(): Promise<void>;
@@ -120,6 +142,8 @@ export interface ChatClient {
     request: CreateElicitationRequest,
     signal?: AbortSignal,
   ): Promise<CreateElicitationResponse>;
+  /** The prompts the agent side queues, in the order they will be taken, whenever they change. */
+  queueChanged?(queue: QueuedPrompt[]): void;
   /** ACP's `auth/status_update`: whether, and as whom, the agent is signed in. */
   authStatus?(status: AuthStatus): void;
   /** The connection to the agent closed, with why when it is known: nothing more will come. */

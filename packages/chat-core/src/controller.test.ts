@@ -7,7 +7,15 @@ import type {
   UpdateSessionNotification,
 } from "./acp.ts";
 import { openAsks } from "./asks.ts";
-import type { ChatClient, ChatConnection, DeliveryOutcome, PromptDelivery } from "./connection.ts";
+import type {
+  Abilities,
+  ChatClient,
+  ChatConnection,
+  Delivering,
+  DeliveryOutcome,
+  PromptDelivery,
+  QueuedPrompt,
+} from "./connection.ts";
 import { ChatController } from "./controller.ts";
 
 /** A connection whose agent side the test plays by hand. */
@@ -509,8 +517,16 @@ describe("changing a setting", () => {
   });
 });
 
+/** Claude Code's deliveries, as acp-adapter says them. */
+const CLAUDE: Delivering = { now: "now", next: "next", recall: true };
+/** Codex's: it takes a prompt into the turn, and takes one sent now as one sent next. */
+const CODEX: Delivering = { now: "next", next: "next", recall: false };
+/** Any other agent's: every prompt sent during a turn waits for it to end. */
+const HOLD: Delivering = { now: "later", next: "later", recall: false };
+
 /** An agent side that holds prompts sent during a turn, and gives back or redelivers them when asked. */
 class HoldingWire extends Wire {
+  readonly abilities: Abilities;
   withdrawals: Array<{ key: string; resolve: (withdrawn: boolean) => void }> = [];
   deliveries: Array<{
     key: string;
@@ -518,6 +534,11 @@ class HoldingWire extends Wire {
     resolve: (outcome: DeliveryOutcome) => void;
     reject: (e: unknown) => void;
   }> = [];
+
+  constructor(delivery: Delivering = CLAUDE) {
+    super();
+    this.abilities = { withdraw: true, delivery };
+  }
 
   withdraw(idempotencyKey: string): Promise<boolean> {
     return new Promise((resolve) => this.withdrawals.push({ key: idempotencyKey, resolve }));
@@ -527,6 +548,10 @@ class HoldingWire extends Wire {
     return new Promise((resolve, reject) =>
       this.deliveries.push({ key: idempotencyKey, delivery, resolve, reject }),
     );
+  }
+
+  queue(queue: QueuedPrompt[]): void {
+    this.client?.queueChanged?.(queue);
   }
 }
 
@@ -616,7 +641,7 @@ describe("a queued prompt", () => {
       wire.deliveries[0]?.resolve(outcome);
       await settle();
 
-      expect(chat.state.pending[0]).toMatchObject({ delivery: null, asking: false });
+      expect(chat.state.pending[0]).toMatchObject({ delivery: "next", asking: false });
     },
   );
 
@@ -628,7 +653,53 @@ describe("a queued prompt", () => {
     wire.deliveries[0]?.reject({ code: -32603, message: "Internal error" });
     await settle();
 
-    expect(chat.state.pending[0]).toMatchObject({ delivery: null, asking: false });
+    expect(chat.state.pending[0]).toMatchObject({ delivery: "next", asking: false });
+  });
+
+  test("goes to be taken into the work under way, whatever the agent side does with that", () => {
+    const plain = new Wire();
+    queuedOne(plain);
+    const holding = new HoldingWire();
+    queuedOne(holding);
+
+    expect(plain.prompts[0]).toMatchObject({ delivery: "next" });
+    expect(holding.prompts[0]).toMatchObject({ delivery: "next" });
+  });
+
+  test.each([
+    ["Claude Code", CLAUDE, "next"],
+    ["Codex", CODEX, "next"],
+    ["any other agent", HOLD, "later"],
+  ] as const)("on %s, reads as the agent honours a prompt sent next", (_, delivering, reads) => {
+    const { chat } = queuedOne(new HoldingWire(delivering));
+
+    expect(chat.state.pending[0]?.delivery).toBe(reads);
+  });
+
+  test("on a connection that does not deliver per prompt, reads as no delivery", () => {
+    const { chat } = queuedOne(new Wire());
+
+    expect(chat.state.pending[0]?.delivery).toBeNull();
+  });
+
+  test("follows the delivery the agent side lists it with", () => {
+    const wire = new HoldingWire();
+    const { chat } = queuedOne(wire);
+
+    wire.queue([{ idempotencyKey: wire.prompts[0]?.idempotencyKey ?? "", delivery: "later" }]);
+
+    expect(chat.state.pending[0]?.delivery).toBe("later");
+  });
+
+  test("sent now to an agent that takes it as next, reads as next", async () => {
+    const wire = new HoldingWire(CODEX);
+    const { chat, id } = queuedOne(wire);
+
+    void chat.deliver(id, "now");
+    wire.deliveries[0]?.resolve("changed");
+    await settle();
+
+    expect(chat.state.pending[0]).toMatchObject({ delivery: "next", asking: false });
   });
 
   test("a press while another waits on the agent side is not passed on, so nothing goes twice", () => {
