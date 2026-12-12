@@ -94,7 +94,7 @@ describe("a v1 turn", () => {
     expect(wire.sent).toHaveLength(1);
     expect(chat.state.activity).toBe("running");
     expect(chat.state.pending).toEqual([]);
-    expect(chat.state.entries.map((e) => e.kind)).toEqual(["turn", "user"]);
+    expect(chat.state.entries.map((e) => e.kind)).toEqual(["user", "turn"]);
   });
 
   test("the prompt's response ends the turn with its stop reason and usage", async () => {
@@ -109,7 +109,7 @@ describe("a v1 turn", () => {
     await settle();
 
     expect(chat.state.activity).toBe("idle");
-    expect(chat.state.entries[0]).toMatchObject({
+    expect(chat.state.entries[1]).toMatchObject({
       kind: "turn",
       outcome: "ended",
       usage: { inputTokens: 5 },
@@ -124,7 +124,7 @@ describe("a v1 turn", () => {
     chat.send("hello");
     await settle();
 
-    expect(chat.state.entries[0]).toMatchObject({
+    expect(chat.state.entries[1]).toMatchObject({
       outcome: "failed",
       error: { summary: "Internal error", code: -32603 },
     });

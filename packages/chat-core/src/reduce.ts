@@ -124,9 +124,10 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
         content: sent.prompt,
         at: { time: sent.at, agent: false },
       };
-      const entries = [...state.entries, user];
+      const next = seat({ ...state, entries: [...state.entries, user] }, state.entries);
+      const { entries } = next;
       return {
-        ...state,
+        ...next,
         pending,
         entries: event.at === undefined ? entries : closeThought(entries, event.at),
       };
@@ -390,7 +391,10 @@ function applyUpdate(
       const subagents =
         update.sessionUpdate === "replay_complete"
           ? Object.fromEntries(
-              Object.entries(state.subagents).map(([k, s]) => [k, withoutOwnTimes(s)]),
+              Object.entries(state.subagents).map(([k, s]) => [
+                k,
+                { ...withoutOwnTimes(s), entries: historyPrompts(s.entries) },
+              ]),
             )
           : state.subagents;
       const ends =
@@ -491,7 +495,7 @@ function changed(
       // Everything before the marker was history: a time taken here is not when it happened.
       return {
         ...transcript,
-        entries: entries.map(withoutOwnTimes),
+        entries: historyPrompts(entries.map(withoutOwnTimes)),
         terminals: Object.fromEntries(
           Object.entries(terminals).map(([k, t]) => [k, t.times?.agent === false ? untimed(t) : t]),
         ),
@@ -502,20 +506,18 @@ function changed(
     case "agent_thought_chunk": {
       const u = update as UpdateOf<"agent_message_chunk">;
       const kind = messageKind(update.sessionUpdate);
-      return {
-        ...transcript,
-        entries: withTokens(
-          upsertMessage(
-            entries,
-            kind,
-            u.messageId,
-            (c) => [...c, u.content],
-            (m) => stamped(m, null, live),
-          ),
+      const next = seated(kind, transcript, (e) =>
+        upsertMessage(
+          e,
+          kind,
           u.messageId,
-          thinkingTokens(u._meta),
-          entries,
+          (c) => [...c, u.content],
+          (m) => stamped(m, null, live),
         ),
+      );
+      return {
+        ...next,
+        entries: withTokens(next.entries, u.messageId, thinkingTokens(u._meta), entries),
       };
     }
     case "user_message":
@@ -523,16 +525,15 @@ function changed(
     case "agent_thought": {
       const u = update as UpdateOf<"agent_message">;
       const kind = messageKind(update.sessionUpdate);
-      return {
-        ...transcript,
-        entries: upsertMessage(
-          entries,
+      return seated(kind, transcript, (e) =>
+        upsertMessage(
+          e,
           kind,
           u.messageId,
           (c) => (u.content === undefined ? c : (u.content ?? [])),
           (m) => stamped(m, u._meta, live),
         ),
-      };
+      );
     }
     case "session_message": {
       const u = update as UpdateOf<"session_message">;
@@ -738,6 +739,68 @@ function applyState(
     };
   }
   return entries.map((e) => (e === open ? closed : e));
+}
+
+/** `transcript` with its entries `upsert` changed, a user's prompt then seated as {@link seat} seats it. */
+function seated<T extends Transcript>(
+  kind: MessageEntry["kind"],
+  transcript: T,
+  upsert: (entries: Entry[]) => Entry[],
+): T {
+  const next = { ...transcript, entries: upsert(transcript.entries) };
+  return kind === "user" ? seat(next, transcript.entries) : next;
+}
+
+/**
+ * `transcript` after a prompt was told last, which `before` did not hold.
+ * When the turn running began before the agent took that prompt in, as
+ * acp-adapter begins one, and has no prompt of its own nor any work yet, the
+ * turn moves after it: a turn then follows its prompt whichever the agent
+ * told first. The turn is moved rather than the prompt, since what came
+ * between them, such as a compaction, came before the prompt. Otherwise a
+ * prompt told while a turn runs is taken into that turn where it stands.
+ */
+function seat<T extends Transcript>(transcript: T, before: readonly Entry[]): T {
+  const { entries } = transcript;
+  const last = entries.length - 1;
+  const told = entries[last];
+  if (told?.kind !== "user" || before.some((e) => e.kind === "user" && e.id === told.id)) {
+    return transcript;
+  }
+  const at = toldBefore(entries, last);
+  const turn = entries[at];
+  if (turn?.kind === "turn" && turn.outcome === "running" && !hasPrompt(entries, at)) {
+    return { ...transcript, entries: [...entries.slice(0, at), ...entries.slice(at + 1), turn] };
+  }
+  if (lastTurnOf(entries)?.outcome !== "running") return transcript;
+  return { ...transcript, entries: [...entries.slice(0, last), { ...told, takenIn: true }] };
+}
+
+/**
+ * Whether the turn at `index` has its prompt: one told right before it, with
+ * nothing the agent did between, that no turn took in before.
+ */
+function hasPrompt(entries: readonly Entry[], index: number): boolean {
+  const before = entries[toldBefore(entries, index)];
+  return before?.kind === "user" && !before.takenIn;
+}
+
+/** `entries` replayed, with each prompt after the last turn taken in: the history answered it, not the next live turn. */
+function historyPrompts(entries: Entry[]): Entry[] {
+  let last = -1;
+  entries.forEach((e, i) => {
+    if (e.kind === "turn") last = i;
+  });
+  return entries.map((e, i) =>
+    i > last && e.kind === "user" && !e.takenIn ? { ...e, takenIn: true } : e,
+  );
+}
+
+/** The index of the entry before `index`, notices and compactions passed over. */
+function toldBefore(entries: readonly Entry[], index: number): number {
+  let i = index - 1;
+  while (i >= 0 && (entries[i]?.kind === "notice" || entries[i]?.kind === "compaction")) i--;
+  return i;
 }
 
 function messageKind(tag: string): MessageEntry["kind"] {

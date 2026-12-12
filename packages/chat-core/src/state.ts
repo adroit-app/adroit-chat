@@ -55,6 +55,11 @@ export interface MessageEntry {
   at?: Instant;
   /** How long a thought ran; none when not known. */
   times?: Span;
+  /**
+   * A user's prompt no turn that begins after it answers: taken into a turn
+   * already running, or left after the last turn of a replayed history.
+   */
+  takenIn?: true;
 }
 
 /** A message sent between sessions, as a subagent's task from its parent. */

@@ -226,6 +226,192 @@ describe("messages", () => {
   });
 });
 
+describe("a turn's prompt", () => {
+  const said = (id: string) =>
+    update({ sessionUpdate: "user_message", messageId: id, content: [text(id)] });
+  const replied = (id: string) =>
+    update({ sessionUpdate: "agent_message_chunk", messageId: id, content: text(id) });
+  const ended = update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
+  const cancelled = update({
+    sessionUpdate: "state_update",
+    state: "idle",
+    stopReason: "cancelled",
+  });
+
+  test("a prompt taken in after its turn began stands before the turn, as acp-adapter tells them", () => {
+    const state = play(running, said("u1"), replied("a1"), ended, running, said("u2"));
+
+    expect(kinds(state.entries)).toEqual(["user", "turn", "agent", "user", "turn"]);
+  });
+
+  test("a prompt the Chat inserts after its turn began stands before the turn", () => {
+    const state = play(
+      { type: "prompt-sent", id: "p1", prompt: [text("go")], idempotencyKey: "k1", at: 1000 },
+      running,
+      { type: "prompt-inserted", id: "p1", messageId: "u1" },
+      said("u1"),
+    );
+
+    expect(kinds(state.entries)).toEqual(["user", "turn"]);
+  });
+
+  test("a prompt told before its turn began stays before it", () => {
+    const state = play(said("u1"), running, replied("a1"), ended, said("u2"), running);
+
+    expect(kinds(state.entries)).toEqual(["user", "turn", "agent", "user", "turn"]);
+  });
+
+  test("a prompt taken into a turn that has its own stays where it came", () => {
+    const after = play(running, said("u1"), replied("a1"), said("u2"));
+    const before = play(said("u1"), running, replied("a1"), said("u2"));
+
+    expect(kinds(after.entries)).toEqual(["user", "turn", "agent", "user"]);
+    expect(kinds(before.entries)).toEqual(["user", "turn", "agent", "user"]);
+  });
+
+  test.each([
+    ["a notice", update({ sessionUpdate: "notice", severity: "info", title: "Retrying" })],
+    [
+      "a compaction",
+      update({ sessionUpdate: "compaction_update", compactionId: "k1", status: "completed" }),
+    ],
+  ])(
+    "a prompt told before its turn, with %s between, keeps the turn and the prompts taken into it",
+    (_, between) => {
+      const state = play(said("u1"), between, running, said("u2"));
+
+      expect(kinds(state.entries).filter((k) => k !== "notice" && k !== "compaction")).toEqual([
+        "user",
+        "turn",
+        "user",
+      ]);
+      expect(state.entries.at(-1)).toMatchObject({ kind: "user", id: "u2" });
+    },
+  );
+
+  test("a prompt taken into a turn that worked without one stays after that work", () => {
+    const state = play(running, replied("a1"), said("u1"));
+
+    expect(kinds(state.entries)).toEqual(["turn", "agent", "user"]);
+  });
+
+  test("a turn stopped before it replied keeps its prompt from the next turn's", () => {
+    const state = play(running, said("u1"), cancelled, running, said("u2"));
+
+    expect(kinds(state.entries)).toEqual(["user", "turn", "user", "turn"]);
+    expect(state.entries[1]).toMatchObject({ outcome: "cancelled" });
+    expect(state.entries[3]).toMatchObject({ outcome: "running" });
+  });
+
+  test("a prompt taken into the turn before is not the next turn's own", () => {
+    const state = play(
+      running,
+      said("u1"),
+      replied("a1"),
+      said("u2"),
+      cancelled,
+      running,
+      said("u3"),
+    );
+
+    expect(kinds(state.entries)).toEqual(["user", "turn", "agent", "user", "user", "turn"]);
+    expect(state.entries.at(-2)).toMatchObject({ kind: "user", id: "u3" });
+  });
+
+  test("a prompt told after the turn before ended is the next turn's own", () => {
+    const state = play(running, said("u1"), replied("a1"), ended, said("u2"), running, said("u3"));
+
+    expect(kinds(state.entries)).toEqual(["user", "turn", "agent", "user", "turn", "user"]);
+  });
+
+  test("a prompt told before one turn is not the prompt of the turn after it", () => {
+    const state = play(said("u1"), running, ended, running, said("u2"));
+
+    expect(kinds(state.entries)).toEqual(["user", "turn", "user", "turn"]);
+  });
+
+  test("a subagent's prompt told before one turn is not the prompt of the turn after it", () => {
+    const child = (u: SessionUpdate) => update(u, "child");
+    const state = play(
+      child({ sessionUpdate: "user_message", messageId: "u1", content: [text("u1")] }),
+      child({ sessionUpdate: "state_update", state: "running" }),
+      child({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" }),
+      child({ sessionUpdate: "state_update", state: "running" }),
+      child({ sessionUpdate: "user_message", messageId: "u2", content: [text("u2")] }),
+    );
+
+    expect(kinds(state.subagents.child?.entries ?? [])).toEqual(["user", "turn", "user", "turn"]);
+  });
+
+  test("a prompt the history answered without a turn is not the prompt of the next live turn", () => {
+    const state = play(
+      said("u1"),
+      replied("a1"),
+      update({ sessionUpdate: "replay_complete" }),
+      running,
+      said("u2"),
+    );
+
+    expect(kinds(state.entries)).toEqual(["user", "agent", "user", "turn"]);
+  });
+
+  test("a prompt left unanswered in the history is not the prompt of the next live turn", () => {
+    const state = play(
+      said("u1"),
+      update({ sessionUpdate: "replay_complete" }),
+      running,
+      said("u2"),
+    );
+
+    expect(kinds(state.entries)).toEqual(["user", "user", "turn"]);
+  });
+
+  test("a prompt answered without a turn is not the prompt of the turn after it", () => {
+    const state = play(said("u1"), replied("a1"), running, said("u2"));
+
+    expect(kinds(state.entries)).toEqual(["user", "agent", "user", "turn"]);
+  });
+
+  test("an earlier call finishing is no answer to a prompt told since", () => {
+    const call = (status: "in_progress" | "completed") =>
+      update({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "Run", status });
+    const state = play(
+      running,
+      said("u0"),
+      call("in_progress"),
+      ended,
+      said("u1"),
+      call("completed"),
+      running,
+      said("u2"),
+    );
+
+    expect(kinds(state.entries)).toEqual(["user", "turn", "tool", "user", "turn", "user"]);
+  });
+
+  test("a subagent's prompt left unanswered in the history is not its next live turn's", () => {
+    const child = (u: SessionUpdate) => update(u, "child");
+    const state = play(
+      child({ sessionUpdate: "user_message", messageId: "u1", content: [text("u1")] }),
+      update({ sessionUpdate: "replay_complete" }),
+      child({ sessionUpdate: "state_update", state: "running" }),
+      child({ sessionUpdate: "user_message", messageId: "u2", content: [text("u2")] }),
+    );
+
+    expect(kinds(state.subagents.child?.entries ?? [])).toEqual(["user", "user", "turn"]);
+  });
+
+  test("what the agent told between the turn's start and its prompt stays before the prompt", () => {
+    const state = play(
+      running,
+      update({ sessionUpdate: "compaction_update", compactionId: "k1", status: "completed" }),
+      said("u1"),
+    );
+
+    expect(kinds(state.entries)).toEqual(["compaction", "user", "turn"]);
+  });
+});
+
 describe("prompts", () => {
   const prompt = [text("fix it")];
   const sent: ChatEvent = { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1", at: 1000 };

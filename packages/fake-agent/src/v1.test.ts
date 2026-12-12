@@ -22,7 +22,7 @@ describe("the fake v1 agent", () => {
     await settle();
 
     expect(chat.state.activity).toBe("idle");
-    expect(chat.state.entries.map((e) => e.kind)).toEqual(["turn", "user", "agent"]);
+    expect(chat.state.entries.map((e) => e.kind)).toEqual(["user", "turn", "agent"]);
   });
 
   test("with extensions, holds prompts sent during a turn until it ends", async () => {
