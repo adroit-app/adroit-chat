@@ -161,6 +161,15 @@ describe("how long the agent thought", () => {
 
     expect(find(state, "thought").times?.endedAt).toBe(4_000);
   });
+
+  test("ends, live, when another thought follows it, and that one when the turn ends", () => {
+    const thought = (ms: number, messageId: string) =>
+      at(ms, { sessionUpdate: "agent_thought_chunk", messageId, content: text("Hmm") });
+    const state = play(running(1_000), thought(2_000, "a"), thought(3_000, "b"), idle(4_000));
+    const ends = state.entries.flatMap((e) => (e.kind === "thought" ? [e.times?.endedAt] : []));
+
+    expect(ends).toEqual([3_000, 4_000]);
+  });
 });
 
 describe("how long a compaction ran", () => {
@@ -251,6 +260,33 @@ describe("how long a subagent ran", () => {
       endedAt: null,
       agent: false,
     });
+  });
+
+  test("ends, live, when it goes idle after its parent did", () => {
+    const child = (ms: number, state: string) =>
+      at(ms, { sessionUpdate: "subagent_update", sessionId: "child", state: { state } });
+    const state = play(running(500), child(1_000, "running"), idle(5_000), child(7_000, "idle"));
+
+    expect(state.subagents.child?.times).toEqual({
+      startedAt: 1_000,
+      endedAt: 7_000,
+      agent: false,
+    });
+  });
+
+  test("ends, live, when its own session reports it idle after its parent did", () => {
+    const state = play(
+      running(500),
+      at(1_000, {
+        sessionUpdate: "subagent_update",
+        sessionId: "child",
+        state: { state: "running" },
+      }),
+      idle(5_000),
+      at(7_000, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" }, "child"),
+    );
+
+    expect(state.subagents.child?.times?.endedAt).toBe(7_000);
   });
 });
 

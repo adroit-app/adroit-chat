@@ -359,7 +359,8 @@ function applyUpdate(
         ...(u.description !== undefined ? { description: u.description } : {}),
         ...(u.state ? { activity: u.state.state } : {}),
       };
-      const live = liveFor(state, moved, at);
+      // A subagent that stops after its parent did still ended now: judge by how it was.
+      const live = liveFor(state, isWorking(before) ? before : moved, at);
       const subagent = withSubagentTimes(known ? before : null, moved, u._meta, live);
       return withSubagent(known ? state : announce(state, u.sessionId), subagent, serial);
     }
@@ -897,22 +898,26 @@ function stamped(message: MessageEntry, meta: Meta, live: number | undefined): M
 }
 
 /**
- * `entries` with the latest thought timed here ended at `at` once something
- * follows it or its turn is over: a thought has no update of its own that
- * says it ended.
+ * `entries` with each thought timed here ended at `at` once something follows
+ * it or its turn is over: a thought has no update of its own that says it
+ * ended. Every update closes what it can, so only the thoughts since the last
+ * closed one can still be open.
  */
 function closeThought(entries: Entry[], at: number): Entry[] {
+  const running = lastTurnOf(entries)?.outcome === "running";
+  const closing = new Set<number>();
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i] as Entry;
     if (e.kind !== "thought") continue;
-    const times = e.times;
-    if (!times || times.agent || times.endedAt !== null) return entries;
-    const followed = i < entries.length - 1;
-    const running = lastTurnOf(entries)?.outcome === "running";
-    if (!followed && running) return entries;
-    return entries.map((x, j) => (j === i ? { ...e, times: { ...times, endedAt: at } } : x));
+    if (!e.times || e.times.agent || e.times.endedAt !== null) break;
+    if (i < entries.length - 1 || !running) closing.add(i);
   }
-  return entries;
+  if (closing.size === 0) return entries;
+  return entries.map((e, i) =>
+    closing.has(i) && e.kind === "thought" && e.times
+      ? { ...e, times: { ...e.times, endedAt: at } }
+      : e,
+  );
 }
 
 function lastTurnOf(entries: readonly Entry[]): TurnEntry | undefined {
