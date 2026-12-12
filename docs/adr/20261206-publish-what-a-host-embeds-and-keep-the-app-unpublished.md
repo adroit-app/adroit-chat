@@ -1,6 +1,7 @@
 # Publish what a host embeds, and keep the app unpublished
 
-Status: Accepted
+Status: Superseded by
+20261212-serve-any-host-of-the-chat-from-the-adroit-chat-crate.md.
 
 ## Context
 
