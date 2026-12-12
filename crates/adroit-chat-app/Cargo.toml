@@ -14,7 +14,7 @@ name = "adroit-chat"
 path = "src/main.rs"
 
 [dependencies]
-adroit-chat = { workspace = true, features = ["window"] }
+adroit-chat = { workspace = true, features = ["neovim", "window"] }
 acp-adapter.workspace = true
 clap.workspace = true
 base64.workspace = true

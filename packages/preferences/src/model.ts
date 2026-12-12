@@ -196,6 +196,37 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    id: "prompt",
+    title: "Prompt",
+    fields: [
+      choice(
+        ["prompt", "editor"],
+        "Write prompts in",
+        [
+          ["builtin", "The Chat"],
+          ["neovim", "Neovim"],
+        ],
+        "builtin",
+        "Neovim reads its own configuration. When it cannot start, or quits, the Chat's own input comes back.",
+      ),
+      {
+        kind: "text",
+        path: ["prompt", "neovim", "program"],
+        label: "Neovim program",
+        description: "A path, or a name found on the PATH.",
+        placeholder: "nvim",
+      },
+      {
+        kind: "text",
+        path: ["prompt", "neovim", "appName"],
+        label: "Neovim configuration",
+        description:
+          "NVIM_APPNAME: the folder under Neovim's configuration folder that prompts read.",
+        placeholder: "adroit-chat-prompt",
+      },
+    ],
+  },
+  {
     id: "images",
     title: "Images",
     fields: [

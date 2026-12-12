@@ -26,4 +26,5 @@ const COMMANDS: &[&str] = &[
     "image_share",
     "copy_image",
     "copy_text",
+    "neovim",
 ];

@@ -89,6 +89,36 @@
       },
       "additionalProperties": false
     },
+    "prompt": {
+      "description": "What the prompt is written in: the Chat's own input, or Neovim beside it.",
+      "type": "object",
+      "properties": {
+        "editor": {
+          "description": "The input the prompt is written in. When Neovim cannot start, or ends on its own, the window goes back to its own input.",
+          "enum": ["builtin", "neovim"],
+          "default": "builtin"
+        },
+        "neovim": {
+          "description": "How Neovim is started for a prompt.",
+          "type": "object",
+          "properties": {
+            "program": {
+              "description": "The Neovim program: a path, or a name looked up on the PATH.",
+              "$ref": "#/$defs/path",
+              "default": "nvim"
+            },
+            "appName": {
+              "description": "NVIM_APPNAME: the folder under Neovim's config folder whose configuration prompts read.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+$",
+              "default": "adroit-chat-prompt"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "defaultAgent": {
       "description": "The id of the agent adroit-chat runs when started from a terminal with no agent named.",
       "type": "string",

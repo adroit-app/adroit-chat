@@ -8,14 +8,15 @@
 
 mod bound;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use adroit_chat::Chat;
 use adroit_chat::bridge::{ToUi, UiError};
 use adroit_chat::host::{Request, Services};
-use serde_json::Value;
+use adroit_chat::neovim::{Editors, Notice};
+use serde_json::{Value, json};
 use tauri::ipc::Channel;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -41,6 +42,10 @@ struct Hosted {
     /// The images viewer windows show, by their windows' numbers.
     images: Mutex<HashMap<u64, Value>>,
     next_image: AtomicU64,
+    /// The Neovim editors the pages opened, each named for its window.
+    editors: Editors,
+    /// The editors open, by the windows that opened them, as their pages name them.
+    opened: Mutex<HashMap<String, HashSet<String>>>,
 }
 
 impl Hosted {
@@ -102,11 +107,15 @@ pub const SETTINGS_EVENT: &str = "adroit-chat:settings";
 /// Tells every page the user's settings changed to `settings`, which apply at
 /// once; a page opened after is told them with the session.
 pub fn send_settings<R: Runtime>(app: &AppHandle<R>, settings: &Value) -> tauri::Result<()> {
-    if let Some(hosted) = app.try_state::<Hosted>()
-        && let Ok(mut page) = hosted.page.lock()
-        && let Some(page) = page.as_object_mut()
-    {
-        page.insert("settings".into(), settings.clone());
+    if let Some(hosted) = app.try_state::<Hosted>() {
+        hosted
+            .editors
+            .set_options(crate::settings::neovim_options(settings));
+        if let Ok(mut page) = hosted.page.lock()
+            && let Some(page) = page.as_object_mut()
+        {
+            page.insert("settings".into(), settings.clone());
+        }
     }
     app.emit(SETTINGS_EVENT, settings)
 }
@@ -127,11 +136,16 @@ where
         })
         .setup(move |app, _api| {
             let page = page(app);
+            let (editors, notices) =
+                Editors::new(crate::settings::neovim_options(&page["settings"]));
+            tauri::async_runtime::spawn(relay(app.clone(), notices));
             app.manage(Hosted {
                 sessions: Windows::new(),
                 page: Mutex::new(page),
                 images: Mutex::new(HashMap::new()),
                 next_image: AtomicU64::new(1),
+                editors,
+                opened: Mutex::new(HashMap::new()),
             });
             Ok(())
         })
@@ -140,19 +154,22 @@ where
                 return;
             };
             match event {
-                // A window's session ends with it.
+                // A window's session, and its editors, end with it.
                 tauri::RunEvent::WindowEvent {
                     label,
                     event: tauri::WindowEvent::Destroyed,
                     ..
-                } => close(
-                    hosted
-                        .sessions
-                        .take(label)
-                        .map(|b| b.chat)
-                        .into_iter()
-                        .collect(),
-                ),
+                } => {
+                    close_editors(app.clone(), label.clone());
+                    close(
+                        hosted
+                            .sessions
+                            .take(label)
+                            .map(|b| b.chat)
+                            .into_iter()
+                            .collect(),
+                    );
+                }
                 // Every agent is told its session ends before the program does.
                 tauri::RunEvent::Exit => {
                     let chats: Vec<Chat> = hosted
@@ -192,7 +209,8 @@ fn commands<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static 
         open_image,
         image,
         set_title,
-        set_config_option
+        set_config_option,
+        neovim
     ]
 }
 
@@ -404,9 +422,173 @@ fn answer<R: Runtime>(
         .is_ok_and(|chat| chat.answer(id, response))
 }
 
+/// The event a page hears its Neovim editors' notices by.
+pub const NEOVIM_EVENT: &str = "adroit-chat:neovim";
+
+/// Between a window's label and the name its page gave an editor; no label
+/// the app gives a window holds it.
+const BETWEEN: char = '\u{1f}';
+
+/// `request`, its editor named for the window `label`, so that no page
+/// reaches another window's editors.
+fn addressed(label: &str, mut request: Value) -> Result<Value, UiError> {
+    let editor = request
+        .get("editor")
+        .and_then(Value::as_str)
+        .ok_or_else(|| UiError::invalid("a request names its editor"))?;
+    request["editor"] = Value::String(format!("{label}{BETWEEN}{editor}"));
+    Ok(request)
+}
+
+/// The window `notice` is for, the editor as its page named it, and the
+/// notice as that page reads it.
+fn for_page(notice: &Notice) -> Option<(String, String, Value)> {
+    let (label, editor) = notice.editor().split_once(BETWEEN)?;
+    let mut value = serde_json::to_value(notice).ok()?;
+    value["editor"] = Value::String(editor.to_string());
+    Some((label.to_string(), editor.to_string(), value))
+}
+
+/// Asks the editor the page of `window` names in `request`, as
+/// `docs/spec/prompt.md` lays out the requests.
+#[tauri::command]
+async fn neovim<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    request: Value,
+) -> Result<Value, UiError> {
+    let label = window.label().to_string();
+    let request = adroit_chat::neovim::Request::parse(addressed(&label, request)?)?;
+    let editor = request
+        .editor()
+        .split_once(BETWEEN)
+        .map(|(_, editor)| editor.to_string())
+        .unwrap_or_default();
+    let closing = matches!(request, adroit_chat::neovim::Request::Close { .. });
+    let opening = matches!(request, adroit_chat::neovim::Request::Open { .. });
+    let answer = hosted.editors.ask(request).await;
+    if let Ok(mut opened) = hosted.opened.lock() {
+        if opening && answer.is_ok() {
+            opened.entry(label).or_default().insert(editor);
+        } else if closing {
+            forget(&mut opened, &label, &editor);
+        }
+    }
+    answer
+}
+
+fn forget(opened: &mut HashMap<String, HashSet<String>>, label: &str, editor: &str) {
+    if let Some(editors) = opened.get_mut(label) {
+        editors.remove(editor);
+        if editors.is_empty() {
+            opened.remove(label);
+        }
+    }
+}
+
+/// Tells each page what its editors tell, and forgets an editor that ended.
+async fn relay<R: Runtime>(
+    app: AppHandle<R>,
+    mut notices: tokio::sync::mpsc::UnboundedReceiver<Notice>,
+) {
+    while let Some(notice) = notices.recv().await {
+        let Some((label, editor, value)) = for_page(&notice) else {
+            continue;
+        };
+        if matches!(notice, Notice::Closed { .. })
+            && let Some(hosted) = app.try_state::<Hosted>()
+            && let Ok(mut opened) = hosted.opened.lock()
+        {
+            forget(&mut opened, &label, &editor);
+        }
+        if let Err(error) = app.emit_to(label.as_str(), NEOVIM_EVENT, value) {
+            tracing::debug!(%error, "a page was gone before its editor's notice");
+        }
+    }
+}
+
+/// Closes the editors the window `label` opened, without waiting.
+fn close_editors<R: Runtime>(app: AppHandle<R>, label: String) {
+    tauri::async_runtime::spawn(async move {
+        let Some(hosted) = app.try_state::<Hosted>() else {
+            return;
+        };
+        let editors = match hosted.opened.lock() {
+            Ok(mut opened) => opened.remove(&label).unwrap_or_default(),
+            Err(_) => return,
+        };
+        for editor in editors {
+            let close = json!({ "op": "close", "editor": format!("{label}{BETWEEN}{editor}") });
+            if let Ok(request) = adroit_chat::neovim::Request::parse(close)
+                && hosted.editors.ask(request).await.is_err()
+            {
+                tracing::debug!(editor, "an editor had ended before its window closed");
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
     include!("../commands.rs");
+
+    #[test]
+    fn a_page_s_editor_is_named_for_its_window() {
+        let request = addressed("main", json!({ "op": "keys", "editor": "e1", "keys": "a" }));
+
+        assert_eq!(
+            request.unwrap(),
+            json!({ "op": "keys", "editor": "main\u{1f}e1", "keys": "a" })
+        );
+    }
+
+    #[test]
+    fn a_page_cannot_name_another_window_s_editor() {
+        let request = addressed("a", json!({ "op": "close", "editor": "b\u{1f}e1" })).unwrap();
+        let notice = Notice::Closed {
+            editor: request["editor"].as_str().unwrap().to_string(),
+        };
+
+        let (label, editor, _) = for_page(&notice).unwrap();
+
+        assert_eq!((label.as_str(), editor.as_str()), ("a", "b\u{1f}e1"));
+    }
+
+    #[test]
+    fn a_request_without_an_editor_is_refused() {
+        assert!(addressed("main", json!({ "op": "keys", "keys": "a" })).is_err());
+    }
+
+    #[test]
+    fn a_notice_goes_to_its_window_under_the_name_its_page_gave() {
+        let notice = Notice::Closed {
+            editor: "main\u{1f}e1".into(),
+        };
+
+        assert_eq!(
+            for_page(&notice),
+            Some((
+                "main".into(),
+                "e1".into(),
+                json!({ "notice": "closed", "editor": "e1" })
+            ))
+        );
+    }
+
+    #[test]
+    fn a_closed_editor_is_forgotten_and_its_window_with_its_last() {
+        let mut opened = HashMap::from([(
+            "main".to_string(),
+            HashSet::from(["e1".to_string(), "e2".to_string()]),
+        )]);
+
+        forget(&mut opened, "main", "e1");
+        assert_eq!(opened["main"], HashSet::from(["e2".to_string()]));
+        forget(&mut opened, "main", "e2");
+        assert!(opened.is_empty());
+    }
 
     #[test]
     fn the_pages_may_make_every_request_the_crate_serves() {
