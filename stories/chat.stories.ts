@@ -392,6 +392,17 @@ export const Usage: Story = {
     const line = () => root().querySelector<HTMLElement>(".compaction > summary");
     const prompts = () => [...root().querySelectorAll(".message.user")].map((p) => p.textContent);
     await waitFor(() => expect(prompts().join()).toContain("And how long does it take?"));
+    // A notice sits on the rows' grid, its icon in their icon column, and a warning asks
+    // nothing of the user, so it is not in the yellow of waiting.
+    const notice = root().querySelector(".notice") as Element;
+    expect(notice.classList.contains("row")).toBe(true);
+    expect(notice.querySelector(":scope > .status + .kind svg")).not.toBeNull();
+    expect(notice.querySelector(".title")?.textContent).toBe("Rate limited");
+    expect(notice.querySelector(".note")?.textContent).toBe("Retrying in 20 seconds.");
+    const wait = tokenColour(chat, "--wait");
+    for (const part of notice.querySelectorAll("*")) {
+      expect(getComputedStyle(part).color).not.toBe(wait);
+    }
     expect(line()?.textContent?.replace(/\s+/g, " ").trim()).toBe("Context compacted · 1 prompt");
     expect(line()?.getAttribute("aria-expanded")).toBe("false");
     expect(prompts().join()).not.toContain("Explain the build pipeline.");

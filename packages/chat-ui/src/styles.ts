@@ -1291,26 +1291,14 @@ export const chatStyles = css`
   }
 
   /* A notice and a compaction: lines of the session, not of the conversation. */
-  .notice {
-    display: flex;
-    align-items: baseline;
-    gap: calc(6 * var(--px));
-    font-size: calc(12 * var(--px));
-    color: var(--text-3);
+  /* A notice is a row: a warning asks nothing of the user, so only an error, which ended something, is coloured. */
+  .notice .title {
+    flex: none;
+    max-width: 60%;
+    color: var(--text-2);
   }
-  .notice .icon {
-    align-self: center;
-  }
-  .notice.warning .icon,
-  .notice.warning .what {
-    color: var(--wait);
-  }
-  .notice.error .icon,
-  .notice.error .what {
+  .notice.error :is(.kind, .title) {
     color: var(--fail);
-  }
-  .notice .description {
-    color: var(--text-4);
   }
   .compaction {
     font-size: calc(11.5 * var(--px));

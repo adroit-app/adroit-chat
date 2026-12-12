@@ -2343,9 +2343,9 @@ export class AdroitChat extends LitElement {
 
   #notice(entry: NoticeEntry): TemplateResult {
     const name: IconName = entry.severity === "info" ? "infoCircle" : "alertCircle";
-    return html`<div class="part notice ${entry.severity}">
-      ${icon(name, 13)}<span class="what">${entry.title}</span>
-      ${entry.description ? html`<span class="description">${entry.description}</span>` : nothing}
+    return html`<div class="part row notice ${entry.severity}">
+      <span class="status"></span><span class="kind">${icon(name, 13)}</span
+      ><span class="title">${entry.title}</span><span class="note">${entry.description ?? ""}</span>
     </div>`;
   }
 
