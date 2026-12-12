@@ -64,6 +64,7 @@ import {
   type Row,
   type SendOptions,
   type SessionMessageEntry,
+  type Span,
   type SignInMethod,
   type Subagent,
   type StartedWith,
@@ -136,7 +137,7 @@ import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { composerSettings } from "./composer-settings.ts";
 import { earlierSteps, stepsShown, standing, subagentState } from "./subagent-row.ts";
-import { promptClock, turnLine } from "./times.ts";
+import { promptClock, subagentTimes, turnLine } from "./times.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -1087,11 +1088,13 @@ export class AdroitChat extends LitElement {
 
   #ticker: ReturnType<typeof setInterval> | null = null;
 
-  /** While a timed call runs, redraws once a second so its count runs. */
+  /** While a timed call or subagent runs, redraws once a second so its count runs. */
   #tick(): void {
-    const running = (this._state?.entries ?? []).some(
-      (e) => e.kind === "tool" && e.times && e.times.startedAt !== null && e.times.endedAt === null,
-    );
+    const counting = (times: Span | undefined) =>
+      times !== undefined && times.startedAt !== null && times.endedAt === null;
+    const running =
+      (this._state?.entries ?? []).some((e) => e.kind === "tool" && counting(e.times)) ||
+      Object.values(this._state?.subagents ?? {}).some((s) => counting(s.times));
     if (running && this.#ticker === null) {
       this.#ticker = setInterval(() => this.requestUpdate(), 1000);
     } else if (!running && this.#ticker !== null) {
@@ -1649,9 +1652,10 @@ export class AdroitChat extends LitElement {
     );
   }
 
-  #fromParent(entry: SessionMessageEntry): TemplateResult {
+  /** A subagent's task, with when it was given, by when the subagent started, if that is known. */
+  #fromParent(entry: SessionMessageEntry, given: string | null = null): TemplateResult {
     return html`<div class="part message user from-parent">
-      <div class="who">Task</div>
+      <div class="who">Task from the agent${given === null ? nothing : ` · ${given}`}</div>
       ${this.#markdown(textOf(entry.content))}
     </div>`;
   }
@@ -2497,11 +2501,12 @@ export class AdroitChat extends LitElement {
     const name = subagent?.title ?? starter?.title ?? "Subagent";
     const head = html`<span class="status">${icon(status === "running" ? "loader" : status === "failed" ? "x" : "check", 13)}</span
       ><span class="kind">${icon("robot", 13)}</span>`;
-    return { subagent, status, steps, description, name, head };
+    const times = subagentTimes(subagent?.times, Date.now());
+    return { subagent, status, steps, description, name, head, times };
   }
 
   #subagent(state: ChatState, sessionId: string, at: Entry): TemplateResult {
-    const { subagent, status, steps, description, name, head } = this.#aboutSubagent(
+    const { subagent, status, steps, description, name, head, times } = this.#aboutSubagent(
       state,
       sessionId,
       at,
@@ -2520,7 +2525,7 @@ export class AdroitChat extends LitElement {
         ${head}<span class="name ${running ? "shimmer" : ""}">${name}</span
         ><span class="description ${running ? "shimmer" : ""}">${description}</span
         ><span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
-        ><span class="chevron">${icon("chevronRight", 12)}</span>
+        >${times.elapsed === null ? nothing : html`<span class="duration">${times.elapsed}</span>`}<span class="chevron">${icon("chevronRight", 12)}</span>
       </button>
       ${
         shown.length > 0
@@ -2558,7 +2563,7 @@ export class AdroitChat extends LitElement {
    */
   #sheet(state: ChatState, sheet: { sessionId: string; at: string }): unknown {
     const at = state.entries.find((e) => e.id === sheet.at);
-    const { subagent, status, steps, description, name, head } = this.#aboutSubagent(
+    const { subagent, status, steps, description, name, head, times } = this.#aboutSubagent(
       state,
       sheet.sessionId,
       at,
@@ -2574,10 +2579,16 @@ export class AdroitChat extends LitElement {
         ${head}<span class="view-name">${name}</span
         ><span class="view-desc">${description}</span
         ><span class="view-count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
-        ><span class="view-state ${status}">${standing(status)}</span>
+        ><span class="view-state ${status}"
+          >${standing(status)}${times.elapsed === null ? nothing : ` · ${times.elapsed}`}</span
+        >
       </div>
       <div class="view-body">
-        ${entries.map((e) => this.#entry(e, state, last, session))}
+        ${entries.map((e) =>
+          e.kind === "session-message"
+            ? this.#fromParent(e, times.started)
+            : this.#entry(e, state, last, session),
+        )}
       </div>
     </section>`;
   }

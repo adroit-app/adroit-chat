@@ -595,18 +595,16 @@ export const chatStyles = css`
   .fold-prompt:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
   }
-  /* The task a subagent was given: its prompt, said so in the corner a prompt keeps its meta in. */
+  /* The task a subagent was given: a prompt, said so in a muted line over it, with when it was given. */
   .message.from-parent {
     margin-top: 0;
-    padding-right: calc(56 * var(--px));
   }
   .message.from-parent .who {
-    position: absolute;
-    top: calc(9 * var(--px));
-    right: calc(12 * var(--px));
-    margin: 0;
+    margin: 0 0 calc(4 * var(--px));
     font-weight: 400;
+    letter-spacing: 0;
     color: var(--text-4);
+    font-variant-numeric: tabular-nums;
   }
 
   /* The agent's words: what the transcript is read for. */
@@ -2084,6 +2082,14 @@ export const chatStyles = css`
   .subagent-head .count {
     flex: none;
     margin-left: auto;
+    font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
+    color: var(--text-4);
+  }
+  .subagent-head .duration {
+    flex: none;
+    min-width: 4.5ch;
+    text-align: right;
     font-size: calc(11 * var(--px));
     font-variant-numeric: tabular-nums;
     color: var(--text-4);

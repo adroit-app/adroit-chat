@@ -4,6 +4,7 @@ import {
   type Instant,
   type SessionPhase,
   type SessionStatus,
+  type Span,
   type TurnSummary,
 } from "@adroit-app/chat-core";
 
@@ -45,4 +46,17 @@ export function sessionMark(status: SessionStatus, now: number): SessionMark {
   const { word, tone } = MARKS[status.phase];
   const counted = status.phase !== "your-turn" && status.since !== null;
   return { word, tone, elapsed: counted ? formatElapsed(now - (status.since ?? now)) : null };
+}
+
+/** How long a subagent has run, counting on at `now` while it runs, and when it started; none unknown. */
+export function subagentTimes(
+  times: Span | undefined,
+  now: number,
+): { elapsed: string | null; started: string | null } {
+  const startedAt = times?.startedAt ?? null;
+  if (startedAt === null) return { elapsed: null, started: null };
+  return {
+    elapsed: formatElapsed((times?.endedAt ?? now) - startedAt),
+    started: formatClock(startedAt),
+  };
 }

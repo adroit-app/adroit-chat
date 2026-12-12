@@ -527,8 +527,8 @@ call is drawn by its kind and what its input carries:
 - A prompt shows when it was taken, when it has a time. A finished turn
   says under it how long it took, how many tools it ran and when it ended,
   as far as it has times; one with none has no such line.
-- A subagent is a row on the same grid: its name, its task and how many
-  steps it has taken. While it runs, its latest three steps hang under it,
+- A subagent is a row on the same grid: its name, its task, how many steps
+  it has taken and, when it has a time, how long it has run. While it runs, its latest three steps hang under it,
   the earlier ones counted, and opened from that count; once it is done,
   it is the row alone. A click on the row lays the subagent's own
   transcript over the conversation, from the task it was given to its

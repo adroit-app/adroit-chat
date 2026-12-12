@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { formatClock } from "@adroit-app/chat-core";
-import { promptClock, sessionMark, turnLine } from "./times.ts";
+import { promptClock, sessionMark, subagentTimes, turnLine } from "./times.ts";
 
 const at = (iso: string) => new Date(iso).getTime();
 
@@ -77,5 +77,30 @@ describe("what a session's head says of it", () => {
 
   test("without a time to count from, it says no time", () => {
     expect(sessionMark({ phase: "working", since: null, background: 0 }, now).elapsed).toBeNull();
+  });
+});
+
+describe("a subagent's times", () => {
+  const now = Date.UTC(2026, 11, 1, 9, 0, 0);
+  const startedAt = now - 250_000;
+
+  test("count on from when it started while it runs", () => {
+    expect(subagentTimes({ startedAt, endedAt: null, agent: true }, now)).toEqual({
+      elapsed: "4m 10s",
+      started: formatClock(startedAt),
+    });
+  });
+
+  test("are how long it ran once it is done", () => {
+    const endedAt = startedAt + 362_000;
+    expect(subagentTimes({ startedAt, endedAt, agent: false }, now).elapsed).toBe("6m 02s");
+  });
+
+  test("are none when it was not timed, or its start is not known", () => {
+    expect(subagentTimes(undefined, now)).toEqual({ elapsed: null, started: null });
+    expect(subagentTimes({ startedAt: null, endedAt: now, agent: true }, now)).toEqual({
+      elapsed: null,
+      started: null,
+    });
   });
 });

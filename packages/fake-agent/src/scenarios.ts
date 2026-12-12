@@ -275,6 +275,9 @@ const settings = (mode: string): SessionConfigOption[] => [
   },
 ];
 
+/** When the subagent was set to work, as the agent times it: 4m 10s before the stories' clock. */
+const EXPLORE_START = Date.UTC(2026, 11, 1, 8, 55, 50);
+
 /** A subagent sent to sweep the codebase, up to its last step. */
 const exploring: Step[] = [
   { type: "user", text: "Find every place we parse dates by hand." },
@@ -286,6 +289,7 @@ const exploring: Step[] = [
     title: "Explore",
     description: "Find hand-written date parsing",
     state: { state: "running" },
+    _meta: { acpAdapter: { startedAt: EXPLORE_START } },
   }),
   update(
     {
@@ -541,7 +545,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "subagent-finished",
     title: "Subagent finished",
-    description: "A subagent that has done its work, its row with the first lines of its report.",
+    description: "A subagent that has done its work: its one row, its report in its sheet.",
     steps: [
       ...exploring,
       { ...read("src/import.ts"), session: "explore-1" },
@@ -555,6 +559,7 @@ export const SCENARIOS: Scenario[] = [
         sessionUpdate: "subagent_update",
         sessionId: "explore-1",
         state: { state: "idle" },
+        _meta: { acpAdapter: { startedAt: EXPLORE_START, endedAt: EXPLORE_START + 362_000 } },
       }),
       {
         type: "say",

@@ -164,6 +164,8 @@ export const Subagent: Story = {
     expect(head.querySelector(".name")?.textContent).toBe("Explore");
     expect(head.querySelector(".description")?.textContent).toBe("Find hand-written date parsing");
     expect(head.querySelector(".count")?.textContent).toBe("5 steps");
+    // How long it has run, by the agent's times, after its steps.
+    expect(head.querySelector(".duration")?.textContent).toBe("4m 10s");
     expect(head.querySelector(".kind svg")).not.toBeNull();
     const status = head.querySelector(".status svg") as Element;
     expect(getComputedStyle(status).animationName).toBe("spin");
@@ -225,16 +227,18 @@ export const SubagentSheet: Story = {
     expect(head.querySelector(".view-name")?.textContent).toBe("Explore");
     expect(head.querySelector(".view-desc")?.textContent).toBe("Find hand-written date parsing");
     expect(head.querySelector(".view-count")?.textContent).toBe("5 steps");
-    expect(head.querySelector(".view-state")?.textContent).toBe("Running");
+    expect(head.querySelector(".view-state")?.textContent).toBe("Running · 4m 10s");
     expect(getComputedStyle(head.querySelector(".status svg") as Element).animationName).toBe(
       "spin",
     );
     const body = sheet.querySelector(".view-body") as HTMLElement;
     expect(body.firstElementChild?.classList.contains("from-parent")).toBe(true);
-    // The task reads as a prompt does: the same quiet card, Task in its corner, no colour of its own.
+    // The task reads as a prompt does: the same quiet card, no colour of its own, said so over it.
     const task = body.firstElementChild as Element;
     const prompt = chat.shadowRoot?.querySelector(".parts .message.user") as Element;
-    expect(task.querySelector(".who")?.textContent).toBe("Task");
+    expect(task.querySelector(".who")?.textContent).toBe(
+      `Task from the agent · ${formatClock(Date.UTC(2026, 11, 1, 8, 55, 50))}`,
+    );
     expect(task.querySelector(".who svg")).toBeNull();
     for (const side of [
       "borderLeftWidth",
@@ -258,7 +262,7 @@ export const SubagentSheetFinished: Story = {
   play: async ({ canvasElement }) => {
     const { sheet } = await openSheet(canvasElement, (row) => row.classList.contains("done"));
     expect(sheet.classList.contains("done")).toBe(true);
-    expect(sheet.querySelector(".view-state")?.textContent).toBe("Finished");
+    expect(sheet.querySelector(".view-state")?.textContent).toBe("Finished · 6m 02s");
     const body = sheet.querySelector(".view-body") as HTMLElement;
     const report = [...body.querySelectorAll(".message.agent")].at(-1) as Element;
     expect(report.textContent).toContain("the import one also drops the time zone");
@@ -302,6 +306,7 @@ export const SubagentFinished: Story = {
     const row = () => root().querySelector(".subagent") as HTMLElement;
     await waitFor(() => expect(row()?.classList.contains("done") ?? false).toBe(true));
     expect(row().querySelector(".subagent-head .count")?.textContent).toBe("5 steps");
+    expect(row().querySelector(".subagent-head .duration")?.textContent).toBe("6m 02s");
     expect(row().querySelector(".subagent-steps")).toBeNull();
     expect(row().querySelector(".subagent-head .name")?.classList.contains("shimmer")).toBe(false);
     expect(row().querySelector(".subagent-head .status svg")).not.toBeNull();
