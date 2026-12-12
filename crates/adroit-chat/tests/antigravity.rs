@@ -69,6 +69,36 @@ async fn antigravity_lists_and_opens_sessions_through_the_shared_v2_adapter() {
     );
 }
 
+#[tokio::test]
+async fn a_client_of_the_host_s_own_opens_a_session_on_the_agent_the_crate_runs() {
+    use acp_adapter::acp::Client;
+    use acp_adapter::acp::schema::ProtocolVersion;
+    use acp_adapter::acp::v1::schema::{InitializeRequest, NewSessionRequest};
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("starts");
+    let cwd = dir.path().to_path_buf();
+    let opened = Client
+        .v1()
+        .connect_with(spec(&log).connection(), async move |cx| {
+            cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                .block_task()
+                .await?;
+            cx.send_request(NewSessionRequest::new(cwd))
+                .block_task()
+                .await
+        });
+    let opened = tokio::time::timeout(Duration::from_secs(10), opened)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!opened.session_id.0.is_empty());
+    assert!(
+        std::fs::read_to_string(log)
+            .unwrap()
+            .contains("session/new")
+    );
+}
+
 #[test]
 fn antigravity_terminal_login_uses_the_configured_program_arguments_and_environment() {
     let dir = tempfile::tempdir().unwrap();
