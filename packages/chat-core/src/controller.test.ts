@@ -450,6 +450,37 @@ describe("when the connection closes", () => {
     });
   });
 
+  test("a prompt the agent took in but never started on is no longer awaited", () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    chat.send("hello");
+    wire.update({
+      sessionUpdate: "user_message",
+      messageId: "u1",
+      content: [{ type: "text", text: "hello" }],
+    });
+    wire.prompts[0]?.resolve({ messageId: "u1" });
+    expect(chat.state.awaiting).not.toBeNull();
+
+    wire.client?.closed?.(null);
+
+    expect(chat.state.awaiting).toBeNull();
+  });
+
+  test("a queued prompt confirmed taken in after the connection closed is not awaited", async () => {
+    const wire = new Wire();
+    const chat = new ChatController(wire);
+    wire.update({ sessionUpdate: "state_update", state: "running" });
+    chat.send("next");
+
+    wire.client?.closed?.(null);
+    wire.prompts[0]?.resolve({ messageId: "u1" });
+    await Promise.resolve();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.awaiting).toBeNull();
+  });
+
   test("the work running ends as failed, and what the agent asked is let go", async () => {
     const wire = new Wire();
     const chat = new ChatController(wire);

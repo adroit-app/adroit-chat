@@ -1152,3 +1152,119 @@ describe("the session's settings", () => {
     expect(state.configOptions).toEqual(options("opus"));
   });
 });
+
+describe("waiting for the agent to answer a prompt", () => {
+  const prompt = [text("fix it")];
+  const sent: ChatEvent = { type: "prompt-sent", id: "p1", prompt, idempotencyKey: "k1", at: 1000 };
+  const inserted: ChatEvent = { type: "prompt-inserted", id: "p1", messageId: "u1" };
+  const reported = update({ sessionUpdate: "user_message", messageId: "u1", content: prompt });
+  const said = update({
+    sessionUpdate: "agent_message_chunk",
+    messageId: "a1",
+    content: text("ok"),
+  });
+  const idle = update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
+
+  test("nothing is awaited before a prompt is sent", () => {
+    expect(play().awaiting).toBeNull();
+  });
+
+  test("a prompt sent while nothing runs is awaited at once", () => {
+    expect(play(sent).awaiting).not.toBeNull();
+  });
+
+  test("it stays awaited however the agent takes it in and starts on it", () => {
+    expect(play(sent, inserted, reported, running).awaiting).not.toBeNull();
+    expect(play(sent, running, reported, inserted).awaiting).not.toBeNull();
+    expect(play(sent, reported, inserted, running).awaiting).not.toBeNull();
+  });
+
+  test("the agent's first word, thought, tool call or plan ends the wait", () => {
+    const thought = update({
+      sessionUpdate: "agent_thought_chunk",
+      messageId: "t1",
+      content: text("hmm"),
+    });
+    const tool = update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c1",
+      title: "Read a.ts",
+      kind: "read",
+      status: "pending",
+    });
+    const plan = update({
+      sessionUpdate: "plan_update",
+      plan: {
+        type: "items",
+        planId: "p1",
+        entries: [{ content: "Read a.ts", priority: "high", status: "pending" }],
+      },
+    });
+    const whole = update({
+      sessionUpdate: "agent_message",
+      messageId: "a1",
+      content: [text("ok")],
+    });
+    const wholeThought = update({
+      sessionUpdate: "agent_thought",
+      messageId: "t1",
+      content: [text("hmm")],
+    });
+    for (const answer of [said, thought, whole, wholeThought, tool, plan]) {
+      expect(play(sent, running, reported, answer).awaiting).toBeNull();
+    }
+  });
+
+  test("an answer that comes before the agent confirms taking the prompt in ends the wait for good", () => {
+    expect(play(sent, running, reported, said).awaiting).toBeNull();
+    expect(play(sent, running, reported, said, idle).awaiting).toBeNull();
+    expect(play(sent, running, reported, said, idle, inserted).awaiting).toBeNull();
+  });
+
+  test("lines of the session that answer nothing keep it awaited", () => {
+    const titled = update({ sessionUpdate: "session_info_update", title: "Fix login" });
+    expect(play(sent, running, reported, titled).awaiting).not.toBeNull();
+  });
+
+  test("an ask from the agent ends the wait", () => {
+    const asked: ChatEvent = {
+      type: "permission-asked",
+      id: "a1",
+      request: {
+        sessionId: SESSION,
+        title: "Run rm -rf build?",
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      },
+    };
+    expect(play(sent, running, reported, asked).awaiting).toBeNull();
+  });
+
+  test("the turn ending ends the wait, an idle before any turn does not", () => {
+    expect(play(sent, running, reported, idle).awaiting).toBeNull();
+    expect(play(sent, idle).awaiting).not.toBeNull();
+  });
+
+  test("a prompt that fails to send is not awaited, and is again when sent once more", () => {
+    const failed: ChatEvent = { type: "prompt-failed", id: "p1", error: chatError("boom") };
+    expect(play(sent, failed).awaiting).toBeNull();
+    expect(play(sent, failed, sent).awaiting).not.toBeNull();
+  });
+
+  test("a later prompt that fails to send leaves the one taken in awaited", () => {
+    const second: ChatEvent = {
+      type: "prompt-sent",
+      id: "p2",
+      prompt,
+      idempotencyKey: "k2",
+      at: 1100,
+    };
+    const failed: ChatEvent = { type: "prompt-failed", id: "p2", error: chatError("boom") };
+    expect(play(sent, inserted, second, failed).awaiting).toBe("p1");
+  });
+
+  test("a prompt queued behind the work is awaited once the agent takes it in", () => {
+    const queuedState = play(running, sent, said);
+    expect(queuedState.awaiting).toBeNull();
+    expect(reduce(reduce(queuedState, idle), inserted).awaiting).not.toBeNull();
+  });
+});

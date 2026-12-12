@@ -26,6 +26,10 @@ describe("the Chat's styles", () => {
     expect(chatStyles.cssText).not.toMatch(/(^|[\s,}])\.pick\s*[{,]/);
   });
 
+  test("the composer's cue that the next move is the user's styles the composer alone", () => {
+    expect(chatStyles.cssText).not.toMatch(/(^|[\s,}])\.awaiting\s*[{,\s]/);
+  });
+
   test("a form's label column stops growing and wraps, so a long question leaves its field room", () => {
     const form = chatStyles.cssText.match(/(^|\n)\s*\.form \{([^}]*)\}/)?.[2] ?? "";
     const columns = form.match(/grid-template-columns:\s*([^;]+);/)?.[1] ?? "";

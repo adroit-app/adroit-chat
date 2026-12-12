@@ -1486,6 +1486,13 @@ export class AdroitChat extends LitElement {
       (item) => item.key,
       (item) => item.draw(),
     )}
+    ${
+      state.awaiting !== null
+        ? html`<div class="reply-wait" role="status">
+            ${icon("loader", 12)}<span class="shimmer">Waiting for the agent…</span>
+          </div>`
+        : nothing
+    }
     ${repeat(
       queued(state),
       (p) => p.id,

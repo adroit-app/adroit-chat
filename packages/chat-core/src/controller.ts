@@ -290,6 +290,7 @@ export class ChatController {
         },
       });
     }
+    this.#apply({ type: "connection-closed" });
   }
 
   /**
@@ -341,8 +342,11 @@ export class ChatController {
     const delivery = this.abilities.delivery?.next ?? null;
     this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey, at: Date.now(), delivery });
     this.#connection.prompt({ prompt, idempotencyKey, delivery: "next" }).then(
-      (response) =>
-        this.#apply({ type: "prompt-inserted", id, messageId: response.messageId, at: Date.now() }),
+      (response) => {
+        this.#apply({ type: "prompt-inserted", id, messageId: response.messageId, at: Date.now() });
+        // Taken in by an agent now gone, it will never be answered.
+        if (this.#closing.signal.aborted) this.#apply({ type: "connection-closed" });
+      },
       (error: unknown) => this.#apply({ type: "prompt-failed", id, error: chatError(error) }),
     );
   }

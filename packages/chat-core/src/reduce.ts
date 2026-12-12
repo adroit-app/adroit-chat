@@ -66,6 +66,8 @@ export type ChatEvent =
   | { type: "prompt-withdraw-asked"; id: string }
   | { type: "prompt-withdraw-refused"; id: string }
   | { type: "cancel-requested" }
+  /** The connection to the agent closed: nothing more comes from it. */
+  | { type: "connection-closed" }
   /** The agent asked for a permission, and when it did (ms since the epoch). */
   | { type: "permission-asked"; id: string; request: RequestPermissionRequest; at?: number }
   | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
@@ -83,6 +85,57 @@ export type ChatEvent =
  * agent did not report, so replaying a session rebuilds it.
  */
 export function reduce(state: ChatState, event: ChatEvent): ChatState {
+  const next = apply(state, event);
+  const awaiting = awaitingAfter(state, event, next);
+  return next.awaiting === awaiting ? next : { ...next, awaiting };
+}
+
+/** What the agent sends in answering a prompt, as against lines of the session around it. */
+const ANSWERS: ReadonlySet<string> = new Set([
+  "agent_message",
+  "agent_message_chunk",
+  "agent_thought",
+  "agent_thought_chunk",
+  "tool_call_update",
+  "tool_call_content_chunk",
+  "terminal_update",
+  "terminal_output_chunk",
+  "plan_update",
+  "subagent_update",
+  "compaction_update",
+  "compaction_summary_chunk",
+]);
+
+/** The prompt still awaited after `event` took `before` to `after`; the first one awaited stays so. */
+function awaitingAfter(before: ChatState, event: ChatEvent, after: ChatState): string | null {
+  switch (event.type) {
+    case "prompt-sent": {
+      const sending = after.pending.some((p) => p.id === event.id && p.sending);
+      return before.awaiting ?? (sending ? event.id : null);
+    }
+    case "prompt-inserted": {
+      const taken = before.pending.find((p) => p.id === event.id);
+      return before.awaiting ?? (taken !== undefined && !taken.sending ? event.id : null);
+    }
+    case "prompt-failed":
+      return before.awaiting === event.id ? null : before.awaiting;
+    case "permission-asked":
+    case "elicitation-asked":
+    case "connection-closed":
+      return null;
+    case "update": {
+      const { sessionId, update } = event.notification;
+      if (sessionId !== before.sessionId) return before.awaiting;
+      if (ANSWERS.has(update.sessionUpdate)) return null;
+      const ended = update.sessionUpdate === "state_update" && update.state === "idle";
+      return ended && isWorking(before) ? null : before.awaiting;
+    }
+    default:
+      return before.awaiting;
+  }
+}
+
+function apply(state: ChatState, event: ChatEvent): ChatState {
   switch (event.type) {
     case "update":
       return applyNotification(state, event.notification, event.at);
@@ -211,6 +264,8 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       return withSubmission(state, event.id, { asking: false });
     case "cancel-requested":
       return isWorking(state) ? { ...state, cancelling: true } : state;
+    case "connection-closed":
+      return state;
     case "permission-asked": {
       const subject = event.request.subject;
       const withSubject =
