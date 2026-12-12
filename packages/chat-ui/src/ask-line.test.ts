@@ -8,7 +8,7 @@ import {
   reduce,
 } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
-import { askLine, questionsAskLine } from "./ask-line.ts";
+import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
 
 const OPTIONS = [
   { optionId: "once", name: "Allow once", kind: "allow_once" },
@@ -172,4 +172,25 @@ describe("questionsAskLine", () => {
       });
     },
   );
+});
+
+describe("the question an answered form leads with, opened", () => {
+  test("a question of one line is left to its row, which says it already", () => {
+    expect(questionBody("How should the pull request be opened?")).toBeNull();
+  });
+
+  test("a question of several lines is kept whole, its first line with the rest", () => {
+    expect(questionBody("How should it be opened?\nIt targets the release branch.")).toBe(
+      "How should it be opened?\nIt targets the release branch.",
+    );
+  });
+
+  test("blank lines around a one-line question do not make it several", () => {
+    expect(questionBody("\n  How should it be opened?  \n\n")).toBeNull();
+  });
+
+  test("a form without a question leads with nothing", () => {
+    expect(questionBody(undefined)).toBeNull();
+    expect(questionBody("")).toBeNull();
+  });
 });

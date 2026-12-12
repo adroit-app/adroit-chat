@@ -93,7 +93,7 @@ import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
-import { askLine, questionsAskLine } from "./ask-line.ts";
+import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
 import { composerCue } from "./attention.ts";
 import { tileRow } from "./gallery.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
@@ -1953,7 +1953,9 @@ export class AdroitChat extends LitElement {
 
   /** A form the user answered, read only: each field with what was entered, and the button pressed. */
   #answeredForm(form: AnsweredForm): TemplateResult {
+    const question = questionBody(form.message);
     return html`<div class="form answers">
+      ${question ? html`<span class="answer-label"></span><span class="question">${question}</span>` : nothing}
       ${form.fields.map(
         (f) => html`<span class="answer-label">${f.label}</span>
           <div class="field">

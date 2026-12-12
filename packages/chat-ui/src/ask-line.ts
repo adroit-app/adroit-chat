@@ -90,3 +90,12 @@ export function questionsAskLine(asked: AskedQuestions, waiting = false): AskLin
   if (asked.status === "cancelled") return { title, detail: "", outcome: "Cancelled" };
   return { title, detail: "", outcome: waiting ? WAITING : "Not answered" };
 }
+
+/**
+ * The question an answered form leads with when opened: the whole of it when
+ * it runs past one line, since its row names it by the first line alone.
+ */
+export function questionBody(message: string | undefined): string | null {
+  const text = (message ?? "").trim();
+  return text.includes("\n") ? text : null;
+}

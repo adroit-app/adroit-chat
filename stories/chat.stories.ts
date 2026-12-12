@@ -486,6 +486,29 @@ export const ElicitationAnswered: Story = {
     expect(answered.querySelector(".question")).toBeNull();
   },
 };
+/** A question of several lines, answered: its row names it by the first line; opened, the form leads with it whole. */
+export const ElicitationAnsweredLong: Story = {
+  ...story("elicitation-long", { openTools: true }),
+  name: "Elicitation answered, a question of several lines",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".ask .form")).not.toBeNull());
+    await userEvent.click(
+      [...root().querySelectorAll<HTMLButtonElement>(".ask button")].find((b) =>
+        b.textContent?.includes("Submit"),
+      ) as HTMLElement,
+    );
+    await waitFor(() => expect(root().querySelector(".ask-form .form.answers")).not.toBeNull());
+    const row = root().querySelector(".ask-form > summary") as Element;
+    expect(row.querySelector(".title")?.textContent).toBe("Which version should the release take?");
+    const question = root().querySelector(".ask-form .form.answers .question") as HTMLElement;
+    expect(question.textContent).toBe(
+      "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file.",
+    );
+    expect(getComputedStyle(question).whiteSpace).toBe("pre-wrap");
+  },
+};
 export const ParallelAsks = story("parallel-asks");
 export const NotSignedIn = story("not-signed-in");
 export const SignedOut = story("signed-out");

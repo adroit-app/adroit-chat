@@ -811,6 +811,33 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "elicitation-long",
+    title: "Form ask, a question of several lines",
+    description:
+      "The agent asks with a question that runs past one line: the row names it by its first line, and the answered form, opened, keeps it whole.",
+    steps: [
+      { type: "user", text: "Cut the release." },
+      { type: "start" },
+      state("requires_action"),
+      {
+        type: "elicitation",
+        request: {
+          mode: "form",
+          message:
+            "Which version should the release take?\nThe last tag is v1.4.2, and three changes since then break the settings file.",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              version: { type: "string", title: "Version", default: "v2.0.0" },
+            },
+            required: ["version"],
+          },
+        },
+        after: [state("running"), { type: "say", text: "Tagged v2.0.0." }, { type: "stop" }],
+      },
+    ],
+  },
+  {
     id: "queued",
     title: "Prompts sent while it works",
     description:

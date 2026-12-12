@@ -1928,6 +1928,7 @@ export const chatStyles = css`
   }
   .form.answers .question {
     color: var(--text);
+    white-space: pre-wrap;
   }
   .form.answers .choices {
     flex-direction: column;
