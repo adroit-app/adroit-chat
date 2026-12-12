@@ -369,6 +369,16 @@ export const OpenedForASession: Story = {
     const { root } = await drawn(canvasElement);
     await listedAll(root);
     expect(text(root, ".session.named .title")).toEqual(["Resolve bare file names in the Chat"]);
+    // Its bar is a shape of its own, kept clear of the rounded corners of the list that clips it.
+    const row = root.querySelector(".session.named") as HTMLElement;
+    expect(getComputedStyle(row).boxShadow).toBe("none");
+    const bar = getComputedStyle(row, "::before");
+    const radius = parseFloat(
+      getComputedStyle(row.closest(".rows") as Element).borderTopLeftRadius,
+    );
+    expect(bar.position).toBe("absolute");
+    expect(parseFloat(bar.top)).toBeGreaterThanOrEqual(radius);
+    expect(parseFloat(bar.bottom)).toBeGreaterThanOrEqual(radius);
   },
 };
 

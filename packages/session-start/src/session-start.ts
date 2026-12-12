@@ -1038,6 +1038,7 @@ export class AdroitSessionStart extends LitElement {
         overflow: hidden;
       }
       .session {
+        position: relative;
         display: flex;
         align-items: center;
         gap: calc(12 * var(--px));
@@ -1048,7 +1049,17 @@ export class AdroitSessionStart extends LitElement {
       }
       .session.named {
         background: var(--run-tint-soft);
-        box-shadow: inset 3px 0 0 var(--run);
+      }
+      /* Inset past the radius of the list that clips the rows, so the bar never bends round a corner. */
+      .session.named::before {
+        content: "";
+        position: absolute;
+        top: calc(12 * var(--px));
+        bottom: calc(12 * var(--px));
+        left: calc(4 * var(--px));
+        width: calc(3 * var(--px));
+        border-radius: calc(2 * var(--px));
+        background: var(--run);
       }
       .session .what {
         display: flex;
