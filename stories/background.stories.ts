@@ -1,0 +1,222 @@
+import { formatClock } from "@adroit-app/chat-core";
+import type { AdroitChat } from "@adroit-app/chat-ui";
+import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, waitFor } from "storybook/test";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount, tokenColour } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Background",
+  args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+  argTypes: CHAT_ARG_TYPES,
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+function scenario(id: string): Scenario {
+  const found = SCENARIOS.find((s) => s.id === id);
+  if (!found) throw new Error(`no scenario ${id}`);
+  return found;
+}
+
+function story(id: string): Story {
+  const s = scenario(id);
+  return {
+    name: s.title,
+    parameters: { docs: { description: { story: s.description } } },
+    render: (args, { globals }) =>
+      frame(mount(s, args, globals.theme === "light" ? "light" : "dark")),
+  };
+}
+
+const chatOf = (canvas: HTMLElement) => canvas.querySelector("adroit-chat") as AdroitChat;
+const rootOf = (canvas: HTMLElement) => chatOf(canvas).shadowRoot as ShadowRoot;
+const lines = (canvas: HTMLElement) => [
+  ...rootOf(canvas).querySelectorAll<HTMLElement>(".bg-item"),
+];
+
+/** What each line of the background list says: its name, what it is doing, and how long. */
+const said = (line: HTMLElement) => [
+  line.querySelector(".bg-name")?.textContent,
+  line.querySelector(".bg-now")?.textContent,
+  line.querySelector(".duration")?.textContent ?? null,
+];
+
+/**
+ * The turn has ended, and two subagents and the VM checks go on: a line each
+ * over the composer, under a quiet title that counts them, each with its mark
+ * spinning blue, a robot or a terminal, its name, what it is doing and how
+ * long it has run. A line opens what it is doing; the line of the work open
+ * is marked while it is.
+ */
+export const BackgroundWork: Story = {
+  ...story("background"),
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(3));
+    expect(root.querySelector(".foot .bg-head")?.textContent).toBe("Running in the background · 3");
+    expect(lines(canvasElement).map(said)).toEqual([
+      ["Rust", "cargo test --features neovim", "4m 10s"],
+      ["chat-ui", "bun test packages/chat-ui", "3m 31s"],
+      ["just ci-vm", "visual › 214 passed, 3 running", "0s"],
+    ]);
+    const [rust, , shell] = lines(canvasElement) as HTMLElement[];
+    // A subagent's command is code, as a shell's name is.
+    expect(rust?.querySelector(".bg-now code")).not.toBeNull();
+    expect(shell?.querySelector(".bg-name code")).not.toBeNull();
+    // Working is blue: the marks spin in it, and nothing here is yellow.
+    const run = tokenColour(chat, "--run");
+    for (const line of lines(canvasElement)) {
+      const status = line.querySelector(".status") as Element;
+      expect(getComputedStyle(status).color).toBe(run);
+      expect(getComputedStyle(status.querySelector("svg") as Element).animationName).toBe("spin");
+    }
+    // In the conversation, the subagents' rows say they run outside the turn.
+    expect([...root.querySelectorAll(".subagent-head .where")].map((w) => w.textContent)).toEqual([
+      "background",
+      "background",
+    ]);
+    // A subagent's line opens its sheet, marked while it is open; Esc goes back.
+    await userEvent.click(rust as HTMLElement);
+    await waitFor(() =>
+      expect(root.querySelector(".agent-view .view-name")?.textContent).toBe("Rust"),
+    );
+    expect(lines(canvasElement)[0]?.classList.contains("current")).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector(".agent-view")).toBeNull());
+    expect(root.querySelector(".bg-item.current")).toBeNull();
+    // Back where it was opened from: its line.
+    expect(root.activeElement).toBe(lines(canvasElement)[0]);
+    (root.activeElement as HTMLElement).blur();
+  },
+};
+
+/** A shell's line opens its output over the conversation, the line marked as the one open. */
+export const BackgroundShell: Story = {
+  ...story("background"),
+  name: "Background shell's output",
+  play: async ({ canvasElement }) => {
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(3));
+    await userEvent.click(lines(canvasElement)[2] as HTMLElement);
+    await waitFor(() => expect(root.querySelector(".agent-view.shell")).not.toBeNull());
+    const sheet = root.querySelector(".agent-view") as HTMLElement;
+    expect(sheet.querySelector(".view-name")?.textContent).toBe("just ci-vm");
+    expect(sheet.querySelector(".view-state")?.textContent).toBe("Running · 0s");
+    const output = sheet.querySelector(".view-output") as HTMLElement;
+    expect(output.textContent).toContain("$ just ci-vm");
+    expect(output.textContent).toContain("visual › 214 passed, 3 running");
+    expect(getComputedStyle(output).fontFamily).toContain("Mono");
+    expect(lines(canvasElement)[2]?.classList.contains("current")).toBe(true);
+    (root.querySelector(".view-back") as HTMLElement).blur();
+  },
+};
+
+/**
+ * One of them finished: its line turns to a check and says so, dimming
+ * before it leaves, the title counting the two still running; the
+ * conversation keeps a quiet line of when it finished, which opens what it did.
+ */
+export const BackgroundFinished: Story = {
+  ...story("background-finished"),
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(root.querySelector(".bg-item.done")).not.toBeNull());
+    expect(root.querySelector(".bg-head")?.textContent).toBe("Running in the background · 2");
+    expect(lines(canvasElement).map(said)).toEqual([
+      ["Rust", "cargo test --features neovim", "4m 10s"],
+      ["just ci-vm", "visual › 214 passed, 3 running", "0s"],
+      ["chat-ui", "Finished", "6m 02s"],
+    ]);
+    const finished = root.querySelector(".bg-item.done") as HTMLElement;
+    expect(finished.classList.contains("leaving")).toBe(true);
+    expect(getComputedStyle(finished.querySelector(".status") as Element).color).toBe(
+      tokenColour(chat, "--done"),
+    );
+    const done = root.querySelector(".parts .bg-done") as HTMLElement;
+    expect(
+      [...done.querySelectorAll(":scope > span:not(.status, .kind, .chevron, .sep)")].map(
+        (s) => s.textContent,
+      ),
+    ).toEqual([
+      "chat-ui",
+      "finished in the background",
+      "6m 02s",
+      formatClock(Date.UTC(2026, 11, 1, 9, 0, 0)),
+    ]);
+    // The quiet line comes after the turn that left the work running, and opens what it did.
+    const reply = [...root.querySelectorAll(".parts > .parts-inner .message.agent")].at(-1) as Node;
+    expect(reply.compareDocumentPosition(done)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // The turn had ended: its line stays under it, before the work that finished after it.
+    const turnEnd = root.querySelector(".parts .turn-end") as Node;
+    expect(turnEnd.compareDocumentPosition(done)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await userEvent.click(done);
+    await waitFor(() =>
+      expect(root.querySelector(".agent-view .view-state")?.textContent).toBe("Finished · 6m 02s"),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector(".agent-view")).toBeNull());
+    (root.activeElement as HTMLElement | null)?.blur();
+  },
+};
+
+/**
+ * The agent works with four more at work in the background, and two prompts
+ * wait last in the conversation: the list keeps over the composer, the
+ * queue in the conversation where the prompts will land.
+ */
+export const BackgroundAndQueue: Story = {
+  ...story("background-queue"),
+  play: async ({ canvasElement }) => {
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(4));
+    await waitFor(() => expect(root.querySelectorAll(".queued-msg")).toHaveLength(2));
+    expect(root.querySelector(".bg-head")?.textContent).toBe("Running in the background · 4");
+    expect(lines(canvasElement).map((l) => l.querySelector(".bg-name")?.textContent)).toEqual([
+      "Rust",
+      "Contract gaps",
+      "just ci-vm",
+      "Docs",
+    ]);
+    const list = root.querySelector(".bg-list") as HTMLElement;
+    // Four lines fit: nothing scrolls, nothing fades.
+    expect(list.scrollHeight).toBeLessThanOrEqual(list.clientHeight);
+    expect(list.classList.contains("below")).toBe(false);
+  },
+};
+
+/**
+ * Fifty at once: the list keeps to five lines and scrolls inside, its lower
+ * edge fading while more lies below, so the conversation and the composer
+ * keep their place.
+ */
+export const ManyInBackground: Story = {
+  ...story("background-many"),
+  play: async ({ canvasElement }) => {
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(50));
+    expect(root.querySelector(".bg-head")?.textContent).toBe("Running in the background · 50");
+    // The list took its room from the transcript, which still follows its end.
+    const parts = root.querySelector(".parts") as HTMLElement;
+    await waitFor(() =>
+      expect(parts.scrollTop + parts.clientHeight).toBeGreaterThanOrEqual(parts.scrollHeight - 1),
+    );
+    expect(root.querySelector(".jump-latest.on")).toBeNull();
+    expect(root.querySelector("[data-new-from]")).toBeNull();
+    const list = root.querySelector(".bg-list") as HTMLElement;
+    const line = (lines(canvasElement)[0] as HTMLElement).getBoundingClientRect().height;
+    expect(list.clientHeight).toBeLessThan(line * 6);
+    expect(list.clientHeight).toBeGreaterThanOrEqual(line * 5);
+    await waitFor(() => expect(list.classList.contains("below")).toBe(true));
+    expect(getComputedStyle(list).maskImage).toContain("linear-gradient");
+    // Scrolled to its end, nothing more lies below, and the edge is clear.
+    list.scrollTop = list.scrollHeight;
+    await waitFor(() => expect(list.classList.contains("below")).toBe(false));
+    list.scrollTop = 0;
+    await waitFor(() => expect(list.classList.contains("below")).toBe(true));
+  },
+};

@@ -120,7 +120,8 @@ dispatched when a new connection replaces it. chat-core reads that state
 as the Chat would: the model, effort and mode the session runs with
 (`sessionSettings`, with what the host started it with standing in; and
 `settingPicks`, the mode, model and effort the agent offers to change), how
-its work stands (`turnStatus`), what the last turn used (`turnUsage`),
+its work stands (`turnStatus`), what runs in the background
+(`backgroundLines`), what the last turn used (`turnUsage`),
 and how full the context window is (`contextShare`, `contextFill`,
 `money`). When the
 connection offers `setConfigOption`, the controller changes a setting
@@ -534,5 +535,15 @@ call is drawn by its kind and what its input carries:
   transcript over the conversation, from the task it was given to its
   report, with the conversation dimmed behind it; Esc or the sheet's
   Conversation button goes back.
+- Work the agent lists as running in the background, after its turn or
+  beside it (ACP's `background`: subagents and shells), is listed over the
+  composer, a line each under a title that counts what still runs: its
+  name, what it is doing now and, when it has a time, how long it has run.
+  A long list scrolls inside rather than pushing the conversation up. A
+  subagent's line opens its sheet, a shell's its output, and the line of
+  what is open is marked. Work that leaves the list turns its line to a
+  check for a moment, and a quiet line in the conversation keeps where it
+  finished, how long it ran and when, and opens what it did.
+  `showBackground()` brings the list into view, for a host's count of it.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

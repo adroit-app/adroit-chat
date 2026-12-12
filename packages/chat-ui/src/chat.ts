@@ -6,6 +6,12 @@ import {
   type AttachedImage,
   type AvailableCommand,
   answeredForm,
+  type BackgroundEndEntry,
+  type BackgroundLine,
+  backgroundEnd,
+  backgroundLines,
+  formatElapsed,
+  startedSubagent,
   askedQuestions,
   askFor,
   askSubject,
@@ -83,6 +89,7 @@ import {
   toolDuration,
   toolTerminals,
   waitingTools,
+  workOf,
 } from "@adroit-app/chat-core";
 import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
@@ -116,6 +123,9 @@ export interface PromptInputClosed {
   input: PromptInput;
 }
 
+/** What a sheet over the conversation holds: a subagent, from the row at `at`, or a shell's output. */
+type Sheet = { sessionId: string; at: string } | { terminalId: string };
+
 /** One thing drawn in the transcript, by the key it keeps while it is redrawn. */
 interface Item {
   key: string;
@@ -137,12 +147,15 @@ import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { composerSettings } from "./composer-settings.ts";
 import { earlierSteps, stepsShown, standing, subagentState } from "./subagent-row.ts";
-import { promptClock, subagentTimes, turnLine } from "./times.ts";
+import { backgroundEndLine, promptClock, subagentTimes, turnLine } from "./times.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
 /** How long the composer says the agent takes no images, in ms. */
 const NO_IMAGES_FOR = 4000;
+
+/** How many lines the background list shows before it scrolls inside. */
+const BACKGROUND_LINES = 5;
 
 /** How long the note that a clicked path names no file stays. */
 const UNFOUND_NOTE_MS = 3000;
@@ -273,7 +286,7 @@ export class AdroitChat extends LitElement {
   /** The setting whose choices the composer's pick shows open. */
   declare _openPick: string | null;
   /** The subagent whose transcript lies over the conversation, and the entry that started it. */
-  declare _sheet: { sessionId: string; at: string } | null;
+  declare _sheet: Sheet | null;
   /**
    * The host's completions, after the Chat's own for the agent's `/`
    * commands: what follows each provider's trigger is completed from what it
@@ -737,6 +750,16 @@ export class AdroitChat extends LitElement {
     this.renderRoot.querySelector<HTMLElement>(".parts")?.focus();
   }
 
+  /**
+   * Brings the list of the work running in the background into view, its
+   * first line focused, as the header's count of it asks.
+   */
+  showBackground(): void {
+    const line = this.renderRoot.querySelector<HTMLElement>(".bg-list .bg-item");
+    line?.scrollIntoView({ block: "nearest" });
+    line?.focus();
+  }
+
   /** Scrolls the transcript to its start, as a reader going back up does. */
   scrollToStart(): void {
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
@@ -824,6 +847,7 @@ export class AdroitChat extends LitElement {
         ?.scrollIntoView({ block: "nearest" });
     }
     this.#tick();
+    this.#fadeBackground();
     const area = this.renderRoot.querySelector<HTMLElement>(".asking");
     // An ask that takes the composer's place takes its focus too.
     if (area && !this.#askFocused && this.#hasFocus()) area.focus();
@@ -1094,7 +1118,8 @@ export class AdroitChat extends LitElement {
       times !== undefined && times.startedAt !== null && times.endedAt === null;
     const running =
       (this._state?.entries ?? []).some((e) => e.kind === "tool" && counting(e.times)) ||
-      Object.values(this._state?.subagents ?? {}).some((s) => counting(s.times));
+      Object.values(this._state?.subagents ?? {}).some((s) => counting(s.times)) ||
+      (this._state !== null && backgroundLines(this._state, Date.now()).length > 0);
     if (running && this.#ticker === null) {
       this.#ticker = setInterval(() => this.requestUpdate(), 1000);
     } else if (!running && this.#ticker !== null) {
@@ -1166,7 +1191,13 @@ export class AdroitChat extends LitElement {
               : nothing
           }
         </div>
-        ${state && this._sheet ? this.#sheet(state, this._sheet) : nothing}
+        ${
+          state && this._sheet
+            ? "terminalId" in this._sheet
+              ? this.#shellSheet(state, this._sheet.terminalId)
+              : this.#sheet(state, this._sheet)
+            : nothing
+        }
         <button class="jump-latest" tabindex="-1" title="Go to the newest output">
           ${icon("arrowBarToDown", 14)} New output
         </button>
@@ -1423,8 +1454,13 @@ export class AdroitChat extends LitElement {
         turn = entry;
         continue;
       }
-      // A prompt after a finished turn starts what comes next: the turn's line goes before it.
-      if (entry?.kind === "user" && turn && turn.outcome !== "running") {
+      // A prompt after a finished turn starts what comes next, as does background work
+      // finishing after it: the turn's line goes before it.
+      if (
+        (entry?.kind === "user" || entry?.kind === "background-end") &&
+        turn &&
+        turn.outcome !== "running"
+      ) {
         ended();
         turn = null;
       }
@@ -1603,7 +1639,36 @@ export class AdroitChat extends LitElement {
         return this.#compaction(entry);
       case "subagent":
         return this.#subagent(state, entry.id, entry);
+      case "background-end":
+        return this.#backgroundEnd(state, entry);
     }
+  }
+
+  /** A quiet line where background work was seen to finish, which opens what it did. */
+  #backgroundEnd(state: ChatState, entry: BackgroundEndEntry): unknown {
+    const end = backgroundEnd(state, entry);
+    if (!end) return nothing;
+    const subagent = entry.work.type === "subagent";
+    const name = end.name ?? (subagent ? "Subagent" : "Shell");
+    const parts = backgroundEndLine(end);
+    return html`<button
+      type="button"
+      class="part row quiet bg-done ${end.state}"
+      tabindex="-1"
+      title=${subagent ? "Show what it did" : "Show its output"}
+      @click=${() =>
+        subagent
+          ? this.#openSheet(entry.work.id, this.#announcedAt(state, entry.work.id))
+          : this.#openShell(entry.work.id)}
+    >
+      <span class="status">${icon(end.state === "failed" ? "x" : "check", 12)}</span
+      ><span class="kind">${icon(subagent ? "robot" : "terminal", 12)}</span
+      ><span class="bg-done-name">${subagent ? name : html`<code>${name}</code>`}</span
+      >${parts.map((p, i) => html`${i > 0 ? html`<span class="sep">·</span>` : nothing}<span>${p}</span>`)}<span
+        class="chevron"
+        >${icon("chevronRight", 11)}</span
+      >
+    </button>`;
   }
 
   /** A prompt; one in the transcript, by its `id`, folds to its first line. */
@@ -2526,7 +2591,7 @@ export class AdroitChat extends LitElement {
       >
         ${head}<span class="name ${running ? "shimmer" : ""}">${name}</span
         ><span class="description ${running ? "shimmer" : ""}">${description}</span
-        ><span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
+        >${inBackground(state, sessionId) ? html`<span class="where">background</span>` : nothing}<span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
         >${times.elapsed === null ? nothing : html`<span class="duration">${times.elapsed}</span>`}<span class="chevron">${icon("chevronRight", 12)}</span>
       </button>
       ${
@@ -2555,8 +2620,17 @@ export class AdroitChat extends LitElement {
 
   /** Back from a subagent's sheet to the conversation, at the row it was opened from. */
   #closeSheet(): void {
-    const at = this._sheet?.at;
+    const sheet = this._sheet;
+    const at = sheet && "at" in sheet ? sheet.at : undefined;
+    const line = this.#sheetFromList
+      ? this.renderRoot.querySelector<HTMLElement>(".bg-item.current")
+      : null;
+    this.#sheetFromList = false;
     this._sheet = null;
+    if (line) {
+      line.focus({ preventScroll: true });
+      return;
+    }
     const row = [...this.renderRoot.querySelectorAll<HTMLElement>(".parts .subagent-head")].find(
       (r) => r.dataset.at === at,
     );
@@ -2606,8 +2680,118 @@ export class AdroitChat extends LitElement {
   #foot(state: ChatState): unknown {
     const plans = Object.values(state.plans);
     const plan = plans[plans.length - 1];
-    if (!plan) return nothing;
-    return html`<div class="foot">${this.#plan(plan)}</div>`;
+    const background = this.#background(state);
+    if (!plan && background === nothing) return nothing;
+    return html`<div class="foot">${background}${plan ? this.#plan(plan) : nothing}</div>`;
+  }
+
+  /**
+   * The work running in the background, a line each, under a quiet title
+   * that counts what still runs; a finished line stays a moment, checked.
+   */
+  #background(state: ChatState): unknown {
+    const lines = backgroundLines(state, Date.now());
+    if (lines.length === 0) return nothing;
+    const running = lines.filter((l) => l.state === "running").length;
+    const sheet = this._sheet;
+    const open = sheet ? ("terminalId" in sheet ? sheet.terminalId : sheet.sessionId) : null;
+    return html`<div class="bg-head">Running in the background · ${running}</div>
+      <div
+        class="bg-list ${lines.length > BACKGROUND_LINES ? "many" : ""}"
+        role="list"
+        aria-label="Running in the background"
+        @scroll=${() => this.#fadeBackground()}
+      >
+        ${repeat(
+          lines,
+          (l) => `${l.type}:${l.id}`,
+          (l) => this.#backgroundLine(state, l, l.id === open),
+        )}
+      </div>`;
+  }
+
+  #backgroundLine(state: ChatState, line: BackgroundLine, current: boolean): TemplateResult {
+    const subagent = line.type === "subagent";
+    const finished = line.state !== "running";
+    const name = line.name ?? (subagent ? "Subagent" : "Shell");
+    const press = () => {
+      this.#sheetFromList = true;
+      if (subagent) this.#openSheet(line.id, this.#announcedAt(state, line.id));
+      else this.#openShell(line.id);
+    };
+    return html`<button
+      type="button"
+      class="bg-item ${line.state} ${finished ? "leaving" : ""} ${current ? "current" : ""}"
+      role="listitem"
+      title=${subagent ? "Show what it is doing" : "Show its output"}
+      @click=${press}
+    >
+      <span class="status">${icon(line.state === "running" ? "loader" : line.state === "failed" ? "x" : "check", 12)}</span
+      ><span class="kind">${icon(subagent ? "robot" : "terminal", 12)}</span
+      ><span class="bg-name">${subagent ? name : html`<code>${name}</code>`}</span
+      ><span class="bg-now">${finished ? standing(line.state) : subagent ? inline(line.doing ?? "") : (line.doing ?? "")}</span
+      >${line.elapsed === null ? nothing : html`<span class="duration">${formatElapsed(line.elapsed)}</span>`}<span class="chevron">${icon("chevronRight", 11)}</span>
+    </button>`;
+  }
+
+  /** The sheet open was opened from the background list, to which Esc goes back. */
+  #sheetFromList = false;
+
+  /** Fades the background list's lower edge while more of it lies below. */
+  #fadeBackground(): void {
+    const list = this.renderRoot.querySelector<HTMLElement>(".bg-list");
+    if (!list) return;
+    list.classList.toggle("below", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+  }
+
+  /** The id of the entry where subagent `sessionId`'s row is drawn: the call that started it, or its announcement. */
+  #announcedAt(state: ChatState, sessionId: string): string {
+    const at = state.entries.find(
+      (e) =>
+        (e.kind === "tool" && startedSubagent(e) === sessionId) ||
+        (e.kind === "subagent" && e.id === sessionId),
+    );
+    return at?.id ?? sessionId;
+  }
+
+  /** Lays terminal `terminalId`'s output over the conversation. */
+  #openShell(terminalId: string): void {
+    this._sheet = { terminalId };
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".agent-view .view-back")?.focus(),
+    );
+  }
+
+  /**
+   * A shell the agent runs in the background: its output as it printed it,
+   * as a sheet over the conversation, under a header that names it.
+   */
+  #shellSheet(state: ChatState, terminalId: string): TemplateResult {
+    const line = backgroundLines(state, Date.now()).find(
+      (l) => l.type === "terminal" && l.id === terminalId,
+    );
+    const terminal = state.terminals[terminalId];
+    const status = line?.state ?? (terminal?.exitStatus ? "done" : "running");
+    const command = terminal?.command ?? "Shell";
+    const elapsed = line?.elapsed ?? terminal?.durationMs ?? null;
+    return html`<section class="agent-view shell ${status}" aria-label=${command}>
+      <div class="view-head">
+        <button class="view-back" title="Back to the conversation (Esc)" @click=${() => this.#closeSheet()}>
+          ${icon("chevronLeft", 13)}Conversation
+        </button>
+        <span class="status">${icon(status === "running" ? "loader" : status === "failed" ? "x" : "check", 13)}</span
+        ><span class="kind">${icon("terminal", 13)}</span
+        ><span class="view-name"><code>${command}</code></span
+        ><span class="view-desc">Started in the background by the agent</span
+        ><span class="view-state ${status}"
+          >${standing(status)}${elapsed === null ? nothing : ` · ${formatElapsed(elapsed)}`}</span
+        >
+      </div>
+      <div class="view-body">
+        <pre class="view-output"><span class="out-cmd">$ ${command}</span>
+${terminal?.output ?? ""}</pre>
+      </div>
+    </section>`;
   }
 
   #plan(plan: PlanUpdateContent): TemplateResult {
@@ -3274,4 +3458,12 @@ function completionIcon(kind: string): IconName {
     default:
       return "slash";
   }
+}
+
+/** Whether the agent lists subagent `sessionId` as running in the background. */
+function inBackground(state: ChatState, sessionId: string): boolean {
+  return (state.background ?? []).some((w) => {
+    const work = workOf(w);
+    return work?.type === "subagent" && work.id === sessionId;
+  });
 }

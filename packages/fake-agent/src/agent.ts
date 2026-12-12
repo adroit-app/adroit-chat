@@ -2,6 +2,7 @@ import { takesApiKey } from "@adroit-app/chat-core";
 import type {
   Abilities,
   AuthHandle,
+  BackgroundWork,
   Delivering,
   AuthStatus,
   SignInMethod,
@@ -49,7 +50,7 @@ export type Step =
       open?: boolean;
     }
   /** Foreground work starts. */
-  | { type: "start"; session?: string }
+  | { type: "start"; session?: string; background?: BackgroundWork[] }
   /** Foreground work ends. */
   | {
       type: "stop";
@@ -58,6 +59,8 @@ export type Step =
       /** Why it failed: a JSON-RPC error, or its message alone, as an internal error. */
       error?: string | { code: number; message: string; data?: unknown };
       session?: string;
+      /** What still runs in the background, as acp-adapter lists it with the state. */
+      background?: BackgroundWork[];
     }
   | { type: "wait"; ms: number }
   /** Asks the user's permission and, live, goes on with what the chosen option leads to. */
@@ -435,7 +438,14 @@ export class FakeAgent implements ChatConnection {
       }
       case "start":
         if (!step.session) this.#working = true;
-        this.#send({ sessionUpdate: "state_update", state: "running" }, step.session);
+        this.#send(
+          {
+            sessionUpdate: "state_update",
+            state: "running",
+            ...(step.background ? { background: step.background } : {}),
+          } as SessionUpdate,
+          step.session,
+        );
         return;
       case "stop": {
         this.#send(
@@ -443,6 +453,7 @@ export class FakeAgent implements ChatConnection {
             sessionUpdate: "state_update",
             state: "idle",
             stopReason: step.reason ?? "end_turn",
+            ...(step.background ? { background: step.background } : {}),
             ...(step.usage ? { usage: step.usage } : {}),
             ...(step.error
               ? {
