@@ -908,8 +908,8 @@ function closeThought(entries: Entry[], at: number): Entry[] {
   const closing = new Set<number>();
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i] as Entry;
-    if (e.kind !== "thought") continue;
-    if (!e.times || e.times.agent || e.times.endedAt !== null) break;
+    if (e.kind !== "thought" || e.times?.agent) continue;
+    if (!e.times || e.times.endedAt !== null) break;
     if (i < entries.length - 1 || !running) closing.add(i);
   }
   if (closing.size === 0) return entries;

@@ -170,6 +170,21 @@ describe("how long the agent thought", () => {
 
     expect(ends).toEqual([3_000, 4_000]);
   });
+
+  test("ends, live, when a thought the agent timed follows it", () => {
+    const state = play(
+      running(1_000),
+      thoughtChunk(2_000),
+      at(3_000, { sessionUpdate: "agent_thought", messageId: "b", ...told({ startedAt: 2_500 }) }),
+      idle(4_000),
+    );
+    const times = state.entries.flatMap((e) => (e.kind === "thought" ? [e.times] : []));
+
+    expect(times).toEqual([
+      { startedAt: 2_000, endedAt: 3_000, agent: false },
+      { startedAt: 2_500, endedAt: null, agent: true },
+    ]);
+  });
 });
 
 describe("how long a compaction ran", () => {
