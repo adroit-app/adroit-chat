@@ -312,31 +312,35 @@ export async function tauriConnection(
 export type HiddenFiles = "typed" | "always";
 
 /**
- * `@` path completion over the session's folder, listed by the Rust side,
- * which leaves out what Git ignores, and names starting with a dot as
- * `hidden` says. A stale query's answer is dropped.
+ * `@` path completion over the folder `root`, the session's, listed by the
+ * Rust side, which leaves out what Git ignores, and names starting with a
+ * dot as `hidden` says. A stale query's answer is dropped.
  */
 export function pathProvider(
-  transport: Transport = pluginTransport(),
-  { hidden = "typed" }: { hidden?: HiddenFiles } = {},
+  transport: Transport,
+  { root, hidden = "typed" }: { root: string; hidden?: HiddenFiles },
 ): CompletionProvider {
   return {
     trigger: "@",
     async complete(query, { signal }) {
-      const items = await transport.invoke<CompletionItem[]>("complete_path", { query, hidden });
+      const items = await transport.invoke<CompletionItem[]>("complete_path", {
+        root,
+        query,
+        hidden,
+      });
       return signal.aborted ? [] : items;
     },
   };
 }
 
 /**
- * The Chat's file finder over the session's folder, through the Rust side:
- * which paths are there, and the files under the folder a path ends with.
+ * The Chat's file finder through the Rust side: which paths are there, and
+ * the files under the folder `root`, the session's, that a path ends with.
  */
-export function fileFinder(transport: Transport = pluginTransport()): FileFinder {
+export function fileFinder(transport: Transport, { root }: { root: string }): FileFinder {
   return {
     existing: (paths) => transport.invoke<string[]>("existing_files", { paths }),
-    find: (path) => transport.invoke<string[]>("find_files", { path }),
+    find: (path) => transport.invoke<string[]>("find_files", { root, path }),
   };
 }
 

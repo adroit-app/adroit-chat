@@ -391,29 +391,29 @@ describe("signing in", () => {
 });
 
 describe("path completion", () => {
-  test("asks the Rust side for the paths completing the query", async () => {
+  test("asks the Rust side for the paths completing the query in the folder it names", async () => {
     const host = new Host();
     const items = [{ label: "main.ts", insertText: "@src/main.ts", kind: "file" }];
     host.replies.set("complete_path", items);
-    const answer = await pathProvider(host).complete("src/ma", {
+    const answer = await pathProvider(host, { root: "/work/app" }).complete("src/ma", {
       signal: new AbortController().signal,
     });
     expect(answer).toEqual(items);
     expect(host.calls).toContainEqual({
       command: "complete_path",
-      args: { query: "src/ma", hidden: "typed" },
+      args: { root: "/work/app", query: "src/ma", hidden: "typed" },
     });
   });
 
   test("asks for hidden files with the rest when told to", async () => {
     const host = new Host();
     host.replies.set("complete_path", []);
-    await pathProvider(host, { hidden: "always" }).complete("", {
+    await pathProvider(host, { root: "/work/app", hidden: "always" }).complete("", {
       signal: new AbortController().signal,
     });
     expect(host.calls).toContainEqual({
       command: "complete_path",
-      args: { query: "", hidden: "always" },
+      args: { root: "/work/app", query: "", hidden: "always" },
     });
   });
 
@@ -422,21 +422,23 @@ describe("path completion", () => {
     host.replies.set("complete_path", [{ label: "a", insertText: "@a", kind: "file" }]);
     const stale = new AbortController();
     stale.abort();
-    expect(await pathProvider(host).complete("", { signal: stale.signal })).toEqual([]);
+    expect(
+      await pathProvider(host, { root: "/work/app" }).complete("", { signal: stale.signal }),
+    ).toEqual([]);
   });
 });
 
 describe("fileFinder", () => {
-  test("asks the Rust side which paths are there, and for the files a path ends with", async () => {
+  test("asks the Rust side which paths are there, and for the files under the folder it names that a path ends with", async () => {
     const host = new Host();
     host.replies.set("existing_files", ["/work/app/a.ts"]);
     host.replies.set("find_files", ["/work/app/src/b.ts"]);
-    const finder = fileFinder(host);
+    const finder = fileFinder(host, { root: "/work/app" });
     expect(await finder.existing(["/work/app/a.ts", "/work/app/c.ts"])).toEqual(["/work/app/a.ts"]);
     expect(await finder.find("b.ts")).toEqual(["/work/app/src/b.ts"]);
     expect(host.calls.slice(-2)).toEqual([
       { command: "existing_files", args: { paths: ["/work/app/a.ts", "/work/app/c.ts"] } },
-      { command: "find_files", args: { path: "b.ts" } },
+      { command: "find_files", args: { root: "/work/app", path: "b.ts" } },
     ]);
   });
 });

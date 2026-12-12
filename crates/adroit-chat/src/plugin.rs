@@ -314,19 +314,17 @@ async fn authenticate<R: Runtime>(
     ))
 }
 
-/// The paths completing `query` in the session's folder, for the Chat's `@`,
-/// offering names starting with a dot as `hidden` says.
+/// The paths completing `query` in the folder `root`, the session's, for the
+/// Chat's `@`, offering names starting with a dot as `hidden` says.
 #[tauri::command]
-async fn complete_path<R: Runtime>(
-    window: tauri::Window<R>,
-    hosted: State<'_, Hosted>,
+async fn complete_path(
+    root: std::path::PathBuf,
     query: String,
     hidden: Option<crate::paths::Hidden>,
 ) -> Result<Vec<crate::paths::PathItem>, UiError> {
-    let cwd = hosted.chat(window.label())?.info().await?.cwd;
     // Walking a folder blocks; it runs off the runtime's threads.
     tauri::async_runtime::spawn_blocking(move || {
-        crate::paths::complete(&cwd, &query, PATHS, hidden.unwrap_or_default())
+        crate::paths::complete(&root, &query, PATHS, hidden.unwrap_or_default())
     })
     .await
     .map_err(|e| UiError::invalid(e.to_string()))
@@ -339,18 +337,13 @@ fn existing_files(paths: Vec<String>) -> Vec<String> {
     crate::paths::existing(paths)
 }
 
-/// The files under the session's folder whose paths end with `path`, for
-/// the Chat to resolve a path written without its folder.
+/// The files under the folder `root`, the session's, whose paths end with
+/// `path`, for the Chat to resolve a path written without its folder.
 #[tauri::command]
-async fn find_files<R: Runtime>(
-    window: tauri::Window<R>,
-    hosted: State<'_, Hosted>,
-    path: String,
-) -> Result<Vec<String>, UiError> {
-    let cwd = hosted.chat(window.label())?.info().await?.cwd;
+async fn find_files(root: std::path::PathBuf, path: String) -> Result<Vec<String>, UiError> {
     // Walking a folder blocks; it runs off the runtime's threads.
     tauri::async_runtime::spawn_blocking(move || {
-        crate::paths::find(&cwd, &path, FOUND, SEARCHING)
+        crate::paths::find(&root, &path, FOUND, SEARCHING)
             .into_iter()
             .map(|file| file.to_string_lossy().into_owned())
             .collect()

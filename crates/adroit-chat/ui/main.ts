@@ -8,6 +8,7 @@ import {
   listenSettings,
   type HiddenFiles,
   pathProvider,
+  pluginTransport,
   systemImageActions,
   systemOpener,
   tauriChat,
@@ -37,7 +38,7 @@ async function main(): Promise<void> {
   // What the user clicks opens with the system: files in their app, links in the browser.
   const opener = systemOpener();
   chat.openLocationEnabled = true;
-  chat.fileFinder = fileFinder();
+  chat.fileFinder = fileFinder(pluginTransport(), { root: info.cwd });
   chat.addEventListener("open-location", (event) => {
     const { absolutePath } = (event as CustomEvent<{ absolutePath?: string }>).detail;
     if (absolutePath) void opener.openFile(absolutePath);
@@ -62,7 +63,8 @@ async function main(): Promise<void> {
   chat.addEventListener("open-link", (event) => {
     void opener.openLink((event as CustomEvent<{ url: string }>).detail.url);
   });
-  const paths = (hidden: HiddenFiles) => pathProvider(undefined, { hidden });
+  const paths = (hidden: HiddenFiles) =>
+    pathProvider(pluginTransport(), { root: info.cwd, hidden });
   // The plugin serves the images the agent's Markdown names on disk beside the page.
   const imageBaseUrl = new URL("/local-image", location.href).href;
   const apply = (settings: Record<string, unknown>) => {
