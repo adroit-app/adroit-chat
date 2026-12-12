@@ -4,19 +4,21 @@
 mod share;
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 
 use serde_json::Value;
 
 use super::{PageWindow, Request, Services, json};
 use crate::bridge::UiError;
+use crate::dialog::{self, Unopened};
 use crate::images::ImageFile;
 
 /// The image types the file dialog offers to attach.
 const PICKED: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// Images the user picked in the file dialog: those read, and why each
-/// other could not be.
-#[derive(serde::Serialize)]
+/// other could not be, or why the dialog could not open.
+#[derive(Debug, PartialEq, serde::Serialize)]
 struct Picked {
     images: Vec<ImageFile>,
     refused: Vec<String>,
@@ -60,23 +62,26 @@ pub(super) async fn serve(
 }
 
 async fn pick_images(window: Option<&dyn PageWindow>) -> Picked {
-    let dialog = rfd::AsyncFileDialog::new()
-        .set_title("Attach images")
-        .add_filter("Images", &PICKED);
-    let dialog = match window {
-        Some(window) => dialog.set_parent(&window),
-        None => dialog,
-    };
-    let chosen = dialog.pick_files().await.unwrap_or_default();
+    picked(dialog::pick_files(window, "Attach images", Some(("Images", &PICKED))).await)
+}
+
+/// The images of the files `chosen` in the dialog, read; a dialog the system
+/// could not open is said as refused, for the page to show the user.
+fn picked(chosen: Result<Vec<PathBuf>, Unopened>) -> Picked {
     let mut picked = Picked {
         images: Vec::new(),
         refused: Vec::new(),
     };
-    for file in chosen {
-        match crate::images::read(file.path()) {
-            Ok(image) => picked.images.push(image),
-            Err(why) => picked.refused.push(why),
+    match chosen {
+        Ok(files) => {
+            for file in files {
+                match crate::images::read(&file) {
+                    Ok(image) => picked.images.push(image),
+                    Err(why) => picked.refused.push(why),
+                }
+            }
         }
+        Err(unopened) => picked.refused.push(unopened.to_string()),
     }
     picked
 }
@@ -100,4 +105,32 @@ fn copy_image(width: usize, height: usize, rgba: &str) -> Result<(), UiError> {
     arboard::Clipboard::new()
         .and_then(|mut clipboard| clipboard.set_image(image))
         .map_err(|error| UiError::invalid(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn a_dialog_the_system_could_not_open_is_refused_with_why() {
+        assert_eq!(
+            picked(Err(Unopened)),
+            Picked {
+                images: Vec::new(),
+                refused: vec!["macOS could not open the file dialog".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn a_cancelled_dialog_attaches_nothing_and_refuses_nothing() {
+        assert_eq!(
+            picked(Ok(Vec::new())),
+            Picked {
+                images: Vec::new(),
+                refused: Vec::new(),
+            }
+        );
+    }
 }

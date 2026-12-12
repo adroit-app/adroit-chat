@@ -36,7 +36,7 @@ served without code of the host's.
 | `open_link` | `url`, a web or mail link | nothing, once the system opened it; any other link is refused |
 | `image_open` | `image`, as the Chat gives an image it shows | nothing, once the system opened it |
 | `image_reveal` | `image` | nothing, once the file manager shows it |
-| `pick_images` | | `images`, each a `name`, `mimeType` and base64 `data`, and `refused`, why each other file was not read; the file dialog stands in front of the page's window |
+| `pick_images` | | `images`, each a `name`, `mimeType` and base64 `data`, and `refused`, why each other file was not read, or why the system could not open the dialog; the file dialog stands in front of the page's window |
 | `image_actions` | | `share`: whether the system has a share sheet |
 | `image_share` | `image`, `anchor` (`x`, `y`, `width`, `height`) | nothing, once the share sheet shows beside `anchor` in the page's window; refused without a window |
 | `copy_image` | `width`, `height`, base64 `rgba` | nothing, once it is on the clipboard |

@@ -794,3 +794,22 @@ export const Folders: Story = {
     );
   },
 };
+
+/** The system could not open its folder chooser: the list says so, and pins nothing. */
+export const ChooserUnopened: Story = {
+  render: (_, { globals }) => {
+    const page = startPreferences(theme(globals), "folders");
+    page.pickFolder = () => Promise.reject("macOS could not open the file dialog");
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { page, root } = await shadow(canvasElement);
+    await userEvent.click(button(root, "Choose…"));
+    await waitFor(() =>
+      expect(root.querySelector("[aria-labelledby='pinned-label'] .problem")?.textContent).toBe(
+        "macOS could not open the file dialog",
+      ),
+    );
+    expect(page.changes).toEqual([]);
+  },
+};

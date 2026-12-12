@@ -112,8 +112,6 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         // adroit-chat:// links: macOS hands them to the running app, the
         // other systems start the program with the link alone.
         .plugin(tauri_plugin_deep_link::init())
-        // The Chat attaches images, and the start form picks a folder, from the system's dialogs.
-        .plugin(tauri_plugin_dialog::init())
         .plugin(plugin::init(
             move |_app| json!({ "settings": settings::read(&page_settings) }),
         ))

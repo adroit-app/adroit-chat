@@ -150,7 +150,7 @@ always named by its `id`, a kind by itself by its kind's name.
 | `recent_folders` | — | The folders sessions started in lately, the latest first, each with the agent it started with: `[{ path, agent, usedAt }]`, `usedAt` in RFC 3339 |
 | `session_folders` | `{ agent }` | One group, `source` `{ "kind": "sessions" }`, of the folders the agent has sessions in; `failure` says why it lists none |
 | `complete_folder` | `{ typed }` | The folders that complete the typed path, as strings |
-| `pick_folder` | `{ from }` | The folder chosen in the system's dialog, or `null` |
+| `pick_folder` | `{ from }` | The folder chosen in the system's dialog, in front of the window, or `null`; refused with why, as a string, when the system could not open the dialog |
 | `list_sessions` | `{ agent, cwd }` | `{ sessions: [{ id, title, updatedAt, open, live }], forks }`; refused with why, as a string |
 | `show_session` | `{ agent, session }` | Whether a window held the session and was brought to the front |
 | `start_session` | `{ choice: { agent, cwd, resume, fork } }`, other keys of the choice ignored | Starts the session in the form's window, which then shows the Chat; refused with why, as a string, the form left to send again |

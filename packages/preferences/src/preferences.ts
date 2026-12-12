@@ -84,7 +84,10 @@ export class AdroitPreferences extends LitElement {
    * the Agents section only shows the file.
    */
   declare updateAgents: ((agents: unknown[]) => Promise<AgentsLoaded>) | null;
-  /** The system's folder chooser, from the folder written; without one a folder is written. */
+  /**
+   * The system's folder chooser, from the folder written; refused with why
+   * when it could not open. Without one a folder is written.
+   */
   declare pickFolder: ((from: string) => Promise<string | null>) | null;
   /**
    * Where the program each agent runs is found, for the Agents section to
