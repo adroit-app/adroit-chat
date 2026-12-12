@@ -1251,18 +1251,6 @@ export const chatStyles = css`
   .error-switch:hover {
     color: var(--text-2);
   }
-  .working {
-    display: flex;
-    align-items: center;
-    gap: calc(6 * var(--px));
-    padding: calc(2 * var(--px)) calc(10 * var(--px));
-    color: var(--text-4);
-    font-size: calc(11 * var(--px));
-    user-select: none;
-  }
-  .working.blocked {
-    color: var(--wait);
-  }
   .dots {
     display: inline-flex;
     gap: calc(2 * var(--px));

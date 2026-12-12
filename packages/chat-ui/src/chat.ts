@@ -1402,18 +1402,6 @@ export class AdroitChat extends LitElement {
       (item) => item.key,
       (item) => item.draw(),
     )}
-    ${
-      isWorking(state)
-        ? html`<div class="working ${state.activity === "requires_action" ? "blocked" : ""}">
-            ${
-              state.activity === "requires_action"
-                ? html`${icon("alertTriangle", 12)} Waiting for you`
-                : html`<span class="dots"><span></span><span></span><span></span></span
-                    ><span class="shimmer">Working</span>`
-            }
-          </div>`
-        : nothing
-    }
     ${repeat(
       queued(state),
       (p) => p.id,

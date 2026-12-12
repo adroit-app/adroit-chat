@@ -37,7 +37,10 @@ function render(scenario: Scenario): Story["render"] {
     frame(mount(scenario, args, globals.theme === "light" ? "light" : "dark"));
 }
 
-/** While the agent works, a faint light runs round the composer's border. */
+/**
+ * While the agent works, a faint light runs round the composer's border, and
+ * no line at the transcript's end says so again.
+ */
 export const Working: Story = {
   render: render(working),
   play: async ({ canvasElement }) => {
@@ -48,6 +51,7 @@ export const Working: Story = {
     expect(ring.animationName).toBe("orbit");
     // Registered, the angle computes to an angle and can be animated; unregistered it would not.
     expect(ring.getPropertyValue("--orbit").trim()).toBe("0deg");
+    expect(root().querySelector(".working")).toBeNull();
   },
 };
 
@@ -104,5 +108,6 @@ export const NeedsYou: Story = {
     const ask = getComputedStyle(root().querySelector(".ask.asking") as Element);
     expect(ask.animationName).toBe("breathe");
     expect(ask.animationIterationCount).toBe("infinite");
+    expect(root().querySelector(".working")).toBeNull();
   },
 };
