@@ -906,6 +906,11 @@ export const chatStyles = css`
     border-radius: calc(4 * var(--px));
     user-select: none;
   }
+  /* An icon in a plain span stands on the text's baseline, below the row's centre line. */
+  :is(.tool > summary, .row, .thinking-head, .subagent-head) > :is(.status, .kind, .chevron) {
+    display: inline-flex;
+    align-items: center;
+  }
   .tool > summary::-webkit-details-marker {
     display: none;
   }
@@ -1782,9 +1787,6 @@ export const chatStyles = css`
   }
   .tool .waiting {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: calc(3 * var(--px));
     font-size: calc(11.5 * var(--px));
   }
   .form {

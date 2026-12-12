@@ -1735,7 +1735,7 @@ export class AdroitChat extends LitElement {
         <span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span>
         <span class="title">${asked ? questionsLine(asked) : inline(tool.title || tool.name || tool.toolKind)}</span>
         <span class=${detail?.code ? "told" : "note"}>${detail?.text ?? ""}</span>
-        ${waiting ? html`<span class="waiting">${icon("alertTriangle", 11)} waiting for you</span>` : nothing}
+        ${waiting ? html`<span class="waiting">Waiting for you</span>` : nothing}
         ${took !== null ? html`<span class="duration" title="How long it took">${formatDuration(took)}</span>` : nothing}
         <span class="chevron">${icon("chevronRight", 12)}</span>
       </summary>

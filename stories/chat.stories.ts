@@ -154,6 +154,18 @@ export const Permission: Story = {
       const style = getComputedStyle(el);
       expect([style.borderTopColor, style.backgroundColor, style.color]).not.toContain(run);
     }
+    // The tool it asks about says so in words alone, and its icons sit on the row's centre line.
+    const row = root().querySelector(".tool > summary:has(.waiting)") as Element;
+    expect(row.querySelector(".waiting")?.textContent).toBe("Waiting for you");
+    expect(row.querySelector(".waiting svg")).toBeNull();
+    const middle = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    const title = middle(row.querySelector(".title") as Element);
+    for (const part of row.querySelectorAll(".status svg, .kind svg, .chevron svg")) {
+      expect(Math.abs(middle(part) - title)).toBeLessThan(1);
+    }
   },
 };
 /** An ask the agent stopped waiting on: closed, and kept in the transcript as no longer asked. */
