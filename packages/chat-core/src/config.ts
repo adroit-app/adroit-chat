@@ -66,6 +66,26 @@ export function sessionSettings(
   return settings;
 }
 
+/** A setting the agent offers to change: one of the session's settings, with the option behind it. */
+export type SettingPick = SessionSetting & { option: SettingOption };
+
+/** The categories of setting the composer picks, in the order it shows them. */
+const PICKED = ["mode", "model", "thought_level"];
+
+/**
+ * The mode, model and effort the agent offers as config options, each with
+ * the value a change waits on in place of the agent's; none the agent does
+ * not offer, since only its own options can be changed.
+ */
+export function settingPicks(
+  options: readonly SessionConfigOption[],
+  change: ConfigChange | null = null,
+): SettingPick[] {
+  return PICKED.flatMap((category) =>
+    reportedIn(options, category, change).filter((s): s is SettingPick => s.option !== undefined),
+  );
+}
+
 function reportedIn(
   options: readonly SessionConfigOption[],
   category: string,

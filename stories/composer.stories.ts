@@ -138,7 +138,7 @@ export const ComposerKeys: Story = {
   },
 };
 
-/** The composer's keys are spelled out under it, faintly, and left out where it is narrow. */
+/** The send key is named in the composer's empty text, as the host's keys say; the toolbar spells out none. */
 export const ComposerKeysShown: Story = {
   name: "Composer keys, shown",
   render: (args, { globals }) =>
@@ -147,13 +147,14 @@ export const ComposerKeysShown: Story = {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     await chat.updateComplete;
     const root = chat.shadowRoot as ShadowRoot;
-    const hint = () => root.querySelector<HTMLElement>(".keys-hint");
-    await waitFor(() => expect(hint()?.textContent).toMatch(/(Cmd|Ctrl)\+Enter sends/));
-    expect(hint()?.textContent).toContain("Enter new line");
-    expect(root.querySelector("textarea")?.title).toBe("");
-    expect(hint()?.getClientRects().length).toBeGreaterThan(0);
-    chat.style.width = "360px";
-    await waitFor(() => expect(hint()?.getClientRects().length).toBe(0));
+    const area = root.querySelector("textarea") as HTMLTextAreaElement;
+    expect(area.placeholder).toMatch(/^Ask anything, \/ for commands · (Cmd|Ctrl)\+Enter sends$/);
+    expect(area.title).toBe("");
+    expect(root.querySelector(".composer-foot")?.textContent?.trim()).toBe("");
+    chat.keymap = { send: ["Enter"], newline: ["Shift+Enter"] };
+    await waitFor(() =>
+      expect(area.placeholder).toBe("Ask anything, / for commands · Enter sends"),
+    );
   },
 };
 

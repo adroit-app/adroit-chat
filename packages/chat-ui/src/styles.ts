@@ -2148,7 +2148,7 @@ export const chatStyles = css`
   .ghost .hint {
     color: var(--text-4);
   }
-  /* The toolbar: its tools and the delivery on the left, stop and send on the right. */
+  /* The toolbar: its tools, the picks and the delivery on the left; the context use, stop and send on the right. */
   .composer-foot {
     display: flex;
     align-items: center;
@@ -2167,23 +2167,6 @@ export const chatStyles = css`
   }
   .composer-foot .spacer {
     flex: 1;
-  }
-  /* The keys that apply now, faint beside Send; a narrow composer keeps its room for the buttons. */
-  .composer {
-    container: composer / inline-size;
-  }
-  .keys-hint {
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: calc(10.5 * var(--px));
-    color: var(--text-4);
-  }
-  @container composer (width < 36em) {
-    .keys-hint {
-      display: none;
-    }
   }
   .composer-tool {
     display: inline-flex;
@@ -2255,9 +2238,130 @@ export const chatStyles = css`
   }
   .composer-button:focus-visible,
   .composer-tool:focus-visible,
+  .composer-pick > button:focus-visible,
   .delivery button:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: 1px;
+  }
+  /* The settings the agent offers, each its value and a chevron, beside the attach button. */
+  .composer-picks {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(2 * var(--px));
+    min-width: 0;
+  }
+  .composer-pick {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+  }
+  .composer-pick > button {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(3 * var(--px));
+    min-width: 0;
+    max-width: calc(14 * var(--font-size-base));
+    height: calc(28 * var(--px));
+    padding: 0 calc(6 * var(--px)) 0 calc(8 * var(--px));
+    border: 0;
+    border-radius: calc(7 * var(--px));
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    cursor: pointer;
+  }
+  .composer-pick > button:hover:not(:disabled),
+  .composer-pick.open > button {
+    background: var(--select);
+    color: var(--text);
+  }
+  .composer-pick > button:disabled {
+    padding-right: calc(8 * var(--px));
+    cursor: default;
+  }
+  .composer-pick.changing > button {
+    color: var(--text-3);
+  }
+  .pick-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .composer-pick > button .icon {
+    color: var(--text-3);
+  }
+  /* A pick's choices, opened over the composer, since the composer sits at the Chat's foot. */
+  .pick-menu {
+    position: absolute;
+    bottom: calc(100% + 6 * var(--px));
+    left: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    min-width: calc(10 * var(--font-size-base));
+    max-height: 40vh;
+    overflow: auto;
+    padding: calc(4 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(9 * var(--px));
+    background: var(--raised);
+    box-shadow: 0 calc(8 * var(--px)) calc(24 * var(--px)) var(--shadow);
+    font-size: calc(12.5 * var(--px));
+  }
+  .pick-group-name {
+    padding: calc(4 * var(--px)) calc(8 * var(--px)) calc(2 * var(--px));
+    color: var(--text-4);
+    font-size: calc(10.5 * var(--px));
+  }
+  .pick-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(12 * var(--px));
+    padding: calc(4 * var(--px)) calc(8 * var(--px));
+    border-radius: calc(6 * var(--px));
+    color: var(--text-2);
+    white-space: nowrap;
+    cursor: pointer;
+    outline: none;
+  }
+  .pick-choice[aria-selected="true"] {
+    color: var(--text);
+  }
+  .pick-choice:hover,
+  .pick-choice:focus {
+    background: var(--select);
+    color: var(--text);
+  }
+  .pick-choice .icon {
+    color: var(--run);
+  }
+  /* How full the context window is, beside the send button. */
+  .composer-context {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(4 * var(--px));
+    color: var(--text-3);
+    font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
+  }
+  .composer-context .ring {
+    width: calc(16 * var(--px));
+    height: calc(16 * var(--px));
+  }
+  .ring circle {
+    fill: none;
+    stroke-width: 2.5;
+  }
+  .ring .ring-track {
+    stroke: var(--line-strong);
+  }
+  .ring .ring-fill {
+    stroke: var(--run);
+  }
+  /* A refused setting's whole error, under the line that says why. */
+  .composer-top > .error-box {
+    margin: calc(8 * var(--px)) calc(12 * var(--px)) 0;
   }
 
   .commands {

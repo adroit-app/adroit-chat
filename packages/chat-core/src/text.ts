@@ -118,6 +118,12 @@ export function contextShare(context: ContextUsage): string {
   return `${Math.round((context.used / context.size) * 100)}%`;
 }
 
+/** How full the context window is, from 0 to 1; none when its size is unknown. */
+export function contextFill(context: ContextUsage): number | null {
+  if (context.size <= 0) return null;
+  return Math.min(1, Math.max(0, context.used / context.size));
+}
+
 /** The fields of a tool's input that say what it runs or reads. */
 const NAMED = ["command", "cmd", "file_path", "path", "pattern", "url", "query"] as const;
 

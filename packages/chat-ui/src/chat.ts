@@ -28,6 +28,8 @@ import {
   commandProvider,
   completeAll,
   completionAsks,
+  contextFill,
+  contextShare,
   displayTitle,
   type ElicitationPropertySchema,
   errorDetails,
@@ -70,6 +72,7 @@ import {
   type Submission,
   sameInputState,
   sessionFiles,
+  settingPicks,
   takesApiKey,
   type ToolEntry,
   tokenEdit,
@@ -98,6 +101,7 @@ import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
+import { picksTemplate } from "./picks.ts";
 import { PromptRecall, promptTexts } from "./prompt-recall.ts";
 
 /** The unfinished text after a change in the composer or by its host. */
@@ -167,6 +171,7 @@ export class AdroitChat extends LitElement {
     _resolving: { state: true },
     _unsent: { state: true },
     _delivery: { state: true },
+    _openPick: { state: true },
     completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
     imageMaxDimension: { type: Number, attribute: "image-max-dimension" },
@@ -244,6 +249,8 @@ export class AdroitChat extends LitElement {
   /** The completion the caret is in: where, what came, which is chosen. */
   /** When the next prompt is sent, as the composer's toolbar chose. */
   declare _delivery: Delivery;
+  /** The setting whose choices the composer's pick shows open. */
+  declare _openPick: string | null;
   declare _completion: {
     range: CompletionRange;
     items: CompletionItem[];
@@ -358,6 +365,7 @@ export class AdroitChat extends LitElement {
     this._resolving = false;
     this._unsent = [];
     this._delivery = "after";
+    this._openPick = null;
     this.completionProviders = [];
     this._signInStep = null;
     this.terminalSignIn = null;
@@ -1470,6 +1478,7 @@ export class AdroitChat extends LitElement {
       <div class="label">
         <span>${label}</span>
         <button
+          type="button"
           class="wrap-toggle"
           aria-pressed=${wrap ? "false" : "true"}
           title=${wrap ? "Don't wrap long lines: scroll them instead" : "Wrap long lines"}
@@ -2211,7 +2220,7 @@ export class AdroitChat extends LitElement {
         .value=${this._draft}
         ?disabled=${!state}
         ?readonly=${this._resolving}
-        placeholder=${placeholderOf(working, triggers)}
+        placeholder=${placeholderOf(working, triggers, this.#chord("send") || null)}
         aria-controls=${completion ? "completion-list" : nothing}
         aria-expanded=${completion ? "true" : "false"}
         aria-activedescendant=${
@@ -2261,7 +2270,7 @@ export class AdroitChat extends LitElement {
             : nothing
         }
         <span class="spacer"></span>
-        <span class="keys-hint" aria-hidden="true">${this.#keysHint(working || this._resolving, steerable)}</span>
+        ${this.#contextUse(state)}
         ${
           working || this._resolving
             ? html`<button
@@ -2275,15 +2284,21 @@ export class AdroitChat extends LitElement {
               </button>`
             : nothing
         }
-        <button
-          type="submit"
-          class="composer-button send"
-          title="Send${delivery === "steer" ? " now" : ""}${this.#chordHint("send")}"
-          aria-label="Send"
-          ?disabled=${!this.#canSend(empty) || !state || this._resolving}
-        >
-          ${icon("arrowUp", 14)}
-        </button>
+        ${
+          // Beside Stop, a Send with nothing to send would only be a disabled twin; with a
+          // draft it is how a touch user, who has no keys, queues or steers.
+          (working && this.#canSend(empty) && !this._resolving) || !(working || this._resolving)
+            ? html`<button
+                type="submit"
+                class="composer-button send"
+                title="Send${delivery === "steer" ? " now" : ""}${this.#chordHint("send")}"
+                aria-label="Send"
+                ?disabled=${!this.#canSend(empty) || !state}
+              >
+                ${icon("arrowUp", 14)}
+              </button>`
+            : nothing
+        }
       </div>
     </form>`;
   }
@@ -2312,9 +2327,9 @@ export class AdroitChat extends LitElement {
     if (layer) layer.scrollTop = area.scrollTop;
   }
 
-  /** What sits above the text area: nothing yet; attachments when there are. */
+  /** What sits above the text area: why a setting did not change, the prompt not sent, attachments. */
   #composerTop(): unknown {
-    return html`${this.#sending()}${this.#attachmentStrip()}`;
+    return html`${this.#configError()}${this.#sending()}${this.#attachmentStrip()}`;
   }
 
   /** The mentions being read before the draft is sent, or why it was not sent. */
@@ -2410,7 +2425,86 @@ export class AdroitChat extends LitElement {
           void this.attach([...(input.files ?? [])]);
           input.value = "";
         }}
-      />`;
+      />${this.#picks(state)}`;
+  }
+
+  /** The mode, model and effort the agent offers, each picked from its choices in place. */
+  #picks(state: ChatState | null): unknown {
+    const change = state?.configChange ?? null;
+    const focus = async (selector: string) => {
+      await this.updateComplete;
+      this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
+    };
+    return picksTemplate({
+      picks: settingPicks(state?.configOptions ?? [], change),
+      changeable: this.#controller?.canSetConfigOption === true,
+      changing: change?.configId ?? null,
+      open: this._openPick,
+      show: (configId) => {
+        this._openPick = configId;
+        void focus(".composer-pick.open [aria-selected=true]");
+      },
+      hide: (refocus) => {
+        const open = this._openPick;
+        this._openPick = null;
+        if (refocus && open !== null) {
+          void focus(`.composer-pick[data-config-id="${CSS.escape(open)}"] button`);
+        }
+      },
+      choose: (configId, value) => this.#controller?.setConfigOption(configId, value),
+    });
+  }
+
+  /** Why the last change to a setting did not take, until the user lets it go or changes one again. */
+  #configError(): unknown {
+    const failed = this._state?.configError;
+    if (!failed) return nothing;
+    const option = this._state?.configOptions.find((o) => o.configId === failed.configId);
+    const key = `config:${failed.configId}`;
+    return html`<div class="unsent config-error" role="alert">
+        ${icon("alertCircle", 12)}
+        <span class="why">Could not change ${option?.name ?? failed.configId}: ${failed.error.summary}</span>
+        ${this.#errorSwitch(key)}
+        <button
+          type="button"
+          class="dismiss"
+          title="Dismiss"
+          aria-label="Dismiss"
+          @click=${() => {
+            this.#errors.delete(key);
+            this.#controller?.dismissConfigError();
+          }}
+        >${icon("x", 11)}</button>
+      </div>
+      ${this.#errorOpened(key, failed.error)}`;
+  }
+
+  /** How full the context window is, as a ring and a percentage; nothing until the agent says. */
+  #contextUse(state: ChatState | null): unknown {
+    const context = state?.context;
+    const fill = context ? contextFill(context) : null;
+    if (!context || fill === null) return nothing;
+    const count = (n: number) => n.toLocaleString("en-US");
+    return html`<span
+      class="composer-context"
+      role="img"
+      title="${count(context.used)} of ${count(context.size)} tokens of context used"
+      aria-label="${contextShare(context)} of the context window used"
+    >
+      <svg class="ring" viewBox="0 0 16 16" aria-hidden="true">
+        <circle class="ring-track" cx="8" cy="8" r="6"></circle>
+        <circle
+          class="ring-fill"
+          cx="8"
+          cy="8"
+          r="6"
+          pathLength="100"
+          stroke-dasharray="${fill * 100} 100"
+          transform="rotate(-90 8 8)"
+        ></circle>
+      </svg>
+      <span class="share">${contextShare(context)}</span>
+    </span>`;
   }
 
   /** Whether there is something to send. */
@@ -2422,22 +2516,6 @@ export class AdroitChat extends LitElement {
   #chordHint(action: "send" | "newline" | "steer" | "stop"): string {
     const chord = this.#chord(action);
     return chord ? ` (${chord})` : "";
-  }
-
-  /** The composer's keys that apply now, spelled out: steer and stop only while work runs. */
-  #keysHint(working: boolean, steerable: boolean): string {
-    const part = (action: "send" | "newline" | "steer" | "stop", what: string) => {
-      const chord = this.#chord(action);
-      return chord ? `${chord} ${what}` : null;
-    };
-    return [
-      part("send", "sends"),
-      steerable ? part("steer", "sends now") : null,
-      part("newline", "new line"),
-      working ? part("stop", "stops") : null,
-    ]
-      .filter((p) => p !== null)
-      .join(" · ");
   }
 
   /** The completion list over the composer: its items, or that none came yet. */

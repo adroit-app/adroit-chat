@@ -75,8 +75,8 @@ now, stopping the work running, and Ctrl+C stops it unless text is selected,
 which it then copies; on macOS Cmd sends as Ctrl does. Escape only closes
 and leaves: a completion list, an ask's text field. `keymap` changes any of these for the built-in composer, as
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
-elsewhere); `effectiveKeymap` is the keymap in effect, and the composer spells out
-the keys that apply under its text, unless it is too narrow.
+elsewhere); `effectiveKeymap` is the keymap in effect, and the composer's empty
+text names the send key, and each button its own key in its tooltip.
 
 Ctrl+P recalls an earlier recorded user prompt and Ctrl+N a later one, in
 conversation order. Going forward
@@ -97,14 +97,18 @@ they do not recreate images or file attachments from the old prompt.
 ## The session around it
 
 The Chat draws the conversation, not the session around it: its title,
-the agent and its settings, how its work stands, the account and what it
-has used are the host's to draw. `controller` holds the session's state
+the agent, how its work stands, the account and what it has used are the
+host's to draw. Only what the next prompt goes out with sits in the
+composer: the settings the agent offers to pick and how full the context
+window is. `controller` holds the session's state
 as the Chat sees it, to `subscribe` to; `controller-change` is
 dispatched when a new connection replaces it. chat-core reads that state
 as the Chat would: the model, effort and mode the session runs with
-(`sessionSettings`, with what the host started it with standing in), how
+(`sessionSettings`, with what the host started it with standing in; and
+`settingPicks`, the mode, model and effort the agent offers to change), how
 its work stands (`turnStatus`), what the last turn used (`turnUsage`),
-and how full the context window is (`contextShare`, `money`). When the
+and how full the context window is (`contextShare`, `contextFill`,
+`money`). When the
 connection offers `setConfigOption`, the controller changes a setting
 (`setConfigOption`) one at a time, whether a turn runs or not, and keeps
 why the last change did not take until `dismissConfigError` or the next
@@ -127,8 +131,27 @@ The built-in composer is one card: what is attached, the text, and a
 toolbar. While a turn runs and the agent side can steer, the toolbar
 chooses when the next prompt goes, after this turn or at once, stopping
 the work; the send key sends as chosen and the steer key always steers.
-Stop shows while a turn runs; Send is disabled with nothing to send. An
-ask or a sign-in that takes the composer's place takes the same card.
+While a turn runs, or the prompt's mentions are being read, a stop button
+stops them as `stop()` does; while a turn runs, the send button stays beside
+it only when there is something to send, and sends as chosen. Otherwise the
+send button stands alone, disabled with nothing to send. An ask or a
+sign-in that takes the composer's place takes the same card.
+
+Beside the attach button, the toolbar picks the session's mode, model and
+effort, each where the agent offers it as a config option, showing the
+value it has now. A pick opens a list of the agent's choices in place,
+reached with Tab and worked with the arrow keys, Enter and Escape, which
+closes it and leaves focus on the pick. A choice changes the setting
+through the controller, whether a turn runs or not; the pick shows the
+value chosen until the agent answers. A change the agent refuses, or that
+fails, leaves the setting as it was, and a line over the text says why,
+with the whole error behind Details, until it is dismissed or another
+change is made. Without `setConfigOption` the picks show their values and
+cannot be opened.
+
+Beside the send button, a ring and a percentage say how full the context
+window is, as the agent last reported it (`usage_update`); nothing shows
+until it has.
 
 ## A host's own input
 
@@ -430,7 +453,7 @@ call is drawn by its kind and what its input carries:
   them in; when the agent side can, each can be withdrawn or sent at once,
   stopping the work running. A prompt the agent did not take in is listed
   with why, to send again or dismiss.
-- Whatever fails, a turn, a prompt or a sign-in,
+- Whatever fails, a turn, a prompt, a sign-in or a change to a setting,
   says why in a line: the reason the agent gave in the error's data when
   JSON-RPC's own message is only the generic one ("Internal error"),
   otherwise that message. The whole error, its code, message and data,

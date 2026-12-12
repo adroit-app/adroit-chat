@@ -1,0 +1,275 @@
+import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, userEvent, waitFor } from "storybook/test";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Composer",
+  args: { pace: "end", openTools: false, ...SAFE_MARKDOWN },
+  argTypes: CHAT_ARG_TYPES,
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+function scenario(id: string): Scenario {
+  const found = SCENARIOS.find((s) => s.id === id);
+  if (!found) throw new Error(`no scenario ${id}`);
+  return found;
+}
+
+const theme = (globals: Record<string, unknown>) => (globals.theme === "light" ? "light" : "dark");
+
+function story(id: string, prepare: (chat: AdroitChat) => void = () => {}): Story {
+  return {
+    render: (args, { globals }) => {
+      const chat = mount(scenario(id), args, theme(globals));
+      prepare(chat);
+      return frame(chat);
+    },
+  };
+}
+
+const chatOf = (canvas: HTMLElement) => canvas.querySelector("adroit-chat") as AdroitChat;
+const root = (canvas: HTMLElement) => chatOf(canvas).shadowRoot as ShadowRoot;
+
+/** The picks in the composer's toolbar, each by the value it shows. */
+function picks(canvas: HTMLElement): string[] {
+  return [...root(canvas).querySelectorAll(".composer-pick .pick-value")].map(
+    (e) => e.textContent ?? "",
+  );
+}
+
+/** The button of the pick for `category`. */
+function pick(canvas: HTMLElement, category: string): HTMLButtonElement {
+  return root(canvas).querySelector(`.composer-pick.${category} button`) as HTMLButtonElement;
+}
+
+/** The choices of the pick open now, by name. */
+function choices(canvas: HTMLElement): HTMLElement[] {
+  return [...root(canvas).querySelectorAll<HTMLElement>(".pick-menu [role=option]")];
+}
+
+/** The mode, model and effort the agent offers, picked in the composer's toolbar. */
+export const Picks: Story = {
+  ...story("settings-change"),
+  name: "Picks",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(picks(canvasElement)).toEqual(["Plan", "Opus 5.5", "High"]));
+    await waitFor(() => expect(chatOf(canvasElement).working).toBe(false));
+    const model = pick(canvasElement, "model");
+    expect(model.getAttribute("aria-label")).toBe("Model: Opus 5.5");
+    expect(model.getAttribute("aria-haspopup")).toBe("listbox");
+    expect(model.getAttribute("aria-expanded")).toBe("false");
+    // The picks follow the attach button, before the send button.
+    const order = [
+      ...root(canvasElement).querySelectorAll(".composer-foot button:not([role=radio])"),
+    ].map((e) => e.getAttribute("aria-label"));
+    expect(order).toEqual([
+      "Attach images",
+      "Permission mode: Plan",
+      "Model: Opus 5.5",
+      "Effort: High",
+      "Send",
+    ]);
+  },
+};
+
+/** A pick opened: the agent's choices in place, the value it has now marked. */
+export const PickOpen: Story = {
+  ...story("settings-change"),
+  name: "Pick open",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(picks(canvasElement)).toHaveLength(3));
+    await userEvent.click(pick(canvasElement, "mode"));
+    await waitFor(() => expect(choices(canvasElement)).toHaveLength(3));
+    expect(pick(canvasElement, "mode").getAttribute("aria-expanded")).toBe("true");
+    const chosen = choices(canvasElement).filter((c) => c.getAttribute("aria-selected") === "true");
+    expect(chosen.map((c) => c.textContent?.trim())).toEqual(["Plan"]);
+    expect(root(canvasElement).activeElement).toBe(chosen[0]);
+  },
+};
+
+/** Picked by keyboard: Enter opens, the arrows move, Enter chooses, Escape leaves it as it was. */
+export const PickByKeyboard: Story = {
+  ...story("settings-change"),
+  name: "Picking by keyboard",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(picks(canvasElement)).toHaveLength(3));
+    const model = pick(canvasElement, "model");
+    model.focus();
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(choices(canvasElement)).toHaveLength(2));
+    await userEvent.keyboard("{ArrowDown}{Escape}");
+    await waitFor(() => expect(choices(canvasElement)).toHaveLength(0));
+    expect(root(canvasElement).activeElement).toBe(model);
+    expect(picks(canvasElement)).toEqual(["Plan", "Opus 5.5", "High"]);
+
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(choices(canvasElement)).toHaveLength(2));
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(picks(canvasElement)).toEqual(["Plan", "Sonnet 5.5", "High"]));
+    expect(choices(canvasElement)).toHaveLength(0);
+    expect(root(canvasElement).activeElement).toBe(pick(canvasElement, "model"));
+    expect(root(canvasElement).querySelector(".config-error")).toBeNull();
+  },
+};
+
+/** A change the agent refuses goes back, and a line over the text says why until dismissed. */
+export const PickRefused: Story = {
+  ...story("settings-change"),
+  name: "A pick the agent refuses",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(picks(canvasElement)).toHaveLength(3));
+    await userEvent.click(pick(canvasElement, "mode"));
+    const bypass = () =>
+      choices(canvasElement).find((c) => c.textContent?.trim() === "Bypass permissions");
+    await waitFor(() => expect(bypass()).toBeTruthy());
+    await userEvent.click(bypass() as HTMLElement);
+
+    const error = () => root(canvasElement).querySelector(".config-error");
+    await waitFor(() => expect(error()).toBeTruthy());
+    expect(error()?.getAttribute("role")).toBe("alert");
+    expect(error()?.textContent).toContain(
+      "Could not change Permission mode: Bypass permissions is turned off by your organization",
+    );
+    expect(picks(canvasElement)).toEqual(["Plan", "Opus 5.5", "High"]);
+
+    await userEvent.click(error()?.querySelector(".error-switch") as HTMLElement);
+    await waitFor(() =>
+      expect(root(canvasElement).querySelector(".composer .error-box")?.textContent).toContain(
+        "Bypass permissions is turned off by your organization",
+      ),
+    );
+    // The details sit in the composer's form; their own buttons must not send the draft.
+    const area = root(canvasElement).querySelector("textarea") as HTMLTextAreaElement;
+    await userEvent.type(area, "Keep this draft.");
+    const wrap = root(canvasElement).querySelector(".composer .error-box .wrap-toggle");
+    expect(wrap).toBeTruthy();
+    await userEvent.click(wrap as HTMLElement);
+    expect(area.value).toBe("Keep this draft.");
+    expect(chatOf(canvasElement).working).toBe(false);
+    area.value = "";
+    area.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    await waitFor(() => expect(area.value).toBe(""));
+
+    await userEvent.click(error()?.querySelector(".dismiss") as HTMLElement);
+    await waitFor(() => expect(error()).toBeNull());
+  },
+};
+
+/** A pick changes the setting while a turn runs, and the turn runs on. */
+export const PickWhileWorking: Story = {
+  ...story("settings-while-working"),
+  name: "Picking while the agent works",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.working).toBe(true));
+    await waitFor(() => expect(picks(canvasElement)).toHaveLength(3));
+    await userEvent.click(pick(canvasElement, "mode"));
+    const accept = () =>
+      choices(canvasElement).find((c) => c.textContent?.trim() === "Accept edits");
+    await waitFor(() => expect(accept()).toBeTruthy());
+    await userEvent.click(accept() as HTMLElement);
+    await waitFor(() => expect(picks(canvasElement)).toEqual(["Accept edits", "Opus 5.5", "High"]));
+    expect(chat.working).toBe(true);
+  },
+};
+
+/** A connection that cannot change settings: the picks show their values and do not open. */
+export const PicksFixed: Story = {
+  ...story("settings-change", (chat) => {
+    Object.assign(chat.connection as object, { setConfigOption: undefined });
+  }),
+  name: "Picks that cannot change",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(picks(canvasElement)).toEqual(["Plan", "Opus 5.5", "High"]));
+    expect(pick(canvasElement, "model").disabled).toBe(true);
+  },
+};
+
+/** An agent that offers no settings has no picks. */
+export const NoPicks: Story = {
+  ...story("reply"),
+  name: "No picks",
+  play: async ({ canvasElement }) => {
+    await chatOf(canvasElement).updateComplete;
+    expect(root(canvasElement).querySelector(".composer-picks")).toBeNull();
+  },
+};
+
+/** How full the context window is: a ring and a percentage beside the send button, no cost. */
+export const Context: Story = {
+  ...story("usage"),
+  name: "Context use",
+  play: async ({ canvasElement }) => {
+    const context = () => root(canvasElement).querySelector<HTMLElement>(".composer-context");
+    await waitFor(() => expect(context()?.textContent?.trim()).toBe("31%"));
+    expect(context()?.querySelector(".ring")).toBeTruthy();
+    expect(context()?.getAttribute("title")).toBe("61,000 of 200,000 tokens of context used");
+    expect(context()?.textContent).not.toContain("$");
+    const send = root(canvasElement).querySelector(".composer-button") as HTMLElement;
+    expect(context()?.nextElementSibling).toBe(send);
+  },
+};
+
+/** Before the agent reports its context window, nothing stands for it. */
+export const NoContext: Story = {
+  ...story("reply"),
+  name: "Context use unknown",
+  play: async ({ canvasElement }) => {
+    await chatOf(canvasElement).updateComplete;
+    expect(root(canvasElement).querySelector(".composer-context")).toBeNull();
+  },
+};
+
+/** While a reply runs with nothing to send, Stop stands alone; stopping brings Send back. */
+export const StopButton: Story = {
+  ...story("queued"),
+  name: "Stop button",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.working).toBe(true));
+    const buttons = () => [...root(canvasElement).querySelectorAll(".composer-button")];
+    await waitFor(() =>
+      expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual(["Stop"]),
+    );
+    await userEvent.click(buttons()[0] as HTMLElement);
+    await waitFor(() => expect(chat.working).toBe(false));
+    await waitFor(() =>
+      expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual(["Send"]),
+    );
+  },
+};
+
+/** A draft written while a reply runs: Send stands beside Stop, and a tap sends it for the agent to take in. */
+export const SendingWhileWorking: Story = {
+  ...story("queued"),
+  name: "Sending while the agent works",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.working).toBe(true));
+    const labels = () =>
+      [...root(canvasElement).querySelectorAll(".composer-button")].map((b) =>
+        b.getAttribute("aria-label"),
+      );
+    await waitFor(() => expect(labels()).toEqual(["Stop"]));
+    const queued = root(canvasElement).querySelectorAll(".queued").length;
+
+    const area = root(canvasElement).querySelector("textarea") as HTMLTextAreaElement;
+    await userEvent.type(area, "Also check the retry.");
+    await waitFor(() => expect(labels()).toEqual(["Stop", "Send"]));
+
+    await userEvent.click(
+      root(canvasElement).querySelector(".composer-button.send") as HTMLElement,
+    );
+    await waitFor(() => expect(area.value).toBe(""));
+    await waitFor(() =>
+      expect(root(canvasElement).querySelectorAll(".queued").length).toBeGreaterThan(queued),
+    );
+    expect(labels()).toEqual(["Stop"]);
+    expect(chat.working).toBe(true);
+  },
+};

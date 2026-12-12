@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { SessionConfigOption } from "./acp.ts";
-import { type SessionSetting, sessionSettings } from "./config.ts";
+import { type SessionSetting, sessionSettings, settingPicks } from "./config.ts";
 
 const model: SessionConfigOption = {
   type: "select",
@@ -108,5 +108,34 @@ describe("a setting the agent reports", () => {
     expect(shown(settings)[0]).toEqual({ category: "model", label: "Model", value: "Sonnet 5.5" });
     expect(settings[0]?.option?.current).toBe("sonnet");
     expect(settings[1]?.option?.current).toBe("high");
+  });
+});
+
+describe("settingPicks", () => {
+  test("are the mode, model and effort the agent offers, in that order", () => {
+    expect(shown(settingPicks([model, effort, mode]))).toEqual([
+      { category: "mode", label: "Permission mode", value: "Plan" },
+      { category: "model", label: "Model", value: "Opus 5.5" },
+      { category: "thought_level", label: "Effort", value: "High" },
+    ]);
+  });
+
+  test("leave out a setting the agent does not offer, whatever the host started it with", () => {
+    expect(shown(settingPicks([effort]))).toEqual([
+      { category: "thought_level", label: "Effort", value: "High" },
+    ]);
+    expect(settingPicks([])).toEqual([]);
+  });
+
+  test("each carries the option a choice changes", () => {
+    const [pick] = settingPicks([model]);
+    expect(pick?.option.configId).toBe("model");
+    expect(pick?.option.choices.map((c) => c.value)).toEqual(["opus", "sonnet"]);
+  });
+
+  test("show the value a change waits on in place of the agent's", () => {
+    const [pick] = settingPicks([model], { configId: "model", value: "sonnet" });
+    expect(pick?.value).toBe("Sonnet 5.5");
+    expect(pick?.option.current).toBe("sonnet");
   });
 });

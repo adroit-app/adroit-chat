@@ -51,11 +51,6 @@ function about(canvas: HTMLElement): string[] {
   );
 }
 
-/** The select over the setting the header shows for `category`. */
-function settingSelect(canvas: HTMLElement, category: string): HTMLSelectElement {
-  return root(canvas).querySelector(`.about .setting.${category} select`) as HTMLSelectElement;
-}
-
 /** The header names the session by the Chat's title, following it as it changes. */
 export const Title: Story = {
   ...story(titled("Fix the login redirect loop")),
@@ -104,16 +99,22 @@ export const RenameField: Story = {
   },
 };
 
-/** The header names the agent, then its model, effort and mode, kept current as the agent reports them. */
+/**
+ * The header names the agent; the model, effort and mode the agent offers
+ * are left to the Chat's composer, which picks them, so the header neither
+ * repeats them nor changes them.
+ */
 export const Settings: Story = {
   ...story(scenario("settings")),
   play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
     await waitFor(() =>
-      expect(about(canvasElement)).toEqual(["Claude Code", "Opus 5.5", "High", "Accept edits"]),
+      expect(chat.shadowRoot?.querySelector(".composer-pick.mode .pick-value")?.textContent).toBe(
+        "Accept edits",
+      ),
     );
-    expect(root(canvasElement).querySelector(".about")?.getAttribute("title")).toBe(
-      "Agent: Claude Code\nModel: Opus 5.5\nEffort: High\nPermission mode: Accept edits",
-    );
+    expect(about(canvasElement)).toEqual(["Claude Code"]);
+    expect(root(canvasElement).querySelector("select")).toBeNull();
   },
 };
 
@@ -122,92 +123,32 @@ export const SettingsStarted: Story = {
   ...story(scenario("settings-started")),
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(about(canvasElement)).toEqual(["Codex", "gpt-5.5"]));
-    // What the host started the agent with is not the agent's to change here.
-    expect(root(canvasElement).querySelector(".about select")).toBeNull();
+    expect(root(canvasElement).querySelector("select")).toBeNull();
   },
 };
 
-/** A setting the agent reports is changed from the header, by keyboard as by pointer. */
-export const SettingsChange: Story = {
-  ...story(scenario("settings-change")),
-  play: async ({ canvasElement }) => {
-    await waitFor(() =>
-      expect(about(canvasElement)).toEqual(["Claude Code", "Opus 5.5", "High", "Plan"]),
-    );
-    const model = settingSelect(canvasElement, "model");
-    expect(model.getAttribute("aria-label")).toBe("Model");
-    // In the tab order after the title, one stop per setting, as native selects the keys change.
-    const stops = [...root(canvasElement).querySelectorAll(".head button, .head select")]
-      .filter((e) => (e as HTMLElement).tabIndex >= 0)
-      .map((e) => e.getAttribute("aria-label") ?? e.className);
-    expect(stops).toEqual(["title", "Model", "Effort", "Permission mode"]);
-
-    await userEvent.selectOptions(model, "sonnet");
-
-    await waitFor(() =>
-      expect(about(canvasElement)).toEqual(["Claude Code", "Sonnet 5.5", "High", "Plan"]),
-    );
-    expect(model.value).toBe("sonnet");
-    expect(root(canvasElement).querySelector(".config-error")).toBeNull();
-  },
-};
-
-/** A change the agent refuses goes back to the value before, and says why until dismissed. */
+/** A change the agent refuses is said in the Chat's composer, not again under the header. */
 export const SettingsRefused: Story = {
   ...story(scenario("settings-change")),
   name: "Changing a setting the agent refuses",
   play: async ({ canvasElement }) => {
-    const mode = () => settingSelect(canvasElement, "mode");
-    await waitFor(() => expect(mode()).toBeTruthy());
-
-    await userEvent.selectOptions(mode(), "bypassPermissions");
-
-    const error = () => root(canvasElement).querySelector(".config-error");
-    await waitFor(() => expect(error()).toBeTruthy());
-    expect(error()?.getAttribute("role")).toBe("alert");
-    expect(error()?.textContent).toContain(
-      "Could not change Permission mode: Bypass permissions is turned off by your organization",
-    );
-    expect(about(canvasElement)).toEqual(["Claude Code", "Opus 5.5", "High", "Plan"]);
-    expect(mode().value).toBe("plan");
-
-    // The whole error opens under the line, drawn as the Chat draws one.
-    const details = () => root(canvasElement).querySelector("adroit-error-details");
-    await userEvent.click(error()?.querySelector(".details") as HTMLElement);
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(chat.controller?.state.configOptions.length).toBe(3));
+    chat.controller?.setConfigOption("mode", "bypassPermissions");
     await waitFor(() =>
-      expect(details()?.shadowRoot?.querySelector(".error-box code")?.textContent).toContain(
-        '"message": "Bypass permissions is turned off by your organization"',
-      ),
+      expect(chat.shadowRoot?.querySelector(".composer .config-error")).toBeTruthy(),
     );
-    expect(details()?.shadowRoot?.querySelector(".wrap-toggle")?.textContent).toContain("No wrap");
-    await userEvent.click(error()?.querySelector(".dismiss") as HTMLElement);
-    await waitFor(() => expect(error()).toBeNull());
-    expect(details()).toBeNull();
+    expect(root(canvasElement).querySelector(".config-error")).toBeNull();
   },
 };
 
-/** A setting changed while a turn runs goes at once; the turn runs on. */
-export const SettingsWhileWorking: Story = {
-  ...story(scenario("settings-while-working")),
-  play: async ({ canvasElement }) => {
-    const working = () => root(canvasElement).querySelector(".status.running");
-    await waitFor(() => expect(working()).toBeTruthy());
-
-    await userEvent.selectOptions(settingSelect(canvasElement, "mode"), "acceptEdits");
-
-    await waitFor(() =>
-      expect(about(canvasElement)).toEqual(["Claude Code", "Opus 5.5", "High", "Accept edits"]),
-    );
-    expect(working()).toBeTruthy();
-  },
-};
-
-/** What the last turn used, and how much of the context window the session fills, at what cost. */
+/** What the last turn used and what the session has cost; how full the context is, the composer shows. */
 export const Usage: Story = {
   ...story(scenario("usage")),
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(text(canvasElement)).toContain("31% of context · $0.42"));
+    await waitFor(() => expect(text(canvasElement)).toContain("$0.42"));
     expect(text(canvasElement)).toContain("14.9k in · 420 out");
+    expect(text(canvasElement)).not.toContain("of context");
   },
 };
 
@@ -245,15 +186,15 @@ export const Interrupted: Story = {
 
 /** A Chat given a new connection, as signing in reopens the session, is followed by the header. */
 export const NewConnection: Story = {
-  ...story(scenario("settings")),
+  ...story({ ...scenario("settings"), agent: { name: "Claude Code", model: "opus" } }),
   name: "A new connection",
   play: async ({ canvasElement }) => {
     const chat = chatOf(canvasElement);
-    await waitFor(() => expect(about(canvasElement)).toContain("Accept edits"));
-    chat.connection = new FakeAgent({
-      pace: "instant",
-      configOptions: scenario("settings-change").configOptions ?? [],
-    });
-    await waitFor(() => expect(about(canvasElement)).toContain("Plan"));
+    // The first agent offers its model, so the header leaves it to the composer.
+    await waitFor(() => expect(chat.controller?.state.configOptions.length).toBe(3));
+    expect(about(canvasElement)).toEqual(["Claude Code"]);
+    chat.connection = new FakeAgent({ pace: "instant" });
+    // The next offers none: the header names the model the host started it with.
+    await waitFor(() => expect(about(canvasElement)).toEqual(["Claude Code", "opus"]));
   },
 };

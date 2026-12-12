@@ -272,7 +272,7 @@ export const SCENARIOS: Scenario[] = [
     id: "settings",
     title: "The agent, its model and its mode",
     description:
-      "The header names the agent beside the title, with the model, effort and mode it reports; leaving plan mode, the mode changes there.",
+      "The composer picks the model, effort and mode the agent reports; leaving plan mode, the mode changes there.",
     agent: { name: "Claude Code" },
     configOptions: settings("plan"),
     steps: turn("Plan the move of the session store to IndexedDB, then do it.", [
@@ -288,7 +288,7 @@ export const SCENARIOS: Scenario[] = [
     id: "settings-change",
     title: "Changing the model and the mode",
     description:
-      "Each setting the agent reports is a select in the header: a change shows at once and stands as the agent answers; one the agent refuses goes back, with why.",
+      "Each setting the agent reports is a pick in the composer: a change shows at once and stands as the agent answers; one the agent refuses goes back, with why.",
     agent: { name: "Claude Code" },
     configOptions: settings("plan"),
     configRefusals: [
