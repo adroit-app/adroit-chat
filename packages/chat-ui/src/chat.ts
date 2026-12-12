@@ -2013,7 +2013,7 @@ export class AdroitChat extends LitElement {
       const open = this.openTools !== this.#tools.has(key);
       return html`<details class="part tool ask-form ${form.action === "accept" ? "done" : "cancelled"}" ?open=${open}>
         <summary
-          =${(e: Event) => {
+          @click=${(e: Event) => {
             e.preventDefault();
             this.#toggle(this.#tools, key);
           }}
