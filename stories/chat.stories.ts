@@ -306,6 +306,55 @@ export const SubagentSheetLeftByKeyboard: Story = {
   },
 };
 
+/** A call that names a subagent already started: its row, as the first one's, for the same session. */
+const resumed = (id: string): Scenario["steps"][number] => ({
+  type: "update",
+  update: {
+    sessionUpdate: "tool_call_update",
+    toolCallId: id,
+    title: "Resume Explore",
+    kind: "other",
+    status: "completed",
+    content: [{ type: "session", sessionId: "explore-1" }],
+  } as SessionUpdate,
+});
+
+/** Two rows for one subagent's session: Esc from the sheet opened at the second goes back to the second. */
+export const SubagentSheetLeftToItsRow: Story = {
+  name: "Subagent sheet, left to the row it was opened from",
+  render: (args, { globals }) => {
+    const base = scenario("subagent-finished");
+    return frame(
+      mount(
+        {
+          ...base,
+          steps: [
+            ...base.steps.slice(0, -2),
+            resumed("task-2"),
+            resumed("task-3"),
+            ...base.steps.slice(-2),
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const heads = () => [...root().querySelectorAll<HTMLElement>(".subagent-head")];
+    await waitFor(() => expect(heads()).toHaveLength(2));
+    const second = heads()[1] as HTMLElement;
+    second.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).toBeNull());
+    expect(root().activeElement).toBe(heads()[1]);
+  },
+};
+
 /** A path in a subagent's report opens through the host, as one in the conversation does. */
 export const SubagentSheetOpens: Story = {
   name: "Subagent sheet, a path opened",

@@ -2520,7 +2520,7 @@ export class AdroitChat extends LitElement {
     return html`<div class="part subagent ${status} ${opened ? "opened" : ""}">
       <button
         class="subagent-head"
-        data-session=${sessionId}
+        data-at=${at.id}
         title="Open what it did"
         @click=${() => this.#openSheet(sessionId, at.id)}
       >
@@ -2555,10 +2555,10 @@ export class AdroitChat extends LitElement {
 
   /** Back from a subagent's sheet to the conversation, at the row it was opened from. */
   #closeSheet(): void {
-    const sessionId = this._sheet?.sessionId;
+    const at = this._sheet?.at;
     this._sheet = null;
     const row = [...this.renderRoot.querySelectorAll<HTMLElement>(".parts .subagent-head")].find(
-      (r) => r.dataset.session === sessionId,
+      (r) => r.dataset.at === at,
     );
     (row ?? this.renderRoot.querySelector<HTMLElement>(".parts"))?.focus({ preventScroll: true });
   }
