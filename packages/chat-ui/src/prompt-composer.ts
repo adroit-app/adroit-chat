@@ -50,7 +50,7 @@ export interface ComposerHost {
   attachmentCount(): number;
   removeLastAttachment(): void;
   attach(files: File[]): void;
-  submit(delivery?: "steer"): void;
+  submit(): void;
   /** Acts on the stop key, telling whether it did. */
   stopKey(e: KeyboardEvent): boolean;
   /** Stops reading the draft's mentions, since the draft is no longer the one being sent. */
@@ -289,7 +289,7 @@ export class Composer {
       return;
     }
     if (!input.state.inserting) {
-      if (action === "send" || action === "steer") this.#submit(e, action);
+      if (action === "send") this.#submit(e);
       return;
     }
     // Backspace in an empty text takes the last image off, as it would a character.
@@ -307,8 +307,7 @@ export class Composer {
         this.#recallPrompt(action);
         return;
       case "send":
-      case "steer":
-        this.#submit(e, action);
+        this.#submit(e);
         return;
       case "newline": {
         // The input writes Enter's new line itself; other keys bound to one need it written.
@@ -324,10 +323,9 @@ export class Composer {
     }
   };
 
-  #submit(e: Event, action: "send" | "steer"): void {
+  #submit(e: Event): void {
     e.preventDefault();
-    // The steer key steers whatever is chosen; the send key sends as chosen.
-    this.#host.submit(action === "steer" ? "steer" : undefined);
+    this.#host.submit();
   }
 
   #onPaste = (e: Event): void => {

@@ -8,7 +8,7 @@ import {
 } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, labelled, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, labelled, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Scenarios",
@@ -149,8 +149,73 @@ export const Sending: Story = {
     expect(root()?.querySelector(".queued-msg")).toBeNull();
   },
 };
-export const Queued = story("queued");
-export const Steer = story("steer");
+/** Each prompt sent while Claude Code works waits as a ghost that can be sent now, held or taken back. */
+export const Queued: Story = {
+  ...story("queued"),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    for (const ghost of ghosts()) {
+      expect(ghost.querySelector(".queued-state")?.textContent?.trim()).toBe(
+        `Queued · ${clockNow()}`,
+      );
+      const labels = [...ghost.querySelectorAll(".queued-btn")].map((b) =>
+        b.getAttribute("aria-label"),
+      );
+      expect(labels).toEqual(["Send now", "Send after this turn", "Don't send"]);
+      // A ghost names no sender: only how it stands and its buttons.
+      expect(ghost.querySelector(".who")?.textContent).not.toMatch(/You/);
+    }
+  },
+};
+/**
+ * A prompt sent while the agent works waits as a ghost; at the agent's next
+ * step it lands as the user's message inside the turn, and the ghost goes.
+ */
+export const TakenInAtTheNextStep: Story = {
+  ...story("next-step"),
+  render: (args, { globals }) => {
+    const s = scenario("next-step");
+    const at = s.steps.findIndex((step) => step.type === "next-step");
+    return frame(
+      mount(
+        { ...s, steps: s.steps.slice(0, at) },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const s = scenario("next-step");
+    const at = s.steps.findIndex((step) => step.type === "next-step");
+    await waitFor(() => expect(root().querySelectorAll(".queued-msg")).toHaveLength(1));
+    expect(root().querySelector(".queued-msg")?.textContent).toMatch(
+      /Skip anything under src\/legacy/,
+    );
+
+    await (chat.connection as FakeAgent).play(s.steps.slice(at));
+
+    await waitFor(() => expect(root().querySelector(".queued-msg")).toBeNull());
+    const users = [...root().querySelectorAll(".message.user")].map((m) => m.textContent ?? "");
+    expect(users.at(-1)).toMatch(/Skip anything under src\/legacy/);
+    // It landed inside the turn, before what the agent said after it.
+    const landed = [...root().querySelectorAll(".message.user")].find((m) =>
+      /Skip anything under src\/legacy/.test(m.textContent ?? ""),
+    );
+    const answered = [...root().querySelectorAll(".message")].find((m) =>
+      /as it is/.test(m.textContent ?? ""),
+    );
+    expect(landed).toBeTruthy();
+    expect(answered).toBeTruthy();
+    expect(
+      (landed as Node).compareDocumentPosition(answered as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  },
+};
 export const Interrupted = story("interrupted");
 /** A failed turn told by its message alone: its details hold that message. */
 export const Failed: Story = {

@@ -4,6 +4,7 @@ import { sessionSettings } from "./config.ts";
 import { ChatController } from "./controller.ts";
 import { lastTurn } from "./reduce.ts";
 import { textOf } from "./text.ts";
+import type { Delivering, PromptDelivery } from "./connection.ts";
 import { fromV1, type V1Client, type V1Connection } from "./v1.ts";
 
 type Sent = {
@@ -19,17 +20,36 @@ class V1Wire implements V1Connection {
   sent: Sent[] = [];
   cancels = 0;
   removed: string[] = [];
+  /** What `remove` answers; at once, removed, unless a test holds the answer. */
+  removal: Promise<boolean> = Promise.resolve(true);
+  delivered: Array<[string, PromptDelivery]> = [];
   queue?: V1Connection["queue"];
+  delivery?: Delivering;
 
-  constructor(withQueue: boolean) {
+  constructor(withQueue: boolean, delivery?: Delivering) {
     if (withQueue) {
       this.queue = {
         remove: async (promptId) => {
           this.removed.push(promptId);
-          return true;
+          return this.removal;
+        },
+        deliver: async (promptId, delivery) => {
+          this.delivered.push([promptId, delivery]);
+          return "changed";
         },
       };
     }
+    if (delivery) this.delivery = delivery;
+  }
+
+  listed(...prompts: Array<[string, string, PromptDelivery]>): void {
+    this.client?.queueChanged(
+      prompts.map(([promptId, text, delivery]) => ({
+        promptId,
+        prompt: [{ type: "text", text }],
+        delivery,
+      })),
+    );
   }
 
   prompt(request: { prompt: V1.ContentBlock[]; _meta?: Record<string, unknown> }) {
@@ -56,8 +76,10 @@ class V1Wire implements V1Connection {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(withQueue = true) {
-  const wire = new V1Wire(withQueue);
+const CLAUDE: Delivering = { now: "now", next: "next", recall: true };
+
+function setup(withQueue = true, delivery: Delivering | null = CLAUDE) {
+  const wire = new V1Wire(withQueue, delivery ?? undefined);
   const chat = new ChatController(fromV1(wire));
   return { wire, chat };
 }
@@ -278,15 +300,108 @@ describe("prompts during a turn, with acp-adapter's queue", () => {
     expect(chat.state.entries.filter((e) => e.kind === "turn")).toHaveLength(2);
   });
 
-  test("a steered prompt asks the agent to stop the turn and run it first", async () => {
+  test("go to be taken into the turn at its next step, as acp-adapter's delivery says", async () => {
     const { wire, chat } = setup(true);
     chat.send("first");
     await settle();
 
-    chat.send("now this", { steer: true });
+    chat.send("then this");
     await settle();
 
-    expect(wire.sent[1]?.meta).toMatchObject({ acpAdapter: { steer: true } });
+    expect(wire.sent[1]?.meta).toMatchObject({ acpAdapter: { delivery: "next" } });
+    expect(chat.abilities).toEqual({ withdraw: true, delivery: CLAUDE });
+  });
+
+  test("an agent side that does not say how it delivers is offered no change of delivery", () => {
+    const { chat } = setup(true, null);
+
+    expect(chat.abilities).toEqual({ withdraw: true });
+  });
+
+  test("each read as the delivery the queue lists it with", async () => {
+    const { wire, chat } = setup(true);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+
+    wire.listed(["q1", "second", "later"]);
+
+    expect(chat.state.pending[0]?.delivery).toBe("later");
+  });
+
+  test("a queued prompt's delivery is changed by its id", async () => {
+    const { wire, chat } = setup(true);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    await chat.deliver(chat.state.pending[0]?.id ?? "", "now");
+
+    expect(wire.delivered).toEqual([["q1", "now"]]);
+    expect(chat.state.pending[0]?.delivery).toBe("now");
+  });
+
+  test("one sent next that leaves the queue during the turn was taken into it, and shows there", async () => {
+    const { wire, chat } = setup(true);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    wire.listed();
+    await settle();
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    wire.sent[1]?.resolve({ stopReason: "end_turn" });
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.activity).toBe("idle");
+    expect(chat.state.entries.filter((e) => e.kind === "turn")).toHaveLength(1);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first", "second"]);
+  });
+
+  test("one sent now that leaves the queue runs as its own turn once the turn in flight ends", async () => {
+    const { wire, chat } = setup(true);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    chat.send("third");
+    await settle();
+    wire.listed(["q1", "second", "next"], ["q2", "third", "now"]);
+
+    wire.listed(["q1", "second", "next"]);
+    await settle();
+    expect(chat.state.pending.map((p) => textOf(p.prompt))).toEqual(["second", "third"]);
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    await settle();
+
+    expect(chat.state.entries.filter((e) => e.kind === "turn")).toHaveLength(2);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first", "third"]);
+  });
+
+  test("those dropped as the turn is cancelled are not taken for taken in", async () => {
+    const { wire, chat } = setup(true);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    chat.cancel();
+    await settle();
+    wire.listed();
+    wire.sent[0]?.resolve({ stopReason: "cancelled" });
+    wire.sent[1]?.resolve({ stopReason: "cancelled" });
+    await settle();
+
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users).toHaveLength(1);
   });
 
   test("a withdrawn prompt is removed from the agent's queue by its id", async () => {
@@ -295,7 +410,7 @@ describe("prompts during a turn, with acp-adapter's queue", () => {
     await settle();
     chat.send("second");
     await settle();
-    wire.client?.queueChanged([{ promptId: "q1", prompt: [{ type: "text", text: "second" }] }]);
+    wire.listed(["q1", "second", "next"]);
 
     chat.withdraw(chat.state.pending[0]?.id ?? "");
     await settle();
@@ -304,6 +419,106 @@ describe("prompts during a turn, with acp-adapter's queue", () => {
 
     expect(wire.removed).toEqual(["q1"]);
     expect(chat.state.pending).toEqual([]);
+  });
+
+  test("a withdrawal refused after the prompt left the queue mid-turn leaves it taken into that turn", async () => {
+    const { wire, chat } = setup(true);
+    let refuse: (removed: boolean) => void = () => {};
+    wire.removal = new Promise((resolve) => {
+      refuse = resolve;
+    });
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    const withdrawn = chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+    wire.listed();
+    refuse(false);
+    await withdrawn;
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    wire.sent[1]?.resolve({ stopReason: "end_turn" });
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.filter((e) => e.kind === "turn")).toHaveLength(1);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first", "second"]);
+    expect(wire.sent).toHaveLength(2);
+  });
+
+  test("a withdrawn prompt whose cancelled answer comes before the removal's is not taken for taken in", async () => {
+    const { wire, chat } = setup(true);
+    let remove: (removed: boolean) => void = () => {};
+    wire.removal = new Promise((resolve) => {
+      remove = resolve;
+    });
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    const withdrawn = chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+    wire.listed();
+    wire.sent[1]?.resolve({ stopReason: "cancelled" });
+    await settle();
+    remove(true);
+    await withdrawn;
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first"]);
+  });
+
+  test("a withdrawal refused only after the turn ended still leaves the prompt taken into that turn", async () => {
+    const { wire, chat } = setup(true);
+    let refuse: (removed: boolean) => void = () => {};
+    wire.removal = new Promise((resolve) => {
+      refuse = resolve;
+    });
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    const withdrawn = chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+    wire.listed();
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    wire.sent[1]?.resolve({ stopReason: "end_turn" });
+    await settle();
+    refuse(false);
+    await withdrawn;
+    await settle();
+
+    expect(chat.state.pending).toEqual([]);
+    expect(chat.state.entries.filter((e) => e.kind === "turn")).toHaveLength(1);
+    const users = chat.state.entries.filter((e) => e.kind === "user");
+    expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual(["first", "second"]);
+    expect(chat.state.activity).toBe("idle");
+  });
+
+  test("a withdrawal refused while the prompt is still listed leaves it queued", async () => {
+    const { wire, chat } = setup(true);
+    wire.removal = Promise.resolve(false);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    wire.listed(["q1", "second", "next"]);
+
+    await chat.withdraw(chat.state.pending[0]?.id ?? "");
+    await settle();
+
+    expect(chat.state.pending.map((p) => textOf(p.prompt))).toEqual(["second"]);
+    expect(chat.state.pending[0]?.asking).toBe(false);
   });
 });
 
@@ -323,21 +538,6 @@ describe("prompts during a turn, with a plain v1 agent", () => {
 
     expect(wire.sent).toHaveLength(2);
     expect(chat.state.pending).toEqual([]);
-  });
-
-  test("steering cancels the turn and sends the prompt first", async () => {
-    const { wire, chat } = setup(false);
-    chat.send("first");
-    await settle();
-    chat.send("held");
-    chat.send("now", { steer: true });
-    await settle();
-
-    expect(wire.cancels).toBe(1);
-    wire.sent[0]?.resolve({ stopReason: "cancelled" });
-    await settle();
-
-    expect(wire.sent.map((s) => (s.prompt[0] as { text: string }).text)).toEqual(["first", "now"]);
   });
 
   test("a held prompt is withdrawn here", async () => {

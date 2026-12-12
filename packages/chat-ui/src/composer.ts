@@ -1,6 +1,3 @@
-/** How a prompt sent from the composer is delivered. */
-export type Delivery = "after" | "steer";
-
 /**
  * What the composer's empty text area says, by whether the agent works and
  * what completes, then the key that sends, when there is one.
@@ -15,14 +12,6 @@ export function placeholderOf(
     ? "Write on; the agent takes it in when it can"
     : `Ask anything, / for commands${files}`;
   return sendChord ? `${what} · ${sendChord} sends` : what;
-}
-
-/** The delivery the send key sends with: the one chosen, while there is a turn it can steer. */
-export function deliveryOf(
-  chosen: Delivery,
-  input: { working: boolean; canSteer: boolean },
-): Delivery {
-  return chosen === "steer" && input.working && input.canSteer ? "steer" : "after";
 }
 
 /**

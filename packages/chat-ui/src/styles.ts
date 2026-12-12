@@ -465,28 +465,47 @@ export const chatStyles = css`
   }
 
   /* A prompt sent while the agent works waits where it will land, last in the
-     conversation: the user's message, hollow and faint. A press turns its
-     buttons off until the agent side answers, so it cannot go twice. */
+     conversation: the user's card, hollow and faint, with no sender, only how
+     it stands and its buttons at its top right. A press turns its buttons off
+     until the agent side answers, so it cannot go twice.
+     Laid out right to left so that the state and buttons come first: the text
+     sits beside them while it keeps a readable width and wraps below them
+     when it would not, and images or an error take rows of their own below,
+     so nothing runs under the buttons at any width or text size. */
   .message.user.queued-msg {
+    display: flex;
+    flex-flow: row-reverse wrap;
+    align-items: flex-start;
+    column-gap: calc(12 * var(--px));
+    margin-top: calc(28 * var(--px));
+    padding: calc(10 * var(--px)) calc(14 * var(--px));
     background: transparent;
-    border-style: dashed;
-    border-color: var(--line-strong);
+    border: 1px dashed var(--line-strong);
+    border-radius: calc(10 * var(--px));
   }
   .message.user.queued-msg + .message.user.queued-msg {
     margin-top: calc(6 * var(--px));
   }
   .message.user.queued-msg .who {
-    color: var(--text-3);
-  }
-  .message.user.queued-msg > :not(.who) {
-    opacity: 0.55;
-  }
-  .queued-controls {
-    margin-left: auto;
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: calc(2 * var(--px));
-    font-weight: normal;
+    /* Out into the padding, nearer the corner than the text, as the mock has it. */
+    margin: calc(-4 * var(--px)) calc(-8 * var(--px)) 0 0;
+    color: var(--text-4);
+    font-weight: 400;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .message.user.queued-msg > :not(.who) {
+    flex: 1 0 100%;
+    min-width: 0;
+    opacity: 0.55;
+  }
+  .message.user.queued-msg > adroit-markdown:not(.who) {
+    display: block;
+    flex: 1 1 calc(200 * var(--px));
   }
   .queued-state {
     display: inline-flex;
@@ -2141,7 +2160,7 @@ export const chatStyles = css`
   .ghost .hint {
     color: var(--text-4);
   }
-  /* The toolbar: its tools, the picks and the delivery on the left; the context use, stop and send on the right. */
+  /* The toolbar: its tools, and the picks on the left; the context use, stop and send on the right. */
   .composer-foot {
     display: flex;
     align-items: center;
@@ -2182,31 +2201,6 @@ export const chatStyles = css`
     color: var(--text-4);
     cursor: default;
   }
-  /* After this turn, or steer now: the chosen one raised from its track. */
-  .delivery {
-    display: inline-flex;
-    padding: calc(2 * var(--px));
-    border: 1px solid var(--line);
-    border-radius: calc(8 * var(--px));
-    background: var(--panel);
-  }
-  .delivery button {
-    padding: calc(3 * var(--px)) calc(10 * var(--px));
-    border: 0;
-    border-radius: calc(6 * var(--px));
-    background: transparent;
-    color: var(--text-3);
-    font: inherit;
-    cursor: pointer;
-  }
-  .delivery button[aria-checked="true"] {
-    background: var(--raised);
-    color: var(--text);
-    box-shadow: 0 1px calc(3 * var(--px)) var(--shadow);
-  }
-  .delivery button[aria-checked="true"]:last-child {
-    color: var(--wait);
-  }
   .composer-button {
     display: inline-flex;
     align-items: center;
@@ -2231,8 +2225,7 @@ export const chatStyles = css`
   }
   .composer-button:focus-visible,
   .composer-tool:focus-visible,
-  .composer-pick > button:focus-visible,
-  .delivery button:focus-visible {
+  .composer-pick > button:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: 1px;
   }

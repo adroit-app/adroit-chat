@@ -32,7 +32,7 @@ export type Field =
       step: number;
       unit: string;
     })
-  | (Base & { kind: "keys"; action: "send" | "newline" | "steer" | "stop" });
+  | (Base & { kind: "keys"; action: "send" | "newline" | "stop" });
 
 export interface Section {
   id: string;
@@ -96,13 +96,6 @@ export const SECTIONS: Section[] = [
     title: "Keys",
     fields: [
       { kind: "keys", path: ["keymap", "send"], action: "send", label: "Send" },
-      {
-        kind: "keys",
-        path: ["keymap", "steer"],
-        action: "steer",
-        label: "Send now",
-        description: "Stops the work running and sends at once.",
-      },
       { kind: "keys", path: ["keymap", "newline"], action: "newline", label: "New line" },
       {
         kind: "keys",

@@ -42,6 +42,7 @@ export class ChatController {
           (response) => response as CreateElicitationResponse,
           { action: "cancel" },
         ),
+      queueChanged: (queue) => this.#apply({ type: "queue-changed", queue }),
       authStatus: (status) => this.#apply({ type: "auth-status", ...status }),
       closed: (error) => this.#closed(error),
     });
@@ -89,14 +90,11 @@ export class ChatController {
     return this.#connection.abilities ?? {};
   }
 
-  /**
-   * Sends a prompt now, running or not; the agent decides when to insert it.
-   * Steered, it asks the agent to stop the work running and take it first.
-   */
-  send(prompt: string | ContentBlock[], options: { steer?: boolean } = {}): void {
+  /** Sends a prompt now, running or not; the agent decides when to insert it. */
+  send(prompt: string | ContentBlock[]): void {
     const blocks: ContentBlock[] =
       typeof prompt === "string" ? [{ type: "text", text: prompt }] : prompt;
-    this.#submit(this.#id("prompt"), blocks, crypto.randomUUID(), options.steer === true);
+    this.#submit(this.#id("prompt"), blocks, crypto.randomUUID());
   }
 
   /**
@@ -117,15 +115,16 @@ export class ChatController {
 
   /**
    * Asks the agent side to send a prompt it holds now, into the work under
-   * way, or to hold it until the turn ends. It reads as asked at once, and
-   * goes back to how it was when the agent side kept it, no longer has it,
+   * way, or to hold it until the turn ends. It reads at once as the agent
+   * honours what was asked, and goes back to how it was when the agent side kept it, no longer has it,
    * or failed. Nothing else is asked of the prompt until the agent side
    * answers.
    */
   async deliver(id: string, delivery: "now" | "later"): Promise<void> {
     const held = this.#state.pending.find((p) => p.id === id && p.error === null);
     if (!held || held.asking || !this.#connection.deliver) return;
-    this.#apply({ type: "prompt-delivery-asked", id, delivery });
+    const honoured = delivery === "now" ? (this.abilities.delivery?.now ?? delivery) : delivery;
+    this.#apply({ type: "prompt-delivery-asked", id, delivery: honoured });
     const outcome = await this.#connection
       .deliver(held.idempotencyKey, delivery)
       .catch(() => "kept" as const);
@@ -133,16 +132,7 @@ export class ChatController {
     this.#apply({
       type: "prompt-delivery-answered",
       id,
-      delivery: took ? delivery : held.delivery,
-    });
-  }
-
-  /** Takes a prompt the agent holds back and sends it again, steered. */
-  steer(id: string): void {
-    const held = this.#state.pending.find((p) => p.id === id && p.error === null);
-    if (!held || !this.#connection.withdraw) return;
-    void this.#connection.withdraw(held.idempotencyKey).then((withdrawn) => {
-      if (withdrawn) this.#submit(held.id, held.prompt, held.idempotencyKey, true);
+      delivery: took ? honoured : held.delivery,
     });
   }
 
@@ -342,9 +332,15 @@ export class ChatController {
     resolve(value);
   }
 
-  #submit(id: string, prompt: ContentBlock[], idempotencyKey: string, steer = false): void {
-    this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey, at: Date.now() });
-    this.#connection.prompt({ prompt, idempotencyKey, ...(steer ? { steer } : {}) }).then(
+  /**
+   * Sends a prompt to be taken into the work under way at its next step, as
+   * a prompt written while the agent works is meant; an idle agent runs it at
+   * once anyway.
+   */
+  #submit(id: string, prompt: ContentBlock[], idempotencyKey: string): void {
+    const delivery = this.abilities.delivery?.next ?? null;
+    this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey, at: Date.now(), delivery });
+    this.#connection.prompt({ prompt, idempotencyKey, delivery: "next" }).then(
       (response) => this.#apply({ type: "prompt-inserted", id, messageId: response.messageId }),
       (error: unknown) => this.#apply({ type: "prompt-failed", id, error: chatError(error) }),
     );

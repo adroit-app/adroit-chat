@@ -18,8 +18,8 @@ export interface Scenario {
   configOptions?: SessionConfigOption[];
   /** Changes to its settings the agent refuses, with why. */
   configRefusals?: FakeAgentOptions["configRefusals"];
-  /** The agent changes how each prompt it holds reaches it. */
-  delivery?: boolean;
+  /** How the agent delivers a prompt sent while it works, which it then lists and changes. */
+  delivery?: FakeAgentOptions["delivery"];
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
@@ -59,6 +59,9 @@ const API_KEY_SIGN_IN_METHODS = [
     _meta: { "api-key": { provider: "google" } },
   },
 ];
+
+/** How Claude Code delivers a prompt sent while it works, through acp-adapter. */
+const CLAUDE_CODE: Scenario["delivery"] = { now: "now", next: "next", recall: true };
 
 const usage = (input: number, output: number): Usage => ({
   inputTokens: input,
@@ -745,7 +748,9 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "queued",
     title: "Prompts sent while it works",
-    description: "Prompts sent during a turn wait, held by the agent, until the turn ends.",
+    description:
+      "Prompts sent during a turn wait last in the conversation, to be taken in at the agent's next step; as Claude Code does, each can be sent now, held until the turn ends, or taken back.",
+    delivery: CLAUDE_CODE,
     steps: [
       { type: "user", text: "Upgrade every dependency and fix what breaks." },
       { type: "start" },
@@ -783,10 +788,11 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
-    id: "steer",
-    title: "Steering the work",
-    description: "A prompt sent during a turn that the agent takes in at once, changing course.",
-    whileWorking: "steer",
+    id: "next-step",
+    title: "Taken in at the next step",
+    description:
+      "A prompt sent during a turn waits last in the conversation until the agent reaches its next step, where it lands as the user's message inside the turn, and the agent changes course.",
+    delivery: CLAUDE_CODE,
     steps: [
       { type: "user", text: "Rename `getUser` to `fetchUser` everywhere." },
       { type: "start" },
@@ -796,6 +802,7 @@ export const SCENARIOS: Scenario[] = [
       ),
       { type: "tool", title: "Edit src/api/user.ts", kind: "edit", ms: 400 },
       { type: "send", text: "Skip anything under src/legacy." },
+      { type: "next-step" },
       { type: "say", text: "Got it — I'll leave `src/legacy` as it is." },
       { type: "tool", title: "Edit src/pages/Profile.tsx", kind: "edit", ms: 400 },
       { type: "tool", title: "Edit src/pages/Admin.tsx", kind: "edit", ms: 400 },
@@ -1362,9 +1369,9 @@ const upgrade: Step[] = [
 export const V1_SCENARIOS: V1Scenario[] = [
   {
     id: "v1-adapter-queue",
-    title: "ACP v1 through acp-adapter: prompts held",
+    title: "ACP v1 through acp-adapter: prompts queued",
     description:
-      "Prompts sent during a turn are held by acp-adapter; each can be removed or sent now.",
+      "Prompts sent during a turn are queued by acp-adapter to go next; each can be sent now, held until the turn ends, or removed.",
     extensions: true,
     steps: upgrade,
   },

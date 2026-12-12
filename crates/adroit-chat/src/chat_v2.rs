@@ -8,7 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use acp_adapter::acp::{Client, ConnectTo};
-use acp_adapter::adapter::ext::{QueueChangedNotification, QueueRemoveRequest};
+use acp_adapter::adapter::Redelivery;
+use acp_adapter::adapter::ext::{
+    QueueChangedNotification, QueueDeliverRequest, QueueRemoveRequest,
+};
 use agent_client_protocol::v2::InitializeOutcome;
 use agent_client_protocol::v2::schema as v2;
 use serde_json::{Value, json};
@@ -156,6 +159,10 @@ where
             let forks = !ToUi::json(&init.capabilities)["session"]["fork"].is_null();
             let ours = adapter_meta(&ToUi::json(&init.meta));
             let extensions = ours.is_some();
+            let delivery = ours
+                .as_ref()
+                .and_then(|ours| ours.get("delivery").cloned())
+                .unwrap_or(Value::Null);
             let revision = ours
                 .and_then(|ours| ours.get("acp").cloned())
                 .unwrap_or(Value::Null);
@@ -175,6 +182,7 @@ where
                 can_set_title,
                 config_options: given["configOptions"].clone(),
                 modes: Value::Null,
+                delivery: delivery.clone(),
             };
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open =
@@ -450,6 +458,31 @@ where
                             );
                         });
                     }
+                    Command::QueueDeliver {
+                        prompt_id,
+                        delivery,
+                        reply,
+                    } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Ok(Redelivery::Absent));
+                            continue;
+                        };
+                        let sent = cx.send_request(QueueDeliverRequest {
+                            session_id: acp_adapter::acp::v1::schema::SessionId::new(
+                                id.0.to_string(),
+                            ),
+                            prompt_id,
+                            delivery,
+                        });
+                        tokio::spawn(async move {
+                            let delivered = sent.block_task().await;
+                            let _ = reply.send(
+                                delivered
+                                    .map(|r| r.status)
+                                    .map_err(|e| UiError::from_acp(&e)),
+                            );
+                        });
+                    }
                 }
             }
             // Every Chat is gone: the session ends with them.
@@ -465,7 +498,7 @@ where
 
 /// What acp-adapter says of itself in `initialize`'s `_meta`: there only when
 /// the agent side is acp-adapter's own, not an agent it passes through, so
-/// only then are its held-prompt extensions and steering there.
+/// only then are its queue extensions and per-prompt delivery there.
 fn adapter_meta(meta: &Value) -> Option<Value> {
     meta.get("acpAdapter").cloned()
 }

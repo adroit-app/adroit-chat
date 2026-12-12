@@ -49,16 +49,56 @@ describe("the fake v1 agent", () => {
     expect(chat.state.pending).toHaveLength(1);
   });
 
-  test("with extensions, a held prompt sent now stops the turn and runs next", async () => {
+  test("with extensions, lists the prompts sent during a turn as going next", async () => {
+    const { agent, chat } = setup(true);
+
+    await agent.play(V1_SCENARIOS[0]?.steps ?? []);
+    await settle();
+
+    expect(chat.abilities.delivery).toEqual({ now: "now", next: "next", recall: true });
+    expect(chat.state.pending.map((p) => p.delivery)).toEqual(["next", "next"]);
+  });
+
+  test("with extensions, a queued prompt can be held until the turn ends, behind the others", async () => {
     const { agent, chat } = setup(true);
     await agent.play(V1_SCENARIOS[0]?.steps ?? []);
     await settle();
 
-    chat.steer(chat.state.pending[1]?.id ?? "");
+    await chat.deliver(chat.state.pending[0]?.id ?? "", "later");
+    await settle();
+
+    expect(chat.state.pending.map((p) => p.delivery)).toEqual(["later", "next"]);
+  });
+
+  test("with extensions, an agent that cannot give back what it was given keeps it", async () => {
+    const agent = new FakeV1Agent({
+      pace: "instant",
+      extensions: true,
+      delivery: { now: "next", next: "next", recall: false },
+    });
+    const chat = new ChatController(fromV1(agent));
+    agent.driver = { send: (text) => chat.send(text), scrollUp: () => {} };
+    await agent.play(V1_SCENARIOS[0]?.steps ?? []);
+    await settle();
+    const id = chat.state.pending[0]?.id ?? "";
+
+    await chat.deliver(id, "later");
+    const withdrawn = await chat.withdraw(id);
+
+    expect(chat.state.pending[0]?.delivery).toBe("next");
+    expect(withdrawn).toBe(false);
+  });
+
+  test("with extensions, a queued prompt sent now ends the turn and runs next", async () => {
+    const { agent, chat } = setup(true);
+    await agent.play(V1_SCENARIOS[0]?.steps ?? []);
+    await settle();
+
+    await chat.deliver(chat.state.pending[1]?.id ?? "", "now");
     await settle();
 
     const turns = chat.state.entries.filter((e) => e.kind === "turn");
-    expect(turns[0]).toMatchObject({ outcome: "cancelled" });
+    expect(turns[0]).toMatchObject({ outcome: "ended" });
     const users = chat.state.entries.filter((e) => e.kind === "user");
     expect(users.map((u) => u.kind === "user" && textOf(u.content))).toEqual([
       "Upgrade every dependency and fix what breaks.",

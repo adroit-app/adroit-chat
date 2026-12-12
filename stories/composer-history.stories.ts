@@ -95,11 +95,10 @@ export const RecallAndOriginalDraft: Story = {
     await seed(chat);
     const prompts = sent(chat);
     const changes = changesAt(canvasElement);
-    // A host's existing four-action keymap continues to get default recall keys.
+    // A host keymap without recall keys continues to get the default ones.
     chat.keymap = {
       send: ["Ctrl+Enter"],
       newline: ["Enter"],
-      steer: ["Ctrl+Shift+Enter"],
       stop: ["Ctrl+c"],
     };
     chat.draft = unfinished;

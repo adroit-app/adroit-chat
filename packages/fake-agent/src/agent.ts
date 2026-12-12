@@ -2,6 +2,7 @@ import { takesApiKey } from "@adroit-app/chat-core";
 import type {
   Abilities,
   AuthHandle,
+  Delivering,
   AuthStatus,
   SignInMethod,
   ChatClient,
@@ -76,6 +77,8 @@ export type Step =
   | { type: "elicitation"; request: Without<CreateElicitationRequest, "sessionId">; after?: Step[] }
   /** The user sends a prompt through the Chat. */
   | { type: "send"; text: string }
+  /** The agent reaches its next step and takes in the prompts it was given to go next. */
+  | { type: "next-step" }
   /** The user scrolls the transcript up to read. */
   | { type: "scroll-up" }
   /** The user is signed out: prompts fail for want of sign-in until they sign in again. */
@@ -84,7 +87,7 @@ export type Step =
   | ({ type: "auth-status" } & AuthStatus);
 
 /** How a fake agent treats a prompt that arrives while it works. */
-export type WhileWorking = "hold" | "steer";
+export type WhileWorking = "hold" | "take-in";
 
 /** What the fake agent can ask of the page it plays in. */
 export interface Driver {
@@ -111,8 +114,11 @@ export interface FakeAgentOptions {
   configOptions?: SessionConfigOption[];
   /** Changes to its settings it refuses, with why, as an agent that cannot make them does. */
   configRefusals?: ConfigRefusal[];
-  /** It changes how each prompt it holds reaches it: sent now, or held until the turn ends. */
-  delivery?: boolean;
+  /**
+   * How it delivers a prompt sent while it works, as acp-adapter would say:
+   * it lists each it holds with its delivery and changes it when asked.
+   */
+  delivery?: Delivering;
 }
 
 /** A change to a setting the fake agent refuses. */
@@ -135,6 +141,7 @@ export class FakeAgent implements ChatConnection {
   #held: Array<{
     prompt: ContentBlock[];
     idempotencyKey: string;
+    delivery: PromptDelivery;
     resolve: (r: PromptResponse) => void;
     reject: (e: unknown) => void;
   }> = [];
@@ -142,6 +149,7 @@ export class FakeAgent implements ChatConnection {
   readonly #whileWorking: WhileWorking;
   readonly #takeIn: number | undefined;
   readonly #reply: (text: string) => Step[];
+  readonly #delivering: Delivering | undefined;
   readonly abilities: Abilities;
   readonly deliver?: (idempotencyKey: string, delivery: PromptDelivery) => Promise<DeliveryOutcome>;
   readonly signInRequired: boolean;
@@ -164,8 +172,9 @@ export class FakeAgent implements ChatConnection {
     this.#refusals = options.configRefusals ?? [];
     this.abilities = {
       ...(this.#whileWorking === "hold" ? { withdraw: true } : {}),
-      ...(options.delivery ? { delivery: true } : {}),
+      ...(options.delivery ? { delivery: options.delivery } : {}),
     };
+    this.#delivering = options.delivery;
     if (options.delivery) this.deliver = (key, delivery) => this.#deliver(key, delivery);
     this.#signedOut = this.signInRequired;
     if (options.signIn) {
@@ -198,19 +207,25 @@ export class FakeAgent implements ChatConnection {
     };
   }
 
-  prompt(request: { prompt: ContentBlock[]; idempotencyKey: string }): Promise<PromptResponse> {
+  prompt(request: {
+    prompt: ContentBlock[];
+    idempotencyKey: string;
+    delivery?: PromptDelivery;
+  }): Promise<PromptResponse> {
     if (this.#signedOut) {
       return Promise.reject({ code: -32000, message: "Authentication required" });
     }
     if (this.#working && this.#whileWorking === "hold") {
-      return new Promise((resolve, reject) =>
+      return new Promise((resolve, reject) => {
         this.#held.push({
           prompt: request.prompt,
           idempotencyKey: request.idempotencyKey,
+          delivery: this.#honoured(request.delivery ?? "later"),
           resolve,
           reject,
-        }),
-      );
+        });
+        this.#listQueue();
+      });
     }
     const takeIn = this.#takeIn;
     if (takeIn !== undefined) {
@@ -218,6 +233,7 @@ export class FakeAgent implements ChatConnection {
         this.#held.push({
           prompt: request.prompt,
           idempotencyKey: request.idempotencyKey,
+          delivery: "later",
           resolve,
           reject,
         });
@@ -258,21 +274,55 @@ export class FakeAgent implements ChatConnection {
    */
   async withdraw(idempotencyKey: string): Promise<boolean> {
     const held = this.#held.find((h) => h.idempotencyKey === idempotencyKey);
-    if (!held) return false;
+    if (!held || !this.#givesBack(held)) return false;
     this.#held = this.#held.filter((h) => h !== held);
+    this.#listQueue();
     return true;
   }
 
-  /** Takes a prompt it holds in now, after a moment when live; it holds every other one until the turn ends anyway. */
+  /**
+   * Takes a prompt it holds in at once, after a moment when live, when asked
+   * to send it now and it honours that; it holds every other one until the
+   * turn ends anyway, listed as it was asked to go. One it was given and
+   * cannot give back it keeps as it was.
+   */
   async #deliver(idempotencyKey: string, delivery: PromptDelivery): Promise<DeliveryOutcome> {
     if (this.pace === "live") await new Promise((resolve) => setTimeout(resolve, 600));
     const held = this.#held.find((h) => h.idempotencyKey === idempotencyKey);
     if (!held) return "absent";
-    if (delivery === "now" && this.#working) {
+    if (!this.#givesBack(held)) return "kept";
+    const honoured = this.#honoured(delivery);
+    if (honoured === "now" && this.#working) {
       this.#held = this.#held.filter((h) => h !== held);
       held.resolve({ messageId: this.#insert(held.prompt) });
+    } else {
+      held.delivery = honoured;
+      // Those given to it go ahead of those it holds, as acp-adapter lists them.
+      this.#held = [
+        ...this.#held.filter((h) => h.delivery !== "later"),
+        ...this.#held.filter((h) => h.delivery === "later"),
+      ];
     }
+    this.#listQueue();
     return "changed";
+  }
+
+  #honoured(delivery: PromptDelivery): PromptDelivery {
+    const delivering = this.#delivering;
+    if (!delivering || delivery === "later") return "later";
+    return delivering[delivery];
+  }
+
+  /** One still held can always be had back; one it was given, only if it gives those back. */
+  #givesBack(held: { delivery: PromptDelivery }): boolean {
+    return held.delivery === "later" || this.#delivering?.recall !== false;
+  }
+
+  #listQueue(): void {
+    if (!this.#delivering) return;
+    this.#client?.queueChanged?.(
+      this.#held.map((h) => ({ idempotencyKey: h.idempotencyKey, delivery: h.delivery })),
+    );
   }
 
   async cancel(): Promise<void> {
@@ -280,6 +330,7 @@ export class FakeAgent implements ChatConnection {
     for (const held of this.#held.splice(0)) {
       held.reject({ code: -32800, message: "Request cancelled" });
     }
+    this.#listQueue();
     if (this.#working) {
       this.#working = false;
       this.#send({ sessionUpdate: "state_update", state: "idle", stopReason: "cancelled" });
@@ -450,6 +501,14 @@ export class FakeAgent implements ChatConnection {
         this.driver?.send(step.text);
         await this.#wait(0, generation);
         return;
+      case "next-step": {
+        const next = this.#held.filter((h) => h.delivery === "next");
+        if (next.length === 0) return;
+        this.#held = this.#held.filter((h) => h.delivery !== "next");
+        this.#listQueue();
+        for (const held of next) held.resolve({ messageId: this.#insert(held.prompt) });
+        return;
+      }
       case "scroll-up":
         await this.driver?.scrollUp();
         await this.#wait(50, generation);
@@ -469,6 +528,7 @@ export class FakeAgent implements ChatConnection {
   #release(): void {
     const held = this.#held.shift();
     if (!held) return;
+    this.#listQueue();
     held.resolve({ messageId: this.#insert(held.prompt) });
     void this.#answer(held.prompt);
   }

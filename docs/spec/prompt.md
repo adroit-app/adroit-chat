@@ -32,7 +32,7 @@ An input does not send, complete, attach or recall: the keys for those
 reach the Chat first. The Chat listens to `keydown` and `paste` on
 `element` before the input does, and an event it acts on is prevented,
 which the input leaves alone. While the user is not inserting text, as in
-Neovim's normal mode, the Chat acts only on the send, steer and stop keys.
+Neovim's normal mode, the Chat acts only on the send and stop keys.
 An image pasted into the input is attached; pasted text is the input's.
 
 ## The built-in input

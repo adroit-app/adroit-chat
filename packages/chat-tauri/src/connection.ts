@@ -1,6 +1,9 @@
 import type {
   AuthStatus,
+  Delivering,
+  DeliveryOutcome,
   HeldPrompt,
+  PromptDelivery,
   SignInMethod,
   V1,
   V1Client,
@@ -40,6 +43,11 @@ export interface SessionInfo {
   protocol?: number;
   /** What acp-adapter says of the ACP it speaks: its protocols, v2 revision and SDK. */
   acp?: { protocols?: number[]; v2Revision?: string; sdk?: string } | null;
+  /**
+   * What acp-adapter delivers a prompt sent during a turn as, as its
+   * `initialize` said; null from another agent.
+   */
+  delivery?: Delivering | null;
 }
 
 /** A message from the Rust side, as `adroit_chat::bridge::ToUi` writes it. */
@@ -297,9 +305,12 @@ export async function tauriConnection(
       ? {
           queue: {
             remove: (promptId: string) => transport.invoke<boolean>("queue_remove", { promptId }),
+            deliver: (promptId: string, delivery: PromptDelivery) =>
+              transport.invoke<DeliveryOutcome>("queue_deliver", { promptId, delivery }),
           },
         }
       : {}),
+    ...(opened.extensions && opened.delivery ? { delivery: opened.delivery } : {}),
   });
   return { connection: build(info), info };
 }

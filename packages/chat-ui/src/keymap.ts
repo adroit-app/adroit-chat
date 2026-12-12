@@ -1,5 +1,5 @@
 /** What a key in the composer does. */
-type ComposerAction = "send" | "newline" | "steer" | "stop";
+type ComposerAction = "send" | "newline" | "stop";
 type RecallAction = "previousPrompt" | "nextPrompt";
 export type KeyAction = ComposerAction | RecallAction;
 
@@ -24,12 +24,11 @@ export interface KeyLike {
 export const isMac: boolean =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** Enter writes a new line, Ctrl+Enter sends, Ctrl+Shift+Enter sends now, Ctrl+C stops; Cmd too on macOS for sending. */
+/** Enter writes a new line, Ctrl+Enter sends, Ctrl+C stops; Cmd too on macOS for sending. */
 export function defaultKeymap(mac: boolean = isMac): Keymap {
   return {
     send: mac ? ["Meta+Enter", "Ctrl+Enter"] : ["Ctrl+Enter"],
     newline: ["Enter", "Shift+Enter"],
-    steer: mac ? ["Meta+Shift+Enter", "Ctrl+Shift+Enter"] : ["Ctrl+Shift+Enter"],
     stop: ["Ctrl+c"],
     previousPrompt: ["Ctrl+p"],
     nextPrompt: ["Ctrl+n"],
@@ -43,7 +42,6 @@ export function keymapOf(chosen: Partial<Keymap> | null | undefined, mac: boolea
   return {
     send: keymap.send.map(own),
     newline: keymap.newline.map(own),
-    steer: keymap.steer.map(own),
     stop: keymap.stop.map(own),
     previousPrompt: keymap.previousPrompt?.map(own) ?? [],
     nextPrompt: keymap.nextPrompt?.map(own) ?? [],
@@ -82,7 +80,7 @@ function matches(e: KeyLike, chord: Chord): boolean {
   );
 }
 
-const ORDER: KeyAction[] = ["steer", "send", "stop", "newline", "previousPrompt", "nextPrompt"];
+const ORDER: KeyAction[] = ["send", "stop", "newline", "previousPrompt", "nextPrompt"];
 
 /** The action `e` is bound to in `keymap`; none when it is bound to nothing. */
 export function actionOf(e: KeyLike, keymap: Keymap): KeyAction | null {

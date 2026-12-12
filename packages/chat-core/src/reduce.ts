@@ -10,7 +10,7 @@ import type {
   UpdateOf,
   UpdateSessionNotification,
 } from "./acp.ts";
-import type { AuthStatus } from "./connection.ts";
+import type { AuthStatus, PromptDelivery, QueuedPrompt } from "./connection.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import {
   AUTH_REQUIRED,
@@ -31,8 +31,18 @@ import {
 export type ChatEvent =
   /** What the agent sent, and when it came (ms since the epoch), which times its tool calls. */
   | { type: "update"; notification: UpdateSessionNotification; at?: number }
-  /** A prompt the user sent, and when they did (ms since the epoch). */
-  | { type: "prompt-sent"; id: string; prompt: ContentBlock[]; idempotencyKey: string; at: number }
+  /**
+   * A prompt the user sent, and when they did (ms since the epoch), with how
+   * it reaches the agent if it is queued, as the agent side honours it.
+   */
+  | {
+      type: "prompt-sent";
+      id: string;
+      prompt: ContentBlock[];
+      idempotencyKey: string;
+      at: number;
+      delivery?: PromptDelivery | null;
+    }
   | { type: "prompt-inserted"; id: string; messageId: string }
   | { type: "prompt-failed"; id: string; error: ChatError }
   | { type: "sign-in-required"; reason: SignIn["reason"] }
@@ -41,9 +51,11 @@ export type ChatEvent =
   | { type: "retry-done" }
   | ({ type: "auth-status" } & AuthStatus)
   | { type: "prompt-dismissed"; id: string }
-  | { type: "prompt-delivery-asked"; id: string; delivery: "now" | "later" }
+  | { type: "prompt-delivery-asked"; id: string; delivery: PromptDelivery }
   /** The agent side answered a change of delivery: how the prompt goes now. */
-  | { type: "prompt-delivery-answered"; id: string; delivery: "now" | "later" | null }
+  | { type: "prompt-delivery-answered"; id: string; delivery: PromptDelivery | null }
+  /** The prompts the agent side queues, as it last listed them. */
+  | { type: "queue-changed"; queue: QueuedPrompt[] }
   | { type: "prompt-withdraw-asked"; id: string }
   | { type: "prompt-withdraw-refused"; id: string }
   | { type: "cancel-requested" }
@@ -69,15 +81,16 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
     case "prompt-sent": {
       const ahead = state.pending.some((p) => p.id !== event.id && p.error === null);
       const before = state.pending.find((p) => p.id === event.id);
+      const sending = !isWorking(state) && !ahead;
       const submission = {
         id: event.id,
         prompt: event.prompt,
         idempotencyKey: event.idempotencyKey,
         at: before?.at ?? event.at,
-        delivery: null,
+        delivery: sending ? null : (event.delivery ?? null),
         asking: false,
         error: null,
-        sending: !isWorking(state) && !ahead,
+        sending,
       };
       const known = before !== undefined;
       return {
@@ -162,6 +175,17 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
       return withSubmission(state, event.id, { delivery: event.delivery, asking: true });
     case "prompt-delivery-answered":
       return withSubmission(state, event.id, { delivery: event.delivery, asking: false });
+    case "queue-changed": {
+      const listed = new Map(event.queue.map((q) => [q.idempotencyKey, q.delivery]));
+      return {
+        ...state,
+        pending: state.pending.map((p) => {
+          const delivery = listed.get(p.idempotencyKey);
+          // One the user asked to change is settled by the answer, not by a listing sent before it.
+          return delivery === undefined || p.asking ? p : { ...p, delivery };
+        }),
+      };
+    }
     case "prompt-withdraw-asked":
       return withSubmission(state, event.id, { asking: true });
     case "prompt-withdraw-refused":

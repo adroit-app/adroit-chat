@@ -1,8 +1,10 @@
 import {
   type ChatClient,
   type ChatConnection,
+  type DeliveryOutcome,
   fromV1,
   type HeldPrompt,
+  type PromptDelivery,
   type PromptResponse,
   type SessionConfigOption,
 } from "@adroit-app/chat-core";
@@ -47,17 +49,26 @@ export async function tauriChat(
   const receive = (message: ToUi) => {
     if (reopening.hold(message)) return;
     if (message.type === "queueChanged") {
-      // A held prompt carries no key, and a steered one goes ahead of the
-      // others, so a new id goes to the earliest sent prompt without one
-      // that says the same; one that says what none was sent as stays unknown,
-      // as a guess could withdraw another prompt.
+      // A queued prompt carries no key, and the queue lists those given to
+      // the agent ahead of those held, so a new id goes to the earliest sent
+      // prompt without one that says the same; one that says what none was
+      // sent as stays unknown, as a guess could withdraw another prompt.
+      const prompts = message.prompts as HeldPrompt[];
       const known = new Set(sent.map((s) => s.promptId));
-      for (const held of message.prompts as HeldPrompt[]) {
+      for (const held of prompts) {
         if (known.has(held.promptId)) continue;
         const said = canonical(held.prompt);
         const submission = sent.find((s) => s.promptId === undefined && s.prompt === said);
         if (submission) submission.promptId = held.promptId;
       }
+      client?.queueChanged?.(
+        prompts.flatMap((held) => {
+          const submission = sent.find((s) => s.promptId === held.promptId);
+          return submission && held.delivery
+            ? [{ idempotencyKey: submission.key, delivery: held.delivery }]
+            : [];
+        }),
+      );
       return;
     }
     const to = client;
@@ -106,7 +117,9 @@ export async function tauriChat(
 
   const build = (opened: SessionInfo): ChatConnection => ({
     sessionId: opened.sessionId,
-    abilities: opened.extensions ? { steer: true, withdraw: true } : {},
+    abilities: opened.extensions
+      ? { withdraw: true, ...(opened.delivery ? { delivery: opened.delivery } : {}) }
+      : {},
     ...(opened.signInRequired ? { signInRequired: true } : {}),
     promptCapabilities: { image: opened.images === true },
     ...(opened.configOptions
@@ -146,7 +159,7 @@ export async function tauriChat(
         if (!handOver) reopening.release();
       },
     },
-    async prompt({ prompt, idempotencyKey, steer }) {
+    async prompt({ prompt, idempotencyKey, delivery }) {
       const submission: (typeof sent)[number] = {
         key: idempotencyKey,
         prompt: canonical(prompt),
@@ -156,7 +169,7 @@ export async function tauriChat(
         return await transport.invoke<PromptResponse>("prompt", {
           prompt,
           idempotencyKey,
-          meta: steer ? { acpAdapter: { steer: true } } : null,
+          meta: delivery && opened.extensions ? { acpAdapter: { delivery } } : null,
         });
       } finally {
         sent = sent.filter((s) => s !== submission);
@@ -169,6 +182,11 @@ export async function tauriChat(
             const promptId = sent.find((s) => s.key === key)?.promptId;
             if (!promptId) return false;
             return transport.invoke<boolean>("queue_remove", { promptId });
+          },
+          async deliver(key: string, delivery: PromptDelivery) {
+            const promptId = sent.find((s) => s.key === key)?.promptId;
+            if (!promptId) return "absent";
+            return transport.invoke<DeliveryOutcome>("queue_deliver", { promptId, delivery });
           },
         }
       : {}),

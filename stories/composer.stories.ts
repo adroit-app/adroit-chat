@@ -12,7 +12,7 @@ import { type FakeAgent, fileProvider, SCENARIOS, type Scenario } from "@adroit-
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { css } from "lit";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+import { CHAT_ARG_TYPES, type ChatArgs, clockNow, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Host input",
@@ -27,6 +27,12 @@ function scenario(id: string): Scenario {
   const found = SCENARIOS.find((s) => s.id === id);
   if (!found) throw new Error(`no scenario ${id}`);
   return found;
+}
+
+/** `s` played by an agent that delivers no prompt per prompt. */
+function withoutDelivery(s: Scenario): Scenario {
+  const { delivery: _, ...rest } = s;
+  return rest;
 }
 
 /**
@@ -424,7 +430,6 @@ export const ComposerIdle: Story = {
     const root = chat.shadowRoot as ShadowRoot;
     expect(root.querySelector<HTMLButtonElement>(".composer-button.send")?.disabled).toBe(true);
     expect(root.querySelector(".composer-button.stop")).toBeNull();
-    expect(root.querySelector(".delivery")).toBeNull();
   },
 };
 
@@ -465,38 +470,18 @@ export const ComposerScrolls: Story = {
   },
 };
 
-/** While a turn runs and the agent side can steer: the choice of when the next prompt goes. */
-export const ComposerSteering: Story = {
-  name: "Composer: steering",
-  render: (args, { globals }) => {
-    const chat = mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark");
-    // An agent side that can stop its work for a prompt, as acp-adapter's.
-    Object.assign(chat.connection as object, { abilities: { steer: true, withdraw: true } });
-    return frame(chat);
-  },
-  play: async ({ canvasElement }) => {
-    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
-    const root = () => chat.shadowRoot as ShadowRoot;
-    await waitFor(() => expect(root().querySelector(".delivery")).not.toBeNull());
-    expect(root().querySelector(".composer-button.stop")).not.toBeNull();
-    const [after, steer] = [...root().querySelectorAll<HTMLButtonElement>(".delivery button")];
-    expect(after?.getAttribute("aria-checked")).toBe("true");
-    await userEvent.click(steer as HTMLButtonElement);
-    await waitFor(() => expect(steer?.getAttribute("aria-checked")).toBe("true"));
-  },
-};
-
 /**
  * While a turn runs: prompts sent meanwhile wait last in the conversation, as
- * faint copies of the user's message, each with its own buttons. The first
- * was sent now, and the agent side has yet to answer; the second is held
- * until the turn ends.
+ * faint copies of the user's message, each with its own buttons. On Claude
+ * Code each goes next and can be sent now, held or taken back: the first is
+ * sent now, and the agent side has yet to answer; the second is held until
+ * the turn ends.
  */
 export const ComposerRunning: Story = {
   name: "Composer: running",
   render: (args, { globals }) => {
     const chat = mount(
-      { ...scenario("queued"), delivery: true },
+      { ...scenario("queued"), delivery: { now: "now", next: "next", recall: true } },
       args,
       globals.theme === "light" ? "light" : "dark",
     );
@@ -520,19 +505,91 @@ export const ComposerRunning: Story = {
     await waitFor(() => expect(ghosts()).toHaveLength(2));
     expect(root().querySelector(".parts-inner")?.lastElementChild).toBe(ghosts()[1]);
     expect(root().querySelector(".foot")).toBeNull();
-    expect(state(ghosts()[0])).toBe("Queued · 09:00");
+    expect(state(ghosts()[0])).toBe(`Queued · ${clockNow()}`);
 
     await userEvent.click(button(ghosts()[0], "Send now") as HTMLButtonElement);
-    await waitFor(() => expect(state(ghosts()[0])).toBe("Sending… · 09:00"));
+    await waitFor(() => expect(state(ghosts()[0])).toBe(`Sending… · ${clockNow()}`));
     for (const label of ["Send now", "Send after this turn", "Don't send"]) {
       expect(button(ghosts()[0], label)?.disabled).toBe(true);
     }
 
     await userEvent.click(button(ghosts()[1], "Send after this turn") as HTMLButtonElement);
-    await waitFor(() => expect(state(ghosts()[1])).toBe("After this turn · 09:00"));
+    await waitFor(() => expect(state(ghosts()[1])).toBe(`After this turn · ${clockNow()}`));
     expect(button(ghosts()[1], "Send after this turn")?.disabled).toBe(true);
     expect(button(ghosts()[1], "Send now")?.disabled).toBe(false);
     expect(button(ghosts()[1], "Don't send")?.disabled).toBe(false);
+  },
+};
+
+/**
+ * On Codex, which takes a prompt sent now as one for its next step and cannot
+ * give back one it was given: a prompt sent during a turn goes next and offers
+ * no buttons, and one still held offers to send it into the turn.
+ */
+export const ComposerRunningOnCodex: Story = {
+  name: "Composer: running on Codex",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        { ...scenario("queued"), delivery: { now: "next", next: "next", recall: false } },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    for (const ghost of ghosts()) {
+      expect(ghost.querySelectorAll(".queued-btn")).toHaveLength(0);
+      expect(ghost.querySelector(".queued-state")?.textContent?.trim()).toBe(
+        `Queued · ${clockNow()}`,
+      );
+    }
+  },
+};
+
+/** A small picture to attach, drawn rather than shipped. */
+function swatch(): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 100;
+  const g = canvas.getContext("2d") as CanvasRenderingContext2D;
+  g.fillStyle = "hsl(200 70% 50%)";
+  g.fillRect(0, 0, 160, 100);
+  return canvas.toDataURL("image/png").split(",")[1] as string;
+}
+
+/**
+ * Narrow, a ghost keeps its text readable: its state and buttons take a row of
+ * their own above it. A prompt of images alone shows them clear of the buttons.
+ */
+export const ComposerQueuedNarrow: Story = {
+  name: "Composer: queued, narrow and images alone",
+  render: (args, { globals }) => {
+    const chat = mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark");
+    const box = frame(chat);
+    box.style.gridTemplateColumns = "320px";
+    return box;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const ghosts = () => [...root().querySelectorAll<HTMLElement>(".queued-msg")];
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    chat.send("", { images: [{ data: swatch(), mimeType: "image/png" }] });
+    await waitFor(() => expect(ghosts()).toHaveLength(3));
+    await waitFor(() => expect(ghosts()[2]?.querySelector(".attachments img")).toBeTruthy());
+
+    const box = (el: Element | null | undefined) => (el as Element).getBoundingClientRect();
+    for (const ghost of ghosts().slice(0, 2)) {
+      const text = box(ghost.querySelector("adroit-markdown"));
+      expect(text.width).toBeGreaterThan(200);
+      expect(text.top).toBeGreaterThanOrEqual(box(ghost.querySelector(".who")).bottom - 1);
+    }
+    const images = box(ghosts()[2]?.querySelector(".attachments"));
+    expect(images.top).toBeGreaterThanOrEqual(box(ghosts()[2]?.querySelector(".who")).bottom - 1);
   },
 };
 
@@ -543,7 +600,13 @@ export const ComposerRunning: Story = {
 export const ComposerTakesBack: Story = {
   name: "Composer: a queued prompt taken back",
   render: (args, { globals }) =>
-    frame(mount(scenario("queued"), args, globals.theme === "light" ? "light" : "dark")),
+    frame(
+      mount(
+        withoutDelivery(scenario("queued")),
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
