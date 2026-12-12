@@ -492,8 +492,10 @@ call is drawn by its kind and what its input carries:
   which says how many prompts it holds; a click or a key opens it on that
   conversation as it was, followed by the summary the agent carried forward.
   A session loaded or forked from another folds the same way.
-- The agent's thinking is drawn fainter than its replies, and each block
-  folds to its header and opens again on a click or a key.
+- The agent's thinking is drawn fainter than its replies. A block is open
+  while the agent thinks it and folds to its header once done, unless
+  `foldThinking` keeps it folded throughout; a click or a key opens or folds
+  it, and it stays as the user left it.
   Thinking the agent only counted is no block of its own: the turn's count
   shows, small, under its last reply.
 - Every tool call is a row of its own; a row, once drawn, keeps its place.

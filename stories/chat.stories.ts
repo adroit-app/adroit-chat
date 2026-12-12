@@ -54,7 +54,15 @@ export const Thinking: Story = {
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot;
+    const head = () => root()?.querySelector<HTMLButtonElement>(".thinking-head");
+    await waitFor(() => expect(root()?.querySelector(".message.agent")).toBeTruthy());
+    // Done, the thinking has folded itself into a row; a click opens it.
+    await waitFor(() => expect(root()?.querySelector(".thinking.done")).toBeTruthy());
+    expect(head()?.getAttribute("aria-expanded")).toBe("false");
+    expect(root()?.querySelector(".thinking .thinking-body")).toBeNull();
+    head()?.click();
     await waitFor(() => expect(root()?.querySelector(".thinking .markdown-body li")).toBeTruthy());
+    head()?.blur();
     const colour = (el: Element | null | undefined) => (el ? getComputedStyle(el).color : "");
     const thinking = getComputedStyle(root()?.querySelector(".chat") as Element)
       .getPropertyValue("--thinking")
@@ -80,6 +88,38 @@ export const Thinking: Story = {
     );
     // Opened, a thought is there whole: nothing cuts it to its first lines.
     expect(root()?.querySelector(".thinking .read-more")).toBeNull();
+  },
+};
+/** While the agent is still thinking, its thinking is open, to show what it weighs. */
+export const ThinkingUnderWay: Story = {
+  name: "Thinking under way",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        {
+          id: "thinking-under-way",
+          title: "Thinking under way",
+          description: "The agent thinks, and has said nothing else yet.",
+          steps: [
+            { type: "user", text: "Should the cache live in the store or the component?" },
+            { type: "start" },
+            {
+              type: "say",
+              thought: true,
+              text: "The component re-mounts on every route change, so a cache there is lost each time. The **store** outlives it, and two other views read the same list.",
+            },
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root().querySelector(".thinking.running")).not.toBeNull());
+    expect(root().querySelector(".thinking-head")?.getAttribute("aria-expanded")).toBe("true");
+    expect(root().querySelector(".thinking .thinking-body")?.textContent).toContain("re-mounts");
   },
 };
 export const Plan: Story = {

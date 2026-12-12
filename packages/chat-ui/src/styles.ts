@@ -726,11 +726,34 @@ export const chatStyles = css`
     cursor: pointer;
     user-select: none;
   }
+  /* Shaped like a tool's row: its mark, its icon, "Thinking", the chevron at the far end. */
+  .thinking-head {
+    width: calc(100% + 8 * var(--px));
+    border-radius: calc(4 * var(--px));
+    text-align: left;
+  }
   .thinking-head:hover {
+    background: var(--raised);
     color: var(--text-3);
   }
+  .thinking-head .status {
+    color: var(--done);
+  }
+  .thinking-head .title {
+    color: var(--text-2);
+  }
+  .thinking-head .title.shimmer {
+    color: transparent;
+  }
   .thinking-head .chevron {
+    display: inline-flex;
+    margin-left: auto;
+    color: var(--text-4);
     transition: transform 0.12s;
+  }
+  .thinking-body {
+    margin: calc(2 * var(--px)) 0 calc(4 * var(--px)) calc(42 * var(--px));
+    color: var(--text-3);
   }
   .thinking.open .thinking-head .chevron {
     transform: rotate(90deg);

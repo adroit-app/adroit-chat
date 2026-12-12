@@ -98,6 +98,7 @@ import { type Completion, Composer } from "./prompt-composer.ts";
 import { type PromptInput, selectionOf } from "./prompt-input.ts";
 import { promptTexts } from "./prompt-recall.ts";
 import { registerAnimatedProperties } from "./properties.ts";
+import { thinkingOpen } from "./thinking.ts";
 import { TextareaPromptInput } from "./textarea-input.ts";
 
 /** The unfinished text after a change in the composer or by its host. */
@@ -311,8 +312,8 @@ export class AdroitChat extends LitElement {
   #rewrapped = new Set<string>();
   /** The view the user switched a tool's output to, by the box and its views; the first when none. */
   #views = new Map<string, string>();
-  /** Thinking the user folded or opened, against `foldThinking`. */
-  #thoughts = new Set<string>();
+  /** Thinking the user opened (true) or folded (false), whatever it would be otherwise. */
+  #thoughts = new Map<string, boolean>();
   #cards = new Set<string>();
   /** Prompts the user folded to their first line. */
   #prompts = new Set<string>();
@@ -1500,22 +1501,30 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
+  /** Thinking: open while the agent thinks it, then a row shaped like a tool's, opening on its text. */
   #thought(entry: MessageEntry, now: boolean): unknown {
     const text = textOf(entry.content);
     // A thought known only by its count has nothing to read; the count goes with the turn's usage.
     if (entry.tally || !text.trim()) return nothing;
-    const open = this.foldThinking === this.#thoughts.has(entry.id);
-    return html`<div class="part thinking ${open ? "open" : ""}">
+    const open = thinkingOpen({
+      running: now,
+      foldThinking: this.foldThinking,
+      chosen: this.#thoughts.get(entry.id),
+    });
+    return html`<div class="part thinking ${open ? "open" : ""} ${now ? "running" : "done"}">
       <button
         class="thinking-head"
         aria-expanded=${open ? "true" : "false"}
         title=${open ? "Fold this thinking" : "Show this thinking"}
-        @click=${() => this.#toggle(this.#thoughts, entry.id)}
+        @click=${() => {
+          this.#thoughts.set(entry.id, !open);
+          this.requestUpdate();
+        }}
       >
-        <span class="status"><span class="chevron">${icon("chevronRight", 12)}</span></span
-        ><span class="kind">${icon("notes", 13)}</span><span class="title ${now ? "shimmer" : ""}">Thinking${
+        <span class="status">${now ? nothing : icon("check", 13)}</span
+        ><span class="kind">${icon("brain", 13)}</span><span class="title ${now ? "shimmer" : ""}">Thinking${
           entry.thinkingTokens ? ` for ~${tokens(entry.thinkingTokens)} tokens` : ""
-        }</span>
+        }</span><span class="chevron">${icon("chevronRight", 12)}</span>
       </button>
       ${open ? html`<div class="thinking-body">${this.#markdown(text, {}, now)}</div>` : nothing}
     </div>`;
