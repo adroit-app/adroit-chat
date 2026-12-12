@@ -1,4 +1,5 @@
 import {
+  type BackgroundEnd,
   formatClock,
   formatElapsed,
   type Instant,
@@ -63,4 +64,12 @@ export function subagentTimes(
     elapsed: formatElapsed((times?.endedAt ?? now) - startedAt),
     started: formatClock(startedAt),
   };
+}
+
+/** What the quiet line where background work finished says after its name, part by part. */
+export function backgroundEndLine(end: BackgroundEnd): string[] {
+  const parts = [`${end.state === "failed" ? "failed" : "finished"} in the background`];
+  if (end.elapsed !== null) parts.push(formatElapsed(end.elapsed));
+  if (end.endedAt !== null) parts.push(formatClock(end.endedAt));
+  return parts;
 }

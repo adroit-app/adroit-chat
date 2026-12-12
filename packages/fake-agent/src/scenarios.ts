@@ -1,4 +1,10 @@
-import type { SessionConfigOption, SessionUpdate, StartedWith, Usage } from "@adroit-app/chat-core";
+import type {
+  BackgroundWork,
+  SessionConfigOption,
+  SessionUpdate,
+  StartedWith,
+  Usage,
+} from "@adroit-app/chat-core";
 import type { FakeAgentOptions, Step, WhileWorking } from "./agent.ts";
 
 /** A session the fake agent plays from the start. */
@@ -315,6 +321,192 @@ const exploring: Step[] = [
   { ...search('split\\("-"\\)', "src/import.ts:91"), session: "explore-1" },
 ];
 
+/** The stories' clock: 09:00:00 on their day, in UTC. */
+const STORY_NOW = Date.UTC(2026, 11, 1, 9, 0, 0);
+
+/** `text` as ACP sends a terminal's output: its UTF-8 bytes in base64. */
+const base64 = (text: string): string =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+const asSubagent = (sessionId: string): BackgroundWork => ({ type: "subagent", sessionId });
+const asTerminal = (terminalId: string): BackgroundWork => ({ type: "terminal", terminalId });
+
+/**
+ * A subagent Claude Code runs in the background, as acp-adapter tells it:
+ * announced with when it started, given its task, at work on `steps`, the
+ * last of them still running.
+ */
+function backgroundSubagent(
+  sessionId: string,
+  title: string,
+  description: string,
+  startedAt: number,
+  steps: ToolStep[],
+): Step[] {
+  const last = steps.length - 1;
+  return [
+    update({
+      sessionUpdate: "subagent_update",
+      sessionId,
+      title,
+      description,
+      state: { state: "running" },
+      _meta: { acpAdapter: { startedAt } },
+    }),
+    update(
+      {
+        sessionUpdate: "session_message",
+        messageId: `${sessionId}-task`,
+        senderSessionId: "fake-session",
+        content: [{ type: "text", text: description }],
+      },
+      sessionId,
+    ),
+    { type: "start", session: sessionId },
+    ...steps.map(
+      (s, i): Step => ({ ...s, session: sessionId, ...(i === last ? { open: true } : {}) }),
+    ),
+  ];
+}
+
+const edit = (path: string): ToolStep => ({
+  type: "tool",
+  title: `Edit ${path}`,
+  kind: "edit",
+  input: { file_path: `/work/app/${path}` },
+  ms: 200,
+});
+
+const RUST_STEPS: ToolStep[] = [
+  read("crates/adroit-chat/src/lib.rs"),
+  edit("crates/adroit-chat/Cargo.toml"),
+  edit("crates/adroit-chat/src/neovim.rs"),
+  run("cargo build --features neovim", "Build with Neovim", "Finished `dev` profile"),
+  run("cargo test --features neovim", "Run the tests", ""),
+];
+
+const CHAT_UI_STEPS: ToolStep[] = [
+  read("packages/chat-ui/src/prompt-input.ts"),
+  edit("packages/chat-ui/src/textarea-input.ts"),
+  edit("packages/chat-ui/src/prompt-composer.ts"),
+  run("bun test packages/chat-ui", "Run the tests", ""),
+];
+
+/** What the VM checks have printed so far, its last line what they are at. */
+const CI_VM_OUTPUT = [
+  "vitro: starting linux-ci… ready in 14s",
+  "lint › biome check .",
+  "  Checked 412 files in 1.2s. No fixes applied.",
+  "types › tsc -b",
+  "  done in 18.4s",
+  "unit › bun test",
+  "  872 pass · 0 fail",
+  "visual › 214 passed, 3 running",
+  "",
+].join("\n");
+
+/**
+ * A shell Claude Code runs in the background, as acp-adapter tells it: the
+ * call that started it ends at once, and the shell goes on as a terminal of
+ * its own, named by its task.
+ */
+const backgroundShell = (terminalId: string, command: string, output: string): Step[] => [
+  run(command, "Run in the background", `Command running in background with ID: ${terminalId}`, {
+    ms: 100,
+  }),
+  update({ sessionUpdate: "terminal_update", terminalId, command, cwd: "/work/app" }),
+  update({ sessionUpdate: "terminal_update", terminalId, output: { data: base64(output) } }),
+];
+
+/** Two subagents and the VM checks left running in the background as the turn ends. */
+const backgroundWork: Step[] = [
+  {
+    type: "user",
+    text: "Split this in two: move the Neovim prompt from Next into adroit-chat, and rebuild the composer on the PromptInput contract. Run the VM checks meanwhile.",
+  },
+  { type: "start" },
+  {
+    type: "say",
+    text: "I'll give each half to a subagent so they run side by side, and start the VM checks in the background.",
+  },
+  ...backgroundSubagent(
+    "bg-rust",
+    "Rust",
+    "Move the Neovim prompt into adroit-chat behind the neovim feature",
+    STORY_NOW - 250_000,
+    RUST_STEPS,
+  ),
+  ...backgroundSubagent(
+    "bg-chat-ui",
+    "chat-ui",
+    "Rebuild the composer on the PromptInput contract",
+    STORY_NOW - 211_000,
+    CHAT_UI_STEPS,
+  ),
+  ...backgroundShell("b1", "just ci-vm", CI_VM_OUTPUT),
+  {
+    type: "say",
+    text: "Both halves are with their subagents and the VM checks are running. Each reports back when it is done; I'll go through the reports then.",
+  },
+  {
+    type: "stop",
+    background: [asSubagent("bg-rust"), asSubagent("bg-chat-ui"), asTerminal("b1")],
+  },
+];
+
+const PACKAGES = [
+  "theme",
+  "scale",
+  "icons",
+  "tokens",
+  "i18n",
+  "router",
+  "store",
+  "forms",
+  "table",
+  "chart",
+  "dialog",
+  "menu",
+  "toast",
+  "tabs",
+  "tree",
+  "editor",
+  "upload",
+  "auth",
+  "api",
+  "cache",
+  "logger",
+  "config",
+  "search",
+  "filters",
+  "calendar",
+  "avatar",
+  "badge",
+  "card",
+  "drawer",
+  "grid",
+  "layout",
+  "link",
+  "list",
+  "map",
+  "markdown",
+  "media",
+  "nav",
+  "pager",
+  "picker",
+  "popover",
+  "progress",
+  "rating",
+  "select",
+  "slider",
+  "spinner",
+  "stepper",
+  "switch",
+  "tag",
+  "tooltip",
+  "video",
+];
+
 export const SCENARIOS: Scenario[] = [
   {
     id: "settings",
@@ -566,6 +758,132 @@ export const SCENARIOS: Scenario[] = [
         text: "The subagent found three places; I'll move them onto the date library next.",
       },
       { type: "stop" },
+    ],
+  },
+  {
+    id: "background",
+    title: "Background work",
+    description:
+      "Two subagents and the VM checks go on after the turn has ended, listed over the composer a line each, as acp-adapter lists them.",
+    steps: backgroundWork,
+  },
+  {
+    id: "background-finished",
+    title: "Background work, finished",
+    description:
+      "One of the subagents in the background finishes: its line turns to a check for a moment, and a quiet line in the conversation keeps when it finished.",
+    steps: [
+      ...backgroundWork,
+      {
+        type: "say",
+        session: "bg-chat-ui",
+        text: "The composer is on the PromptInput contract now: `textarea-input.ts` implements it, and `prompt-composer.ts` takes any input that does. The tests pass.",
+      },
+      { type: "stop", session: "bg-chat-ui" },
+      update({
+        sessionUpdate: "subagent_update",
+        sessionId: "bg-chat-ui",
+        state: { state: "idle" },
+        _meta: { acpAdapter: { startedAt: STORY_NOW - 362_000, endedAt: STORY_NOW } },
+      }),
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        background: [asSubagent("bg-rust"), asTerminal("b1")],
+      }),
+    ],
+  },
+  {
+    id: "background-queue",
+    title: "Background work and the queue",
+    description:
+      "The agent works with four more at work in the background, and two prompts wait to be taken in.",
+    delivery: CLAUDE_CODE,
+    steps: [
+      {
+        type: "user",
+        text: "Close the gaps the contract review found, and keep the VM checks going.",
+      },
+      {
+        type: "start",
+        background: [
+          asSubagent("bg-rust"),
+          asSubagent("bg-gaps"),
+          asTerminal("b1"),
+          asSubagent("bg-docs"),
+        ],
+      },
+      ...backgroundSubagent(
+        "bg-rust",
+        "Rust",
+        "Move the Neovim prompt into adroit-chat behind the neovim feature",
+        STORY_NOW - 250_000,
+        [...RUST_STEPS.slice(0, -1), run("cargo clippy --features neovim", "Lint", "")],
+      ),
+      ...backgroundSubagent(
+        "bg-gaps",
+        "Contract gaps",
+        "Find where the composer still reaches past the PromptInput contract",
+        STORY_NOW - 98_000,
+        [
+          read("packages/chat-ui/src/prompt-input.ts"),
+          read("packages/chat-ui/src/prompt-composer.ts"),
+        ],
+      ),
+      ...backgroundShell(
+        "b1",
+        "just ci-vm",
+        CI_VM_OUTPUT.replace("214 passed, 3 running", "296 passed, 1 running"),
+      ),
+      ...backgroundSubagent(
+        "bg-docs",
+        "Docs",
+        "Describe the composer's input contract",
+        STORY_NOW - 41_000,
+        [edit("docs/composer.md")],
+      ),
+      update({
+        sessionUpdate: "state_update",
+        state: "running",
+        background: [
+          asSubagent("bg-rust"),
+          asSubagent("bg-gaps"),
+          asTerminal("b1"),
+          asSubagent("bg-docs"),
+        ],
+      }),
+      { type: "say", text: "Reading what the review found in the composer." },
+      { type: "send", text: "Also keep the old composer's keyboard shortcuts." },
+      { type: "send", text: "And note in the changelog what moved." },
+      {
+        type: "tool",
+        title: "Read packages/chat-ui/src/composer.ts",
+        kind: "read",
+        input: { file_path: "/work/app/packages/chat-ui/src/composer.ts" },
+        open: true,
+      },
+    ],
+  },
+  {
+    id: "background-many",
+    title: "Many in the background",
+    description:
+      "A subagent for each package, fifty at once: the list over the composer keeps to five lines and scrolls inside.",
+    steps: [
+      { type: "user", text: "Move every package onto the new theme tokens, one subagent each." },
+      { type: "start" },
+      { type: "say", text: "Starting a subagent for each package." },
+      ...PACKAGES.flatMap((name, i) =>
+        backgroundSubagent(
+          `bg-${name}`,
+          `Migrate ${name}`,
+          `Move packages/${name} onto the new theme tokens`,
+          STORY_NOW - 300_000 - i * 1_000,
+          [read(`packages/${name}/src/index.ts`)],
+        ),
+      ),
+      { type: "say", text: "All fifty are at work; each reports back when it is done." },
+      { type: "stop", background: PACKAGES.map((name) => asSubagent(`bg-${name}`)) },
     ],
   },
   {

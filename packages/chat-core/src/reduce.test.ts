@@ -533,19 +533,71 @@ describe("tool calls", () => {
     });
   });
 
-  test("a terminal gathers its output and exit status", () => {
+  test("a terminal gathers its output, decoded from base64, and exit status", () => {
     const state = play(
       update({ sessionUpdate: "terminal_update", terminalId: "t1", command: "npm test" }),
-      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "ok\n" }),
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2sK" }),
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "5a6M5LqGCg==" }),
       update({ sessionUpdate: "terminal_update", terminalId: "t1", exitStatus: { exitCode: 0 } }),
     );
 
     expect(state.terminals.t1).toEqual({
       id: "t1",
       command: "npm test",
-      output: "ok\n",
+      output: "ok\n完了\n",
       exitStatus: { exitCode: 0 },
     });
+  });
+
+  test("a character split across two chunks reads whole once both came", () => {
+    const first = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "5A==" }),
+    );
+    const both = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "5A==" }),
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "uIAK" }),
+    );
+
+    expect(first.terminals.t1?.output).toBe("");
+    expect(both.terminals.t1?.output).toBe("一\n");
+    expect(both.terminals.t1).not.toHaveProperty("undecoded");
+  });
+
+  test("bytes of a character never finished read as a replacement character once the terminal exits", () => {
+    const exited = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2vk" }),
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", exitStatus: { exitCode: 0 } }),
+    );
+    const snapshotted = play(
+      update({
+        sessionUpdate: "terminal_update",
+        terminalId: "t1",
+        output: { data: "b2vk" },
+        exitStatus: { exitCode: 0 },
+      } as SessionUpdate),
+    );
+    const running = play(
+      update({
+        sessionUpdate: "terminal_update",
+        terminalId: "t1",
+        output: { data: "b2vk" },
+      } as SessionUpdate),
+    );
+
+    expect(exited.terminals.t1?.output).toBe("ok�");
+    expect(exited.terminals.t1).not.toHaveProperty("undecoded");
+    expect(snapshotted.terminals.t1?.output).toBe("ok�");
+    expect(snapshotted.terminals.t1).not.toHaveProperty("undecoded");
+    expect(running.terminals.t1?.output).toBe("ok");
+  });
+
+  test("a terminal's output snapshot replaces what it held", () => {
+    const state = play(
+      update({ sessionUpdate: "terminal_output_chunk", terminalId: "t1", data: "b2sK" }),
+      update({ sessionUpdate: "terminal_update", terminalId: "t1", output: { data: "ZG9uZQo=" } }),
+    );
+
+    expect(state.terminals.t1?.output).toBe("done\n");
   });
 });
 

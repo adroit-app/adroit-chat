@@ -2258,7 +2258,7 @@ export const chatStyles = css`
     scrollbar-width: thin;
   }
 
-  /* Under the transcript: the plan. */
+  /* Under the transcript: the work running in the background, and the plan. */
   .foot {
     flex: none;
     padding: 0 calc(20 * var(--px)) calc(6 * var(--px));
@@ -2313,6 +2313,219 @@ export const chatStyles = css`
   }
   .plan .item.done .mark {
     color: var(--done);
+  }
+  /*
+   * The work running in the background, over the composer where the plan
+   * sits: a quiet title, then a line each, flush with the composer's edge.
+   * Five lines at most; past that the list scrolls inside, its lower edge
+   * fading while more lies below, as a long draft's does.
+   */
+  .bg-head {
+    display: block;
+    margin: 0 calc(-4 * var(--px));
+    padding: calc(6 * var(--px)) calc(4 * var(--px)) calc(2 * var(--px));
+    border-top: 1px solid var(--line);
+    font-size: calc(10.5 * var(--px));
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    color: var(--text-4);
+    user-select: none;
+  }
+  .bg-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0 calc(-4 * var(--px));
+    max-height: calc(5 * 22 * var(--px) + 4 * var(--px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent;
+  }
+  .bg-list.many.below {
+    -webkit-mask: linear-gradient(#000 calc(100% - 22 * var(--px)), transparent);
+    mask: linear-gradient(#000 calc(100% - 22 * var(--px)), transparent);
+  }
+  .bg-line {
+    flex: none;
+    min-width: 0;
+  }
+  .bg-item {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    min-width: 0;
+    width: 100%;
+    height: calc(22 * var(--px));
+    padding: 1px calc(4 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    font-size: calc(12 * var(--px));
+    text-align: left;
+    cursor: pointer;
+  }
+  .bg-item:hover {
+    background: var(--raised);
+  }
+  .bg-item:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(-2 * var(--px));
+  }
+  /* The line whose work is open over the conversation. */
+  .bg-item.current {
+    background: var(--select);
+  }
+  .bg-item :is(.status, .kind) {
+    flex: none;
+    display: inline-flex;
+    justify-content: center;
+    width: calc(16 * var(--px));
+  }
+  .bg-item .status {
+    color: var(--done);
+  }
+  .bg-item.running .status {
+    color: var(--run);
+  }
+  .bg-item.running .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .bg-item.failed .status {
+    color: var(--fail);
+  }
+  .bg-item :is(.kind, .chevron) {
+    display: inline-flex;
+    color: var(--text-4);
+  }
+  .bg-name {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .bg-item.current .bg-name {
+    color: var(--text);
+  }
+  .bg-item:not(.running) .bg-name {
+    color: var(--text-3);
+  }
+  :is(.bg-name, .bg-now, .bg-done-name) code {
+    font-family: var(--mono);
+    font-size: calc(11.5 * var(--px));
+    font-weight: 400;
+    color: var(--coord);
+  }
+  .bg-now {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bg-item.running .bg-now {
+    background: linear-gradient(90deg, var(--text-4) 0%, var(--text-2) 50%, var(--text-4) 100%);
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .bg-item.running .bg-now code {
+    color: inherit;
+  }
+  .bg-item .duration {
+    flex: none;
+    min-width: 4.5ch;
+    text-align: right;
+    font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
+    color: var(--text-4);
+  }
+  /* A finished line dims before it leaves the list. */
+  .bg-item.leaving {
+    animation: leave 0.4s ease 4s forwards;
+  }
+  @keyframes leave {
+    to {
+      opacity: 0.35;
+    }
+  }
+  /* Where background work finished: a quiet line that opens what it did. */
+  .part.row.bg-done {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    width: calc(100% - 12 * var(--px));
+    margin: calc(6 * var(--px)) calc(6 * var(--px)) 0;
+    padding: 1px calc(4 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: none;
+    font: inherit;
+    font-size: calc(11 * var(--px));
+    color: var(--text-4);
+    text-align: left;
+    cursor: pointer;
+  }
+  .part.row.bg-done:hover {
+    background: var(--raised);
+  }
+  .part.row.bg-done:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(-2 * var(--px));
+  }
+  .bg-done .sep {
+    opacity: 0.6;
+  }
+  .bg-done-name {
+    font-weight: 600;
+    color: var(--text-3);
+  }
+  .bg-done:hover .bg-done-name {
+    text-decoration: underline;
+  }
+  .bg-done .chevron {
+    display: inline-flex;
+    margin-left: auto;
+    color: var(--text-4);
+  }
+  /* A subagent the agent lists as running in the background, outside the turn. */
+  .subagent-head .where {
+    flex: none;
+    padding: 0 calc(5 * var(--px));
+    border: 1px solid color-mix(in srgb, var(--run) 40%, transparent);
+    border-radius: calc(4 * var(--px));
+    color: var(--run);
+    font-size: calc(10 * var(--px));
+    line-height: 1.5;
+  }
+  /* A shell's sheet: its output in the monospace face. */
+  .view-name code {
+    font-family: var(--mono);
+    font-size: calc(12 * var(--px));
+    color: var(--coord);
+  }
+  .view-output {
+    margin: 0;
+    padding: calc(10 * var(--px)) calc(12 * var(--px));
+    border: 1px solid var(--line);
+    border-radius: calc(6 * var(--px));
+    background: var(--panel);
+    font: calc(11.5 * var(--px)) / 1.55 var(--mono);
+    color: var(--text-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .view-output .out-cmd {
+    font-weight: 600;
+    color: var(--text);
   }
   /* Where a prompt is written. */
   .composer {

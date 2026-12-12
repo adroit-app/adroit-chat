@@ -150,6 +150,32 @@ export interface SubagentEntry {
   id: string;
 }
 
+/** How a run of background work ended. */
+export interface BackgroundResult {
+  state: "done" | "failed";
+  /** When it ran, if timed. */
+  times?: Span;
+  /** How long it ran, in ms, as the agent told it. */
+  durationMs?: number;
+}
+
+/**
+ * Background work that left the agent's list of what runs in the background:
+ * where, in the transcript, it was seen to finish.
+ */
+export interface BackgroundEndEntry {
+  kind: "background-end";
+  id: string;
+  /** The work: a subagent by its session's id, or a terminal by its own. */
+  work: { type: "subagent" | "terminal"; id: string };
+  /** When it left the list. */
+  at?: Instant;
+  /** How it ended, once it has: as of that end, whatever runs under its name later. */
+  result?: BackgroundResult;
+  /** Whether the work has run again since, so `result` no longer follows it. */
+  closed?: true;
+}
+
 export type Entry =
   | MessageEntry
   | SessionMessageEntry
@@ -158,7 +184,8 @@ export type Entry =
   | AskEntry
   | NoticeEntry
   | CompactionEntry
-  | SubagentEntry;
+  | SubagentEntry
+  | BackgroundEndEntry;
 
 /** A display-only terminal the agent owns, which tool calls refer to. */
 export interface TerminalView {
@@ -166,6 +193,14 @@ export interface TerminalView {
   command: string | null;
   output: string;
   exitStatus: TerminalExitStatus | null;
+  /** When it ran, as this Chat saw it start and end while live; none when not known. */
+  times?: Span;
+  /** How long it ran, as the agent timed it (`_meta.acpAdapter.durationMs`). */
+  durationMs?: number;
+  /** The bytes at the output's end of a character not yet whole, base64-encoded, for the next chunk to complete. */
+  undecoded?: string;
+  /** How it ended, as the agent told it (`_meta.acpAdapter.status`): `completed`, `failed`, `stopped`, `killed`. */
+  ended?: string;
 }
 
 /** What a session does: the foreground state, and its transcript. */

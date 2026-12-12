@@ -1,4 +1,5 @@
 import type {
+  BackgroundWork,
   ContentBlock,
   CreateElicitationRequest,
   CreateElicitationResponse,
@@ -13,8 +14,10 @@ import type {
 import type { AuthStatus, PromptDelivery, QueuedPrompt } from "./connection.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import {
-  AUTH_REQUIRED,
   type AskEntry,
+  AUTH_REQUIRED,
+  type BackgroundEndEntry,
+  type BackgroundResult,
   type ChatState,
   type Entry,
   type Instant,
@@ -24,6 +27,7 @@ import {
   type Span,
   type Subagent,
   type Submission,
+  type TerminalView,
   type ToolEntry,
   type Transcript,
   type TurnEntry,
@@ -283,7 +287,7 @@ function applyNotification(
   notification: UpdateSessionNotification,
   at?: number,
 ): ChatState {
-  const next = applyUpdate(state, notification, at);
+  const next = settled(applyUpdate(state, notification, at), notification.update);
   if (notification.sessionId !== state.sessionId || !authRequired(notification.update)) return next;
   return { ...next, signIn: { reason: "signed_out", retry: state.lastSubmission, error: null } };
 }
@@ -389,11 +393,17 @@ function applyUpdate(
               Object.entries(state.subagents).map(([k, s]) => [k, withoutOwnTimes(s)]),
             )
           : state.subagents;
+      const ends =
+        update.sessionUpdate === "state_update" && state.background && background
+          ? endsOf(state.background, background, `e${state.serial}`, at)
+          : [];
       return {
         ...state,
         ...transcript,
+        ...(ends.length > 0 ? { entries: [...transcript.entries, ...ends] } : {}),
         subagents,
         background,
+
         cancelling: settled ? false : state.cancelling,
         serial,
       };
@@ -479,7 +489,13 @@ function changed(
     }
     case "replay_complete": {
       // Everything before the marker was history: a time taken here is not when it happened.
-      return { ...transcript, entries: entries.map(withoutOwnTimes) };
+      return {
+        ...transcript,
+        entries: entries.map(withoutOwnTimes),
+        terminals: Object.fromEntries(
+          Object.entries(terminals).map(([k, t]) => [k, t.times?.agent === false ? untimed(t) : t]),
+        ),
+      };
     }
     case "user_message_chunk":
     case "agent_message_chunk":
@@ -569,16 +585,29 @@ function changed(
         output: "",
         exitStatus: null,
       };
+      const told = (u._meta?.acpAdapter ?? {}) as { status?: unknown; durationMs?: unknown };
+      const exits = u.exitStatus != null && known.exitStatus === null;
+      const times = known.times
+        ? exits && at !== undefined && !known.times.agent
+          ? { ...known.times, endedAt: at }
+          : known.times
+        : terminals[u.terminalId] === undefined && live !== undefined
+          ? { startedAt: live, endedAt: null, agent: false }
+          : undefined;
+      const next: TerminalView = {
+        ...(u.output != null ? withoutHeld(known) : known),
+        ...(u.command !== undefined ? { command: u.command } : {}),
+        ...(u.output != null ? snapshot(u.output.data) : {}),
+        ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
+        ...(times ? { times } : {}),
+        ...(typeof told.durationMs === "number" ? { durationMs: told.durationMs } : {}),
+        ...(typeof told.status === "string" ? { ended: told.status } : {}),
+      };
       return {
         ...transcript,
         terminals: {
           ...terminals,
-          [u.terminalId]: {
-            ...known,
-            ...(u.command !== undefined ? { command: u.command } : {}),
-            ...(u.output != null ? { output: u.output.data } : {}),
-            ...(u.exitStatus !== undefined ? { exitStatus: u.exitStatus } : {}),
-          },
+          [u.terminalId]: next.exitStatus === null ? next : flushed(next),
         },
       };
     }
@@ -592,7 +621,10 @@ function changed(
       };
       return {
         ...transcript,
-        terminals: { ...terminals, [u.terminalId]: { ...known, output: known.output + u.data } },
+        terminals: {
+          ...terminals,
+          [u.terminalId]: chunked(known, u.data),
+        },
       };
     }
     case "notice": {
@@ -958,6 +990,11 @@ function withoutOwnTimes<T extends Entry | Subagent>(entry: T): T {
     const { times: _, ...rest } = own;
     return rest as T;
   }
+  const ended = entry as { result?: BackgroundResult };
+  if (ended.result?.times && !ended.result.times.agent) {
+    const { times: _, ...result } = ended.result;
+    return { ...entry, result };
+  }
   return entry;
 }
 
@@ -979,4 +1016,162 @@ function withSubagentTimes(
   const start = !known || (isWorking(next) && !isWorking(known));
   const end = known !== null && isWorking(known) && next.activity === "idle";
   return withSpan(next, span(next.times, meta, live, start, end));
+}
+
+/**
+ * Terminal output bytes, which ACP sends base64-encoded, as UTF-8 text, and
+ * the bytes at their end of a character not yet whole, base64-encoded.
+ */
+function decoded(data: string): { text: string; rest: string } {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const whole = wholeLength(bytes);
+  return {
+    text: new TextDecoder().decode(bytes.subarray(0, whole)),
+    rest: btoa(String.fromCharCode(...bytes.subarray(whole))),
+  };
+}
+
+/** How many of `bytes` end on a whole UTF-8 character: all but the start of one cut off. */
+function wholeLength(bytes: Uint8Array): number {
+  for (let back = 1; back <= Math.min(3, bytes.length); back++) {
+    const byte = bytes[bytes.length - back] as number;
+    if ((byte & 0xc0) === 0x80) continue;
+    const size = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return size > back ? bytes.length - back : bytes.length;
+  }
+  return bytes.length;
+}
+
+/** What a terminal holds after a snapshot of its whole output. */
+function snapshot(data: string): Pick<TerminalView, "output" | "undecoded"> {
+  const { text, rest } = decoded(data);
+  return { output: text, ...(rest !== "" ? { undecoded: rest } : {}) };
+}
+
+/** `terminal` with the bytes it held decoded as they are, since no chunk will complete them. */
+function flushed(terminal: TerminalView): TerminalView {
+  if (!terminal.undecoded) return terminal;
+  const bytes = Uint8Array.from(atob(terminal.undecoded), (c) => c.charCodeAt(0));
+  return { ...withoutHeld(terminal), output: terminal.output + new TextDecoder().decode(bytes) };
+}
+
+function withoutHeld(terminal: TerminalView): TerminalView {
+  const { undecoded: _, ...rest } = terminal;
+  return rest;
+}
+
+/** `terminal` with the chunk `data` after what it held, a character it completes joined whole. */
+function chunked(terminal: TerminalView, data: string): TerminalView {
+  const held = terminal.undecoded ? atob(terminal.undecoded) : "";
+  const { text, rest } = decoded(btoa(held + atob(data)));
+  return {
+    ...withoutHeld(terminal),
+    output: terminal.output + text,
+    ...(rest !== "" ? { undecoded: rest } : {}),
+  };
+}
+
+function untimed(terminal: TerminalView): TerminalView {
+  const { times: _, ...rest } = terminal;
+  return rest;
+}
+
+/** Where each subagent and terminal `before` listed and `after` does not left the background. */
+function endsOf(
+  before: readonly BackgroundWork[],
+  after: readonly BackgroundWork[],
+  id: string,
+  at: number | undefined,
+): BackgroundEndEntry[] {
+  const still = new Set(after.map(workOf).map((w) => w && `${w.type}:${w.id}`));
+  return before.flatMap((listed) => {
+    const work = workOf(listed);
+    if (!work || still.has(`${work.type}:${work.id}`)) return [];
+    return [
+      {
+        kind: "background-end" as const,
+        id: `${id}:${work.type}:${work.id}`,
+        work,
+        ...(at !== undefined ? { at: { time: at, agent: false } } : {}),
+      },
+    ];
+  });
+}
+
+/** A subagent or terminal the agent lists as background work; none for work of another kind. */
+export function workOf(work: BackgroundWork): { type: "subagent" | "terminal"; id: string } | null {
+  if (work.type === "subagent")
+    return { type: "subagent", id: (work as { sessionId: string }).sessionId };
+  if (work.type === "terminal")
+    return { type: "terminal", id: (work as { terminalId: string }).terminalId };
+  return null;
+}
+
+/** Updates that can end background work, or list it. */
+const ENDING = new Set(["state_update", "subagent_update", "terminal_update"]);
+
+/**
+ * `state` with each line where background work left the list following how
+ * that run ended, until the work runs again: the line keeps the run it saw.
+ */
+function settled(state: ChatState, update: SessionUpdate): ChatState {
+  if (!ENDING.has(update.sessionUpdate)) return state;
+  const latest = new Map<string, number>();
+  state.entries.forEach((e, i) => {
+    if (e.kind === "background-end") latest.set(`${e.work.type}:${e.work.id}`, i);
+  });
+  let entries: Entry[] | null = null;
+  state.entries.forEach((e, i) => {
+    if (e.kind !== "background-end" || e.closed) return;
+    const result = workResult(state, e.work);
+    const runsAgain = latest.get(`${e.work.type}:${e.work.id}`) !== i || (!result && e.result);
+    const next: BackgroundEndEntry = runsAgain
+      ? { ...e, closed: true }
+      : result && !sameResult(result, e.result)
+        ? { ...e, result }
+        : e;
+    if (next === e) return;
+    entries ??= [...state.entries];
+    entries[i] = next;
+  });
+  return entries ? { ...state, entries } : state;
+}
+
+function sameResult(a: BackgroundResult, b: BackgroundResult | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.state === b.state &&
+    a.durationMs === b.durationMs &&
+    a.times?.startedAt === b.times?.startedAt &&
+    a.times?.endedAt === b.times?.endedAt &&
+    a.times?.agent === b.times?.agent
+  );
+}
+
+/** How the subagent or terminal `work` ended; none while it runs or is not known. */
+function workResult(
+  state: ChatState,
+  work: { type: "subagent" | "terminal"; id: string },
+): BackgroundResult | null {
+  if (work.type === "subagent") {
+    const subagent = state.subagents[work.id];
+    if (!subagent || isWorking(subagent)) return null;
+    return {
+      state: lastTurn(subagent)?.outcome === "failed" ? "failed" : "done",
+      ...(subagent.times ? { times: subagent.times } : {}),
+    };
+  }
+  const terminal = state.terminals[work.id];
+  if (!terminal || terminal.exitStatus === null) return null;
+  return {
+    state: terminalFailed(terminal) ? "failed" : "done",
+    ...(terminal.times ? { times: terminal.times } : {}),
+    ...(terminal.durationMs !== undefined ? { durationMs: terminal.durationMs } : {}),
+  };
+}
+
+/** A shell failed when the agent says so, or its exit code is not zero. */
+export function terminalFailed(terminal: TerminalView): boolean {
+  const code = terminal.exitStatus?.exitCode;
+  return terminal.ended === "failed" || (typeof code === "number" && code !== 0);
 }

@@ -48,7 +48,9 @@ adroit-chat --acp -- <agent that speaks ACP>…
 - A header over the Chat names the session, renamed in place on a click,
   Enter or F2. A mark before the name and words after it say how the work
   stands, and for how long when it has a time to count from, and
-  "Signed out" when the user is. The rest is in the header's menu: the
+  "Signed out" when the user is. While work runs in the background, a
+  count of it sits beside them, which brings the Chat's list of it into
+  view. The rest is in the header's menu: the
   agent, by name alone, the account, the folder, what the last turn used,
   what the session has cost, and Stop while the agent works. The model and
   mode the agent was started with (from the command line or as the agent

@@ -15,6 +15,8 @@ export class Follower {
   readonly #jump: HTMLElement | null;
   readonly #observer: ResizeObserver;
   #height: number;
+  /** How tall the view was, which what sits under it can take from. */
+  #client: number;
   #count: number;
   #away = false;
   #from: number | null = null;
@@ -25,6 +27,7 @@ export class Follower {
     this.#inner = inner;
     this.#jump = jump;
     this.#height = scroller.scrollHeight;
+    this.#client = scroller.clientHeight;
     this.#count = this.#parts().length;
     scroller.addEventListener("scroll", this.#onScroll, { passive: true });
     scroller.addEventListener("click", this.#onClick, true);
@@ -32,6 +35,7 @@ export class Follower {
     jump?.addEventListener("click", () => this.toEnd(true));
     this.#observer = new ResizeObserver(() => this.#grown());
     this.#observer.observe(inner);
+    this.#observer.observe(scroller);
     scroller.scrollTop = scroller.scrollHeight;
   }
 
@@ -53,8 +57,8 @@ export class Follower {
     return this.#inner.querySelectorAll<HTMLElement>(":scope > .part");
   }
 
-  #atEnd(height: number): boolean {
-    return this.#scroller.scrollTop + this.#scroller.clientHeight >= height - NEAR;
+  #atEnd(height: number, client = this.#scroller.clientHeight): boolean {
+    return this.#scroller.scrollTop + client >= height - NEAR;
   }
 
   #show(): void {
@@ -78,7 +82,7 @@ export class Follower {
     const height = this.#scroller.scrollHeight;
     if (performance.now() - this.#clicked < CLICK_GRACE) {
       // Opened by a click: left where it was opened to be read.
-    } else if (this.#atEnd(this.#height)) {
+    } else if (this.#atEnd(this.#height, this.#client)) {
       this.#scroller.scrollTop = height;
     } else if (height > this.#height) {
       const parts = this.#parts();
@@ -95,6 +99,7 @@ export class Follower {
       this.#show();
     }
     this.#height = height;
+    this.#client = this.#scroller.clientHeight;
     this.#count = this.#parts().length;
   }
 }

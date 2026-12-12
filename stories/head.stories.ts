@@ -391,3 +391,43 @@ export const NewConnection: Story = {
     expect(about(canvasElement)).toEqual(["Claude Code"]);
   },
 };
+
+/**
+ * The turn has ended with work going on behind it: the header still says it
+ * is the user's turn, and beside it a small blue count of what runs, which
+ * brings the Chat's list of it into view.
+ */
+export const BackgroundRunning: Story = {
+  ...story(scenario("background")),
+  name: "Background work",
+  play: async ({ canvasElement }) => {
+    const mark = () => root(canvasElement).querySelector<HTMLButtonElement>(".state-bg");
+    await waitFor(() => expect(mark()?.textContent?.trim()).toBe("3 running"));
+    expect(status(canvasElement)).toBe("Your turn");
+    expect(glyph(canvasElement).colour).toBe(token(canvasElement, "--text-3"));
+    const blue = token(canvasElement, "--run");
+    expect(getComputedStyle(mark() as Element).color).toBe(blue);
+    expect(getComputedStyle(mark()?.querySelector(".icon") as Element).animationName).toBe("spin");
+    // Before the words that say how the session stands.
+    const word = root(canvasElement).querySelector(".head > .status") as Node;
+    expect(mark()?.compareDocumentPosition(word)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await userEvent.click(mark() as HTMLElement);
+    const chat = chatOf(canvasElement);
+    await waitFor(() =>
+      expect(chat.shadowRoot?.activeElement?.classList.contains("bg-item")).toBe(true),
+    );
+  },
+};
+
+/** With nothing in the background, the header shows no count of it. */
+export const NoBackground: Story = {
+  ...story(scenario("reply")),
+  name: "Nothing in the background",
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(chatOf(canvasElement).shadowRoot?.querySelector(".message.agent")).toBeTruthy(),
+    );
+    await waitFor(() => expect(status(canvasElement)).toBe("Your turn"));
+    expect(root(canvasElement).querySelector(".state-bg")).toBeNull();
+  },
+};

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { formatClock } from "@adroit-app/chat-core";
-import { promptClock, sessionMark, subagentTimes, turnLine } from "./times.ts";
+import { backgroundEndLine, promptClock, sessionMark, subagentTimes, turnLine } from "./times.ts";
 
 const at = (iso: string) => new Date(iso).getTime();
 
@@ -104,5 +104,21 @@ describe("a subagent's times", () => {
       elapsed: null,
       started: null,
     });
+  });
+});
+
+describe("the line where background work finished", () => {
+  const ended = Date.UTC(2026, 11, 1, 15, 26, 12);
+
+  test("says it finished, how long it ran and when", () => {
+    expect(
+      backgroundEndLine({ name: "chat-ui", state: "done", elapsed: 362_000, endedAt: ended }),
+    ).toEqual(["finished in the background", "6m 02s", formatClock(ended)]);
+  });
+
+  test("says it failed, and leaves out what is not known", () => {
+    expect(
+      backgroundEndLine({ name: "just ci", state: "failed", elapsed: null, endedAt: null }),
+    ).toEqual(["failed in the background"]);
   });
 });
