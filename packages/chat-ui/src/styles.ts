@@ -2067,12 +2067,6 @@ export const chatStyles = css`
     font-variant-numeric: tabular-nums;
     color: var(--text-4);
   }
-  .subagent-head .chevron {
-    transition: transform 0.12s;
-  }
-  .subagent.opened .subagent-head .chevron {
-    transform: rotate(90deg);
-  }
   .subagent-steps,
   .subagent-result {
     margin: calc(1 * var(--px)) 0 calc(4 * var(--px)) calc(7.5 * var(--px));
@@ -2116,6 +2110,124 @@ export const chatStyles = css`
     display: block;
     color: var(--text-2);
     font-size: inherit;
+  }
+  /*
+   * A subagent's sheet: its own transcript laid over the conversation, which
+   * stays in sight above and around it, dimmed, and takes no pointer.
+   */
+  .parts-wrap:has(> .agent-view) > .parts {
+    opacity: 0.32;
+    filter: saturate(0.6);
+    pointer-events: none;
+  }
+  .parts-wrap:has(> .agent-view) > .jump-latest {
+    display: none;
+  }
+  .agent-view {
+    position: absolute;
+    inset: calc(34 * var(--px)) calc(10 * var(--px)) 0;
+    z-index: 3;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 1px solid var(--line-strong);
+    border-bottom: 0;
+    border-radius: calc(10 * var(--px)) calc(10 * var(--px)) 0 0;
+    overflow: hidden;
+    background: var(--ground);
+    box-shadow: 0 calc(-10 * var(--px)) calc(28 * var(--px)) rgb(0 0 0 / 0.28);
+  }
+  .view-head {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    min-width: 0;
+    padding: calc(6 * var(--px)) calc(20 * var(--px)) calc(6 * var(--px)) calc(8 * var(--px));
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    font-size: calc(12.5 * var(--px));
+  }
+  .view-back {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(2 * var(--px));
+    flex: none;
+    height: calc(24 * var(--px));
+    margin-right: calc(4 * var(--px));
+    padding: 0 calc(8 * var(--px)) 0 calc(4 * var(--px));
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: calc(5 * var(--px)) 0 0 calc(5 * var(--px));
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: calc(12 * var(--px));
+    cursor: pointer;
+  }
+  .view-back:hover {
+    background: var(--select);
+    color: var(--text);
+  }
+  .view-back:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(-2 * var(--px));
+  }
+  .view-head > :is(.status, .kind) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: calc(16 * var(--px));
+  }
+  .view-head > .status {
+    color: var(--done);
+  }
+  .agent-view.running .view-head > .status {
+    color: var(--run);
+  }
+  .agent-view.running .view-head > .status svg {
+    animation: spin 1s linear infinite;
+  }
+  .agent-view.failed .view-head > .status {
+    color: var(--fail);
+  }
+  .view-head > .kind {
+    color: var(--text-4);
+  }
+  .view-name {
+    flex: none;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .view-desc {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+  }
+  .view-count {
+    flex: none;
+    font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
+    color: var(--text-4);
+  }
+  .view-state {
+    flex: none;
+    font-size: calc(11.5 * var(--px));
+    color: var(--text-3);
+  }
+  .view-state.running {
+    color: var(--run);
+  }
+  .view-state.failed {
+    color: var(--fail);
+  }
+  .view-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: calc(12 * var(--px)) calc(20 * var(--px)) calc(16 * var(--px));
+    scrollbar-width: thin;
   }
 
   /* Under the transcript: the plan. */

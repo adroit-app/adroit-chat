@@ -179,10 +179,85 @@ export const Subagent: Story = {
     ).toBe("1px");
     await userEvent.click(more);
     await waitFor(() => expect(row().querySelectorAll(".subagent-steps .tool")).toHaveLength(5));
-    expect(row().querySelector(".subagent-more")).toBeNull();
-    await userEvent.click(head);
+    const fewer = row().querySelector(".subagent-more") as HTMLElement;
+    expect(fewer.textContent?.trim()).toBe("Fewer steps");
+    await userEvent.click(fewer);
     await waitFor(() => expect(row().querySelectorAll(".subagent-steps .tool")).toHaveLength(3));
-    head.blur();
+    // The row opens its sheet; Esc goes back to the conversation.
+    await userEvent.click(head);
+    await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root().querySelector(".agent-view")).toBeNull());
+    (root().querySelector(".parts") as HTMLElement).blur();
+  },
+};
+
+/** Opens the sheet of the subagent in the conversation once `ready` holds of its row. */
+async function openSheet(
+  canvasElement: HTMLElement,
+  ready: (row: HTMLElement) => boolean,
+): Promise<{ chat: AdroitChat; sheet: HTMLElement }> {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = () => chat.shadowRoot as ShadowRoot;
+  const row = () => root().querySelector(".subagent") as HTMLElement | null;
+  await waitFor(() => expect(row() !== null && ready(row() as HTMLElement)).toBe(true));
+  await userEvent.click(row()?.querySelector(".subagent-head") as HTMLElement);
+  await waitFor(() => expect(root().querySelector(".agent-view")).not.toBeNull());
+  return { chat, sheet: root().querySelector(".agent-view") as HTMLElement };
+}
+
+/**
+ * A running subagent's sheet: its own transcript over the conversation, from
+ * the task it was given, under a header that names it and says it runs; the
+ * conversation stays in sight behind it, dimmed.
+ */
+export const SubagentSheet: Story = {
+  ...story("subagent"),
+  name: "Subagent sheet",
+  play: async ({ canvasElement }) => {
+    const { chat, sheet } = await openSheet(
+      canvasElement,
+      (row) => row.querySelectorAll(".subagent-steps .tool").length === 3,
+    );
+    const head = sheet.querySelector(".view-head") as HTMLElement;
+    expect(head.querySelector(".view-back")?.textContent?.trim()).toBe("Conversation");
+    expect(head.querySelector(".view-name")?.textContent).toBe("Explore");
+    expect(head.querySelector(".view-desc")?.textContent).toBe("Find hand-written date parsing");
+    expect(head.querySelector(".view-count")?.textContent).toBe("5 steps");
+    expect(head.querySelector(".view-state")?.textContent).toBe("Running");
+    expect(getComputedStyle(head.querySelector(".status svg") as Element).animationName).toBe(
+      "spin",
+    );
+    const body = sheet.querySelector(".view-body") as HTMLElement;
+    expect(body.firstElementChild?.classList.contains("from-parent")).toBe(true);
+    expect(body.querySelectorAll(".tool")).toHaveLength(5);
+    const parts = chat.shadowRoot?.querySelector(".parts") as Element;
+    expect(getComputedStyle(parts).opacity).toBe("0.32");
+    expect(chat.shadowRoot?.activeElement).toBe(head.querySelector(".view-back"));
+  },
+};
+
+/** A finished subagent's sheet: its steps, then its report whole, under a header that says it finished. */
+export const SubagentSheetFinished: Story = {
+  ...story("subagent-finished"),
+  name: "Subagent sheet, finished",
+  play: async ({ canvasElement }) => {
+    const { sheet } = await openSheet(
+      canvasElement,
+      (row) => row.querySelector(".subagent-result") !== null,
+    );
+    expect(sheet.classList.contains("done")).toBe(true);
+    expect(sheet.querySelector(".view-state")?.textContent).toBe("Finished");
+    const body = sheet.querySelector(".view-body") as HTMLElement;
+    const report = [...body.querySelectorAll(".message.agent")].at(-1) as Element;
+    expect(report.textContent).toContain("the import one also drops the time zone");
+    await userEvent.click(sheet.querySelector(".view-back") as HTMLElement);
+    await waitFor(() => expect(sheet.isConnected).toBe(false));
+    await userEvent.click(
+      canvasElement
+        .querySelector("adroit-chat")
+        ?.shadowRoot?.querySelector(".subagent-head") as HTMLElement,
+    );
   },
 };
 

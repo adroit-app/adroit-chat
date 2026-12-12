@@ -133,7 +133,7 @@ import "./viewer.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { composerSettings } from "./composer-settings.ts";
-import { earlierSteps, stepsShown } from "./subagent-row.ts";
+import { earlierSteps, stepsShown, standing, subagentState } from "./subagent-row.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -184,6 +184,7 @@ export class AdroitChat extends LitElement {
     _resolving: { state: true },
     _unsent: { state: true },
     _openPick: { state: true },
+    _sheet: { state: true },
     completionProviders: { attribute: false },
     terminalSignIn: { attribute: false },
     imageMaxDimension: { type: Number, attribute: "image-max-dimension" },
@@ -267,6 +268,8 @@ export class AdroitChat extends LitElement {
   declare _composeInstead: boolean;
   /** The setting whose choices the composer's pick shows open. */
   declare _openPick: string | null;
+  /** The subagent whose transcript lies over the conversation, and the entry that started it. */
+  declare _sheet: { sessionId: string; at: string } | null;
   /**
    * The host's completions, after the Chat's own for the agent's `/`
    * commands: what follows each provider's trigger is completed from what it
@@ -373,6 +376,7 @@ export class AdroitChat extends LitElement {
     this._resolving = false;
     this._unsent = [];
     this._openPick = null;
+    this._sheet = null;
     this.completionProviders = [];
     this._signInStep = null;
     this.terminalSignIn = null;
@@ -1156,6 +1160,7 @@ export class AdroitChat extends LitElement {
               : nothing
           }
         </div>
+        ${state && this._sheet ? this.#sheet(state, this._sheet) : nothing}
         <button class="jump-latest" tabindex="-1" title="Go to the newest output">
           ${icon("arrowBarToDown", 14)} New output
         </button>
@@ -2450,23 +2455,34 @@ export class AdroitChat extends LitElement {
     </details>`;
   }
 
-  #subagent(state: ChatState, sessionId: string, at: Entry): TemplateResult {
+  /** What a subagent's row and its sheet say of it: who it is, what it was given, how it stands. */
+  #aboutSubagent(state: ChatState, sessionId: string, at: Entry | undefined) {
     const subagent: Subagent | undefined = state.subagents[sessionId];
-    const starter = at.kind === "tool" ? at : undefined;
-    const running = subagent
-      ? isWorking(subagent)
-      : starter
-        ? toolState(starter.status) === "running"
-        : false;
-    const failed =
-      starter?.status === "failed" || (subagent && lastTurn(subagent)?.outcome === "failed");
-    const status = running ? "running" : failed ? "failed" : "done";
+    const starter = at?.kind === "tool" ? at : undefined;
+    const status = subagentState({
+      working: subagent ? isWorking(subagent) : null,
+      starter: starter?.status ?? null,
+      outcome: subagent ? (lastTurn(subagent)?.outcome ?? null) : null,
+    });
     const steps = (subagent?.entries ?? []).filter((e): e is ToolEntry => e.kind === "tool");
-    const opened = this.#cards.has(sessionId);
-    const { shown, earlier } = stepsShown(steps, { running, all: opened });
     const task = subagent?.entries.find((e) => e.kind === "session-message");
     const description =
       subagent?.description ?? (task ? firstLine(textOf(task.content)) : (starter?.title ?? ""));
+    const name = subagent?.title ?? starter?.title ?? "Subagent";
+    const head = html`<span class="status">${icon(status === "running" ? "loader" : status === "failed" ? "x" : "check", 13)}</span
+      ><span class="kind">${icon("robot", 13)}</span>`;
+    return { subagent, status, steps, description, name, head };
+  }
+
+  #subagent(state: ChatState, sessionId: string, at: Entry): TemplateResult {
+    const { subagent, status, steps, description, name, head } = this.#aboutSubagent(
+      state,
+      sessionId,
+      at,
+    );
+    const running = status === "running";
+    const opened = this.#cards.has(sessionId);
+    const { shown, earlier } = stepsShown(steps, { running, all: opened });
     const result =
       !running && subagent
         ? lastMessage(subagent.entries.filter((e) => e.kind === "agent"))
@@ -2476,12 +2492,10 @@ export class AdroitChat extends LitElement {
       <button
         class="subagent-head"
         tabindex="-1"
-        title=${opened ? "Show only its latest steps" : "Show every step"}
-        @click=${toggle}
+        title="Open what it did"
+        @click=${() => this.#openSheet(sessionId, at.id)}
       >
-        <span class="status">${icon(running ? "loader" : failed ? "x" : "check", 13)}</span
-        ><span class="kind">${icon("robot", 13)}</span
-        ><span class="name ${running ? "shimmer" : ""}">${subagent?.title ?? starter?.title ?? "Subagent"}</span
+        ${head}<span class="name ${running ? "shimmer" : ""}">${name}</span
         ><span class="description ${running ? "shimmer" : ""}">${description}</span
         ><span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
         ><span class="chevron">${icon("chevronRight", 12)}</span>
@@ -2490,9 +2504,9 @@ export class AdroitChat extends LitElement {
         shown.length > 0
           ? html`<div class="subagent-steps">
               ${
-                earlier > 0
+                earlier > 0 || opened
                   ? html`<button class="subagent-more" tabindex="-1" @click=${toggle}>
-                      ${earlierSteps(earlier)}
+                      ${opened ? "Fewer steps" : earlierSteps(earlier)}
                     </button>`
                   : nothing
               }${shown.map((s) => this.#tool(s, subagent ?? state))}
@@ -2507,6 +2521,50 @@ export class AdroitChat extends LitElement {
           : nothing
       }
     </div>`;
+  }
+
+  /** Lays subagent `sessionId`'s transcript over the conversation, the row that started it at `at`. */
+  #openSheet(sessionId: string, at: string): void {
+    this._sheet = { sessionId, at };
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".agent-view .view-back")?.focus(),
+    );
+  }
+
+  /** Back from a subagent's sheet to the conversation. */
+  #closeSheet(): void {
+    this._sheet = null;
+    this.renderRoot.querySelector<HTMLElement>(".parts")?.focus({ preventScroll: true });
+  }
+
+  /**
+   * A subagent's own transcript, from the task it was given to its report,
+   * as a sheet over the conversation, under a header that names it.
+   */
+  #sheet(state: ChatState, sheet: { sessionId: string; at: string }): unknown {
+    const at = state.entries.find((e) => e.id === sheet.at);
+    const { subagent, status, steps, description, name, head } = this.#aboutSubagent(
+      state,
+      sheet.sessionId,
+      at,
+    );
+    const session: Session = subagent ?? { ...state, sessionId: sheet.sessionId };
+    const entries = subagent?.entries ?? [];
+    const last = lastMessage(entries);
+    return html`<section class="agent-view ${status}" aria-label=${`${name}: what it did`}>
+      <div class="view-head">
+        <button class="view-back" title="Back to the conversation (Esc)" @click=${() => this.#closeSheet()}>
+          ${icon("chevronLeft", 13)}Conversation
+        </button>
+        ${head}<span class="view-name">${name}</span
+        ><span class="view-desc">${description}</span
+        ><span class="view-count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
+        ><span class="view-state ${status}">${standing(status)}</span>
+      </div>
+      <div class="view-body">
+        ${entries.map((e) => this.#entry(e, state, last, session))}
+      </div>
+    </section>`;
   }
 
   #foot(state: ChatState): unknown {
@@ -2929,6 +2987,12 @@ export class AdroitChat extends LitElement {
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
     if (!state || e.isComposing) return;
+    if (this._sheet && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#closeSheet();
+      return;
+    }
     if (actionOf(e, this.effectiveKeymap) === "stop" && this.#stopKey(e)) {
       e.preventDefault();
       return;

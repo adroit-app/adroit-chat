@@ -524,5 +524,12 @@ call is drawn by its kind and what its input carries:
   same rule: the agent's own time when it tells one (`_meta.acpAdapter`),
   otherwise when the Chat saw it happen live; what is replayed without the
   agent's time has none, never one made up.
+- A subagent is a row on the same grid: its name, its task and how many
+  steps it has taken. While it runs, its latest three steps hang under it,
+  the earlier ones counted, and opened from that count; once it is done,
+  the first lines of its report. A click on the row lays the subagent's own
+  transcript over the conversation, from the task it was given to its
+  report, with the conversation dimmed behind it; Esc or the sheet's
+  Conversation button goes back.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

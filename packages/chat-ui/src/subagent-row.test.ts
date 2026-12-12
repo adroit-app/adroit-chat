@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { earlierSteps, stepsShown } from "./subagent-row.ts";
+import {
+  earlierSteps,
+  type SubagentState,
+  standing,
+  stepsShown,
+  subagentState,
+} from "./subagent-row.ts";
 
 const steps = ["read", "edit", "build", "test", "lint"];
 
@@ -35,5 +41,38 @@ describe("the count of earlier steps", () => {
 
   test("names several steps", () => {
     expect(earlierSteps(4)).toBe("4 earlier steps");
+  });
+});
+
+describe("how a subagent stands", () => {
+  test("runs while its session works", () => {
+    expect(subagentState({ working: true, starter: "completed", outcome: "failed" })).toBe(
+      "running",
+    );
+  });
+
+  test("runs, before its session is known, while the call that started it runs", () => {
+    expect(subagentState({ working: null, starter: "in_progress", outcome: null })).toBe("running");
+  });
+
+  test("failed when its last turn failed or the call that started it did", () => {
+    expect(subagentState({ working: false, starter: "completed", outcome: "failed" })).toBe(
+      "failed",
+    );
+    expect(subagentState({ working: false, starter: "failed", outcome: null })).toBe("failed");
+  });
+
+  test("is done otherwise", () => {
+    expect(subagentState({ working: false, starter: null, outcome: "ended" })).toBe("done");
+  });
+});
+
+describe("the word the sheet's header says of a subagent", () => {
+  test("names each way it can stand", () => {
+    expect(["running", "done", "failed"].map((s) => standing(s as SubagentState))).toEqual([
+      "Running",
+      "Finished",
+      "Failed",
+    ]);
   });
 });
