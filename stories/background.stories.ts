@@ -71,6 +71,16 @@ export const BackgroundWork: Story = {
       expect(line.parentElement?.getAttribute("role")).toBe("listitem");
       expect(line.parentElement?.parentElement?.getAttribute("role")).toBe("list");
     }
+    // What each is doing shimmers as a running title in the conversation does.
+    const title = getComputedStyle(root.querySelector(".shimmer") as Element);
+    for (const line of lines(canvasElement)) {
+      const now = getComputedStyle(line.querySelector(".bg-now") as Element);
+      expect([now.animationName, now.animationDuration, now.backgroundImage]).toEqual([
+        title.animationName,
+        title.animationDuration,
+        title.backgroundImage,
+      ]);
+    }
     // A subagent's command is code, as a shell's name is.
     expect(rust?.querySelector(".bg-now code")).not.toBeNull();
     expect(shell?.querySelector(".bg-name code")).not.toBeNull();
@@ -98,6 +108,33 @@ export const BackgroundWork: Story = {
     // Back where it was opened from: its line.
     expect(root.activeElement).toBe(lines(canvasElement)[0]);
     (root.activeElement as HTMLElement).blur();
+  },
+};
+
+/**
+ * Work the Chat has no view of still has a line, so the title counts what
+ * the agent lists: a task by what the agent calls it and its type, work the
+ * agent does not name by what is known of it, each timed from when it was
+ * first listed. Only a subagent's line opens something.
+ */
+export const BackgroundOther: Story = {
+  ...story("background-other"),
+  play: async ({ canvasElement }) => {
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(3));
+    expect(root.querySelector(".bg-head")?.textContent).toBe("Running in the background · 3");
+    expect(lines(canvasElement).map(said)).toEqual([
+      ["Watch the docs deploy", "local_bash", "0s"],
+      ["Unreported work", "The agent says something runs, but not what", "0s"],
+      ["Subagent", "", "0s"],
+    ]);
+    expect(lines(canvasElement)[0]?.querySelector(".bg-now code")).not.toBeNull();
+    // Their times line up with those of lines that open, which keep room for the chevron.
+    const right = (l: HTMLElement) =>
+      (l.querySelector(".duration") as HTMLElement).getBoundingClientRect().right;
+    const [task, unreported, opens] = lines(canvasElement).map(right);
+    expect([task, unreported]).toEqual([opens, opens]);
+    expect(lines(canvasElement).map((l) => l.tagName)).toEqual(["DIV", "DIV", "BUTTON"]);
   },
 };
 

@@ -540,14 +540,19 @@ call is drawn by its kind and what its input carries:
   report, with the conversation dimmed behind it; Esc or the sheet's
   Conversation button goes back.
 - Work the agent lists as running in the background, after its turn or
-  beside it (ACP's `background`: subagents and shells), is listed over the
-  composer, a line each under a title that counts what still runs: its
-  name, what it is doing now and, when it has a time, how long it has run.
+  beside it (ACP's `background`), is listed over the composer, a line each
+  under a title that counts what still runs: its name, what it is doing now
+  and, when it has a time, how long it has run. Every piece of work listed
+  has a line, so the count is the one a host shows: work the Chat has not
+  heard of yet, or of a kind it has no view for, is a line named by what it
+  carries, or by its kind, and timed from when it was first listed. An agent that lists no background has the subagents
+  still working once its turn is over listed instead.
   A long list scrolls inside rather than pushing the conversation up. A
   subagent's line opens its sheet, a shell's its output, and the line of
-  what is open is marked. Work that leaves the list turns its line to a
-  check for a moment, and a quiet line in the conversation keeps where it
-  finished, how long it ran and when, and opens what it did.
+  what is open is marked. A subagent or shell that leaves the list turns
+  its line to a check for a moment, and a quiet line in the conversation
+  keeps where it finished, how long it ran and when, and opens what it did;
+  other work, whose end the Chat cannot tell, leaves its line at once.
   `showBackground()` brings the list into view, for a host's count of it.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

@@ -8,6 +8,7 @@ import {
   type Transcript,
   type TurnEntry,
 } from "./state.ts";
+import { backgroundLines } from "./background.ts";
 import { sessionStatus, turnStatus, turnUsage } from "./status.ts";
 
 const turn = (over: Partial<TurnEntry>): TurnEntry => ({
@@ -201,6 +202,19 @@ describe("what the session is doing, for its head", () => {
     });
 
     expect(sessionStatus(listed).background).toBe(2);
+  });
+
+  test("counts as many as the background list shows running", () => {
+    const listed = state({
+      background: [
+        { type: "subagent", sessionId: "child" },
+        { type: "_acp-adapter/unreported-work" },
+      ],
+    });
+
+    expect(sessionStatus(listed).background).toBe(
+      backgroundLines(listed, 0).filter((l) => l.state === "running").length,
+    );
   });
 
   test("counts the subagents still working after the turn, when the agent lists no background", () => {

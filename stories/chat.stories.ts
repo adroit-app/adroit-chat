@@ -173,6 +173,17 @@ export const Subagent: Story = {
       tokenColour(chat, "--run"),
     );
     expect(head.querySelector(".name")?.classList.contains("shimmer")).toBe(true);
+    // A light runs over the title of the step under way, and of no step done.
+    expect(
+      [...row().querySelectorAll(".subagent-steps .tool")].map((tool) => [
+        tool.classList.contains("running"),
+        getComputedStyle(tool.querySelector(".title") as Element).animationName,
+      ]),
+    ).toEqual([
+      [false, "none"],
+      [false, "none"],
+      [true, "shimmer"],
+    ]);
     // A row, not a framed card.
     expect(getComputedStyle(row()).borderTopWidth).toBe("0px");
     const more = row().querySelector(".subagent-more") as HTMLElement;

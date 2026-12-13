@@ -983,6 +983,33 @@ export const chatStyles = css`
     white-space: nowrap;
     color: var(--text-2);
   }
+  /*
+   * A step under way has a light run over its title, from its own colour to
+   * the text's and back, softer than the shimmer of a title that is all
+   * there is to see; a step that waits on the user stays still.
+   */
+  .tool.running > summary:not(:has(.waiting)) > .title,
+  .tool.running > summary:not(:has(.waiting)) > .title code,
+  .row.quiet.running .title {
+    --flow-base: var(--text-2);
+    background: linear-gradient(
+      90deg,
+      var(--flow-base) 0%,
+      var(--text) 50%,
+      var(--flow-base) 100%
+    );
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .tool.running > summary:not(:has(.waiting)) > .title code {
+    --flow-base: var(--coord);
+  }
+  .row.quiet.running .title {
+    --flow-base: var(--text-4);
+  }
   .tool .title code,
   .ask .title code {
     font-family: var(--mono);
@@ -2390,6 +2417,13 @@ export const chatStyles = css`
   .bg-item:hover {
     background: var(--raised);
   }
+  /* Work the Chat has no view of: listed, but nothing to open. */
+  .bg-item.other {
+    cursor: default;
+  }
+  .bg-item.other:hover {
+    background: none;
+  }
   .bg-item:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: calc(-2 * var(--px));
@@ -2448,8 +2482,9 @@ export const chatStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Shimmers as a running step's title does in the conversation, so work going on looks one way. */
   .bg-item.running .bg-now {
-    background: linear-gradient(90deg, var(--text-4) 0%, var(--text-2) 50%, var(--text-4) 100%);
+    background: linear-gradient(90deg, var(--text-4) 0%, var(--text) 50%, var(--text-4) 100%);
     background-size: 200% 100%;
     background-clip: text;
     -webkit-background-clip: text;

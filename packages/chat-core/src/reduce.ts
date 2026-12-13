@@ -462,6 +462,12 @@ function applyUpdate(
         ...(ends.length > 0 ? { entries: [...transcript.entries, ...ends] } : {}),
         subagents,
         background,
+        backgroundSince:
+          update.sessionUpdate === "replay_complete"
+            ? {}
+            : background === state.background
+              ? state.backgroundSince
+              : sinceOf(state.backgroundSince, background, at),
 
         cancelling: settled ? false : state.cancelling,
         serial,
@@ -1223,6 +1229,49 @@ export function workOf(work: BackgroundWork): { type: "subagent" | "terminal"; i
   if (work.type === "terminal")
     return { type: "terminal", id: (work as { terminalId: string }).terminalId };
   return null;
+}
+
+/**
+ * What tells each piece of listed background work apart from the rest: the
+ * subagent, terminal or tool call it is, or the task id other work carries,
+ * else its place among the work of its type that carries none, so work of
+ * another type leaving the list does not make it new.
+ */
+export function backgroundKeys(background: readonly BackgroundWork[]): string[] {
+  const unnamed = new Map<string, number>();
+  return background.map((work) => {
+    const fields = work as Record<string, unknown>;
+    const field = (key: string) => {
+      const value = fields[key];
+      return typeof value === "string" && value !== "" ? value : null;
+    };
+    const id =
+      work.type === "subagent"
+        ? field("sessionId")
+        : work.type === "terminal"
+          ? field("terminalId")
+          : work.type === "tool_call"
+            ? field("toolCallId")
+            : field("taskId");
+    if (id !== null) return `${work.type}:${id}`;
+    const place = unnamed.get(work.type) ?? 0;
+    unnamed.set(work.type, place + 1);
+    return `${work.type}:#${place}`;
+  });
+}
+
+/** When each piece of `background` was first seen listed: as `since` had it, else `at`. */
+function sinceOf(
+  since: Record<string, number>,
+  background: BackgroundWork[] | null,
+  at: number | undefined,
+): Record<string, number> {
+  const next: Record<string, number> = {};
+  for (const key of backgroundKeys(background ?? [])) {
+    const first = since[key] ?? at;
+    if (first !== undefined) next[key] = first;
+  }
+  return next;
 }
 
 /** Updates that can end background work, or list it. */
