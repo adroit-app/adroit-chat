@@ -37,6 +37,10 @@ pub use kind::*;
 /// How long an ACP agent is given to start and list its sessions.
 const LISTING: Duration = Duration::from_secs(20);
 
+/// The variable that lets Claude Code offer its Artifact tools when it is
+/// not run in a terminal.
+const CLAUDE_ARTIFACT: &str = "CLAUDE_CODE_ARTIFACT";
+
 /// A session an agent has a history of, as offered to continue.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -320,6 +324,14 @@ impl AgentSpec {
         config.permission_mode = self.permission_mode.clone();
         config.args = self.args();
         config.env = self.env();
+        // Claude Code withholds its Artifact tools in print mode, which
+        // acp-adapter drives it through, unless this is set; the terminal
+        // offers them without it.
+        if !self.agent.env.contains_key(CLAUDE_ARTIFACT) {
+            config
+                .env
+                .insert(0, (CLAUDE_ARTIFACT.into(), OsString::from("1")));
+        }
         if let Kind::Claude {
             config_dir: Some(dir),
         } = &self.agent.kind
@@ -1180,13 +1192,31 @@ mod tests {
         assert_eq!(config.program, PathBuf::from("/opt/claude"));
         assert_eq!(config.config_dir, Some("/c/work".into()));
         assert_eq!(config.args, ["--verbose"]);
-        assert_eq!(config.env, env(&[("A", "1"), ("B", "2")]));
+        assert_eq!(
+            config.env,
+            env(&[("CLAUDE_CODE_ARTIFACT", "1"), ("A", "1"), ("B", "2")])
+        );
         assert_eq!(config.model.as_deref(), Some("opus"));
         assert_eq!(config.permission_mode.as_deref(), Some("plan"));
         assert_eq!(config.permission_helper, args(&["helper"]));
         let methods = serde_json::to_value(&config.login_methods).unwrap();
         assert_eq!(methods[0]["args"][0], CLAUDE_LOGIN);
         assert_eq!(methods[0]["args"][1], "--agent=work");
+    }
+
+    #[test]
+    fn claude_offers_its_artifact_tool_unless_the_agent_s_environment_says_otherwise() {
+        assert_eq!(
+            by_itself("claude").claude_config().env,
+            env(&[("CLAUDE_CODE_ARTIFACT", "1")])
+        );
+        let off = set_up(json!({
+            "id": "w", "kind": "claude", "env": { "CLAUDE_CODE_ARTIFACT": "0" }
+        }));
+        assert_eq!(
+            off.claude_config().env,
+            env(&[("CLAUDE_CODE_ARTIFACT", "0")])
+        );
     }
 
     #[test]
@@ -1342,7 +1372,11 @@ mod tests {
         assert_eq!(claude.args, ["auth", "login", "--console"]);
         assert_eq!(
             claude.env,
-            env(&[("A", "1"), ("CLAUDE_CONFIG_DIR", "/c/work")])
+            env(&[
+                ("CLAUDE_CODE_ARTIFACT", "1"),
+                ("A", "1"),
+                ("CLAUDE_CONFIG_DIR", "/c/work")
+            ])
         );
         let codex = codex_login(
             &args(&[
@@ -1376,7 +1410,7 @@ mod tests {
             )
             .unwrap();
             assert_eq!(login.args, ["auth", "login", "--claudeai"], "{named}");
-            assert_eq!(login.env, Env::new(), "{named}");
+            assert_eq!(login.env, env(&[("CLAUDE_CODE_ARTIFACT", "1")]), "{named}");
         }
     }
 
