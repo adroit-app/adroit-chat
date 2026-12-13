@@ -78,6 +78,41 @@ describe("tauriChat over ACP v2", () => {
     });
   });
 
+  test("an agent that is given context says so, and a prompt's goes in acp-adapter's _meta", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, context: true });
+    host.replies.set("prompt", { messageId: "m1" });
+    const { connection } = await tauriChat(host);
+    const prompt = [{ type: "text" as const, text: "hi" }];
+
+    expect(connection.abilities?.context).toBe(true);
+    await connection.prompt({ prompt, idempotencyKey: "k1", context: ["The timeline is empty."] });
+
+    expect(host.calls).toContainEqual({
+      command: "prompt",
+      args: {
+        prompt,
+        idempotencyKey: "k1",
+        meta: { acpAdapter: { context: ["The timeline is empty."] } },
+      },
+    });
+  });
+
+  test("no context goes to an agent that is not given it", async () => {
+    const host = new Host();
+    host.replies.set("prompt", { messageId: "m1" });
+    const { connection } = await tauriChat(host);
+    const prompt = [{ type: "text" as const, text: "hi" }];
+
+    expect(connection.abilities?.context).toBeUndefined();
+    await connection.prompt({ prompt, idempotencyKey: "k1", context: ["The timeline is empty."] });
+
+    expect(host.calls).toContainEqual({
+      command: "prompt",
+      args: { prompt, idempotencyKey: "k1", meta: null },
+    });
+  });
+
   test("a prompt the Rust side refuses keeps the whole error, its data and all", async () => {
     const host = new Host();
     const refused = { code: -32603, message: "Internal error", data: { method: "session/prompt" } };

@@ -61,6 +61,7 @@ import {
   type PermissionOption,
   type PlanUpdateContent,
   parseLocation,
+  type PromptContext,
   type PromptDelivery,
   promptOf,
   queued,
@@ -248,6 +249,7 @@ export class AdroitChat extends LitElement {
     openImage: { attribute: false },
     imageActions: { attribute: false },
     pickImages: { attribute: false },
+    promptContext: { attribute: false },
     _attachments: { state: true },
     _rejected: { state: true },
     _dropping: { state: true },
@@ -364,6 +366,12 @@ export class AdroitChat extends LitElement {
   declare imageActions: ImageActions | null;
   /** Lets the user choose images, as the host's own file dialog; a file input without one. */
   declare pickImages: (() => Promise<Array<Blob | { refused: string }>>) | null;
+  /**
+   * The context each prompt the user sends goes with: text the agent reads
+   * with it that is never the user's message, asked once for each prompt and
+   * sent only to an agent that is given context.
+   */
+  declare promptContext: PromptContext | null;
   declare _attachments: AttachedImage[];
   /** Files that could not be attached, and why, until the user dismisses them. */
   declare _rejected: Array<{ id: string; text: string }>;
@@ -441,6 +449,7 @@ export class AdroitChat extends LitElement {
     this.openImage = null;
     this.imageActions = null;
     this.pickImages = null;
+    this.promptContext = null;
     this._attachments = [];
     this._rejected = [];
     this._dropping = false;
@@ -858,6 +867,9 @@ export class AdroitChat extends LitElement {
       this.#unsubscribe?.();
       this.#controller?.dispose();
       this.#controller = this.connection ? new ChatController(this.connection) : null;
+      if (this.#controller) {
+        this.#controller.promptContext = (prompt) => this.promptContext?.(prompt) ?? [];
+      }
       this._state = this.#controller?.state ?? null;
       this.#inputChanged();
       this.#unsubscribe =

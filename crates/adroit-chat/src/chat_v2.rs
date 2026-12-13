@@ -164,6 +164,9 @@ where
                 .as_ref()
                 .and_then(|ours| ours.get("delivery").cloned())
                 .unwrap_or(Value::Null);
+            let context = ours
+                .as_ref()
+                .is_some_and(|ours| !ours.get("context").unwrap_or(&Value::Null).is_null());
             let revision = ours
                 .and_then(|ours| ours.get("acp").cloned())
                 .unwrap_or(Value::Null);
@@ -184,6 +187,7 @@ where
                 config_options: given["configOptions"].clone(),
                 modes: Value::Null,
                 delivery: delivery.clone(),
+                context,
             };
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open =

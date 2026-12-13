@@ -127,6 +127,8 @@ export interface FakeAgentOptions {
    * it lists each it holds with its delivery and changes it when asked.
    */
   delivery?: Delivering;
+  /** It is given a prompt's context, as acp-adapter says of Claude Code and Codex. */
+  context?: boolean;
 }
 
 /** A change to a setting the fake agent refuses. */
@@ -166,6 +168,8 @@ export class FakeAgent implements ChatConnection {
   readonly auth?: AuthHandle;
   /** Each sign-in it was asked for, with the `_meta` it came with. */
   readonly signIns: Array<{ methodId: string; meta?: Record<string, unknown> }> = [];
+  /** The context each prompt it was sent came with, for one that is given context. */
+  readonly contexts: Array<readonly string[]> = [];
   #signedOut: boolean;
   #settings: SessionConfigOption[];
   readonly #refusals: ConfigRefusal[];
@@ -183,6 +187,7 @@ export class FakeAgent implements ChatConnection {
     this.abilities = {
       ...(this.#whileWorking === "hold" ? { withdraw: true } : {}),
       ...(options.delivery ? { delivery: options.delivery } : {}),
+      ...(options.context ? { context: true } : {}),
     };
     this.#delivering = options.delivery;
     if (options.delivery) this.deliver = (key, delivery) => this.#deliver(key, delivery);
@@ -221,7 +226,9 @@ export class FakeAgent implements ChatConnection {
     prompt: ContentBlock[];
     idempotencyKey: string;
     delivery?: PromptDelivery;
+    context?: readonly string[];
   }): Promise<PromptResponse> {
+    if (request.context?.length) this.contexts.push(request.context);
     if (this.#signedOut) {
       return Promise.reject({ code: -32000, message: "Authentication required" });
     }

@@ -244,6 +244,8 @@ export interface Submission {
   asking: boolean;
   /** Why the last attempt to send it did not reach the transcript. */
   error: ChatError | null;
+  /** What the host gave to go with it, never as the user's message; none when it gave none. */
+  context?: readonly string[];
   /**
    * Sent while nothing ran, waited on the user, or waited to be taken in:
    * the agent takes it next, so it reads as the user's message on its way,
@@ -281,6 +283,8 @@ export function takesApiKey(method: SignInMethod): boolean {
 export interface Resend {
   prompt: ContentBlock[];
   idempotencyKey: string;
+  /** The context it was first sent with. */
+  context?: readonly string[];
 }
 
 /** The agent waits for the user to sign in. */

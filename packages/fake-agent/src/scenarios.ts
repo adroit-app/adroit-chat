@@ -28,6 +28,8 @@ export interface Scenario {
   configRefusals?: FakeAgentOptions["configRefusals"];
   /** How the agent delivers a prompt sent while it works, which it then lists and changes. */
   delivery?: FakeAgentOptions["delivery"];
+  /** The agent is given a prompt's context. */
+  context?: boolean;
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;

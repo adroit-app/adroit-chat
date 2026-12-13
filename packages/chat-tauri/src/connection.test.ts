@@ -137,6 +137,14 @@ describe("tauriConnection", () => {
     });
   });
 
+  test("an agent that is given a prompt's context says so, as acp-adapter said", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, context: true });
+    const { connection } = await tauriConnection(host);
+
+    expect(connection.context).toBe(true);
+  });
+
   test("session updates and held prompts reach the client once it connects", async () => {
     const host = new Host();
     const { connection } = await tauriConnection(host);

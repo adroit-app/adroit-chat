@@ -26,6 +26,7 @@ the element, gives it a connection, and may set how it renders.
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 | `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path, moves it to a window of its own |
+| `promptContext` | — | The context each prompt the user sends goes with, `(prompt) => string[]`: text the agent reads with the prompt that is never the user's message |
 
 `send(text, { images })` sends a prompt, with any images, as the composer
 does. One sent while the agent works asks to go `next`: into the work under
@@ -38,8 +39,8 @@ it.
 ```ts
 interface ChatConnection {
   readonly sessionId: string;
-  readonly abilities?: { withdraw?: boolean; delivery?: Delivering };
-  prompt(request: { prompt: ContentBlock[]; idempotencyKey: string; delivery?: Delivery }): Promise<{ messageId: string }>;
+  readonly abilities?: { withdraw?: boolean; delivery?: Delivering; context?: boolean };
+  prompt(request: { prompt: ContentBlock[]; idempotencyKey: string; delivery?: Delivery; context?: string[] }): Promise<{ messageId: string }>;
   cancel(): Promise<void>;
   withdraw?(idempotencyKey: string): Promise<boolean>;
   deliver?(idempotencyKey: string, delivery: Delivery): Promise<"changed" | "taken" | "kept" | "absent">;
@@ -64,6 +65,19 @@ interface Delivering { now: Delivery; next: Delivery; recall: boolean }
 
 A connection that knows how the agent holds each queued prompt tells the
 Chat through `queueChanged`, every time it changes.
+
+A prompt's context is what the host has the agent read with it, such as a
+reminder or the state of the host, apart from what the user wrote. The
+Chat asks `promptContext` for it once for each prompt sent, by the composer,
+`send` or otherwise, and only where the connection says the agent is given
+context (`abilities.context`); otherwise it is never asked and nothing is
+sent. The prompt goes with the context in `context`, and keeps it when it
+is held, queued, sent again after a failure or after signing in. The
+context is never shown: not in the user's message, not among the held
+prompts. `fromV1` and the adroit-chat window's connection send it to
+acp-adapter as `_meta.acpAdapter.context`, and say the agent is given
+context when acp-adapter's `initialize` advertises it. The controller
+takes the same function as its `promptContext`.
 
 A connection may pass a signal with an ask and abort it once the agent no
 longer waits on it: when the agent cancels the request, or another client

@@ -26,6 +26,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// An agent that echoes each prompt, asks permission when told "ask",
 /// holds its turn when told "hold" until the next prompt is withdrawn,
 /// suggests the user's next prompt after its turn when told "suggest",
+/// says each item of a prompt's context before it echoes the prompt,
 /// fails its turn when told "fail", and counts the tokens its turn spent
 /// when told "usage". It is handed prompts during a turn, next
 /// or now, though it takes none in, and gives each back when asked.
@@ -57,6 +58,10 @@ impl Backend for Scripted {
         }
     }
 
+    fn takes_context(&self) -> bool {
+        true
+    }
+
     fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
         let (commands, mut commanded) = mpsc::unbounded_channel::<AgentCommand>();
         let (events, received) = mpsc::unbounded_channel();
@@ -72,8 +77,15 @@ impl Backend for Scripted {
             };
             while let Some(command) = commanded.recv().await {
                 match command {
-                    AgentCommand::Prompt { id, prompt, .. } => {
+                    AgentCommand::Prompt {
+                        id,
+                        prompt,
+                        context,
+                    } => {
                         let _ = events.send(AgentEvent::Taken { id });
+                        for item in context {
+                            let _ = events.send(say(format!("context: {item}")));
+                        }
                         let text = match &prompt[0] {
                             ContentBlock::Text(text) => text.text.clone(),
                             _ => String::new(),
@@ -429,6 +441,34 @@ async fn a_prompt_sent_during_a_turn_is_held_and_can_be_withdrawn() {
     chat.cancel();
     until(|| ended(&seen).is_some()).await;
     assert_eq!(ended(&seen).as_deref(), Some("cancelled"));
+}
+
+#[tokio::test]
+async fn the_session_says_whether_the_agent_is_given_a_prompt_s_context() {
+    for chat in [start(), start_v1()] {
+        let info = tokio::time::timeout(TIMEOUT, chat.info())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(info.context, "protocol {}", info.protocol);
+    }
+}
+
+#[tokio::test]
+async fn a_prompt_s_context_reaches_the_agent_apart_from_its_text() {
+    for (chat, key) in [(start(), Some("k1".to_string())), (start_v1(), None)] {
+        let seen = attach(&chat);
+        let meta = json!({ "acpAdapter": { "context": ["The timeline is empty."] } });
+        tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), Some(meta), key))
+            .await
+            .unwrap()
+            .unwrap();
+        until(|| said(&seen).len() == 2).await;
+        assert_eq!(
+            said(&seen),
+            ["context: The timeline is empty.", "echo: hello"]
+        );
+    }
 }
 
 #[tokio::test]
