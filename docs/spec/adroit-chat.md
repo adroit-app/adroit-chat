@@ -560,7 +560,11 @@ call is drawn by its kind and what its input carries:
   and, when it has a time, how long it has run. Every piece of work listed
   has a line, so the count is the one a host shows: work the Chat has not
   heard of yet, or of a kind it has no view for, is a line named by what it
-  carries, or by its kind, and timed from when it was first listed. An agent that lists no background has the subagents
+  carries, or by its kind, and timed from when it was first listed. A task
+  acp-adapter lists is timed from when its run started, when it says so, and
+  shows what the task last reported doing, with what it has spent on hover;
+  work acp-adapter cannot account for says why, when it gives a reason the
+  Chat knows. An agent that lists no background has the subagents
   still working once its turn is over listed instead.
   A long list scrolls inside rather than pushing the conversation up. A
   subagent's line opens its sheet, a shell's its output, and the line of

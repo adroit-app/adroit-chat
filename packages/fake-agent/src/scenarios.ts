@@ -794,7 +794,7 @@ export const SCENARIOS: Scenario[] = [
     id: "background-other",
     title: "Background work of other kinds",
     description:
-      "After the turn, the agent lists a task of its own, work it lost track of, and a subagent the Chat has not heard of: a line each, so the count over the list is what the agent lists.",
+      "After the turn, the agent lists tasks of its own, one with what it last reported, work it cannot name and why, and a subagent the Chat has not heard of: a line each, so the count over the list is what the agent lists.",
     delivery: CLAUDE_CODE,
     steps: [
       { type: "user", text: "Deploy the docs and let me know when it is live." },
@@ -806,10 +806,23 @@ export const SCENARIOS: Scenario[] = [
           {
             type: "_acp-adapter/task",
             taskId: "k1",
+            runId: "r1",
             description: "Watch the docs deploy",
             taskType: "local_bash",
+            progress: {
+              summary: "Build 3 of 5 steps done",
+              lastTool: "Bash",
+              usage: { totalTokens: 10_587, toolUses: 4, durationMs: 92_000 },
+            },
+            _meta: { acpAdapter: { startedAt: STORY_NOW - 95_000 } },
           },
-          { type: "_acp-adapter/unreported-work" },
+          {
+            type: "_acp-adapter/task",
+            taskId: "k2",
+            description: "Index the docs",
+            taskType: "local_agent",
+          },
+          { type: "_acp-adapter/unreported-work", reason: "native_running" },
           asSubagent("bg-unseen"),
         ],
       },

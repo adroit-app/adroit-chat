@@ -265,6 +265,95 @@ describe("backgroundLines", () => {
     expect(backgroundLines(state, 9_000)[0]?.elapsed).toBeNull();
   });
 
+  test("times a task from when its run started, when the agent says", () => {
+    const task = {
+      type: "_acp-adapter/task",
+      taskId: "k1",
+      _meta: { acpAdapter: { startedAt: 1_000 } },
+    } as BackgroundWork;
+    const state = play(listed([task], 5_000));
+
+    expect(backgroundLines(state, 9_000)[0]?.elapsed).toBe(8_000);
+  });
+
+  test("times a task from when its run started even in a replayed history", () => {
+    const task = {
+      type: "_acp-adapter/task",
+      taskId: "k1",
+      _meta: { acpAdapter: { startedAt: 1_000 } },
+    } as BackgroundWork;
+    const state = play(
+      listed([task]),
+      update({ sessionUpdate: "replay_complete" } as SessionUpdate),
+    );
+
+    expect(backgroundLines(state, 9_000)[0]?.elapsed).toBe(8_000);
+  });
+
+  test("keeps the latest progress a task reports, each part only when told", () => {
+    const task = (progress: unknown) =>
+      ({ type: "_acp-adapter/task", taskId: "k1", progress }) as BackgroundWork;
+    const first = play(
+      listed([
+        task({
+          summary: "Indexed 3 of 9 files",
+          lastTool: "Read",
+          usage: { totalTokens: 10_587, toolUses: 4, durationMs: 9_760 },
+        }),
+      ]),
+    );
+    const later = play(listed([task({ lastTool: "Grep", usage: { toolUses: 5 } })]));
+
+    expect(backgroundLines(first, 0)[0]?.progress).toEqual({
+      summary: "Indexed 3 of 9 files",
+      lastTool: "Read",
+      usage: { totalTokens: 10_587, toolUses: 4, durationMs: 9_760 },
+    });
+    expect(backgroundLines(later, 0)[0]?.progress).toEqual({
+      summary: null,
+      lastTool: "Grep",
+      usage: { totalTokens: null, toolUses: 5, durationMs: null },
+    });
+  });
+
+  test("has no progress for a task that has reported none, or none it can read", () => {
+    const state = play(
+      listed([
+        { type: "_acp-adapter/task", taskId: "k1" } as BackgroundWork,
+        { type: "_acp-adapter/task", taskId: "k2", progress: "half" } as BackgroundWork,
+        {
+          type: "_acp-adapter/task",
+          taskId: "k3",
+          progress: { summary: "", lastTool: 7, usage: { totalTokens: "many" } },
+        } as BackgroundWork,
+      ]),
+    );
+
+    expect(backgroundLines(state, 0).map((l) => l.progress ?? null)).toEqual([null, null, null]);
+  });
+
+  test("keeps why work is unreported, and no reason it does not know", () => {
+    const unreported = (reason?: unknown) =>
+      ({ type: "_acp-adapter/unreported-work", reason }) as BackgroundWork;
+    const state = play(
+      listed([
+        unreported("native_running"),
+        unreported("uncertain"),
+        unreported("coverage_lost"),
+        unreported("gremlins"),
+        unreported(),
+      ]),
+    );
+
+    expect(backgroundLines(state, 0).map((l) => l.reason ?? null)).toEqual([
+      "native_running",
+      "uncertain",
+      "coverage_lost",
+      null,
+      null,
+    ]);
+  });
+
   test("times work again that leaves the list and comes back", () => {
     const task = { type: "_acp-adapter/task", taskId: "k1" } as BackgroundWork;
     const state = play(listed([task], 1_000), listed([], 2_000), listed([task], 7_000));
