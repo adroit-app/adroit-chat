@@ -158,6 +158,43 @@ const NO_IMAGES_FOR = 4000;
 /** How many lines the background list shows before it scrolls inside. */
 const BACKGROUND_LINES = 5;
 
+interface OtherWork {
+  icon: IconName;
+  /** Its name when the agent gives none. */
+  name: string;
+  /** What it is doing when the agent does not say. */
+  doing: string | null;
+  title: string;
+}
+
+/** How background work the Chat has no view of is drawn, by the type the agent lists it as; `""` for any other. */
+const OTHER_WORK: Record<string, OtherWork> & { "": OtherWork } = {
+  "": {
+    icon: "progress",
+    name: "Background work",
+    doing: null,
+    title: "Work the agent runs in the background",
+  },
+  tool_call: {
+    icon: "code",
+    name: "Tool call",
+    doing: null,
+    title: "A tool call the agent left running in the background",
+  },
+  "_acp-adapter/task": {
+    icon: "listCheck",
+    name: "Background task",
+    doing: null,
+    title: "A task the agent runs in the background",
+  },
+  "_acp-adapter/unreported-work": {
+    icon: "dots",
+    name: "Unreported work",
+    doing: "The agent says something runs, but not what",
+    title: "The agent reports work running in the background without saying what it is",
+  },
+};
+
 /** How long the note that a clicked path names no file stays. */
 const UNFOUND_NOTE_MS = 3000;
 
@@ -2719,6 +2756,22 @@ export class AdroitChat extends LitElement {
   }
 
   #backgroundLine(state: ChatState, line: BackgroundLine, current: boolean): TemplateResult {
+    if (line.type === "other") {
+      const about = OTHER_WORK[line.kind ?? ""] ?? OTHER_WORK[""];
+      const doing = line.doing ?? about.doing;
+      return html`<div class="bg-line" role="listitem"><div class="bg-item running other" title=${about.title}>
+        <span class="status">${icon("loader", 12)}</span
+        ><span class="kind">${icon(about.icon, 12)}</span
+        ><span class="bg-name">${line.name ?? about.name}</span
+        ><span class="bg-now">${line.doing ? html`<code>${doing}</code>` : (doing ?? "")}</span
+        >${line.elapsed === null ? nothing : html`<span class="duration">${formatElapsed(line.elapsed)}</span>`}<span
+          class="chevron"
+          aria-hidden="true"
+          style="visibility: hidden"
+          >${icon("chevronRight", 11)}</span
+        >
+      </div></div>`;
+    }
     const subagent = line.type === "subagent";
     const finished = line.state !== "running";
     const name = line.name ?? (subagent ? "Subagent" : "Shell");

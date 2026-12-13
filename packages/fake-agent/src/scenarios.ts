@@ -791,6 +791,31 @@ export const SCENARIOS: Scenario[] = [
     steps: backgroundWork,
   },
   {
+    id: "background-other",
+    title: "Background work of other kinds",
+    description:
+      "After the turn, the agent lists a task of its own, work it lost track of, and a subagent the Chat has not heard of: a line each, so the count over the list is what the agent lists.",
+    delivery: CLAUDE_CODE,
+    steps: [
+      { type: "user", text: "Deploy the docs and let me know when it is live." },
+      { type: "start" },
+      { type: "say", text: "The deploy is running; I'll watch it in the background." },
+      {
+        type: "stop",
+        background: [
+          {
+            type: "_acp-adapter/task",
+            taskId: "k1",
+            description: "Watch the docs deploy",
+            taskType: "local_bash",
+          },
+          { type: "_acp-adapter/unreported-work" },
+          asSubagent("bg-unseen"),
+        ],
+      },
+    ],
+  },
+  {
     id: "background-finished",
     title: "Background work, finished",
     description:

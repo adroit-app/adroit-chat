@@ -2390,6 +2390,13 @@ export const chatStyles = css`
   .bg-item:hover {
     background: var(--raised);
   }
+  /* Work the Chat has no view of: listed, but nothing to open. */
+  .bg-item.other {
+    cursor: default;
+  }
+  .bg-item.other:hover {
+    background: none;
+  }
   .bg-item:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: calc(-2 * var(--px));

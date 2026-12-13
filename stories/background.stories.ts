@@ -101,6 +101,33 @@ export const BackgroundWork: Story = {
   },
 };
 
+/**
+ * Work the Chat has no view of still has a line, so the title counts what
+ * the agent lists: a task by what the agent calls it and its type, work the
+ * agent does not name by what is known of it, each timed from when it was
+ * first listed. Only a subagent's line opens something.
+ */
+export const BackgroundOther: Story = {
+  ...story("background-other"),
+  play: async ({ canvasElement }) => {
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(3));
+    expect(root.querySelector(".bg-head")?.textContent).toBe("Running in the background · 3");
+    expect(lines(canvasElement).map(said)).toEqual([
+      ["Watch the docs deploy", "local_bash", "0s"],
+      ["Unreported work", "The agent says something runs, but not what", "0s"],
+      ["Subagent", "", "0s"],
+    ]);
+    expect(lines(canvasElement)[0]?.querySelector(".bg-now code")).not.toBeNull();
+    // Their times line up with those of lines that open, which keep room for the chevron.
+    const right = (l: HTMLElement) =>
+      (l.querySelector(".duration") as HTMLElement).getBoundingClientRect().right;
+    const [task, unreported, opens] = lines(canvasElement).map(right);
+    expect([task, unreported]).toEqual([opens, opens]);
+    expect(lines(canvasElement).map((l) => l.tagName)).toEqual(["DIV", "DIV", "BUTTON"]);
+  },
+};
+
 /** A shell's line opens its output over the conversation, the line marked as the one open. */
 export const BackgroundShell: Story = {
   ...story("background"),

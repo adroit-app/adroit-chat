@@ -189,15 +189,118 @@ describe("backgroundLines", () => {
     expect(backgroundLines(state, 1_000)[0]).toMatchObject({ doing: "What Docs was given" });
   });
 
-  test("leaves out work it cannot name", () => {
+  test("lists every piece of work the agent lists, named when it can be", () => {
     const state = play(
+      running(),
+      update({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "Watch the deploy" }),
       listed([
         { type: "tool_call", toolCallId: "c1" },
-        { type: "_other", id: "x" } as BackgroundWork,
+        { type: "tool_call", toolCallId: "c2" },
+        {
+          type: "_acp-adapter/task",
+          taskId: "k1",
+          description: "Index the repository",
+        } as BackgroundWork,
+        { type: "_acp-adapter/task", taskId: "k2", taskType: "local_bash" } as BackgroundWork,
+        { type: "_acp-adapter/unreported-work" } as BackgroundWork,
       ]),
     );
 
-    expect(backgroundLines(state, 0)).toEqual([]);
+    expect(
+      backgroundLines(state, 0).map((l) => [l.type, l.kind, l.name, l.doing, l.state]),
+    ).toEqual([
+      ["other", "tool_call", "Watch the deploy", null, "running"],
+      ["other", "tool_call", null, null, "running"],
+      ["other", "_acp-adapter/task", "Index the repository", null, "running"],
+      ["other", "_acp-adapter/task", "local_bash", null, "running"],
+      ["other", "_acp-adapter/unreported-work", null, null, "running"],
+    ]);
+  });
+
+  test("says what type of task a named task is", () => {
+    const state = play(
+      listed([
+        {
+          type: "_acp-adapter/task",
+          taskId: "k1",
+          description: "Watch the docs deploy",
+          taskType: "monitor_mcp",
+        } as BackgroundWork,
+      ]),
+    );
+
+    expect(backgroundLines(state, 0)[0]).toMatchObject({
+      name: "Watch the docs deploy",
+      doing: "monitor_mcp",
+    });
+  });
+
+  test("times other work from when the agent first listed it", () => {
+    const task = { type: "_acp-adapter/task", taskId: "k1" } as BackgroundWork;
+    const unreported = { type: "_acp-adapter/unreported-work" } as BackgroundWork;
+    const state = play(
+      listed([task], 1_000),
+      listed([task, unreported], 4_000),
+      listed([task, unreported], 6_000),
+    );
+
+    expect(backgroundLines(state, 9_000).map((l) => l.elapsed)).toEqual([8_000, 5_000]);
+  });
+
+  test("keeps timing work it can tell apart only by its place when other work leaves", () => {
+    const task = { type: "_acp-adapter/task", taskId: "k1" } as BackgroundWork;
+    const unreported = { type: "_acp-adapter/unreported-work" } as BackgroundWork;
+    const state = play(listed([task, unreported], 1_000), listed([unreported], 7_000));
+
+    expect(backgroundLines(state, 9_000)[0]?.elapsed).toBe(8_000);
+  });
+
+  test("does not time work listed in a replayed history", () => {
+    const task = { type: "_acp-adapter/task", taskId: "k1" } as BackgroundWork;
+    const state = play(
+      listed([task], 1_000),
+      update({ sessionUpdate: "replay_complete" } as SessionUpdate),
+    );
+
+    expect(backgroundLines(state, 9_000)[0]?.elapsed).toBeNull();
+  });
+
+  test("times work again that leaves the list and comes back", () => {
+    const task = { type: "_acp-adapter/task", taskId: "k1" } as BackgroundWork;
+    const state = play(listed([task], 1_000), listed([], 2_000), listed([task], 7_000));
+
+    expect(backgroundLines(state, 9_000)[0]?.elapsed).toBe(2_000);
+  });
+
+  test("times a background tool call as its call is timed", () => {
+    const state = play(
+      running(1_000),
+      update({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "Watch" }, 2_000),
+      listed([{ type: "tool_call", toolCallId: "c1" }], 5_000),
+    );
+
+    expect(backgroundLines(state, 9_000)[0]?.elapsed).toBe(7_000);
+  });
+
+  test("lists a subagent or shell it has not heard of yet, unnamed, timed from its listing", () => {
+    const state = play(listed([subagent("a"), terminal("t1")], 1_000));
+
+    expect(backgroundLines(state, 3_000)).toEqual([
+      { type: "subagent", id: "a", name: null, doing: null, state: "running", elapsed: 2_000 },
+      { type: "terminal", id: "t1", name: null, doing: null, state: "running", elapsed: 2_000 },
+    ]);
+  });
+
+  test("lists the subagents still working after the turn, when the agent lists no background", () => {
+    const working = play(...announced("a", "Rust", 1_000, "`cargo test`"), running());
+    const idle = play(
+      ...announced("a", "Rust", 1_000, "`cargo test`"),
+      ...announced("b", "Docs", 1_000),
+      ...ended("b", 1_000, 2_000),
+    );
+
+    expect(backgroundLines(working, 2_000)).toEqual([]);
+    expect(backgroundLines(idle, 2_000).map((l) => [l.id, l.state])).toEqual([["a", "running"]]);
   });
 
   test("keeps a finished line a moment after its work leaves the list, then drops it", () => {

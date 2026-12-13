@@ -1,4 +1,5 @@
-import { isWorking, lastTurn, terminalFailed, workOf } from "./reduce.ts";
+import type { BackgroundWork } from "./acp.ts";
+import { backgroundKeys, isWorking, lastTurn, terminalFailed, workOf } from "./reduce.ts";
 import type {
   BackgroundEndEntry,
   BackgroundResult,
@@ -16,10 +17,13 @@ export type BackgroundState = "running" | "done" | "failed";
 
 /** One line of the work running in the background. */
 export interface BackgroundLine {
-  type: "subagent" | "terminal";
-  /** The subagent's session id, or the terminal's id. */
+  /** A subagent, a shell, or any other work the agent lists. */
+  type: "subagent" | "terminal" | "other";
+  /** Other work's type as the agent lists it (`tool_call`, `_acp-adapter/task`, …). */
+  kind?: string;
+  /** The subagent's session id, the terminal's id, or what tells other work apart in the list. */
   id: string;
-  /** The subagent's title, or the shell's command; none when not known. */
+  /** The subagent's title, the shell's command, or the other work's title or description; none when not known. */
   name: string | null;
   /** What it is doing now: a subagent's latest step, or what it was given, or a shell's last line of output; none once finished. */
   doing: string | null;
@@ -31,18 +35,12 @@ export interface BackgroundLine {
 /**
  * The work running in the background, a line each, in the order the agent
  * lists it; then the work that left the list less than `BACKGROUND_LINGER`
- * before `now`, finished.
+ * before `now`, finished. Without a list, as v1 has none, the running lines
+ * are the subagents still working once the foreground is not.
  */
 export function backgroundLines(state: ChatState, now: number): BackgroundLine[] {
-  const listed = (state.background ?? []).flatMap((w) => {
-    const work = workOf(w);
-    return work ? [work] : [];
-  });
-  const running = listed.flatMap((work) => {
-    const line = lineOf(state, work, now);
-    return line ? [{ ...line, state: "running" as const }] : [];
-  });
-  const shown = new Set(listed.map((w) => `${w.type}:${w.id}`));
+  const running = runningLines(state, now);
+  const shown = new Set(running.map((l) => `${l.type}:${l.id}`));
   const finished = state.entries.flatMap((e) => {
     if (e.kind !== "background-end" || !e.at || now - e.at.time >= BACKGROUND_LINGER) return [];
     if (shown.has(`${e.work.type}:${e.work.id}`)) return [];
@@ -52,6 +50,57 @@ export function backgroundLines(state: ChatState, now: number): BackgroundLine[]
     return [{ ...line, doing: null, state: e.result.state, elapsed: elapsedOf(e.result) }];
   });
   return [...running, ...finished];
+}
+
+/** How much work runs in the background: as many as its list shows running. */
+export function backgroundRunning(state: ChatState): number {
+  return runningLines(state, 0).length;
+}
+
+function runningLines(state: ChatState, now: number): BackgroundLine[] {
+  if (!state.background) {
+    if (isWorking(state)) return [];
+    return Object.values(state.subagents)
+      .filter(isWorking)
+      .map((s) => subagentLine(s, now));
+  }
+  const keys = backgroundKeys(state.background);
+  return state.background.map((w, i) => {
+    const key = keys[i] ?? "";
+    const since = state.backgroundSince[key];
+    const listedFor = since === undefined ? null : now - since;
+    const work = workOf(w);
+    const line = work
+      ? (lineOf(state, work, now) ?? { ...UNKNOWN, ...work })
+      : otherLine(state, w, key, now);
+    return { ...line, state: "running", elapsed: line.elapsed ?? listedFor };
+  });
+}
+
+const UNKNOWN = { name: null, doing: null, state: "running", elapsed: null } as const;
+
+/** Other work the agent lists, named and timed from what it carries. */
+function otherLine(
+  state: ChatState,
+  work: BackgroundWork,
+  key: string,
+  now: number,
+): BackgroundLine {
+  const fields = work as Record<string, unknown>;
+  const text = (field: string) => {
+    const value = fields[field];
+    return typeof value === "string" && value !== "" ? value : null;
+  };
+  const line = { ...UNKNOWN, type: "other" as const, kind: work.type, id: key };
+  if (work.type === "tool_call") {
+    const id = text("toolCallId");
+    const tool = state.entries.find((e) => e.kind === "tool" && e.id === id);
+    if (tool?.kind !== "tool") return line;
+    return { ...line, name: tool.title || null, elapsed: spanned(tool.times, now) };
+  }
+  const description = text("description") ?? text("title");
+  const taskType = text("taskType");
+  return { ...line, name: description ?? taskType, doing: description ? taskType : null };
 }
 
 /** How background work that left the list ended, for the transcript's line. */

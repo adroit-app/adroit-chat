@@ -1,6 +1,7 @@
 import type { Usage } from "./acp.ts";
 import type { ChatError } from "./errors.ts";
 import { openAsks } from "./asks.ts";
+import { backgroundRunning } from "./background.ts";
 import { isWorking, lastTurn } from "./reduce.ts";
 import type { ChatState, CompactionEntry, Entry, Transcript, TurnEntry } from "./state.ts";
 
@@ -53,7 +54,7 @@ export interface SessionStatus {
 
 /** What the session is doing, since when, and how much runs behind it. */
 export function sessionStatus(state: ChatState): SessionStatus {
-  const background = backgroundCount(state);
+  const background = backgroundRunning(state);
   const turn = lastTurn(state);
   const asks = openAsks(state);
   if (asks.length > 0 || state.activity === "requires_action") {
@@ -82,14 +83,4 @@ function runningCompaction(
     return running ? e : undefined;
   }
   return undefined;
-}
-
-/**
- * The background work the agent lists; without a list, as v1 has none, the
- * subagents still working once the foreground is not.
- */
-function backgroundCount(state: ChatState): number {
-  if (state.background) return state.background.length;
-  if (isWorking(state)) return 0;
-  return Object.values(state.subagents).filter(isWorking).length;
 }

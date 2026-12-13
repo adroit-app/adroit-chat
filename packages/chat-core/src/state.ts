@@ -312,6 +312,8 @@ export interface ChatState extends Transcript {
   plans: Record<string, PlanUpdateContent>;
   /** Work running apart from the foreground, as last reported; none when not reported. */
   background: BackgroundWork[] | null;
+  /** When each piece of the listed background work was first seen listed, in ms since the epoch, by `backgroundKeys`. */
+  backgroundSince: Record<string, number>;
   context: ContextUsage | null;
   commands: AvailableCommand[];
   /** The agent has sent a list of its commands, if an empty one. */
@@ -357,6 +359,7 @@ export function initialState(sessionId: string): ChatState {
     subagents: {},
     plans: {},
     background: null,
+    backgroundSince: {},
     context: null,
     commands: [],
     commandsReported: false,
