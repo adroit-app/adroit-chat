@@ -82,6 +82,7 @@ import {
   type ToolEntry,
   type Transcript,
   type TurnEntry,
+  type UnreportedReason,
   turnSummary,
   textOf,
   tokens,
@@ -2755,12 +2756,11 @@ export class AdroitChat extends LitElement {
   #backgroundLine(state: ChatState, line: BackgroundLine, current: boolean): TemplateResult {
     if (line.type === "other") {
       const about = OTHER_WORK[line.kind ?? ""] ?? OTHER_WORK[""];
-      const doing = line.doing ?? about.doing;
-      return html`<div class="bg-line" role="listitem"><div class="bg-item running other" title=${about.title}>
+      return html`<div class="bg-line" role="listitem"><div class="bg-item running other" title=${otherTitle(line, about)}>
         <span class="status">${icon("loader", 12)}</span
         ><span class="kind">${icon(about.icon, 12)}</span
         ><span class="bg-name">${line.name ?? about.name}</span
-        ><span class="bg-now">${line.doing ? html`<code>${doing}</code>` : (doing ?? "")}</span
+        ><span class="bg-now">${otherDoing(line, about)}</span
         >${line.elapsed === null ? nothing : html`<span class="duration">${formatElapsed(line.elapsed)}</span>`}<span
           class="chevron"
           aria-hidden="true"
@@ -3397,6 +3397,41 @@ function statusIcon(status: string): IconName {
     default:
       return "check";
   }
+}
+
+/**
+ * What other background work is doing: a task's latest summary and the tool
+ * it called last, else its type; why unreported work cannot be named; else
+ * what is said of its kind.
+ */
+function otherDoing(line: BackgroundLine, about: OtherWork): unknown {
+  const { summary, lastTool } = line.progress ?? { summary: null, lastTool: null };
+  if (summary !== null) {
+    return lastTool === null ? summary : html`${summary} · <code>${lastTool}</code>`;
+  }
+  const code = lastTool ?? line.doing;
+  if (code !== null) return html`<code>${code}</code>`;
+  return (line.reason ? UNREPORTED_BECAUSE[line.reason] : null) ?? about.doing ?? "";
+}
+
+/** Why the agent cannot say what unreported work is, as its line says it. */
+const UNREPORTED_BECAUSE: Record<UnreportedReason, string> = {
+  native_running: "The agent says something runs, but lists no task for it",
+  uncertain: "Lost track of what the agent runs",
+  coverage_lost: "The agent can no longer account for work it reported",
+};
+
+/** The hover text of other background work: what it is, then what a task has spent. */
+function otherTitle(line: BackgroundLine, about: OtherWork): string {
+  const usage = line.progress?.usage;
+  const spent = [
+    usage?.totalTokens != null ? `${tokens(usage.totalTokens)} tokens` : null,
+    usage?.toolUses != null
+      ? `${usage.toolUses} tool ${usage.toolUses === 1 ? "use" : "uses"}`
+      : null,
+    usage?.durationMs != null ? `${formatElapsed(usage.durationMs)} of work` : null,
+  ].filter((s) => s !== null);
+  return spent.length === 0 ? about.title : `${about.title}\nSo far: ${spent.join(" · ")}`;
 }
 
 /** `text` with its `code spans` drawn as code, as agents write titles. */

@@ -53,6 +53,24 @@ describe("the background scenarios", () => {
     expect(backgroundLines(state, NOW)[2]?.doing).toBe("visual › 214 passed, 3 running");
   });
 
+  test("list tasks with what they last reported, and why work is unreported", async () => {
+    const state = await played("background-other");
+
+    expect(
+      backgroundLines(state, NOW).map((l) => [l.kind ?? l.type, l.name, l.elapsed, l.reason]),
+    ).toEqual([
+      ["_acp-adapter/task", "Watch the docs deploy", 95_000, undefined],
+      ["_acp-adapter/task", "Index the docs", expect.any(Number), undefined],
+      ["_acp-adapter/unreported-work", null, expect.any(Number), "native_running"],
+      ["subagent", null, expect.any(Number), undefined],
+    ]);
+    expect(backgroundLines(state, NOW)[0]?.progress).toEqual({
+      summary: "Build 3 of 5 steps done",
+      lastTool: "Bash",
+      usage: { totalTokens: 10_587, toolUses: 4, durationMs: 92_000 },
+    });
+  });
+
   test("finish one of them, leaving its line a check", async () => {
     const state = await played("background-finished");
 

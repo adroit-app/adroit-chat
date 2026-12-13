@@ -30,7 +30,33 @@ export interface BackgroundLine {
   state: BackgroundState;
   /** How long it has run, or ran, in ms; none when not known. */
   elapsed: number | null;
+  /** What a task last reported doing; absent until it reports something. */
+  progress?: TaskProgress;
+  /** Why the agent cannot say what unreported work is; absent when it gives no reason the Chat knows. */
+  reason?: UnreportedReason;
 }
+
+/** What a background task last reported doing, each part none when not told. */
+export interface TaskProgress {
+  /** A one-line status. */
+  summary: string | null;
+  /** The tool the task called last. */
+  lastTool: string | null;
+  /** What the task has spent so far, as far as the agent counts it. */
+  usage: {
+    totalTokens: number | null;
+    toolUses: number | null;
+    durationMs: number | null;
+  } | null;
+}
+
+/**
+ * Why the agent lists work it cannot account for: it says something runs
+ * but names no task (`native_running`), it lost track of its work
+ * (`uncertain`), or it reported work before and can account for none now
+ * (`coverage_lost`).
+ */
+export type UnreportedReason = "native_running" | "uncertain" | "coverage_lost";
 
 /**
  * The work running in the background, a line each, in the order the agent
@@ -98,9 +124,55 @@ function otherLine(
     if (tool?.kind !== "tool") return line;
     return { ...line, name: tool.title || null, elapsed: spanned(tool.times, now) };
   }
+  if (work.type === "_acp-adapter/unreported-work") {
+    const reason = fields.reason;
+    return isReason(reason) ? { ...line, reason } : line;
+  }
   const description = text("description") ?? text("title");
   const taskType = text("taskType");
-  return { ...line, name: description ?? taskType, doing: description ? taskType : null };
+  const named = { ...line, name: description ?? taskType, doing: description ? taskType : null };
+  if (work.type !== "_acp-adapter/task") return named;
+  const startedAt = numberIn(recordIn(recordIn(fields._meta)?.acpAdapter)?.startedAt);
+  const progress = progressOf(fields.progress);
+  return {
+    ...named,
+    ...(startedAt === null ? {} : { elapsed: now - startedAt }),
+    ...(progress ? { progress } : {}),
+  };
+}
+
+const UNREPORTED_REASONS = ["native_running", "uncertain", "coverage_lost"] as const;
+
+const isReason = (value: unknown): value is UnreportedReason =>
+  UNREPORTED_REASONS.some((r) => r === value);
+
+/** A task's progress as its latest report tells it; none when it tells nothing readable. */
+function progressOf(value: unknown): TaskProgress | null {
+  const progress = recordIn(value);
+  if (!progress) return null;
+  const textIn = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
+  const usage = recordIn(progress.usage);
+  const spent = usage && {
+    totalTokens: numberIn(usage.totalTokens),
+    toolUses: numberIn(usage.toolUses),
+    durationMs: numberIn(usage.durationMs),
+  };
+  const told = {
+    summary: textIn(progress.summary),
+    lastTool: textIn(progress.lastTool),
+    usage: spent && Object.values(spent).some((n) => n !== null) ? spent : null,
+  };
+  return Object.values(told).some((v) => v !== null) ? told : null;
+}
+
+function recordIn(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function numberIn(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /** How background work that left the list ended, for the transcript's line. */
