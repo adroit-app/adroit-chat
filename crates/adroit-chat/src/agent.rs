@@ -848,6 +848,25 @@ mod tests {
     use pretty_assertions::assert_eq;
     use serde_json::json;
 
+    /// A shell script at `path` that runs `body`, ready to run.
+    #[cfg(unix)]
+    fn script(path: &std::path::Path, body: &str) {
+        use std::io::Write;
+        // Written by a child, not with `std::fs::write`: a test running
+        // beside this one may fork while this process holds the file open
+        // for writing, and running it then fails with "Text file busy".
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        write!(stdin, "#!/bin/sh\n{body}\n").unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+    }
+
     /// The agent a host sets up as `agent`.
     fn set_up(agent: serde_json::Value) -> AgentSpec {
         AgentSpec::new(serde_json::from_value(agent).unwrap())
@@ -911,16 +930,13 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn claude_code_s_sign_in_is_read_from_its_program_in_its_account() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("claude");
         // Signed in only in the configuration folder `/work`.
-        std::fs::write(
+        script(
             &program,
-            "#!/bin/sh\n[ \"$CLAUDE_CONFIG_DIR\" = /work ] && echo '{\"loggedIn\":true}' || echo '{\"loggedIn\":false}'\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            "[ \"$CLAUDE_CONFIG_DIR\" = /work ] && echo '{\"loggedIn\":true}' || echo '{\"loggedIn\":false}'",
+        );
         let at = |dir: &str| {
             set_up(json!({ "id": "w", "kind": "claude", "configDir": dir, "program": program }))
         };
@@ -1213,19 +1229,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_login_a_sign_in_runs_sees_the_agent_s_environment() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let seen = dir.path().join("seen");
         let program = dir.path().join("claude");
-        std::fs::write(
+        script(
             &program,
-            format!(
-                "#!/bin/sh\necho \"$@\" > '{0}'\necho \"dir=$CLAUDE_CONFIG_DIR mark=$MARK\" >> '{0}'\n",
+            &format!(
+                "echo \"$@\" > '{0}'\necho \"dir=$CLAUDE_CONFIG_DIR mark=$MARK\" >> '{0}'",
                 seen.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let agents = set_up_as(json!([{
             "id": "work", "kind": "claude", "configDir": "/c/work",
             "program": program, "env": { "MARK": "set up" }
