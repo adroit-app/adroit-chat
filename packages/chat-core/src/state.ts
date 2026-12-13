@@ -346,6 +346,12 @@ export interface ChatState extends Transcript {
   account: Account | null;
   /** The last prompt the agent took in, which a sign-in may need to send again. */
   lastSubmission: Resend | null;
+  /**
+   * The prompt the agent predicts the user sends next, its most likely, as
+   * it last suggested; none once it withdrew it or the user moved on: sent
+   * a prompt, or work started or was cancelled.
+   */
+  suggestion: ContentBlock[] | null;
   /** The next number this state hands out for an id of its own. */
   serial: number;
 }
@@ -374,6 +380,7 @@ export function initialState(sessionId: string): ChatState {
     retry: null,
     account: null,
     lastSubmission: null,
+    suggestion: null,
     serial: 0,
   };
 }

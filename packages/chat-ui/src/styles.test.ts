@@ -14,6 +14,12 @@ describe("the Chat's styles", () => {
     expect(fixedLengths(documentTokens.cssText)).toEqual([]);
   });
 
+  test("what is drawn faintly in the draft stays within the draft, however long", () => {
+    const ghost = chatStyles.cssText.match(/(^|\n)\s*\.ghost \{([^}]*)\}/)?.[2] ?? "";
+    expect(ghost).toMatch(/bottom:\s*0;/);
+    expect(ghost).toMatch(/overflow:\s*hidden;/);
+  });
+
   test("the scale is one custom property a page can set, 1 when it sets none", () => {
     expect(tokens.cssText).toContain("--px: calc(var(--adroit-chat-font-scale, 1) * 1px)");
   });

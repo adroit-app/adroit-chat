@@ -96,3 +96,19 @@ describe("the background scenarios", () => {
     expect(backgroundLines(state, NOW)).toHaveLength(50);
   });
 });
+
+describe("the suggestion scenario", () => {
+  test("ends idle with the prompt the agent suggests next", async () => {
+    const scenario = all.find((s) => s.id === "suggestion");
+    if (!scenario) throw new Error("no suggestion scenario");
+    const agent = new FakeAgent({ pace: "instant" });
+    const chat = new ChatController(agent);
+
+    await agent.play(scenario.steps);
+
+    expect(isWorking(chat.state)).toBe(false);
+    expect(chat.state.suggestion).toEqual([
+      { type: "text", text: "Set SameSite=Lax on the cookie and add a test" },
+    ]);
+  });
+});

@@ -166,6 +166,17 @@ Beside the send button, a ring and a percentage say how full the context
 window is, as the agent last reported it (`usage_update`); nothing shows
 until it has.
 
+When the agent suggests the prompt the user may send next
+(`prompt_suggestions_update`), the empty composer shows its most likely
+one faintly where the placeholder was, cut to the field's height, and
+describes it to a screen reader. Tab, or the right arrow, writes it
+as the draft, to send or change as any draft; nothing sends it unasked, so
+the send key on an empty composer still sends nothing. It leaves when the
+agent withdraws it, a prompt is sent, work starts or is stopped, and is
+not shown while anything is written. A suggestion that carries more than
+text is not shown. The controller's state holds it as `suggestion`, and
+`suggestionText` reads the text the composer would offer.
+
 ## The prompt input
 
 The text of a prompt is written in an input: the built-in one, or one the

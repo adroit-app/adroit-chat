@@ -610,6 +610,27 @@ export const SCENARIOS: Scenario[] = [
     ]),
   },
   {
+    id: "suggestion",
+    title: "The prompt the agent suggests next",
+    description:
+      "After its turn, the agent predicts what the user sends next: the empty composer shows it faintly, and Tab writes it there to send.",
+    agent: { name: "Claude Code" },
+    steps: [
+      ...turn("Why does the app keep sending me back to the login page?", [
+        {
+          type: "say",
+          text: "The session cookie is set without `SameSite`, so the redirect drops it.",
+        },
+      ]),
+      update({
+        sessionUpdate: "prompt_suggestions_update",
+        suggestions: [
+          { prompt: [{ type: "text", text: "Set SameSite=Lax on the cookie and add a test" }] },
+        ],
+      }),
+    ],
+  },
+  {
     id: "diagram-answer",
     title: "Answer with a diagram and code",
     description: "A short answer that draws the loop it explains, then shows the fix.",

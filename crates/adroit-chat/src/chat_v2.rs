@@ -40,6 +40,7 @@ fn initialize() -> v2::InitializeRequest {
         "capabilities": {
             "elicitation": { "form": {} },
             "auth": { "terminal": {} },
+            "session": { "promptSuggestions": {} },
         },
     }))
     .expect("a v2 initialize request")

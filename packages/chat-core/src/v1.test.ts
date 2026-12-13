@@ -215,6 +215,17 @@ describe("v1 updates", () => {
     expect(chat.state.commands).toMatchObject([{ name: "init", description: "Set up" }]);
   });
 
+  test("the prompt the agent suggests next is the session's suggestion", () => {
+    const { wire, chat } = setup();
+
+    wire.update({
+      sessionUpdate: "prompt_suggestions_update",
+      suggestions: [{ prompt: [{ type: "text", text: "run the tests" }] }],
+    });
+
+    expect(chat.state.suggestion).toEqual([{ type: "text", text: "run the tests" }]);
+  });
+
   test("a thought tally keeps its token count", () => {
     const { wire, chat } = setup();
 

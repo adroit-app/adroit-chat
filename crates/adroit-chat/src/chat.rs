@@ -625,7 +625,7 @@ fn initialize() -> InitializeRequest {
         "protocolVersion": 1,
         "clientCapabilities": {
             "subagents": {},
-            "session": { "compaction": {} },
+            "session": { "compaction": {}, "promptSuggestions": {} },
             "elicitation": { "form": {} },
             "auth": { "terminal": true },
         },

@@ -87,7 +87,38 @@ export type ChatEvent =
 export function reduce(state: ChatState, event: ChatEvent): ChatState {
   const next = apply(state, event);
   const awaiting = awaitingAfter(state, event, next);
-  return next.awaiting === awaiting ? next : { ...next, awaiting };
+  const suggestion = suggestionAfter(state, event);
+  return next.awaiting === awaiting && next.suggestion === suggestion
+    ? next
+    : { ...next, awaiting, suggestion };
+}
+
+/**
+ * The prompt suggested after `event`: the agent's most likely one, kept
+ * until it withdraws it or the user moves on, as the agent offers it only
+ * while nothing runs and no prompt waits.
+ */
+function suggestionAfter(before: ChatState, event: ChatEvent): ChatState["suggestion"] {
+  switch (event.type) {
+    case "prompt-sent":
+    case "cancel-requested":
+    case "connection-closed":
+      return null;
+    case "update": {
+      const { sessionId, update } = event.notification;
+      if (sessionId !== before.sessionId) return before.suggestion;
+      if (update.sessionUpdate === "prompt_suggestions_update") {
+        const { suggestions } = update as UpdateOf<"prompt_suggestions_update">;
+        return suggestions[0]?.prompt ?? null;
+      }
+      const started =
+        update.sessionUpdate === "state_update" &&
+        (update.state === "running" || update.state === "requires_action");
+      return started ? null : before.suggestion;
+    }
+    default:
+      return before.suggestion;
+  }
 }
 
 /** What the agent sends in answering a prompt, as against lines of the session around it. */

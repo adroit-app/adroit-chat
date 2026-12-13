@@ -78,6 +78,7 @@ import {
   type Submission,
   sameInputState,
   sessionFiles,
+  suggestionText,
   takesApiKey,
   type ToolEntry,
   type Transcript,
@@ -2887,6 +2888,7 @@ ${terminal?.output ?? ""}</pre>
         this.#chord("send") || null,
       ),
       editable: !state ? "disabled" : this._resolving ? "readonly" : "editable",
+      suggestion: suggestionText(state?.suggestion ?? null),
     });
     const field = this.#input.field;
     const completion = this.#composer.completion;
@@ -2894,6 +2896,12 @@ ${terminal?.output ?? ""}</pre>
       if (value === null) field.removeAttribute(name);
       else field.setAttribute(name, value);
     };
+    // The suggestion is drawn where a screen reader does not read; it is told here instead.
+    const suggested = this.#composer.suggested;
+    attribute(
+      "aria-description",
+      suggested === null ? null : `Suggested: ${suggested}. Tab writes it here.`,
+    );
     attribute("aria-controls", completion ? "completion-list" : null);
     attribute("aria-expanded", completion ? "true" : "false");
     attribute(

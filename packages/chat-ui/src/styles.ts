@@ -3088,6 +3088,7 @@ export const chatStyles = css`
   .ghost {
     position: absolute;
     top: 0;
+    bottom: 0;
     left: 0;
     width: calc(100% - 6 * var(--px));
     padding: calc(8 * var(--px)) calc(8 * var(--px)) calc(4 * var(--px)) calc(14 * var(--px));
