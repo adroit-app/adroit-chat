@@ -27,8 +27,10 @@ use serde::Serialize;
 
 use crate::chat::Chat;
 use crate::terminal::Invocation;
+use program::Program;
 
 mod kind;
+mod program;
 
 pub use kind::*;
 
@@ -406,13 +408,16 @@ impl AgentSpec {
         (self.program(), args)
     }
 
-    fn acp_agent(&self) -> acp_adapter::acp::AcpAgent {
+    /// The program an agent that speaks ACP runs as, started in `cwd` when
+    /// given.
+    fn acp_program(&self, cwd: Option<PathBuf>) -> Program {
         let (program, args) = self.acp_command();
-        acp_adapter::acp::AcpAgent::new(
-            acp_adapter::acp::AcpAgentConfig::new(program)
-                .args(args)
-                .envs(self.agent.env.clone()),
-        )
+        Program {
+            program,
+            args,
+            env: self.agent.env.clone(),
+            cwd,
+        }
     }
 
     /// The arguments a terminal sign-in method starts this program with
@@ -564,7 +569,7 @@ impl AgentSpec {
                 .await
             }
             Kind::Pi { .. } => listed_by(&pi::PiBackend::new(self.pi_config()), cwd).await,
-            Kind::Acp { .. } => listed_over_acp(self.acp_agent(), cwd).await,
+            Kind::Acp { .. } => listed_over_acp(self.acp_program(cwd.clone()), cwd).await,
         }
     }
 
@@ -584,13 +589,27 @@ impl AgentSpec {
     /// each time a client connects, and ended with the connection. The
     /// client speaks ACP v2, or v1 to an agent that speaks only v1.
     pub fn connection(&self) -> AgentConnection {
-        AgentConnection(self.clone())
+        AgentConnection {
+            spec: self.clone(),
+            cwd: None,
+        }
+    }
+
+    /// As [`AgentSpec::connection`], with an agent that runs as its own
+    /// program (`acp`) started in `cwd` rather than where this process
+    /// runs. Every other kind starts its program for each session, in the
+    /// folder the session opens in, whichever connection it is.
+    pub fn connection_in(&self, cwd: impl Into<PathBuf>) -> AgentConnection {
+        AgentConnection {
+            spec: self.clone(),
+            cwd: Some(cwd.into()),
+        }
     }
 
     fn launch(self, cwd: PathBuf, fork: bool) -> std::io::Result<Chat> {
         let invocation = self.terminal_invocation()?;
         let defaults = self.agent.defaults.clone();
-        let connection = self.connection();
+        let connection = self.connection_in(&cwd);
         let make = move || connection.clone();
         let chat = match self.agent.kind {
             // A wrapped agent is passed through as it is: v2 when it speaks it,
@@ -603,16 +622,20 @@ impl AgentSpec {
 }
 
 /// An agent as a host sets it up, for an ACP client to connect to; see
-/// [`AgentSpec::connection`].
+/// [`AgentSpec::connection`] and [`AgentSpec::connection_in`].
 #[derive(Clone, Debug)]
-pub struct AgentConnection(AgentSpec);
+pub struct AgentConnection {
+    spec: AgentSpec,
+    /// The folder an `acp` agent's program starts in.
+    cwd: Option<PathBuf>,
+}
 
 impl ConnectTo<Client> for AgentConnection {
     async fn connect_to(
         self,
         client: impl ConnectTo<acp_adapter::acp::Agent>,
     ) -> Result<(), acp_adapter::acp::Error> {
-        let spec = self.0;
+        let Self { spec, cwd } = self;
         match &spec.agent.kind {
             Kind::Claude { .. } => {
                 claude::adapter(spec.claude_config())
@@ -646,7 +669,7 @@ impl ConnectTo<Client> for AgentConnection {
                     .await
             }
             Kind::Pi { .. } => pi::adapter(spec.pi_config()).connect_to(client).await,
-            Kind::Acp { .. } => ConnectTo::<Client>::connect_to(spec.acp_agent(), client).await,
+            Kind::Acp { .. } => spec.acp_program(cwd).connect_to(client).await,
         }
     }
 }
@@ -1656,6 +1679,138 @@ mod tests {
                 .expect("the session says, one way or the other")
                 .is_err()
         );
+    }
+
+    /// An `acp` agent whose program writes the folder it started in to
+    /// `mark` and exits, in a temporary folder that also holds `work`.
+    #[cfg(unix)]
+    struct Marking {
+        dir: tempfile::TempDir,
+        spec: AgentSpec,
+    }
+
+    #[cfg(unix)]
+    impl Marking {
+        fn new(body: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir(dir.path().join("work")).unwrap();
+            let program = dir.path().join("agent");
+            script(
+                &program,
+                &format!("pwd -P > '{}'\n{body}", dir.path().join("mark").display()),
+            );
+            let spec = set_up(json!({ "id": "a", "kind": "acp", "command": [program] }));
+            Self { dir, spec }
+        }
+
+        fn work(&self) -> PathBuf {
+            self.dir.path().join("work")
+        }
+
+        /// The folder the program started in, as it wrote it.
+        fn started_in(&self) -> PathBuf {
+            let mark = std::fs::read_to_string(self.dir.path().join("mark")).unwrap();
+            PathBuf::from(mark.trim_end())
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_connected_to_in_a_folder_starts_its_program_there() {
+        let agent = Marking::new("");
+        let _ = listed_over_acp(agent.spec.connection_in(agent.work()), None).await;
+        assert_eq!(agent.started_in(), agent.work().canonicalize().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_connected_to_without_a_folder_starts_its_program_where_this_one_runs() {
+        let agent = Marking::new("");
+        let _ = listed_over_acp(agent.spec.connection(), None).await;
+        assert_eq!(
+            agent.started_in(),
+            std::env::current_dir().unwrap().canonicalize().unwrap()
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_asked_for_its_sessions_in_a_folder_starts_its_program_there() {
+        let agent = Marking::new("");
+        let _ = agent.spec.session_list(agent.work()).await;
+        assert_eq!(agent.started_in(), agent.work().canonicalize().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_starts_its_program_in_the_folder_its_session_works_in() {
+        let agent = Marking::new("");
+        let chat = agent.spec.clone().start(agent.work()).unwrap();
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(10), chat.info()).await;
+        assert!(
+            waited
+                .expect("the session says, one way or the other")
+                .is_err()
+        );
+        assert_eq!(agent.started_in(), agent.work().canonicalize().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_s_program_ends_with_its_connection_and_what_it_started_with_it() {
+        let agent = Marking::new("sleep 100 &\necho $! > started");
+        let _ = agent.spec.session_list(agent.work()).await;
+        let started = std::fs::read_to_string(agent.work().join("started")).unwrap();
+        let pid: i32 = started.trim().parse().unwrap();
+        let ended = (0..100).any(|_| {
+            // SAFETY: signal 0 only asks whether the process is there.
+            let there = unsafe { libc::kill(pid, 0) } == 0;
+            if there {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            !there
+        });
+        assert!(ended, "{pid} is still running");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_s_program_that_outlives_its_input_is_asked_to_end_before_it_is_ended() {
+        // Answers `initialize`, then waits, ignoring that its input ended.
+        let agent = Marking::new(
+            "trap 'echo > terminated; exit 0' TERM
+read -r line
+id=${line#*\\\"id\\\":}; id=${id%%[,\\}]*}
+echo \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":$id,\\\"result\\\":{\\\"protocolVersion\\\":1}}\"
+while :; do sleep 0.1; done",
+        );
+        let listed = agent.spec.session_list(agent.work()).await;
+        assert_eq!(listed.unwrap().sessions, []);
+        assert!(agent.work().join("terminated").exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_s_connection_ends_soon_after_its_program_stops_writing_and_reading() {
+        let agent = Marking::new("exec >&-\nsleep 100");
+        let program = agent.spec.acp_program(Some(agent.work()));
+        let told = Client.v1().connect_with(program, async |cx| {
+            // More than a pipe holds, so writing it waits on a reader.
+            let notice = acp_adapter::acp::v1::schema::CancelNotification::new("x".repeat(1 << 20));
+            cx.send_notification(notice)?;
+            Ok(())
+        });
+        let ended = tokio::time::timeout(Duration::from_secs(10), told).await;
+        assert!(ended.is_ok(), "the connection is still writing");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_whose_program_fails_says_how_with_what_it_wrote_to_stderr() {
+        let agent = Marking::new("echo 'no such model' >&2\nexit 3");
+        let error = agent.spec.session_list(agent.work()).await.unwrap_err();
+        let data = error.data.map(|data| data.to_string()).unwrap_or_default();
+        assert!(data.contains("no such model"), "{data}");
     }
 
     #[tokio::test]

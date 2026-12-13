@@ -11,6 +11,7 @@ repository = "https://github.com/adroit-app/adroit-chat"
 [workspace.dependencies]
 adroit-chat = { path = "crates/adroit-chat" }
 arboard = "3.7.0"
+async-process = "2.6.0"
 base64 = "0.23.1"
 # `session-title` serves `session/set_title`, which the Chat's rename sends.
 acp-adapter = { version = "0.17.0", features = ["v2", "session-title", "session-fork", "turn-usage"] }
