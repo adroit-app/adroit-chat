@@ -2543,6 +2543,17 @@ export const chatStyles = css`
   .bg-done .sep {
     opacity: 0.6;
   }
+  /* One line whatever its width: the name gives way, cut short, and how it ended stays whole. */
+  .bg-done > span {
+    flex: none;
+    white-space: nowrap;
+  }
+  .bg-done > .bg-done-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .bg-done-name {
     font-weight: 600;
     color: var(--text-3);
