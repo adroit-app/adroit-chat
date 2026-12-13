@@ -491,6 +491,10 @@ call is drawn by its kind and what its input carries:
   A press turns the prompt's buttons off
   until the agent side answers, so it is never sent twice. A prompt the
   agent did not take in waits there with why, to send again or take back.
+- From the moment a prompt is sent while nothing runs, or taken in from
+  those waiting, the transcript says it waits for the agent, until the
+  agent says, thinks, does or asks anything, its turn ends, or the
+  connection to it closes.
 - Whatever fails, a turn, a prompt, a sign-in or a change to a setting,
   says why in a line: the reason the agent gave in the error's data when
   JSON-RPC's own message is only the generic one ("Internal error"),

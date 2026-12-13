@@ -1333,6 +1333,19 @@ export const chatStyles = css`
     color: transparent;
     animation: shimmer 1.6s linear infinite;
   }
+  .reply-wait {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    padding: calc(2 * var(--px)) calc(10 * var(--px));
+    font-size: calc(12 * var(--px));
+    user-select: none;
+  }
+  .reply-wait svg {
+    flex: none;
+    color: var(--run);
+    animation: spin 1s linear infinite;
+  }
 
   /* A notice and a compaction: lines of the session, not of the conversation. */
   /* A notice is a row: a warning asks nothing of the user, so only an error, which ended something, is coloured. */

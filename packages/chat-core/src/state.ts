@@ -328,6 +328,13 @@ export interface ChatState extends Transcript {
    * or the request failed. Mirrors the agent's queue; it is not one.
    */
   pending: Submission[];
+  /**
+   * The prompt, by its submission's id, that the agent has yet to answer:
+   * sent while nothing ran, or taken in from the queue, with no word,
+   * thought, tool call or ask since and its turn not ended. None when no
+   * prompt waits on the agent.
+   */
+  awaiting: string | null;
   /** A cancel was asked for the running work and the agent has not reported it idle. */
   cancelling: boolean;
   /** The agent waits for the user to sign in; none while it does not. */
@@ -358,6 +365,7 @@ export function initialState(sessionId: string): ChatState {
     configError: null,
     title: null,
     pending: [],
+    awaiting: null,
     cancelling: false,
     signIn: null,
     retry: null,
