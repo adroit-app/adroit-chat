@@ -71,6 +71,11 @@ and the values its kind is started with:
 | `pi` | Pi | `model`, required: a model as Pi names it |
 | `acp` | Any agent that speaks ACP | `command`, required: the program and its arguments, as a list |
 
+A `claude` agent runs with `CLAUDE_CODE_ARTIFACT = "1"`, so Claude Code
+offers its Artifact tools as it does in a terminal, where its account and
+settings allow them; an `env` that sets `CLAUDE_CODE_ARTIFACT` itself, such
+as to `"0"`, decides instead.
+
 A default the agent does not offer once the session runs, or a value of it
 the agent does not list, is passed over. A value set in the session lasts
 for that session.
