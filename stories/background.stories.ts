@@ -192,6 +192,14 @@ export const BackgroundFinished: Story = {
       "6m 02s",
       formatClock(Date.UTC(2026, 11, 1, 9, 0, 0)),
     ]);
+    // Too narrow for all of it, the line stays one line and cuts its name short.
+    const name = done.querySelector(".bg-done-name") as HTMLElement;
+    const height = done.getBoundingClientRect().height;
+    done.style.width = "220px";
+    expect(done.getBoundingClientRect().height).toBe(height);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(getComputedStyle(name).textOverflow).toBe("ellipsis");
+    done.style.width = "";
     // The quiet line comes after the turn that left the work running, and opens what it did.
     const reply = [...root.querySelectorAll(".parts > .parts-inner .message.agent")].at(-1) as Node;
     expect(reply.compareDocumentPosition(done)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

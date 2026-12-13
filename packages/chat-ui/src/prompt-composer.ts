@@ -47,8 +47,6 @@ export interface ComposerHost {
   keymap(): Keymap;
   /** The prompts sent before, oldest first, to recall. */
   history(): readonly string[];
-  attachmentCount(): number;
-  removeLastAttachment(): void;
   attach(files: File[]): void;
   submit(): void;
   /** Acts on the stop key, telling whether it did. */
@@ -290,12 +288,6 @@ export class Composer {
     }
     if (!input.state.inserting) {
       if (action === "send") this.#submit(e);
-      return;
-    }
-    // Backspace in an empty text takes the last image off, as it would a character.
-    if (e.key === "Backspace" && input.state.text === "" && this.#host.attachmentCount() > 0) {
-      e.preventDefault();
-      this.#host.removeLastAttachment();
       return;
     }
     if (this.#tokenKey(e)) return;

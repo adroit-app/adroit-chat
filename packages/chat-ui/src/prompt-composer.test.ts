@@ -103,7 +103,6 @@ function host(
     keymap?: Keymap;
     history?: string[];
     commands?: AvailableCommand[];
-    attachments?: number;
     stops?: boolean;
   } = {},
 ): Host {
@@ -118,8 +117,6 @@ function host(
     commands: () => options.commands ?? [],
     keymap: () => options.keymap ?? keymapOf(null, false),
     history: () => options.history ?? [],
-    attachmentCount: () => options.attachments ?? 0,
-    removeLastAttachment: () => {},
     attach: (f) => h.attached.push(f),
     submit: () => h.submitted++,
     stopKey: () => {
@@ -352,14 +349,10 @@ describe("the keys the composer takes from a prompt input", () => {
     expect(h.stopped).toBe(1);
   });
 
-  test("Backspace in an empty text takes the last image off", () => {
-    const h = host({ attachments: 1 });
-    let removed = 0;
-    h.removeLastAttachment = () => removed++;
-    const { input } = composerOver(h);
+  test("Backspace in an empty text is left to the input", () => {
+    const { input } = composerOver(host());
 
-    expect(input.press("Backspace").defaultPrevented).toBe(true);
-    expect(removed).toBe(1);
+    expect(input.press("Backspace").defaultPrevented).toBe(false);
   });
 });
 

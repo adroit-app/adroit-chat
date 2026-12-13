@@ -472,11 +472,6 @@ export class AdroitChat extends LitElement {
     commands: () => this._state?.commands ?? [],
     keymap: () => this.effectiveKeymap,
     history: () => promptTexts(this._state?.entries ?? []),
-    attachmentCount: () => this._attachments.length,
-    removeLastAttachment: () => {
-      const last = this._attachments[this._attachments.length - 1];
-      if (last) this.removeAttachment(last.id);
-    },
     attach: (files) => void this.attach(files),
     submit: () => void this.#submit(),
     stopKey: (e) => this.#stopKey(e),

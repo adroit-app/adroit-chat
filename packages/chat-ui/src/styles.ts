@@ -201,6 +201,11 @@ export const documentTokens = css`
   .chat .markdown-body pre {
     font-family: var(--mono);
   }
+  /* Arto sets a quote's top and bottom margin only, which leaves the browser's indent at its sides. */
+  .chat .markdown-body blockquote {
+    margin-left: 0;
+    margin-right: 0;
+  }
   .chat .markdown-body table {
     border-collapse: collapse;
     border-spacing: 0;
@@ -2537,6 +2542,17 @@ export const chatStyles = css`
   }
   .bg-done .sep {
     opacity: 0.6;
+  }
+  /* One line whatever its width: the name gives way, cut short, and how it ended stays whole. */
+  .bg-done > span {
+    flex: none;
+    white-space: nowrap;
+  }
+  .bg-done > .bg-done-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .bg-done-name {
     font-weight: 600;

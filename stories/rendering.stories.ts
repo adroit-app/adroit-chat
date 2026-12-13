@@ -38,6 +38,18 @@ export const FilteredWithMath: Story = {
   name: "Markdown: raw HTML filtered, math on",
   args: { rawHtml: "filter", math: true },
   render: (args, { globals }) => frame(mount(MARKDOWN_SAMPLE, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    await waitFor(() =>
+      expect(root().querySelectorAll(".markdown-body blockquote")).toHaveLength(2),
+    );
+    // A quote, in the prompt or the reply, starts where the text around it does.
+    for (const quote of root().querySelectorAll(".markdown-body blockquote")) {
+      const body = quote.closest(".markdown-body") as Element;
+      expect(quote.getBoundingClientRect().left).toBe(body.getBoundingClientRect().left);
+    }
+  },
 };
 
 /** Every policy loosened: remote images load, so this one is left out of the visual tests. */

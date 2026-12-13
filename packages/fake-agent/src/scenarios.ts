@@ -1792,12 +1792,15 @@ export const SCENARIOS: Scenario[] = [
 export const MARKDOWN_SAMPLE: Scenario = {
   id: "markdown-sample",
   title: "Markdown an agent wrote",
-  description: "Raw HTML, a remote image, math and a diagram in one reply.",
-  steps: turn("Show me what you can render.", [
+  description:
+    "Raw HTML, a remote image, math, a quote and a diagram in one reply, to a prompt that quotes.",
+  steps: turn("> You said you can render Markdown.\n\nShow me what you can render.", [
     {
       type: "say",
       text: [
         'Raw HTML: <kbd>Ctrl</kbd>+<kbd>C</kbd>, and a <span style="color:red;font-size:30px">styled span</span>.',
+        "",
+        "> A quote, at the text's edge.",
         "",
         "<details><summary>A details block</summary>Hidden text.</details>",
         "",
