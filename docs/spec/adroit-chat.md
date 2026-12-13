@@ -318,8 +318,8 @@ agent takes no images.
 The attached images are shown under the text, each with its name and
 size and a way to take it off, in one row that never grows past five
 images: past that, the last place stands for the rest and opens a list of
-them all, where each can be taken off too; Backspace in an empty text takes
-the last one off. They are sent as ACP image content after the text, and
+them all, where each can be taken off too; Backspace in an empty text leaves
+them. They are sent as ACP image content after the text, and
 taken off once sent. `attachments`, `attach(files)`, `removeAttachment(id)`
 and `clearAttachments()` reach them for the host, and `attachments-change`
 says when they change; `send(text)` sends them as

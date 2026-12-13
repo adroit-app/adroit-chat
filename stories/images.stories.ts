@@ -103,9 +103,9 @@ export const Attached: Story = {
   },
 };
 
-/** Backspace in the empty text takes the last image off. */
-export const AttachedRemoved: Story = {
-  name: "Attached, the last taken off",
+/** Backspace in the empty text leaves the images: only their own button takes one off. */
+export const AttachedKept: Story = {
+  name: "Attached, kept through Backspace",
   ...attaching(() => [
     file("login-screen.png", picture(1200, 800, 210, "Login")),
     file("error-dialog.png", picture(640, 480, 0, "Error")),
@@ -114,10 +114,9 @@ export const AttachedRemoved: Story = {
     const chat = await attached(canvasElement);
     expect(chat.attachments).toHaveLength(2);
     const root = chat.shadowRoot as ShadowRoot;
-    // Backspace in the empty text takes the last one off.
     root.querySelector("textarea")?.focus();
-    await userEvent.keyboard("{Backspace}");
-    await waitFor(() => expect(chat.attachments.map((a) => a.name)).toEqual(["login-screen.png"]));
+    await userEvent.keyboard("{Backspace}{Backspace}");
+    expect(chat.attachments.map((a) => a.name)).toEqual(["login-screen.png", "error-dialog.png"]);
   },
 };
 
