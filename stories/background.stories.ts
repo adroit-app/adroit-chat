@@ -71,6 +71,16 @@ export const BackgroundWork: Story = {
       expect(line.parentElement?.getAttribute("role")).toBe("listitem");
       expect(line.parentElement?.parentElement?.getAttribute("role")).toBe("list");
     }
+    // What each is doing shimmers as a running title in the conversation does.
+    const title = getComputedStyle(root.querySelector(".shimmer") as Element);
+    for (const line of lines(canvasElement)) {
+      const now = getComputedStyle(line.querySelector(".bg-now") as Element);
+      expect([now.animationName, now.animationDuration, now.backgroundImage]).toEqual([
+        title.animationName,
+        title.animationDuration,
+        title.backgroundImage,
+      ]);
+    }
     // A subagent's command is code, as a shell's name is.
     expect(rust?.querySelector(".bg-now code")).not.toBeNull();
     expect(shell?.querySelector(".bg-name code")).not.toBeNull();
