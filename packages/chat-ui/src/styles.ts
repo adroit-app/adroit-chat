@@ -201,6 +201,11 @@ export const documentTokens = css`
   .chat .markdown-body pre {
     font-family: var(--mono);
   }
+  /* Arto sets a quote's top and bottom margin only, which leaves the browser's indent at its sides. */
+  .chat .markdown-body blockquote {
+    margin-left: 0;
+    margin-right: 0;
+  }
   .chat .markdown-body table {
     border-collapse: collapse;
     border-spacing: 0;
