@@ -216,11 +216,11 @@ mod tests {
 
     #[test]
     fn only_an_agent_added_that_signs_in_from_a_terminal_is_signed_in() {
-        let agents = set_up(json!([{ "id": "g", "kind": "goose" }]));
+        let agents = set_up(json!([{ "id": "o", "kind": "opencode" }]));
         let opened = |_: &str, _: &Path| Ok(true);
         assert_eq!(
-            sign_in("g", &agents, Path::new("/"), opened),
-            Err("Goose does not sign in from a terminal".into())
+            sign_in("o", &agents, Path::new("/"), opened),
+            Err("OpenCode does not sign in from a terminal".into())
         );
         assert_eq!(
             sign_in("draft", &agents, Path::new("/"), opened),

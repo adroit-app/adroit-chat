@@ -360,3 +360,12 @@ Each takes a lookup that gives the agent the host has set up under an id:
 a sign-in names the agent it was offered for by its `id`, and runs that
 agent's login as it is set up, or the kind's own as it runs by itself when
 the host gives none of that kind.
+
+A host that signs an agent in outside a session asks
+`AgentSpec::terminal_sign_in` for the command line: the program started
+again, naming the agent by its `id`, for Claude Code, Codex, Goose, Qwen
+Code and Antigravity CLI, and none for the other kinds. Qwen Code's line
+names no method; the sign-in runs the first that Qwen Code offers to run
+in a terminal. `AgentSpec::sign_in` says whether the agent is signed in
+for Claude Code and Codex only; every other kind gives none, and asks for
+a sign-in when a session opens.
