@@ -71,7 +71,7 @@ impl Backend for Scripted {
             };
             while let Some(command) = commanded.recv().await {
                 match command {
-                    AgentCommand::Prompt { id, prompt } => {
+                    AgentCommand::Prompt { id, prompt, .. } => {
                         let _ = events.send(AgentEvent::Taken { id });
                         let text = match &prompt[0] {
                             ContentBlock::Text(text) => text.text.clone(),
