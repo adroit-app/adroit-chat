@@ -191,6 +191,17 @@ it changes:
 `focusInput()` and `focusTranscript()` move the focus between the input and
 the transcript.
 
+## The host's card
+
+A host can draw its own content in the composer's place, for a session
+that takes no prompts: an element it appends to `<adroit-chat>` with
+`slot="composer"` is drawn there instead of the composer, under the held
+prompts and the plan, and is hidden as the composer is while an ask or a
+sign-in takes the place. `focusInput()` moves the focus to that element when
+no ask is shown, and the keys pressed in it are its own: the Chat acts on
+none of them. Taking the element out brings the composer back, with the
+draft it held.
+
 ## Completion
 
 A word the composer's caret is in that starts, at the start of a line or
