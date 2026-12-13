@@ -343,7 +343,11 @@ keys (+, -, 0, 1, with or without Cmd) do the same. It copies the image, as
 the host's `actions.copyImage` does or else as PNG through the page's
 clipboard, and its More menu offers what the host's `actions` do: open in
 the system's app, show in the file manager, the share sheet, and the
-image's path to copy when it has one. Shown over the Chat, it has a button
+image's path to copy when it has one. Those three need the image's file or
+its bytes, so an image shown only by its address offers none of them. A
+host whose `actions.local` is false says that an image's path is not a
+file where the user is: the path is not offered to copy and does not count
+as the image's file. Shown over the Chat, it has a button
 to move the image to a window of its own when the host's
 `actions.openInWindow` does. Given the `images` its image came with, as the
 Chat gives it a prompt's, it says which of them it shows and steps through
