@@ -767,7 +767,7 @@ export class AdroitChat extends LitElement {
 
   /**
    * Moves focus to the input: the ask shown in the composer's place, or else
-   * the prompt input.
+   * the element in the `composer` slot, or the prompt input.
    */
   focusInput(): void {
     const asking = this.renderRoot.querySelector<HTMLElement>(".asking");
@@ -775,7 +775,9 @@ export class AdroitChat extends LitElement {
       asking.focus();
       return;
     }
-    this.#input.focus();
+    const slotted = this.querySelector<HTMLElement>(':scope > [slot="composer"]');
+    if (slotted) slotted.focus();
+    else this.#input.focus();
   }
 
   /** Moves focus to the transcript, where the keys scroll it and answer asks. */
@@ -1239,7 +1241,7 @@ export class AdroitChat extends LitElement {
       ${state ? this.#foot(state) : nothing}
       ${state ? this.#retry(state) : nothing}
       ${state?.signIn ? this.#signIn(state) : state ? this.#asks(state) : nothing}
-      ${this.#composerCard(state)}
+      <slot name="composer" ?hidden=${this.#asking}>${this.#composerCard(state)}</slot>
       ${
         this._dropping
           ? html`<div class="drop-target" aria-hidden="true">
@@ -3259,7 +3261,7 @@ ${terminal?.output ?? ""}</pre>
 
   #onKey = (e: KeyboardEvent): void => {
     const state = this._state;
-    if (!state || e.isComposing) return;
+    if (!state || e.isComposing || this.#fromSlot(e)) return;
     if (this._sheet && e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -3291,6 +3293,16 @@ ${terminal?.output ?? ""}</pre>
     e.preventDefault();
     this.#controller?.answerPermission(ask.id, option.optionId);
   };
+
+  /** The key comes from what the host put in the `composer` slot, which owns its keys. */
+  #fromSlot(e: KeyboardEvent): boolean {
+    return e
+      .composedPath()
+      .some(
+        (node) =>
+          node instanceof Element && node.slot === "composer" && node.parentElement === this,
+      );
+  }
 
   /**
    * Acts on the stop key: stops reading the draft's mentions, or else the

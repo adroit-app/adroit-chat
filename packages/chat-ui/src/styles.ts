@@ -302,6 +302,10 @@ export const chatStyles = css`
     font-size: calc(13 * var(--px));
     line-height: 1.55;
   }
+  /* The host's own card takes the composer's place, below the queue and the plan. */
+  ::slotted([slot="composer"]) {
+    flex: none;
+  }
   /* Focused to take the keys, as focusTranscript() does; the view shows no ring. */
   .parts:focus {
     outline: none;
