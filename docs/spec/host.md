@@ -9,7 +9,11 @@ page reaches them.
 
 - **Agents.** An agent the host sets up, of any kind the crate knows, is an
   ACP connection any client connects to, started as it is set up each time
-  one does. The host may run its own ACP client over it.
+  one does. The host may run its own ACP client over it. An agent's
+  program starts in the folder its session works in, or that its
+  sessions are listed in, not the host's. A host that runs its own client
+  over an agent of kind `acp` names that folder; without one, the program
+  starts where the host runs.
 - **An in-process client.** The crate's own client runs one session of an
   agent in the host's process, for a host that shows it in one page.
 - **The host's services.** Every request below, answered by name. Those
