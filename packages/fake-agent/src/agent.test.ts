@@ -344,3 +344,25 @@ describe("the fake agent's settings", () => {
     expect(await agent.setConfigOption("model", "sonnet")).toEqual([model("sonnet")]);
   });
 });
+
+describe("a prompt's context", () => {
+  test("an agent that is given context says so, and keeps each prompt's", () => {
+    const { agent, chat } = setup({ context: true });
+    chat.promptContext = () => ["The timeline is empty."];
+
+    chat.send("hello");
+
+    expect(agent.abilities.context).toBe(true);
+    expect(agent.contexts).toEqual([["The timeline is empty."]]);
+  });
+
+  test("an agent that is not says nothing of it, and is given none", () => {
+    const { agent, chat } = setup();
+    chat.promptContext = () => ["The timeline is empty."];
+
+    chat.send("hello");
+
+    expect(agent.abilities.context).toBeUndefined();
+    expect(agent.contexts).toEqual([]);
+  });
+});

@@ -86,3 +86,52 @@ export const ShortDraft: Story = {
     expect(draft.classList.contains("long")).toBe(false);
   },
 };
+
+const SUGGESTED = "Set SameSite=Lax on the cookie and add a test";
+
+/**
+ * After its turn the agent predicts the user's next prompt: the empty draft
+ * shows it faintly in the placeholder's place, and nothing of it is written.
+ */
+export const SuggestedPrompt: Story = {
+  name: "A suggested prompt",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        SCENARIOS.find((s) => s.id === "suggestion") as Scenario,
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const draft = chat.shadowRoot?.querySelector(".draft") as HTMLElement;
+    const area = draft.querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(draft.querySelector(".ghost .hint")?.textContent).toBe(SUGGESTED));
+    expect(area.value).toBe("");
+    expect(area.placeholder).toBe("");
+    expect(area.getAttribute("aria-description")).toContain(SUGGESTED);
+  },
+};
+
+/** Tab writes the suggested prompt as the draft, for the user to send or change. */
+export const SuggestedPromptTaken: Story = {
+  name: "A suggested prompt taken with Tab",
+  render: SuggestedPrompt.render,
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const draft = chat.shadowRoot?.querySelector(".draft") as HTMLElement;
+    const area = draft.querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(draft.querySelector(".ghost .hint")?.textContent).toBe(SUGGESTED));
+    area.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    area.dispatchEvent(tab);
+    await chat.updateComplete;
+    expect(tab.defaultPrevented).toBe(true);
+    expect(area.value).toBe(SUGGESTED);
+    expect(draft.querySelector(".ghost")).toBeNull();
+    expect(area.hasAttribute("aria-description")).toBe(false);
+  },
+};

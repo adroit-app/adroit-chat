@@ -38,6 +38,14 @@ export interface Completion {
   kinds: boolean;
 }
 
+/** What the Chat decides its prompt input shows. */
+export interface ComposerView {
+  placeholder: string;
+  editable: PromptEditable;
+  /** The text of the prompt the agent suggests next, offered while the draft is empty. */
+  suggestion?: string | null;
+}
+
 /** What the composer asks of the Chat it composes for. */
 export interface ComposerHost {
   providers(): CompletionProvider[];
@@ -87,7 +95,7 @@ export class Composer {
   #mentions = new Mentions();
   #unrecalledMentions: Mentions | null = null;
   #completer: Completer;
-  #view: { placeholder: string; editable: PromptEditable } | null = null;
+  #view: ComposerView | null = null;
   #told: { marks: string; hint: string | null; placeholder: string; editable: string } | null =
     null;
 
@@ -149,8 +157,11 @@ export class Composer {
     this.#host.inputClosed();
   };
 
-  /** What the input shows that the Chat decides: its placeholder, and whether it can be written. */
-  view(view: { placeholder: string; editable: PromptEditable }): void {
+  /**
+   * What the input shows that the Chat decides: its placeholder, whether it
+   * can be written, and the prompt the agent suggests next.
+   */
+  view(view: ComposerView): void {
     this.#view = view;
     this.#tell();
   }
@@ -228,20 +239,51 @@ export class Composer {
     const marks = this.#mentions
       .tokens(this.#draft)
       .map(({ start, end }) => ({ from: start, to: end }));
-    const hint = argumentHint(this.#draft, this.#host.commands());
     const view = this.#view;
+    const suggestion = this.#suggestion();
+    const hint = suggestion ?? argumentHint(this.#draft, this.#host.commands());
+    // The suggestion is drawn where the placeholder would be, so only one of them shows.
+    const placeholder = suggestion === null ? (view?.placeholder ?? "") : "";
     const told = this.#told;
     const key = JSON.stringify(marks);
     if (told?.marks !== key) input.marks(marks);
     if (told?.hint !== hint || told === null) input.hint(hint);
-    if (view && told?.placeholder !== view.placeholder) input.placeholder(view.placeholder);
+    if (view && told?.placeholder !== placeholder) input.placeholder(placeholder);
     if (view && told?.editable !== view.editable) input.editable(view.editable);
     this.#told = {
       marks: key,
       hint,
-      placeholder: view?.placeholder ?? "",
+      placeholder,
       editable: view?.editable ?? "",
     };
+  }
+
+  /** The suggested prompt the draft offers now, drawn faintly in it. */
+  get suggested(): string | null {
+    return this.#suggestion();
+  }
+
+  /** The suggested prompt the empty draft offers; none once anything is written, or nothing can be. */
+  #suggestion(): string | null {
+    const view = this.#view;
+    if (!view?.suggestion || view.editable !== "editable" || this.#draft !== "") return null;
+    return view.suggestion;
+  }
+
+  /**
+   * Tab, or the right arrow, writes the suggested prompt as the draft, the
+   * caret at its end: an empty draft's caret is at its end already, so the
+   * arrow has nowhere else to go. Sending is left to the send key after it.
+   */
+  #suggestionKey(e: KeyboardEvent): boolean {
+    if (e.key !== "Tab" && e.key !== "ArrowRight") return false;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+    const suggestion = this.#suggestion();
+    if (suggestion === null) return false;
+    e.preventDefault();
+    this.resetRecall();
+    this.#change(suggestion, (input) => input.set(suggestion));
+    return true;
   }
 
   /** Forgets the prompts being recalled, as the conversation they came from has gone. */
@@ -292,6 +334,7 @@ export class Composer {
     }
     if (this.#tokenKey(e)) return;
     if (this.#completionKey(e)) return;
+    if (this.#suggestionKey(e)) return;
     switch (action) {
       case "previousPrompt":
       case "nextPrompt":

@@ -244,6 +244,8 @@ export interface Submission {
   asking: boolean;
   /** Why the last attempt to send it did not reach the transcript. */
   error: ChatError | null;
+  /** What the host gave to go with it, never as the user's message; none when it gave none. */
+  context?: readonly string[];
   /**
    * Sent while nothing ran, waited on the user, or waited to be taken in:
    * the agent takes it next, so it reads as the user's message on its way,
@@ -281,6 +283,8 @@ export function takesApiKey(method: SignInMethod): boolean {
 export interface Resend {
   prompt: ContentBlock[];
   idempotencyKey: string;
+  /** The context it was first sent with. */
+  context?: readonly string[];
 }
 
 /** The agent waits for the user to sign in. */
@@ -346,6 +350,12 @@ export interface ChatState extends Transcript {
   account: Account | null;
   /** The last prompt the agent took in, which a sign-in may need to send again. */
   lastSubmission: Resend | null;
+  /**
+   * The prompt the agent predicts the user sends next, its most likely, as
+   * it last suggested; none once it withdrew it or the user moved on: sent
+   * a prompt, or work started or was cancelled.
+   */
+  suggestion: ContentBlock[] | null;
   /** The next number this state hands out for an id of its own. */
   serial: number;
 }
@@ -374,6 +384,7 @@ export function initialState(sessionId: string): ChatState {
     retry: null,
     account: null,
     lastSubmission: null,
+    suggestion: null,
     serial: 0,
   };
 }

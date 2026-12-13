@@ -1268,3 +1268,70 @@ describe("waiting for the agent to answer a prompt", () => {
     expect(reduce(reduce(queuedState, idle), inserted).awaiting).not.toBeNull();
   });
 });
+
+describe("the prompt the agent suggests next", () => {
+  const suggest = (...prompts: string[]) =>
+    update({
+      sessionUpdate: "prompt_suggestions_update",
+      suggestions: prompts.map((p) => ({ prompt: [text(p)] })),
+    });
+  const ended = update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
+
+  test("a session starts with no suggestion", () => {
+    expect(play().suggestion).toBeNull();
+  });
+
+  test("the agent's most likely suggestion is kept", () => {
+    const state = play(running, ended, suggest("run the tests", "commit it"));
+
+    expect(state.suggestion).toEqual([text("run the tests")]);
+  });
+
+  test("an empty list withdraws the suggestion", () => {
+    const state = play(suggest("run the tests"), suggest());
+
+    expect(state.suggestion).toBeNull();
+  });
+
+  test("sending a prompt lets the suggestion go", () => {
+    const state = play(suggest("run the tests"), {
+      type: "prompt-sent",
+      id: "p1",
+      prompt: [text("something else")],
+      idempotencyKey: "k1",
+      at: 0,
+    });
+
+    expect(state.suggestion).toBeNull();
+  });
+
+  test("work starting lets the suggestion go", () => {
+    expect(play(suggest("run the tests"), running).suggestion).toBeNull();
+  });
+
+  test("a cancel lets the suggestion go", () => {
+    expect(play(suggest("run the tests"), { type: "cancel-requested" }).suggestion).toBeNull();
+  });
+
+  test("a closed connection lets the suggestion go", () => {
+    expect(play(suggest("run the tests"), { type: "connection-closed" }).suggestion).toBeNull();
+  });
+
+  test("a subagent's suggestion is not the session's", () => {
+    const state = play(
+      update(
+        {
+          sessionUpdate: "prompt_suggestions_update",
+          suggestions: [{ prompt: [text("run the tests")] }],
+        },
+        "sub-1",
+      ),
+    );
+
+    expect(state.suggestion).toBeNull();
+  });
+
+  test("a suggestion is no line of the transcript", () => {
+    expect(play(suggest("run the tests")).entries).toEqual([]);
+  });
+});

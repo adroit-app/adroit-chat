@@ -15,7 +15,11 @@ page reaches them.
   over an agent of kind `acp` names that folder; without one, the program
   starts where the host runs.
 - **An in-process client.** The crate's own client runs one session of an
-  agent in the host's process, for a host that shows it in one page.
+  agent in the host's process, for a host that shows it in one page. It
+  tells the agent the page offers the prompts it suggests next, so an
+  agent that suggests them sends them to the page.
+  It says whether the agent is given a prompt's context, and passes it
+  to the agent with the prompt.
 - **The host's services.** Every request below, answered by name. Those
   that need the page's window take it as any windowing library gives it,
   and come with the `window` feature, which brings the GUI libraries they

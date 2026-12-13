@@ -8,6 +8,13 @@ import { type ChatState, initialState } from "./state.ts";
 export type Listener = (state: ChatState) => void;
 
 /**
+ * The context a host gives a prompt as it is sent: text the agent reads with
+ * it that is never the user's message, such as a reminder or the state of
+ * the host. Asked once for each prompt the user sends.
+ */
+export type PromptContext = (prompt: ContentBlock[]) => readonly string[];
+
+/**
  * Connects the Chat's state to one session: folds what the connection
  * delivers into the state, and carries the user's prompts and answers back.
  * It decides nothing the agent owns: prompts are sent as written and the
@@ -21,6 +28,12 @@ export class ChatController {
   readonly #disconnect: () => void;
   readonly #closing = new AbortController();
   #next = 0;
+
+  /**
+   * What the host gives each prompt to go with it, asked only where the
+   * agent is given context (`abilities.context`).
+   */
+  promptContext: PromptContext | null = null;
 
   constructor(connection: ChatConnection) {
     this.#connection = connection;
@@ -94,7 +107,7 @@ export class ChatController {
   send(prompt: string | ContentBlock[]): void {
     const blocks: ContentBlock[] =
       typeof prompt === "string" ? [{ type: "text", text: prompt }] : prompt;
-    this.#submit(this.#id("prompt"), blocks, crypto.randomUUID());
+    this.#submit(this.#id("prompt"), blocks, crypto.randomUUID(), this.#contextOf(blocks));
   }
 
   /**
@@ -139,7 +152,7 @@ export class ChatController {
   /** Sends a prompt the agent did not insert again, as the same submission. */
   retry(id: string): void {
     const failed = this.#state.pending.find((p) => p.id === id && p.error !== null);
-    if (failed) this.#submit(failed.id, failed.prompt, failed.idempotencyKey);
+    if (failed) this.#submit(failed.id, failed.prompt, failed.idempotencyKey, failed.context);
   }
 
   /** Forgets a prompt the agent did not insert. */
@@ -245,7 +258,7 @@ export class ChatController {
     const retry = this.#state.retry;
     if (!retry) return;
     this.#apply({ type: "retry-done" });
-    this.#submit(this.#id("prompt"), retry.prompt, retry.idempotencyKey);
+    this.#submit(this.#id("prompt"), retry.prompt, retry.idempotencyKey, retry.context);
   }
 
   /** Lets the prompt that failed for want of sign-in go. */
@@ -338,10 +351,24 @@ export class ChatController {
    * a prompt written while the agent works is meant; an idle agent runs it at
    * once anyway.
    */
-  #submit(id: string, prompt: ContentBlock[], idempotencyKey: string): void {
+  #submit(
+    id: string,
+    prompt: ContentBlock[],
+    idempotencyKey: string,
+    context?: readonly string[],
+  ): void {
     const delivery = this.abilities.delivery?.next ?? null;
-    this.#apply({ type: "prompt-sent", id, prompt, idempotencyKey, at: Date.now(), delivery });
-    this.#connection.prompt({ prompt, idempotencyKey, delivery: "next" }).then(
+    const given = context?.length ? { context } : {};
+    this.#apply({
+      type: "prompt-sent",
+      id,
+      prompt,
+      idempotencyKey,
+      at: Date.now(),
+      delivery,
+      ...given,
+    });
+    this.#connection.prompt({ prompt, idempotencyKey, delivery: "next", ...given }).then(
       (response) => {
         this.#apply({ type: "prompt-inserted", id, messageId: response.messageId, at: Date.now() });
         // Taken in by an agent now gone, it will never be answered.
@@ -349,6 +376,13 @@ export class ChatController {
       },
       (error: unknown) => this.#apply({ type: "prompt-failed", id, error: chatError(error) }),
     );
+  }
+
+  /** What the host gives `prompt` to go with it; none where the agent is given no context. */
+  #contextOf(prompt: ContentBlock[]): readonly string[] | undefined {
+    if (!this.abilities.context || !this.promptContext) return undefined;
+    // A copy, so a list the host changes later is not what the prompt is sent again with.
+    return [...this.promptContext(prompt)];
   }
 
   #apply(event: ChatEvent): void {

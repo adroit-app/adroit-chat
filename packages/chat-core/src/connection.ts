@@ -19,6 +19,12 @@ export interface Abilities {
   withdraw?: boolean;
   /** How the agent side delivers a prompt sent during a turn, and can change it (`deliver`). */
   delivery?: Delivering;
+  /**
+   * The agent is given a prompt's context, text that goes with the prompt
+   * and is never the user's message, as acp-adapter says in `initialize`
+   * (`_meta.acpAdapter.context`).
+   */
+  context?: boolean;
 }
 
 /**
@@ -97,6 +103,12 @@ export interface ChatConnection {
     idempotencyKey: string;
     /** How it reaches the agent if a turn runs, where the agent side delivers per prompt. */
     delivery?: PromptDelivery;
+    /**
+     * Text the agent is given with the prompt, never as the user's message,
+     * where `abilities.context` says it is; kept with the prompt until it
+     * reaches the agent.
+     */
+    context?: readonly string[];
   }): Promise<PromptResponse>;
   /** Asks the agent to stop the foreground work and drop the prompts it holds. */
   cancel(): Promise<void>;

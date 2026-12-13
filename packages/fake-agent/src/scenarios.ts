@@ -28,6 +28,8 @@ export interface Scenario {
   configRefusals?: FakeAgentOptions["configRefusals"];
   /** How the agent delivers a prompt sent while it works, which it then lists and changes. */
   delivery?: FakeAgentOptions["delivery"];
+  /** The agent is given a prompt's context. */
+  context?: boolean;
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
@@ -608,6 +610,27 @@ export const SCENARIOS: Scenario[] = [
     steps: turn("Why does the app keep sending me back to the login page?", [
       { type: "say", text: REPLY },
     ]),
+  },
+  {
+    id: "suggestion",
+    title: "The prompt the agent suggests next",
+    description:
+      "After its turn, the agent predicts what the user sends next: the empty composer shows it faintly, and Tab writes it there to send.",
+    agent: { name: "Claude Code" },
+    steps: [
+      ...turn("Why does the app keep sending me back to the login page?", [
+        {
+          type: "say",
+          text: "The session cookie is set without `SameSite`, so the redirect drops it.",
+        },
+      ]),
+      update({
+        sessionUpdate: "prompt_suggestions_update",
+        suggestions: [
+          { prompt: [{ type: "text", text: "Set SameSite=Lax on the cookie and add a test" }] },
+        ],
+      }),
+    ],
   },
   {
     id: "diagram-answer",

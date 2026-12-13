@@ -48,6 +48,8 @@ export interface SessionInfo {
    * `initialize` said; null from another agent.
    */
   delivery?: Delivering | null;
+  /** The agent is given a prompt's context, as acp-adapter's `initialize` said. */
+  context?: boolean;
 }
 
 /** A message from the Rust side, as `adroit_chat::bridge::ToUi` writes it. */
@@ -311,6 +313,7 @@ export async function tauriConnection(
         }
       : {}),
     ...(opened.extensions && opened.delivery ? { delivery: opened.delivery } : {}),
+    ...(opened.context ? { context: true } : {}),
   });
   return { connection: build(info), info };
 }

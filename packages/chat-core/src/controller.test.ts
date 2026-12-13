@@ -815,3 +815,112 @@ describe("the controller's closed signal", () => {
     expect(chat.closed.aborted).toBe(true);
   });
 });
+
+describe("a prompt's context", () => {
+  const AUTH_REQUIRED = -32000;
+
+  /** A wire whose agent says whether it is given a prompt's context. */
+  function wired(context: boolean) {
+    const wire = new Wire();
+    Object.assign(wire, { abilities: { context } });
+    const chat = new ChatController(wire);
+    const asked: unknown[] = [];
+    chat.promptContext = (prompt) => {
+      asked.push(prompt);
+      return ["The timeline is empty: record your plan there."];
+    };
+    return { wire, chat, asked };
+  }
+
+  const contextOf = (wire: Wire, i: number) =>
+    (wire.prompts[i] as { context?: readonly string[] } | undefined)?.context;
+
+  test("goes with each prompt, as the host gives it for that prompt, when the agent is given context", () => {
+    const { wire, chat, asked } = wired(true);
+
+    chat.send("hello");
+
+    expect(asked).toEqual([[{ type: "text", text: "hello" }]]);
+    expect(contextOf(wire, 0)).toEqual(["The timeline is empty: record your plan there."]);
+  });
+
+  test("is not asked for, and none is sent, when the agent is not given context", () => {
+    const { wire, chat, asked } = wired(false);
+
+    chat.send("hello");
+
+    expect(asked).toEqual([]);
+    expect(contextOf(wire, 0)).toBeUndefined();
+  });
+
+  test("none is sent when the host gives none", () => {
+    const wire = new Wire();
+    Object.assign(wire, { abilities: { context: true } });
+    const chat = new ChatController(wire);
+
+    chat.send("hello");
+
+    expect(contextOf(wire, 0)).toBeUndefined();
+  });
+
+  test("an empty list sends none", () => {
+    const { wire, chat } = wired(true);
+    chat.promptContext = () => [];
+
+    chat.send("hello");
+
+    expect(contextOf(wire, 0)).toBeUndefined();
+  });
+
+  test("is never the user's message", async () => {
+    const { wire, chat } = wired(true);
+
+    chat.send("hello");
+    wire.prompts[0]?.resolve({ messageId: "u1" });
+    await settle();
+
+    expect(chat.state.entries).toMatchObject([
+      { kind: "user", content: [{ type: "text", text: "hello" }] },
+    ]);
+  });
+
+  test("a prompt sent again carries the context it was first sent with", async () => {
+    const { wire, chat, asked } = wired(true);
+    chat.send("hello");
+    wire.prompts[0]?.reject({ code: -32603, message: "Internal error" });
+    await settle();
+    chat.promptContext = () => ["Something else."];
+
+    chat.retry(chat.state.pending[0]?.id ?? "");
+
+    expect(asked).toHaveLength(1);
+    expect(contextOf(wire, 1)).toEqual(["The timeline is empty: record your plan there."]);
+  });
+
+  test("a prompt sent again carries its context as it was given, whatever the host changes in it since", async () => {
+    const { wire, chat } = wired(true);
+    const given = ["original"];
+    chat.promptContext = () => given;
+    chat.send("hello");
+    wire.prompts[0]?.reject({ code: -32603, message: "Internal error" });
+    await settle();
+    given[0] = "changed";
+
+    chat.retry(chat.state.pending[0]?.id ?? "");
+
+    expect(contextOf(wire, 1)).toEqual(["original"]);
+  });
+
+  test("a prompt sent again once signed in carries the context it was first sent with", async () => {
+    const { wire, chat } = wired(true);
+    chat.send("hello");
+    wire.prompts[0]?.reject({ code: AUTH_REQUIRED, message: "Authentication required" });
+    await settle();
+    chat.signedIn();
+    chat.promptContext = () => ["Something else."];
+
+    chat.retrySignedOut();
+
+    expect(contextOf(wire, 1)).toEqual(["The timeline is empty: record your plan there."]);
+  });
+});

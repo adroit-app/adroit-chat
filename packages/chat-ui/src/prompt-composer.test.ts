@@ -11,6 +11,7 @@ class FakeInput extends EventTarget implements ComposedInput {
   readonly calls: Array<[string, ...unknown[]]> = [];
   marked: readonly MarkRange[] = [];
   hinted: string | null = null;
+  placeheld = "";
 
   set(text: string, caret = text.length): void {
     this.calls.push(["set", text, caret]);
@@ -36,7 +37,10 @@ class FakeInput extends EventTarget implements ComposedInput {
     this.hinted = text;
   }
 
-  placeholder(): void {}
+  placeholder(text: string): void {
+    this.placeheld = text;
+  }
+
   editable(): void {}
   focus(): void {}
 
@@ -471,5 +475,111 @@ describe("an input that closes", () => {
     input.dispatchEvent(new Event("prompt-closed"));
 
     expect(h.closed).toBe(0);
+  });
+});
+
+describe("the prompt the agent suggests next", () => {
+  const PLACEHOLDER = "Ask anything";
+
+  function suggesting(suggestion: string | null = "run the tests") {
+    const h = host();
+    const { composer, input } = composerOver(h);
+    composer.view({ placeholder: PLACEHOLDER, editable: "editable", suggestion });
+    return { composer, input, h };
+  }
+
+  test("is drawn faintly in an empty draft, in place of the placeholder", () => {
+    const { input } = suggesting();
+
+    expect(input.hinted).toBe("run the tests");
+    expect(input.placeheld).toBe("");
+  });
+
+  test("leaves once the user writes, and the placeholder with it comes back once the draft is empty", () => {
+    const { input } = suggesting();
+
+    input.type("f");
+    expect(input.hinted).toBeNull();
+
+    input.type("");
+    expect(input.hinted).toBe("run the tests");
+  });
+
+  test("without one, the placeholder is shown", () => {
+    const { input } = suggesting(null);
+
+    expect(input.hinted).toBeNull();
+    expect(input.placeheld).toBe(PLACEHOLDER);
+  });
+
+  test("Tab writes it as the draft, the caret at its end, and is kept from the input", () => {
+    const { composer, input, h } = suggesting();
+
+    const e = input.press("Tab");
+
+    expect(e.defaultPrevented).toBe(true);
+    expect(composer.draft).toBe("run the tests");
+    expect(input.calls).toContainEqual(["set", "run the tests", 13]);
+    expect(h.drafts).toEqual(["run the tests"]);
+    expect(input.hinted).toBeNull();
+  });
+
+  test("the right arrow writes it too, as the caret of an empty draft is at its end", () => {
+    const { composer, input } = suggesting();
+
+    expect(input.press("ArrowRight").defaultPrevented).toBe(true);
+    expect(composer.draft).toBe("run the tests");
+  });
+
+  test("the send key does not send it: an empty draft sends nothing", () => {
+    const { input, h } = suggesting();
+
+    input.press("Enter", { ctrlKey: true });
+
+    expect(h.submitted).toBe(1);
+    expect(input.state.text).toBe("");
+  });
+
+  test("Tab with modifiers, or with no suggestion, is left to the input", () => {
+    expect(suggesting().input.press("Tab", { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(suggesting(null).input.press("Tab").defaultPrevented).toBe(false);
+  });
+
+  test("Tab in a draft that is not empty is left to the input", () => {
+    const { input } = suggesting();
+    input.type("f");
+
+    expect(input.press("Tab").defaultPrevented).toBe(false);
+  });
+
+  test("is not offered while the draft cannot be written", () => {
+    const h = host();
+    const { composer, input } = composerOver(h);
+    composer.view({ placeholder: PLACEHOLDER, editable: "readonly", suggestion: "run the tests" });
+
+    expect(input.hinted).toBeNull();
+    expect(input.press("Tab").defaultPrevented).toBe(false);
+  });
+
+  test("is not taken while the input does not insert text, as in Neovim's normal mode", () => {
+    const { composer, input } = suggesting();
+    input.state = { ...input.state, inserting: false };
+
+    input.press("Tab");
+
+    expect(composer.draft).toBe("");
+  });
+});
+
+describe("the suggestion the composer offers", () => {
+  test("is told while it is drawn, for the Chat to describe to a screen reader", () => {
+    const h = host();
+    const { composer, input } = composerOver(h);
+    composer.view({ placeholder: "", editable: "editable", suggestion: "run the tests" });
+
+    expect(composer.suggested).toBe("run the tests");
+
+    input.type("f");
+    expect(composer.suggested).toBeNull();
   });
 });

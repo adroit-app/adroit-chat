@@ -373,6 +373,35 @@ export const EnterSends: Story = {
   },
 };
 
+/**
+ * A host gives each prompt context the agent reads with it: the agent is
+ * sent the host's text beside the prompt, and the user's message shows only
+ * what they wrote.
+ */
+export const PromptContextFromTheHost: Story = {
+  name: "Context the host gives a prompt",
+  render: (args, { globals }) => {
+    const chat = mount(
+      { ...scenario("empty"), context: true },
+      args,
+      globals.theme === "light" ? "light" : "dark",
+    );
+    chat.promptContext = () => ["The task timeline is empty: record your plan there."];
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    chat.send("Fix the login loop.");
+    const agent = chat.connection as FakeAgent;
+    await waitFor(() =>
+      expect(agent.contexts).toEqual([["The task timeline is empty: record your plan there."]]),
+    );
+    const said = () => chat.shadowRoot?.querySelector<HTMLElement>(".message.user .markdown-body");
+    await waitFor(() => expect(said()?.textContent?.trim()).toBe("Fix the login loop."));
+  },
+};
+
 /** A prompt written over several lines keeps its lines in the user's message, Markdown and all. */
 export const MultilinePrompt: Story = {
   name: "Multi-line prompt",

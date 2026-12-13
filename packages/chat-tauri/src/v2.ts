@@ -117,9 +117,12 @@ export async function tauriChat(
 
   const build = (opened: SessionInfo): ChatConnection => ({
     sessionId: opened.sessionId,
-    abilities: opened.extensions
-      ? { withdraw: true, ...(opened.delivery ? { delivery: opened.delivery } : {}) }
-      : {},
+    abilities: {
+      ...(opened.extensions
+        ? { withdraw: true, ...(opened.delivery ? { delivery: opened.delivery } : {}) }
+        : {}),
+      ...(opened.context ? { context: true } : {}),
+    },
     ...(opened.signInRequired ? { signInRequired: true } : {}),
     promptCapabilities: { image: opened.images === true },
     ...(opened.configOptions
@@ -159,7 +162,7 @@ export async function tauriChat(
         if (!handOver) reopening.release();
       },
     },
-    async prompt({ prompt, idempotencyKey, delivery }) {
+    async prompt({ prompt, idempotencyKey, delivery, context }) {
       const submission: (typeof sent)[number] = {
         key: idempotencyKey,
         prompt: canonical(prompt),
@@ -169,7 +172,10 @@ export async function tauriChat(
         return await transport.invoke<PromptResponse>("prompt", {
           prompt,
           idempotencyKey,
-          meta: delivery && opened.extensions ? { acpAdapter: { delivery } } : null,
+          meta: adapterMeta({
+            ...(delivery && opened.extensions ? { delivery } : {}),
+            ...(context?.length && opened.context ? { context } : {}),
+          }),
         });
       } finally {
         sent = sent.filter((s) => s !== submission);
@@ -208,6 +214,13 @@ export async function tauriChat(
 
   let current = info;
   return { connection: build(info), info };
+}
+
+/** acp-adapter's part of a prompt's `_meta`, or none when it says nothing. */
+function adapterMeta(
+  ours: Record<string, unknown>,
+): { acpAdapter: Record<string, unknown> } | null {
+  return Object.keys(ours).length > 0 ? { acpAdapter: ours } : null;
 }
 
 /** `value` as JSON with its keys sorted and its empty fields left out, so two writings of one prompt compare equal. */

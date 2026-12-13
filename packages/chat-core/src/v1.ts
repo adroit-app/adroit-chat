@@ -52,6 +52,11 @@ export interface V1Connection {
    * `initialize` said in `_meta.acpAdapter.delivery`.
    */
   readonly delivery?: Delivering;
+  /**
+   * The agent is given a prompt's context, as acp-adapter's `initialize`
+   * said in `_meta.acpAdapter.context`: each prompt's goes in its `_meta`.
+   */
+  readonly context?: boolean;
   /** The session could not open until the user signs in. */
   readonly signInRequired?: boolean;
   /** ACP v1's `promptCapabilities`: what a prompt may carry besides text. */
@@ -90,6 +95,8 @@ interface Submission {
   key: string;
   /** How it is to reach the agent if a turn runs, as the Chat asked. */
   delivery?: PromptDelivery;
+  /** What goes with it that is not the user's message. */
+  context?: readonly string[];
   resolve: (r: PromptResponse) => void;
   reject: (e: unknown) => void;
   /** Sent to the agent; with acp-adapter's queue, as soon as it is written. */
@@ -175,7 +182,10 @@ export function fromV1(connection: V1Connection): ChatConnection {
   const send = (submission: Submission) => {
     submission.sent = true;
     const meta: Record<string, unknown> = { idempotencyKey: submission.key };
-    if (submission.delivery && queued) meta.acpAdapter = { delivery: submission.delivery };
+    const ours: Record<string, unknown> = {};
+    if (submission.delivery && queued) ours.delivery = submission.delivery;
+    if (submission.context?.length && connection.context) ours.context = submission.context;
+    if (Object.keys(ours).length > 0) meta.acpAdapter = ours;
     connection.prompt({ prompt: submission.prompt as V1.ContentBlock[], _meta: meta }).then(
       (response) => {
         if (submission.joined) return;
@@ -284,6 +294,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
     abilities: {
       withdraw: true,
       ...(connection.delivery && queue?.deliver ? { delivery: connection.delivery } : {}),
+      ...(connection.context ? { context: true } : {}),
     },
     ...(connection.signInRequired ? { signInRequired: true } : {}),
     ...(connection.promptCapabilities ? { promptCapabilities: connection.promptCapabilities } : {}),
@@ -295,7 +306,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
             ((await connection.setConfigOption?.(configId, value)) ?? []).map(optionFromV1),
         }
       : {}),
-    prompt({ prompt, idempotencyKey, delivery }) {
+    prompt({ prompt, idempotencyKey, delivery, context }) {
       return new Promise((resolve, reject) => {
         if (closed) {
           reject(GONE);
@@ -305,6 +316,7 @@ export function fromV1(connection: V1Connection): ChatConnection {
           prompt,
           key: idempotencyKey,
           ...(delivery ? { delivery } : {}),
+          ...(context?.length ? { context } : {}),
           resolve,
           reject,
           sent: false,

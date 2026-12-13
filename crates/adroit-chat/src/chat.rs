@@ -58,6 +58,10 @@ pub struct SessionInfo {
     /// whether the agent gives back a prompt it was given); null from
     /// another agent.
     pub delivery: Value,
+    /// The agent is given a prompt's context apart from the user's message,
+    /// as acp-adapter says in `_meta.acpAdapter.context`; false from another
+    /// agent, which is sent none.
+    pub context: bool,
 }
 
 /// Where messages for the webview go once it is attached.
@@ -625,7 +629,7 @@ fn initialize() -> InitializeRequest {
         "protocolVersion": 1,
         "clientCapabilities": {
             "subagents": {},
-            "session": { "compaction": {} },
+            "session": { "compaction": {}, "promptSuggestions": {} },
             "elicitation": { "form": {} },
             "auth": { "terminal": true },
         },
@@ -731,6 +735,7 @@ where
                 ToUi::json(&init.agent_capabilities)["promptCapabilities"]["image"] == true;
             let methods = ToUi::json(&init.auth_methods);
             let delivery = ToUi::json(&init.meta)["acpAdapter"]["delivery"].clone();
+            let context = !ToUi::json(&init.meta)["acpAdapter"]["context"].is_null();
             let info = |id: Option<&SessionId>, given: &Value| SessionInfo {
                 session_id: id.map(|id| id.0.to_string()).unwrap_or_default(),
                 cwd: cwd.clone(),
@@ -745,6 +750,7 @@ where
                 config_options: given["configOptions"].clone(),
                 modes: given["modes"].clone(),
                 delivery: delivery.clone(),
+                context,
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.

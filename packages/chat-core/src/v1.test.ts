@@ -215,6 +215,17 @@ describe("v1 updates", () => {
     expect(chat.state.commands).toMatchObject([{ name: "init", description: "Set up" }]);
   });
 
+  test("the prompt the agent suggests next is the session's suggestion", () => {
+    const { wire, chat } = setup();
+
+    wire.update({
+      sessionUpdate: "prompt_suggestions_update",
+      suggestions: [{ prompt: [{ type: "text", text: "run the tests" }] }],
+    });
+
+    expect(chat.state.suggestion).toEqual([{ type: "text", text: "run the tests" }]);
+  });
+
   test("a thought tally keeps its token count", () => {
     const { wire, chat } = setup();
 
@@ -731,5 +742,61 @@ describe("a v1 session's settings", () => {
       fromV1(Object.assign(new V1Wire(false), { modes, setConfigOption })).setConfigOption,
     ).toBeUndefined();
     expect(fromV1(new V1Wire(false)).setConfigOption).toBeUndefined();
+  });
+});
+
+describe("a prompt's context over v1", () => {
+  function given(context: boolean, withQueue = true) {
+    const wire = new V1Wire(withQueue, CLAUDE);
+    Object.assign(wire, { context });
+    const chat = new ChatController(fromV1(wire));
+    chat.promptContext = () => ["The timeline is empty."];
+    return { wire, chat };
+  }
+
+  test("an agent side that is given context says so", () => {
+    expect(fromV1(Object.assign(new V1Wire(true), { context: true })).abilities?.context).toBe(
+      true,
+    );
+    expect(fromV1(new V1Wire(true)).abilities?.context).toBeUndefined();
+  });
+
+  test("goes with the prompt in acp-adapter's _meta, beside its delivery", async () => {
+    const { wire, chat } = given(true);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+
+    expect(wire.sent[0]?.meta).toMatchObject({
+      acpAdapter: { context: ["The timeline is empty."] },
+    });
+    expect(wire.sent[1]?.meta).toMatchObject({
+      acpAdapter: { delivery: "next", context: ["The timeline is empty."] },
+    });
+  });
+
+  test("a prompt held here until the turn ends is sent with its context", async () => {
+    const { wire, chat } = given(true, false);
+    chat.send("first");
+    await settle();
+    chat.send("second");
+    await settle();
+    chat.promptContext = () => ["Something else."];
+
+    wire.sent[0]?.resolve({ stopReason: "end_turn" });
+    await settle();
+
+    expect(wire.sent[1]?.meta).toMatchObject({
+      acpAdapter: { context: ["The timeline is empty."] },
+    });
+  });
+
+  test("none goes to an agent side that is not given context", async () => {
+    const { wire, chat } = given(false);
+    chat.send("first");
+    await settle();
+
+    expect(wire.sent[0]?.meta?.acpAdapter).not.toHaveProperty("context");
   });
 });

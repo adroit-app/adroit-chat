@@ -25,6 +25,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An agent that echoes each prompt, asks permission when told "ask",
 /// holds its turn when told "hold" until the next prompt is withdrawn,
+/// suggests the user's next prompt after its turn when told "suggest",
+/// says each item of a prompt's context before it echoes the prompt,
 /// fails its turn when told "fail", and counts the tokens its turn spent
 /// when told "usage". It is handed prompts during a turn, next
 /// or now, though it takes none in, and gives each back when asked.
@@ -56,6 +58,10 @@ impl Backend for Scripted {
         }
     }
 
+    fn takes_context(&self) -> bool {
+        true
+    }
+
     fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
         let (commands, mut commanded) = mpsc::unbounded_channel::<AgentCommand>();
         let (events, received) = mpsc::unbounded_channel();
@@ -71,8 +77,15 @@ impl Backend for Scripted {
             };
             while let Some(command) = commanded.recv().await {
                 match command {
-                    AgentCommand::Prompt { id, prompt } => {
+                    AgentCommand::Prompt {
+                        id,
+                        prompt,
+                        context,
+                    } => {
                         let _ = events.send(AgentEvent::Taken { id });
+                        for item in context {
+                            let _ = events.send(say(format!("context: {item}")));
+                        }
                         let text = match &prompt[0] {
                             ContentBlock::Text(text) => text.text.clone(),
                             _ => String::new(),
@@ -123,6 +136,14 @@ impl Backend for Scripted {
                                 });
                                 let _ = events.send(AgentEvent::TurnEnded {
                                     stop: StopReason::EndTurn,
+                                });
+                            }
+                            "suggest" => {
+                                let _ = events.send(AgentEvent::TurnEnded {
+                                    stop: StopReason::EndTurn,
+                                });
+                                let _ = events.send(AgentEvent::Suggested {
+                                    prompt: vec![ContentBlock::from("run the tests")],
                                 });
                             }
                             // Ends when the Chat cancels it.
@@ -423,6 +444,34 @@ async fn a_prompt_sent_during_a_turn_is_held_and_can_be_withdrawn() {
 }
 
 #[tokio::test]
+async fn the_session_says_whether_the_agent_is_given_a_prompt_s_context() {
+    for chat in [start(), start_v1()] {
+        let info = tokio::time::timeout(TIMEOUT, chat.info())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(info.context, "protocol {}", info.protocol);
+    }
+}
+
+#[tokio::test]
+async fn a_prompt_s_context_reaches_the_agent_apart_from_its_text() {
+    for (chat, key) in [(start(), Some("k1".to_string())), (start_v1(), None)] {
+        let seen = attach(&chat);
+        let meta = json!({ "acpAdapter": { "context": ["The timeline is empty."] } });
+        tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), Some(meta), key))
+            .await
+            .unwrap()
+            .unwrap();
+        until(|| said(&seen).len() == 2).await;
+        assert_eq!(
+            said(&seen),
+            ["context: The timeline is empty.", "echo: hello"]
+        );
+    }
+}
+
+#[tokio::test]
 async fn the_session_says_how_the_agent_delivers_prompts_sent_during_a_turn() {
     for chat in [start(), start_v1()] {
         let info = tokio::time::timeout(TIMEOUT, chat.info())
@@ -518,6 +567,54 @@ async fn the_tokens_a_turn_spent_reach_the_page_with_its_end() {
             "cachedWriteTokens": 300,
         })
     );
+}
+
+/// The prompts the agent suggested the user sends next, as the page was
+/// told them: the first suggestion's text, or none for a withdrawal.
+fn suggested(seen: &Mutex<Vec<Value>>) -> Vec<Option<String>> {
+    seen.lock()
+        .unwrap()
+        .iter()
+        .map(|m| &m["notification"]["update"])
+        .filter(|u| u["sessionUpdate"] == "prompt_suggestions_update")
+        .map(|u| {
+            u["suggestions"][0]["prompt"][0]["text"]
+                .as_str()
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_prompt_the_agent_suggests_next_reaches_the_page_and_the_next_prompt_withdraws_it() {
+    let chat = start();
+    let seen = attach(&chat);
+    tokio::time::timeout(
+        TIMEOUT,
+        chat.prompt(text("suggest"), None, Some("k1".into())),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    until(|| !suggested(&seen).is_empty()).await;
+    assert_eq!(suggested(&seen), [Some("run the tests".to_string())]);
+    tokio::time::timeout(TIMEOUT, chat.prompt(text("hello"), None, Some("k2".into())))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(suggested(&seen), [Some("run the tests".to_string()), None]);
+}
+
+#[tokio::test]
+async fn a_v1_agent_s_suggested_prompt_reaches_the_page_too() {
+    let chat = start_v1();
+    let seen = attach(&chat);
+    tokio::time::timeout(TIMEOUT, chat.prompt(text("suggest"), None, None))
+        .await
+        .unwrap()
+        .unwrap();
+    until(|| !suggested(&seen).is_empty()).await;
+    assert_eq!(suggested(&seen), [Some("run the tests".to_string())]);
 }
 
 #[tokio::test]

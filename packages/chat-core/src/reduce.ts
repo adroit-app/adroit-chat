@@ -22,6 +22,7 @@ import {
   type Entry,
   type Instant,
   type MessageEntry,
+  type Resend,
   type SessionMessageEntry,
   type SignIn,
   type Span,
@@ -48,6 +49,8 @@ export type ChatEvent =
       idempotencyKey: string;
       at: number;
       delivery?: PromptDelivery | null;
+      /** What the host gave to go with it, never as the user's message. */
+      context?: readonly string[];
     }
   /** The agent took a prompt in, and when it did (ms since the epoch). */
   | { type: "prompt-inserted"; id: string; messageId: string; at?: number }
@@ -87,7 +90,38 @@ export type ChatEvent =
 export function reduce(state: ChatState, event: ChatEvent): ChatState {
   const next = apply(state, event);
   const awaiting = awaitingAfter(state, event, next);
-  return next.awaiting === awaiting ? next : { ...next, awaiting };
+  const suggestion = suggestionAfter(state, event);
+  return next.awaiting === awaiting && next.suggestion === suggestion
+    ? next
+    : { ...next, awaiting, suggestion };
+}
+
+/**
+ * The prompt suggested after `event`: the agent's most likely one, kept
+ * until it withdraws it or the user moves on, as the agent offers it only
+ * while nothing runs and no prompt waits.
+ */
+function suggestionAfter(before: ChatState, event: ChatEvent): ChatState["suggestion"] {
+  switch (event.type) {
+    case "prompt-sent":
+    case "cancel-requested":
+    case "connection-closed":
+      return null;
+    case "update": {
+      const { sessionId, update } = event.notification;
+      if (sessionId !== before.sessionId) return before.suggestion;
+      if (update.sessionUpdate === "prompt_suggestions_update") {
+        const { suggestions } = update as UpdateOf<"prompt_suggestions_update">;
+        return suggestions[0]?.prompt ?? null;
+      }
+      const started =
+        update.sessionUpdate === "state_update" &&
+        (update.state === "running" || update.state === "requires_action");
+      return started ? null : before.suggestion;
+    }
+    default:
+      return before.suggestion;
+  }
 }
 
 /** What the agent sends in answering a prompt, as against lines of the session around it. */
@@ -152,6 +186,7 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
         asking: false,
         error: null,
         sending,
+        ...(event.context?.length ? { context: event.context } : {}),
       };
       const known = before !== undefined;
       return {
@@ -164,9 +199,7 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
     case "prompt-inserted": {
       const sent = state.pending.find((p) => p.id === event.id);
       const pending = state.pending.filter((p) => p.id !== event.id);
-      const lastSubmission = sent
-        ? { prompt: sent.prompt, idempotencyKey: sent.idempotencyKey }
-        : state.lastSubmission;
+      const lastSubmission = sent ? resendOf(sent) : state.lastSubmission;
       state = { ...state, lastSubmission };
       const reported = state.entries.some((e) => e.kind === "user" && e.id === event.messageId);
       if (reported || !sent) return { ...state, pending };
@@ -194,7 +227,7 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
           pending: state.pending.filter((p) => p !== failed),
           signIn: {
             reason: state.signIn?.reason ?? "signed_out",
-            retry: { prompt: failed.prompt, idempotencyKey: failed.idempotencyKey },
+            retry: resendOf(failed),
             error: null,
           },
         };
@@ -300,6 +333,15 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
     case "ask-withdrawn":
       return answer(state, event.id, { type: "withdrawn" });
   }
+}
+
+/** `submission` to send again as it was: its prompt, key and context. */
+function resendOf(submission: Submission): Resend {
+  return {
+    prompt: submission.prompt,
+    idempotencyKey: submission.idempotencyKey,
+    ...(submission.context ? { context: submission.context } : {}),
+  };
 }
 
 /** Whether the agent reports foreground work, running or waiting on the user. */
