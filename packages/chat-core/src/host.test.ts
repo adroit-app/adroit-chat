@@ -4,6 +4,7 @@ import {
   fileFinder,
   imagePicker,
   imageWindow,
+  pageImageActions,
   pathProvider,
   systemImageActions,
   systemOpener,
@@ -147,5 +148,86 @@ describe("systemImageActions", () => {
     const host = new Host();
     host.replies.set("image_actions", { share: false });
     expect((await systemImageActions(host)).share).toBeUndefined();
+  });
+
+  test("takes the image's path as a file where the user is", async () => {
+    const host = new Host();
+    host.replies.set("image_actions", { share: true });
+    expect((await systemImageActions(host)).local).toBe(true);
+  });
+
+  test("away from the session's machine, sends images without their path and does not reveal them", async () => {
+    const host = new Host();
+    host.replies.set("image_actions", { share: true });
+    const onDisk = { ...image, path: "/work/shots/login.png" };
+    const actions = await systemImageActions(host, { local: false });
+    await actions.openWithApp?.(onDisk);
+    await actions.share?.(onDisk, { x: 1, y: 2, width: 3, height: 4 } as DOMRect);
+    expect(actions.local).toBe(false);
+    expect(actions.reveal).toBeUndefined();
+    expect(host.calls.slice(1)).toEqual([
+      { command: "image_open", args: { image } },
+      {
+        command: "image_share",
+        args: { image, anchor: { x: 1, y: 2, width: 3, height: 4 } },
+      },
+    ]);
+  });
+});
+
+describe("pageImageActions", () => {
+  const image = {
+    data: "AQID",
+    mimeType: "image/png",
+    name: "shot.png",
+    source: "message" as const,
+  };
+
+  /** A browser's Web Share API, played by hand: what it was given to share. */
+  function webShare(can: (data: ShareData) => boolean) {
+    const shared: ShareData[] = [];
+    return {
+      shared,
+      canShare: can,
+      share: (data: ShareData) => {
+        shared.push(data);
+        return Promise.resolve();
+      },
+    };
+  }
+
+  test("shares the image's bytes as a file, named and typed as the image is", async () => {
+    const web = webShare(() => true);
+    const actions = pageImageActions(web);
+    await actions.share?.(image, {} as DOMRect);
+    const [file] = web.shared[0]?.files ?? [];
+    expect(web.shared).toHaveLength(1);
+    expect(file?.name).toBe("shot.png");
+    expect(file?.type).toBe("image/png");
+  });
+
+  test("takes no path as a file where the user is: a page reads none", () => {
+    expect(pageImageActions(webShare(() => true)).local).toBe(false);
+  });
+
+  test("offers no share where the browser cannot share files", () => {
+    expect(pageImageActions(webShare(() => false)).share).toBeUndefined();
+    expect(pageImageActions({}).share).toBeUndefined();
+    expect(pageImageActions(undefined).share).toBeUndefined();
+  });
+
+  test("refuses an image without bytes, or one of a type the browser does not share", async () => {
+    const web = webShare((data) => data.files?.[0]?.type !== "image/svg+xml");
+    const actions = pageImageActions(web);
+    await expect(
+      actions.share?.({ src: "https://example.com/a.png", source: "markdown" }, {} as DOMRect),
+    ).rejects.toThrow("the image has no bytes");
+    await expect(
+      actions.share?.(
+        { data: "AQID", mimeType: "image/svg+xml", source: "message" },
+        {} as DOMRect,
+      ),
+    ).rejects.toThrow("the browser cannot share this image");
+    expect(web.shared).toEqual([]);
   });
 });

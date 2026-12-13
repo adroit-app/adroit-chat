@@ -4,7 +4,7 @@
 // request names and their arguments are the `adroit-chat` crate's.
 
 import type { CompletionItem, CompletionProvider } from "./completion.ts";
-import type { OpenImage } from "./images.ts";
+import { imageFile, type OpenImage } from "./images.ts";
 import type { FileFinder } from "./resolve.ts";
 
 /** How a page asks its host: a request by name, answered once. */
@@ -100,23 +100,36 @@ export function imageWindow(
  * in its app, shows it in the file manager, offers it to the share sheet
  * where the system has one, and copies it or its path. The host keeps an
  * image with no file of its own in its cache first.
+ *
+ * With `local: false`, for a host on another machine than the session's,
+ * an image's path names no file of the host's: the image goes to it
+ * without one, for it to work from the bytes, and is not shown in the file
+ * manager.
  */
-export async function systemImageActions(transport: HostTransport): Promise<{
+export async function systemImageActions(
+  transport: HostTransport,
+  { local = true }: { local?: boolean } = {},
+): Promise<{
+  local: boolean;
   openWithApp(image: OpenImage): Promise<void>;
-  reveal(image: OpenImage): Promise<void>;
+  reveal?(image: OpenImage): Promise<void>;
   share?(image: OpenImage, anchor: DOMRect): Promise<void>;
   copyImage(pixels: { width: number; height: number; rgba: Uint8ClampedArray }): Promise<void>;
   copyText(text: string): Promise<void>;
 }> {
   const can = await transport.invoke<{ share?: boolean } | null>("image_actions");
+  const sent = (image: OpenImage): OpenImage => (local ? image : withoutPath(image));
   return {
-    openWithApp: (image) => transport.invoke<void>("image_open", { image }),
-    reveal: (image) => transport.invoke<void>("image_reveal", { image }),
+    local,
+    openWithApp: (image) => transport.invoke<void>("image_open", { image: sent(image) }),
+    ...(local
+      ? { reveal: (image: OpenImage) => transport.invoke<void>("image_reveal", { image }) }
+      : {}),
     ...(can?.share
       ? {
           share: (image: OpenImage, anchor: DOMRect) =>
             transport.invoke<void>("image_share", {
-              image,
+              image: sent(image),
               anchor: { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height },
             }),
         }
@@ -124,6 +137,41 @@ export async function systemImageActions(transport: HostTransport): Promise<{
     copyImage: ({ width, height, rgba }) =>
       transport.invoke<void>("copy_image", { width, height, rgba: base64Of(rgba) }),
     copyText: (text) => transport.invoke<void>("copy_text", { text }),
+  };
+}
+
+function withoutPath({ path: _, ...image }: OpenImage): OpenImage {
+  return image;
+}
+
+/** The part of the Web Share API `pageImageActions` takes: a browser's `navigator`. */
+export interface WebShare {
+  canShare?(data?: ShareData): boolean;
+  share?(data?: ShareData): Promise<void>;
+}
+
+/**
+ * What a page with no host does with an image the Chat shows on its own:
+ * offers its bytes to the system's share sheet through the Web Share API,
+ * where the browser shares files. A page reads no file by its path, so it
+ * takes none as a file where the user is.
+ */
+export function pageImageActions(web: WebShare | undefined = globalThis.navigator): {
+  local: false;
+  share?(image: OpenImage, anchor: DOMRect): Promise<void>;
+} {
+  const probe = new File([], "image.png", { type: "image/png" });
+  const canShare = web?.canShare?.bind(web);
+  const share = web?.share?.bind(web);
+  if (!canShare || !share || !canShare({ files: [probe] })) return { local: false };
+  return {
+    local: false,
+    async share(image) {
+      const file = imageFile(image);
+      if (!file) throw new Error("the image has no bytes");
+      if (!canShare({ files: [file] })) throw new Error("the browser cannot share this image");
+      await share({ files: [file] });
+    },
   };
 }
 

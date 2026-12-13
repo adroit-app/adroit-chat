@@ -81,3 +81,36 @@ export function imagesOf(blocks: readonly unknown[]): Array<{ mimeType: string; 
       : [];
   });
 }
+
+/** The bytes an image shown on its own carries, in base64: its `data`, or a base64 `data:` URL. */
+export function imageBytes(image: OpenImage): { mimeType: string; data: string } | null {
+  if (image.data !== undefined)
+    return { mimeType: image.mimeType ?? "image/png", data: image.data };
+  const inline = image.src?.match(/^data:([^;,]+);base64,(.*)$/s);
+  return inline?.[1] && inline[2] !== undefined ? { mimeType: inline[1], data: inline[2] } : null;
+}
+
+const EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+};
+
+/** A file of the image's bytes, named by the last part of its name, with its type's extension unless it has it. */
+export function imageFile(image: OpenImage): File | null {
+  const bytes = imageBytes(image);
+  if (!bytes) return null;
+  const stem =
+    image.name
+      ?.split(/[/\\]/)
+      .filter((part) => part !== "" && part !== "." && part !== "..")
+      .at(-1) ?? "image";
+  const extension = EXTENSIONS[bytes.mimeType] ?? "png";
+  const own = stem.includes(".") ? stem.split(".").at(-1)?.toLowerCase() : undefined;
+  const fits = own === extension || (extension === "jpg" && own === "jpeg");
+  const name = fits ? stem : `${stem}.${extension}`;
+  const data = Uint8Array.from(atob(bytes.data), (c) => c.charCodeAt(0));
+  return new File([data], name, { type: bytes.mimeType });
+}

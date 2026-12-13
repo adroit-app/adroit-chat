@@ -55,3 +55,16 @@ they come.
 
 `open_image` asks the host to show an image in a window of its own; how
 is the host's, and the crate does not answer it.
+
+## Image actions
+
+`systemImageActions` gives `<adroit-chat>` and `<adroit-image-viewer>` the
+image requests above as their `actions`. A host on another machine than
+the session's takes them with `local: false`: an image then goes to the
+host without its path, for the host to work from its bytes, it is not
+shown in the file manager, and its path is not offered to copy.
+
+`pageImageActions` gives a page with no host the browser's share sheet,
+through the Web Share API, where the browser shares files: the image is
+shared as a file of its bytes, with its type and name. A page reads no
+file by its path, so it too counts no path as a file where the user is.

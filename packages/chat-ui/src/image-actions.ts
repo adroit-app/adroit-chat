@@ -1,4 +1,4 @@
-import type { OpenImage } from "@adroit-app/chat-core";
+import { imageBytes, type OpenImage } from "@adroit-app/chat-core";
 
 /** An image's pixels, as a canvas reads them: rows of RGBA, top first. */
 export interface ImagePixels {
@@ -25,6 +25,12 @@ export interface ImageActions {
   share?(image: OpenImage, anchor: DOMRect): Promise<void>;
   /** Moves an image the Chat shows over itself to a window of its own. */
   openInWindow?(image: OpenImage): Promise<void>;
+  /**
+   * Whether an image's `path` names a file where the user is; unless it is
+   * false, it does. When it does not, the path is not offered to copy, and
+   * an image needs bytes of its own to be opened, shown or shared.
+   */
+  local?: boolean;
 }
 
 /** An item of the share menu. */
@@ -33,13 +39,19 @@ export interface ShareItem {
   label: string;
 }
 
-/** The share menu for `image`, as far as `actions` go. */
+/**
+ * The share menu for `image`, as far as `actions` go. Opening, showing and
+ * sharing need a file or bytes of the image's own, so an image shown only
+ * by its address offers none of them.
+ */
 export function shareItems(actions: ImageActions | null, image: OpenImage): ShareItem[] {
+  const path = image.path && actions?.local !== false ? image.path : null;
+  const served = path !== null || imageBytes(image) !== null;
   const items: Array<ShareItem | null> = [
-    actions?.openWithApp ? { id: "open", label: "Open with the default app" } : null,
-    actions?.reveal ? { id: "reveal", label: "Show in folder" } : null,
-    image.path ? { id: "copy-path", label: "Copy path" } : null,
-    actions?.share ? { id: "share", label: "Share…" } : null,
+    served && actions?.openWithApp ? { id: "open", label: "Open with the default app" } : null,
+    served && actions?.reveal ? { id: "reveal", label: "Show in folder" } : null,
+    path ? { id: "copy-path", label: "Copy path" } : null,
+    served && actions?.share ? { id: "share", label: "Share…" } : null,
   ];
   return items.filter((item): item is ShareItem => item !== null);
 }
