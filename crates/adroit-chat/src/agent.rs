@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use acp_adapter::Backend;
 use acp_adapter::acp::schema::ProtocolVersion;
-use acp_adapter::acp::v1::schema::{InitializeRequest, ListSessionsRequest, SessionInfo};
+use acp_adapter::acp::v1::schema::{
+    AuthMethodTerminal, InitializeRequest, ListSessionsRequest, SessionInfo,
+};
 use acp_adapter::acp::{Client, ConnectTo};
 use acp_adapter::adapter::ListQuery;
 use acp_adapter::antigravity;
@@ -379,18 +381,7 @@ impl AgentSpec {
         let mut config = antigravity::config(self.args());
         config.program = self.program();
         config.env = self.env();
-        config.login_methods = vec![
-            acp_adapter::acp::v1::schema::AuthMethodTerminal::new(
-                "terminal-login",
-                "Log in from the terminal",
-            )
-            .args(
-                self.login_prefix(ANTIGRAVITY_LOGIN)
-                    .into_iter()
-                    .chain(["--login".to_string()])
-                    .collect::<Vec<_>>(),
-            ),
-        ];
+        config.login_methods = antigravity_login_methods(&self.login_prefix(ANTIGRAVITY_LOGIN));
         config
     }
 
@@ -449,29 +440,47 @@ impl AgentSpec {
 
     /// The command line that signs the agent in from a terminal, in the
     /// account its sessions run in, as its first terminal sign-in method
-    /// does: Claude Code's subscription login, or Codex's in the browser. It
-    /// starts this program again naming the agent by its id alone; that
-    /// process reads how the agent is set up, so nothing the agent is set up
-    /// with, its environment least of all, is on the line. None for a kind
-    /// that signs in another way.
+    /// does: Claude Code's subscription login, Codex's in the browser,
+    /// Goose's `goose configure`, Antigravity CLI's `agy acp --login`, or the
+    /// first terminal sign-in Qwen Code advertises, read from Qwen Code when
+    /// the sign-in runs. It starts this program again naming the agent by its
+    /// id alone; that process reads how the agent is set up, so nothing the
+    /// agent is set up with, its environment least of all, is on the line.
+    /// None for a kind that signs in another way: Gemini CLI, OpenCode, Pi
+    /// and an agent that speaks ACP itself.
     pub fn terminal_sign_in(&self) -> std::io::Result<Option<String>> {
-        let methods = match &self.agent.kind {
-            Kind::Claude { .. } => claude::auth::login_methods(&self.login_prefix(CLAUDE_LOGIN)),
-            Kind::Codex { .. } => codex::auth::login_methods(&self.login_prefix(CODEX_LOGIN)),
-            _ => return Ok(None),
+        let first = |methods: Vec<AuthMethodTerminal>| methods.into_iter().next().map(|m| m.args);
+        let args = match &self.agent.kind {
+            Kind::Claude { .. } => first(claude::auth::login_methods(
+                &self.login_prefix(CLAUDE_LOGIN),
+            )),
+            Kind::Codex { .. } => {
+                first(codex::auth::login_methods(&self.login_prefix(CODEX_LOGIN)))
+            }
+            Kind::Goose => first(goose::auth::login_methods(&self.login_prefix(GOOSE_LOGIN))),
+            Kind::Antigravity => first(antigravity_login_methods(
+                &self.login_prefix(ANTIGRAVITY_LOGIN),
+            )),
+            // Qwen Code's methods are known only by starting it, which a
+            // command line is not held up for: the sign-in reads them.
+            Kind::Qwen { .. } => Some(self.login_prefix(QWEN_LOGIN)),
+            _ => None,
         };
-        let Some(method) = methods.into_iter().next() else {
+        let Some(args) = args else {
             return Ok(None);
         };
         let method = crate::bridge::TerminalMethod {
-            args: method.args,
+            args,
             env: BTreeMap::new(),
         };
         Ok(Some(self.terminal_invocation()?.line(&method)))
     }
 
     /// Whether the agent is signed in, in the account its sessions run in,
-    /// as its program says; none for a kind whose sign-in this cannot read.
+    /// as its program says. Only Claude Code and Codex answer, the kinds
+    /// acp-adapter reads a sign-in for; Gemini CLI, Qwen Code, Goose,
+    /// OpenCode, Antigravity CLI, Pi and an agent that speaks ACP itself
+    /// give none, and say they need a sign-in only when a session is opened.
     pub async fn sign_in(&self) -> Option<SignIn> {
         match &self.agent.kind {
             Kind::Claude { .. } => {
@@ -745,6 +754,17 @@ pub fn run_goose_login(
     }
 }
 
+/// Antigravity CLI's terminal sign-in method, for a client to run with its
+/// `args` appended to this program: `prefix`, then the flag `agy acp` takes.
+fn antigravity_login_methods(prefix: &[String]) -> Vec<AuthMethodTerminal> {
+    let args = prefix
+        .iter()
+        .cloned()
+        .chain(["--login".to_string()])
+        .collect::<Vec<_>>();
+    vec![AuthMethodTerminal::new("terminal-login", "Log in from the terminal").args(args)]
+}
+
 fn antigravity_login(
     args: &[OsString],
     set_up: impl Fn(&str) -> Option<Agent>,
@@ -774,9 +794,10 @@ pub fn run_antigravity_login(
 /// When `args` (the program's own, its name first) start it as one of Qwen
 /// Code's terminal sign-in methods, runs that sign-in, as Qwen Code
 /// describes it, in this terminal, for the agent `set_up` gives as
-/// [`run_claude_login`] does, and returns its exit code. A program
-/// embedding the Chat calls this first thing in `main`, beside
-/// [`run_claude_login`].
+/// [`run_claude_login`] does, and returns its exit code. Started with no
+/// method named, as [`AgentSpec::terminal_sign_in`] starts it, it runs the
+/// first terminal sign-in Qwen Code advertises. A program embedding the
+/// Chat calls this first thing in `main`, beside [`run_claude_login`].
 pub fn run_qwen_login(
     args: &[OsString],
     set_up: impl Fn(&str) -> Option<Agent>,
@@ -790,23 +811,60 @@ pub fn run_qwen_login(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    // Qwen Code is started once to read the method's command.
     let login = runtime
-        .block_on(wrap::login_command(&agent.qwen_config(), &method))
+        .block_on(qwen_login_command(&agent.qwen_config(), method.as_deref()))
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     run_login(login)
 }
 
-/// The id of the Qwen Code sign-in method `args` start this program for;
-/// none when they are not a Qwen Code sign-in method's.
-fn qwen_login(args: &[OsString]) -> Option<String> {
+/// Whether `args` start this program as a Qwen Code sign-in, with the id of
+/// the method they name, if any; none when they are not a Qwen Code
+/// sign-in's.
+fn qwen_login(args: &[OsString]) -> Option<Option<String>> {
     if args.get(1).and_then(|a| a.to_str()) != Some(QWEN_LOGIN) {
         return None;
     }
-    args[2..]
-        .iter()
-        .find_map(|a| a.to_str()?.strip_prefix("--login="))
-        .map(str::to_string)
+    Some(
+        args[2..]
+            .iter()
+            .find_map(|a| a.to_str()?.strip_prefix("--login="))
+            .map(str::to_string),
+    )
+}
+
+/// The command of the Qwen Code terminal sign-in `method`, or of the first
+/// one Qwen Code advertises when none is named. Qwen Code is started to
+/// read its methods.
+async fn qwen_login_command(
+    config: &WrapConfig,
+    method: Option<&str>,
+) -> Result<LoginCommand, acp_adapter::acp::Error> {
+    let method = match method {
+        Some(method) => method.to_string(),
+        None => {
+            let described = wrap::process::call(
+                &config.command(),
+                &std::env::temp_dir(),
+                None,
+                serde_json::Value::Null,
+            )
+            .await?;
+            let first = wrap::translate::terminal_logins(&described)
+                .into_iter()
+                .next();
+            first
+                .ok_or_else(|| {
+                    acp_adapter::acp::Error::invalid_params()
+                        .data("Qwen Code offers no sign-in that runs in a terminal")
+                })?
+                .id
+                .0
+                .to_string()
+        }
+    };
+    // acp-adapter takes a method by its id and reads the methods again for
+    // it, so Qwen Code is started a second time when none was named.
+    wrap::login_command(config, &method).await
 }
 
 /// This program run as Claude Code's permission prompt tool: itself with
@@ -905,7 +963,80 @@ mod tests {
             codex.terminal_sign_in().unwrap().unwrap(),
             format!("{} --acp-codex-login --agent=c --login", exe.display())
         );
-        assert_eq!(by_itself("opencode").terminal_sign_in().unwrap(), None);
+        let goose = set_up(json!({ "id": "g", "kind": "goose" }));
+        assert_eq!(
+            goose.terminal_sign_in().unwrap().unwrap(),
+            format!("{} --acp-goose-login --agent=g --login", exe.display())
+        );
+        let antigravity = set_up(json!({ "id": "a", "kind": "antigravity" }));
+        assert_eq!(
+            antigravity.terminal_sign_in().unwrap().unwrap(),
+            format!(
+                "{} --acp-antigravity-login --agent=a --login",
+                exe.display()
+            )
+        );
+    }
+
+    #[test]
+    fn qwen_code_s_terminal_sign_in_names_no_method_so_its_first_is_run() {
+        let exe = std::env::current_exe().unwrap();
+        let qwen = set_up(json!({ "id": "q", "kind": "qwen" }));
+        let line = qwen.terminal_sign_in().unwrap().unwrap();
+        assert_eq!(
+            line,
+            format!("{} --acp-qwen-login --agent=q", exe.display())
+        );
+        let started = args(&["adroit-chat", QWEN_LOGIN, "--agent=q"]);
+        assert_eq!(qwen_login(&started), Some(None));
+    }
+
+    #[test]
+    fn a_kind_with_no_terminal_sign_in_has_no_command_line() {
+        for kind in ["gemini", "opencode"] {
+            assert_eq!(by_itself(kind).terminal_sign_in().unwrap(), None, "{kind}");
+        }
+        let pi = set_up(json!({ "id": "p", "kind": "pi", "model": "m" }));
+        assert_eq!(pi.terminal_sign_in().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn only_claude_code_and_codex_say_whether_they_are_signed_in() {
+        for kind in ["gemini", "qwen", "opencode", "goose", "antigravity"] {
+            assert_eq!(by_itself(kind).sign_in().await, None, "{kind}");
+        }
+        let pi = set_up(json!({ "id": "p", "kind": "pi", "model": "m" }));
+        assert_eq!(pi.sign_in().await, None);
+        let acp = set_up(json!({ "id": "a", "kind": "acp", "command": ["agent"] }));
+        assert_eq!(acp.sign_in().await, None);
+    }
+
+    /// A Qwen Code at `path` that advertises the terminal sign-ins
+    /// `--auth-type=first` and `--auth-type=second`, and prints the
+    /// arguments it is run with otherwise.
+    #[cfg(unix)]
+    fn fake_qwen(path: &std::path::Path) {
+        let methods = r#"[{"id":"first","name":"First","_meta":{"type":"terminal","args":["--auth-type=first"]}},{"id":"second","name":"Second","_meta":{"type":"terminal","args":["--auth-type=second"]}}]"#;
+        script(
+            path,
+            &format!(
+                "[ \"$1\" = --acp ] || {{ echo \"$@\"; exit 0; }}\nread -r line\necho '{{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{{\"protocolVersion\":1,\"authMethods\":{methods}}}}}'\ncat > /dev/null"
+            ),
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_qwen_code_sign_in_runs_the_method_it_names_or_else_the_first_qwen_code_advertises() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("qwen");
+        fake_qwen(&program);
+        let config = set_up(json!({ "id": "q", "kind": "qwen", "program": program })).qwen_config();
+        let named = qwen_login_command(&config, Some("second")).await.unwrap();
+        assert_eq!(named.args, ["--auth-type=second"]);
+        let first = qwen_login_command(&config, None).await.unwrap();
+        assert_eq!(first.program, program);
+        assert_eq!(first.args, ["--auth-type=first"]);
     }
 
     #[test]
@@ -1263,7 +1394,7 @@ mod tests {
             Some(vec![QWEN_LOGIN.to_string(), "--agent=q".to_string()])
         );
         let started = args(&["adroit-chat", QWEN_LOGIN, "--agent=q", "--login=openai"]);
-        assert_eq!(qwen_login(&started).as_deref(), Some("openai"));
+        assert_eq!(qwen_login(&started), Some(Some("openai".to_string())));
     }
 
     #[test]
