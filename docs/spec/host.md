@@ -45,5 +45,13 @@ served without code of the host's.
 Requests that need the page's window run where the user is: the clipboard,
 the dialog and the share sheet are that machine's.
 
+`complete_path`, `existing_files` and `find_files` only read paths, and
+are answered where the files are; every other request acts for the user,
+and is answered where the user is. The crate says which sort each request
+is, and answers path requests on their own, with no image cache and no
+window, refusing every other request: a host whose session runs on another
+machine than its page hands the page's path requests to that machine as
+they come.
+
 `open_image` asks the host to show an image in a window of its own; how
 is the host's, and the crate does not answer it.

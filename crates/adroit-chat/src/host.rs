@@ -4,6 +4,10 @@
 //! or a server over a connection of its own. Requests are named and carry
 //! their arguments as `@adroit-app/chat-core/host` sends them.
 //!
+//! Path requests ([`Request::is_path`]) are answered where the files are,
+//! by [`serve_path`] alone where the user is elsewhere; the rest are
+//! answered where the user is, by [`Services::serve`].
+//!
 //! What the host does with windows of its own (a viewer for an image) and
 //! the session itself are not requests here.
 
@@ -107,6 +111,55 @@ impl Request {
         serde_json::from_value(serde_json::json!({ "command": command, "args": args }))
             .map_err(|error| UiError::invalid(format!("{command}: {error}")))
     }
+
+    /// Whether the request only reads paths, and so is answered where the
+    /// files are; every other request acts for the user and is answered
+    /// where the user is.
+    pub fn is_path(&self) -> bool {
+        // No wildcard arm: a request added later must be classified here.
+        match self {
+            Self::CompletePath { .. } | Self::ExistingFiles { .. } | Self::FindFiles { .. } => true,
+            Self::OpenLocation { .. }
+            | Self::OpenLink { .. }
+            | Self::ImageOpen { .. }
+            | Self::ImageReveal { .. }
+            | Self::PickImages {}
+            | Self::ImageActions {}
+            | Self::ImageShare { .. }
+            | Self::CopyImage { .. }
+            | Self::CopyText { .. } => false,
+        }
+    }
+}
+
+/// Answers a path request as the page reads the answer, with no image
+/// cache and no window; every other request is refused unserved.
+pub async fn serve_path(request: Request) -> Result<Value, UiError> {
+    match request {
+        Request::CompletePath {
+            root,
+            query,
+            hidden,
+        } => {
+            let items = blocking(move || {
+                crate::paths::complete(&root, &query, PATHS, hidden.unwrap_or_default())
+            })
+            .await?;
+            json(items)
+        }
+        Request::ExistingFiles { paths } => json(crate::paths::existing(paths)),
+        Request::FindFiles { root, path } => {
+            let found: Vec<String> = blocking(move || {
+                crate::paths::find(&root, &path, FOUND, SEARCHING)
+                    .into_iter()
+                    .map(|file| file.to_string_lossy().into_owned())
+                    .collect()
+            })
+            .await?;
+            json(found)
+        }
+        _ => Err(UiError::invalid("not a path request")),
+    }
 }
 
 /// The share sheet's place: a rectangle in the page's window, in CSS
@@ -149,28 +202,9 @@ impl Services {
         window: Option<&dyn PageWindow>,
     ) -> Result<Value, UiError> {
         match request {
-            Request::CompletePath {
-                root,
-                query,
-                hidden,
-            } => {
-                let items = blocking(move || {
-                    crate::paths::complete(&root, &query, PATHS, hidden.unwrap_or_default())
-                })
-                .await?;
-                json(items)
-            }
-            Request::ExistingFiles { paths } => json(crate::paths::existing(paths)),
-            Request::FindFiles { root, path } => {
-                let found: Vec<String> = blocking(move || {
-                    crate::paths::find(&root, &path, FOUND, SEARCHING)
-                        .into_iter()
-                        .map(|file| file.to_string_lossy().into_owned())
-                        .collect()
-                })
-                .await?;
-                json(found)
-            }
+            Request::CompletePath { .. }
+            | Request::ExistingFiles { .. }
+            | Request::FindFiles { .. } => serve_path(request).await,
             Request::OpenLocation { path } => {
                 crate::opener::open_file(&path).map_err(|e| UiError::invalid(e.to_string()))?;
                 Ok(Value::Null)
@@ -442,6 +476,95 @@ mod tests {
             found,
             json!([dir.path().join("src/b.ts").to_string_lossy()])
         );
+    }
+
+    fn shown_image() -> ShownImage {
+        ShownImage {
+            data: Some("AAAA".into()),
+            mime_type: Some("image/png".into()),
+            ..ShownImage::default()
+        }
+    }
+
+    #[test]
+    fn only_the_requests_that_read_paths_are_path_requests() {
+        let path_requests = [
+            Request::CompletePath {
+                root: "/work".into(),
+                query: String::new(),
+                hidden: None,
+            },
+            Request::ExistingFiles { paths: vec![] },
+            Request::FindFiles {
+                root: "/work".into(),
+                path: "a.ts".into(),
+            },
+        ];
+        let others = [
+            Request::OpenLocation {
+                path: "/work/a.ts".into(),
+            },
+            Request::OpenLink {
+                url: "https://example.com".into(),
+            },
+            Request::ImageOpen {
+                image: shown_image(),
+            },
+            Request::ImageReveal {
+                image: shown_image(),
+            },
+            Request::PickImages {},
+            Request::ImageActions {},
+            Request::ImageShare {
+                image: shown_image(),
+                anchor: Anchor {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+            },
+            Request::CopyImage {
+                width: 1,
+                height: 1,
+                rgba: "AAAAAA==".into(),
+            },
+            Request::CopyText { text: "hi".into() },
+        ];
+        assert_eq!(path_requests.len() + others.len(), REQUESTS.len());
+        for request in path_requests {
+            assert!(request.is_path(), "{request:?}");
+        }
+        for request in others {
+            assert!(!request.is_path(), "{request:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn path_requests_are_served_without_an_image_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.ts"), "").unwrap();
+        let file = dir.path().join("a.ts").to_string_lossy().into_owned();
+        let request = Request::parse("existing_files", json!({ "paths": [file] })).unwrap();
+        assert_eq!(serve_path(request).await.unwrap(), json!([file]));
+    }
+
+    #[tokio::test]
+    async fn serving_path_requests_alone_refuses_every_other_request() {
+        for request in [
+            Request::ImageActions {},
+            Request::CopyText { text: "hi".into() },
+            Request::OpenLink {
+                url: "https://example.com".into(),
+            },
+        ] {
+            let error = serve_path(request.clone()).await.unwrap_err();
+            assert!(
+                error.message.contains("not a path request"),
+                "{request:?}: {}",
+                error.message
+            );
+        }
     }
 
     #[tokio::test]
