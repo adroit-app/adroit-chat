@@ -9,6 +9,7 @@ import {
 import { chatTokens, dragsFiles, filesOf, readImage } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import {
+  asksToResume,
   type FolderChoice,
   type FolderOption,
   folderHeading,
@@ -379,8 +380,16 @@ export class AdroitSessionStart extends LitElement {
     );
   }
 
-  /** Starts a new session as the form is filled in, or says what is missing. */
+  /**
+   * Starts a new session as the form is filled in, or says what is missing;
+   * `/resume` written as the prompt lists the sessions instead.
+   */
   submit(): void {
+    if (this.listSessions && asksToResume(this._fields.prompt)) {
+      this.#set({ prompt: "" });
+      this.openPicker();
+      return;
+    }
     this.#takeTyped();
     this.#closeFolders();
     // An image still being read goes with the prompt: the start waits for it.

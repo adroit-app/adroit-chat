@@ -126,8 +126,8 @@ offered once a dot is typed. A folder can still be chosen in the system's
 dialog. The folder is `--cwd`, or else the scratch folder; the agent is the
 one the last session started with, or the settings' `defaultAgent`.
 
-Asked for, the screen lists the chosen agent's sessions in the chosen
-folder, newest first, each with its title and how long ago it was used;
+Asked for, or sent `/resume` as the first prompt, which starts nothing, the
+screen lists the chosen agent's sessions in the chosen folder, newest first, each with its title and how long ago it was used;
 typing narrows them. One picked is continued in the window, or a copy of
 it, for an agent that forks its sessions. One another window holds brings
 that window to the front. One that may still be running elsewhere, as

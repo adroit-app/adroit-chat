@@ -445,6 +445,16 @@ export const ResumingASession: Story = {
     expect(root.querySelector("adroit-session-picker")).toBeNull();
     await userEvent.keyboard("{Control>}r{/Control}");
     await picker(root);
+    // `/resume` sent as the first prompt lists the sessions too, and starts nothing.
+    await userEvent.keyboard("{Escape}");
+    page.started = [];
+    const prompt = root.querySelector("#prompt") as HTMLTextAreaElement;
+    await userEvent.click(prompt);
+    await userEvent.keyboard("/resume");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await picker(root);
+    expect(page.started).toEqual([]);
+    expect(prompt.value).toBe("");
   },
 };
 
