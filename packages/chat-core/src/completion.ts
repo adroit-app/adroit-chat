@@ -340,6 +340,34 @@ export function labelled(block: ContentBlock, item: CompletionItem): ContentBloc
   } as ContentBlock;
 }
 
+/**
+ * The commands `/` offers: the host's first, then the agent's, an agent's
+ * command the host also has left out, since the host runs that one.
+ */
+export function withHostCommands(
+  agent: AvailableCommand[],
+  host: readonly AvailableCommand[],
+): AvailableCommand[] {
+  if (host.length === 0) return agent;
+  const taken = new Set(host.map((c) => c.name));
+  return [...host, ...agent.filter((c) => !taken.has(c.name))];
+}
+
+/**
+ * The host's command `text` is, with what is written after its name; none
+ * for a prompt that is not one of `host`'s commands, which goes to the agent.
+ */
+export function hostCommandOf(
+  text: string,
+  host: readonly AvailableCommand[],
+): { name: string; input: string } | null {
+  const found = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
+  if (!found) return null;
+  const [, name, input] = found;
+  if (!host.some((c) => c.name === name)) return null;
+  return { name: name ?? "", input: (input ?? "").trim() };
+}
+
 function hintOf(command: AvailableCommand): string | undefined {
   return (command as { input?: { hint?: string } | null }).input?.hint;
 }

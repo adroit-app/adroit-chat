@@ -10,13 +10,10 @@ import {
   type DraftProblem,
   draftOf,
   draftProblems,
-  type FolderCommand,
-  type FolderSources,
   type FoundProgram,
   foldersOf,
   followed,
   isAgent,
-  joinCommand,
   type KindValue,
   kindChoices,
   kindOf,
@@ -31,7 +28,6 @@ import {
   savedAgent,
   settingsWith,
   signInOf,
-  splitCommand,
   startFileOf,
   startProblemsOf,
   takenIds,
@@ -80,9 +76,6 @@ interface Open {
   tried: boolean;
 }
 
-/** The folder lists the Folders section edits, each a list of strings. */
-type ListKey = "pinned" | "patterns";
-
 /** How long typing pauses before an agent already added is saved. */
 const SAVE_AFTER_MS = 400;
 
@@ -107,8 +100,6 @@ export class StartSections {
   /** The row dragged, and the row it is over. */
   #dragging: number | null = null;
   #dropAt: number | null = null;
-  /** What is typed in the fields that add to a list, by the list. */
-  #adding: Record<string, string> = {};
   saving = false;
   /** Where the host found the program of what runs, by it as JSON; undefined while it is asked. */
   #found = new Map<string, FoundProgram | undefined>();
@@ -1101,16 +1092,13 @@ export class StartSections {
   }
 
   folders(): TemplateResult {
-    const sources = foldersOf(this.#file);
+    const folders = foldersOf(this.#file);
     const recentProblems = problemsAt(this.#problems, ["folders", "recent"]);
-    const known = ["recent", "pinned", "patterns", "commands"];
     return html`<h1>Folders</h1>
       <p class="lead">
-        Where the start form offers folders from, a group each.
+        The folders the start form offers.
       </p>
-      ${this.#banner(["folders"], (p) =>
-        known.some((k) => problemsAt([p], ["folders", k]).length > 0),
-      )}
+      ${this.#banner(["folders"], (p) => problemsAt([p], ["folders", "recent"]).length > 0)}
       <div class="field ${recentProblems.length > 0 ? "invalid" : ""}">
         <div class="what">
           <label for="folders-recent">Recent folders</label>
@@ -1125,7 +1113,7 @@ export class StartSections {
             min="0"
             step="1"
             ?disabled=${!this.#foldersWritable}
-            .value=${String(sources.recent)}
+            .value=${String(folders.recent)}
             @change=${(e: Event) => {
               const n = Number((e.target as HTMLInputElement).value);
               if (Number.isInteger(n) && n >= 0)
@@ -1133,183 +1121,7 @@ export class StartSections {
             }}
           />
         </div>
-      </div>
-      ${this.#stringList(sources, "pinned", "Pinned folders", "Offered as they are listed.", "~/notebook")}
-      ${this.#stringList(
-        sources,
-        "patterns",
-        "Patterns",
-        "The folders they match: * and ? match within one part of a path.",
-        "~/ghq/*/*/*",
-      )}
-      ${this.#commands(sources)}`;
-  }
-
-  #stringList(
-    sources: FolderSources,
-    key: ListKey,
-    label: string,
-    description: string,
-    placeholder: string,
-  ): TemplateResult {
-    const items = sources[key];
-    const problems = problemsAt(this.#problems, ["folders", key]);
-    const writable = this.#foldersWritable;
-    const typed = this.#adding[key] ?? "";
-    const add = (e: Event) => {
-      e.preventDefault();
-      const value = (this.#adding[key] ?? "").trim();
-      if (!value || items.includes(value)) return;
-      this.#adding = { ...this.#adding, [key]: "" };
-      void this.#save(withFolders(this.#file, key, [...items, value]));
-    };
-    return html`<section class="list ${problems.length > 0 ? "invalid" : ""}" aria-labelledby="${key}-label">
-      <div class="what">
-        <span class="label" id="${key}-label">${label}</span>
-        <p>${description}</p>
-        ${problems.map((p) => html`<p class="problem">${p.message}</p>`)}
-        ${this.#unopenedAt(key)}
-      </div>
-      ${
-        items.length > 0
-          ? html`<ul class="rows" aria-label=${label}>
-              ${items.map(
-                (item, n) => html`<li class="row">
-                  <code class="value">${item}</code>
-                  <div class="tools">
-                    <button
-                      class="danger"
-                      aria-label="Remove ${item}"
-                      ?disabled=${!writable}
-                      @click=${() =>
-                        void this.#save(
-                          withFolders(
-                            this.#file,
-                            key,
-                            items.filter((_, i) => i !== n),
-                          ),
-                        )}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>`,
-              )}
-            </ul>`
-          : nothing
-      }
-      <form class="adding" @submit=${add}>
-        <input
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          aria-label="Add to ${label}"
-          placeholder=${placeholder}
-          ?disabled=${!writable}
-          .value=${typed}
-          @input=${(e: Event) => {
-            this.#adding = { ...this.#adding, [key]: (e.target as HTMLInputElement).value };
-            this.#update();
-          }}
-        />
-        ${
-          key === "pinned" && this.#host.pickFolder
-            ? html`<button
-                type="button"
-                ?disabled=${!writable}
-                @click=${async () => {
-                  const folder = await this.#choose(key, typed);
-                  if (folder && !items.includes(folder)) {
-                    void this.#save(withFolders(this.#file, key, [...items, folder]));
-                  }
-                }}
-              >
-                Choose…
-              </button>`
-            : nothing
-        }
-        <button type="submit" ?disabled=${!writable || !typed.trim()}>Add</button>
-      </form>
-    </section>`;
-  }
-
-  #commands(sources: FolderSources): TemplateResult {
-    const commands = sources.commands;
-    const problems = problemsAt(this.#problems, ["folders", "commands"]);
-    const writable = this.#foldersWritable;
-    const name = this.#adding["command-name"] ?? "";
-    const run = this.#adding["command-run"] ?? "";
-    const typing = (field: string) => (e: Event) => {
-      this.#adding = { ...this.#adding, [field]: (e.target as HTMLInputElement).value };
-      this.#update();
-    };
-    const save = (next: FolderCommand[]) =>
-      void this.#save(withFolders(this.#file, "commands", next));
-    const add = (e: Event) => {
-      e.preventDefault();
-      const words = splitCommand(run);
-      if (!name.trim() || words.length === 0) return;
-      this.#adding = { ...this.#adding, "command-name": "", "command-run": "" };
-      save([...commands, { name: name.trim(), run: words }]);
-    };
-    return html`<section class="list ${problems.length > 0 ? "invalid" : ""}" aria-labelledby="commands-label">
-      <div class="what">
-        <span class="label" id="commands-label">Commands</span>
-        <p>
-          The folders each command prints, one per line, under its name. Run in the home folder each
-          time the start form opens; one that fails or takes over 5 seconds offers none.
-        </p>
-        ${problems.map((p) => html`<p class="problem">${p.message}</p>`)}
-      </div>
-      ${
-        commands.length > 0
-          ? html`<ul class="rows" aria-label="Commands">
-              ${commands.map(
-                (command, n) => html`<li class="row">
-                  <span class="label">${command.name}</span>
-                  <code class="value">${joinCommand(command.run)}</code>
-                  <div class="tools">
-                    <button
-                      class="danger"
-                      aria-label="Remove ${command.name}"
-                      ?disabled=${!writable}
-                      @click=${() => save(commands.filter((_, i) => i !== n))}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>`,
-              )}
-            </ul>`
-          : nothing
-      }
-      <form class="adding" @submit=${add}>
-        <input
-          class="name"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          aria-label="Name of the command"
-          placeholder="ghq"
-          ?disabled=${!writable}
-          .value=${name}
-          @input=${typing("command-name")}
-        />
-        <input
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          aria-label="Command"
-          placeholder="ghq list --full-path"
-          ?disabled=${!writable}
-          .value=${run}
-          @input=${typing("command-run")}
-        />
-        <button type="submit" ?disabled=${!writable || !name.trim() || splitCommand(run).length === 0}>
-          Add
-        </button>
-      </form>
-    </section>`;
+      </div>`;
   }
 
   static styles = css`

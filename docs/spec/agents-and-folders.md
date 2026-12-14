@@ -4,8 +4,7 @@ The agents a user has set up are kept in a file Adroit Chat and Adroit
 share, `agents.toml`, on the machine the agents run on. Both apps offer
 the agents it holds in their start forms and write it from their
 Preferences, by the rules this page gives; other programs may write it as
-well. The folders sessions are offered to start in come from sources each
-app sets in its own settings.
+well.
 
 ## Where it is
 
@@ -86,59 +85,21 @@ value of the user's and whose program is found, as it runs by itself;
 
 ## Folders
 
-```toml
-[folders]
-pinned = ["~/notebook", "~/work/site"]
-patterns = ["~/ghq/*/*/*"]
-commands = [{ name = "ghq", run = ["ghq", "list", "--full-path"] }]
-recent = 20
-```
+The adroit-chat window's start form offers the folders sessions started in
+lately, the latest first, as many as `folders.recent` in its settings
+(`settings.toml`, see `app.md`) keeps: 20 by default, 0 for none. A folder
+that is not there is not offered. The scratch folder a session with
+no folder chosen works in is never kept among them.
 
-The adroit-chat window's start form offers folders from the sources
-`folders` sets in its settings (`settings.toml`, see `app.md`), each in a
-group of its own, and narrows them all by what is typed in the folder
-field, against the path and the name:
-
-| Key | Source |
-| --- | --- |
-| `recent` | The folders sessions started in lately, the latest first: how many to keep, 20 by default, 0 for none |
-| `pinned` | The folders listed, in their order |
-| `patterns` | The folders the patterns match: `*` and `?` match within one part of a path |
-| `commands` | The folders each command prints, under its `name` |
-
-Beside them, the start forms offer the folders the chosen agent has
-sessions in, for an agent that lists them. A folder that is not there is
-not offered, and a folder offered by more than one source is offered once.
-
-The folders sessions started in are kept, with the `id` of the agent each
-was started with, in `$XDG_STATE_HOME/adroit/recent.json`
-(`~/.local/state/adroit/recent.json`; `%LOCALAPPDATA%\adroit\recent.json`
-on Windows). Both apps add to it; it is theirs, not to be edited.
-
-### A source command
-
-A command is how anyone adds a source of folders. It is run on the
-machine the agents run on, in the user's home folder, with nothing on its
-standard input and the app's environment, each time a start form opens.
-
-It prints one folder per line: a path, absolute or starting with `~`, or a
-JSON object with `path` and, as it chooses, `name` (how the folder is
-shown; its last part by default) and `description` (shown after it).
-Blank lines and lines that are neither are skipped.
-
-A command that exits with a failure, or has not finished in 5 seconds,
-offers nothing; its group says it failed, with the last line of what it
-printed to its standard error.
-
-When a command ends, or is ended, so does every program it started that
-is still running, except on Windows: there a program the command leaves
-running keeps running after it, so a command for Windows ends what it
-starts itself.
+They are kept, with the `id` of the agent each was started with, in
+`$XDG_STATE_HOME/adroit/recent.json` (`~/.local/state/adroit/recent.json`;
+`%LOCALAPPDATA%\adroit\recent.json` on Windows). Both apps add to it; it
+is theirs, not to be edited.
 
 ## Embedding
 
-The adroit-chat window reads the file, lists the folders from the sources
-and records a folder a session starts in. The `adroit-chat` crate takes an
+The adroit-chat window reads the file and records a folder a session
+starts in. The `adroit-chat` crate takes an
 agent in the shape of an entry of `agents` (`adroit_chat::Agent`) and runs
 it, and is given the agents set up by the host that embeds it; it does not
 read the file. `@adroit-app/session-start` is the start form

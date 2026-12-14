@@ -153,11 +153,7 @@ const START: StartFile = {
     { id: "pi-gpt", name: "Pi with GPT", kind: "pi", model: "openai/gpt-5.5" },
   ],
   defaultAgent: "claude-work",
-  folders: {
-    pinned: ["~/notebook", "~/work/site"],
-    patterns: ["~/ghq/*/*/*"],
-    commands: [{ name: "ghq", run: ["ghq", "list", "--full-path"] }],
-  },
+  folders: { recent: 10 },
 };
 
 type WithChanges = AdroitPreferences & { changes: StartChange[] };
@@ -755,61 +751,21 @@ export const NarrowAgents: Story = {
   },
 };
 
-/** The folder sources: pinned folders, patterns and commands, each added and removed. */
+/** How many recent folders are kept: a change is written, and the default takes the key out. */
 export const Folders: Story = {
   render: (_, { globals }) => startPreferences(theme(globals), "folders"),
   play: async ({ canvasElement }) => {
     const { page, root } = await shadow(canvasElement);
-    await userEvent.type(
-      root.querySelector("input[aria-label='Add to Patterns']") as HTMLElement,
-      "~/work/*{Enter}",
-    );
-    await waitFor(() =>
-      expect(page.changes.at(-1)).toEqual({
-        folders: {
-          pinned: ["~/notebook", "~/work/site"],
-          patterns: ["~/ghq/*/*/*", "~/work/*"],
-          commands: [{ name: "ghq", run: ["ghq", "list", "--full-path"] }],
-        },
-      }),
-    );
-    await userEvent.type(
-      root.querySelector("input[aria-label='Name of the command']") as HTMLElement,
-      "projects",
-    );
-    await userEvent.type(
-      root.querySelector("input[aria-label='Command']") as HTMLElement,
-      "sh -c 'ls -d ~/projects/*'{Enter}",
-    );
-    await waitFor(() =>
-      expect(
-        (page.changes.at(-1)?.folders as { commands: unknown[] } | undefined)?.commands.at(-1),
-      ).toEqual({ name: "projects", run: ["sh", "-c", "ls -d ~/projects/*"] }),
-    );
-    await userEvent.click(button(root, "Remove ~/work/site"));
-    await waitFor(() =>
-      expect((page.changes.at(-1)?.folders as { pinned?: string[] } | undefined)?.pinned).toEqual([
-        "~/notebook",
-      ]),
-    );
-  },
-};
-
-/** The system could not open its folder chooser: the list says so, and pins nothing. */
-export const ChooserUnopened: Story = {
-  render: (_, { globals }) => {
-    const page = startPreferences(theme(globals), "folders");
-    page.pickFolder = () => Promise.reject("macOS could not open the file dialog");
-    return page;
-  },
-  play: async ({ canvasElement }) => {
-    const { page, root } = await shadow(canvasElement);
-    await userEvent.click(button(root, "Choose…"));
-    await waitFor(() =>
-      expect(root.querySelector("[aria-labelledby='pinned-label'] .problem")?.textContent).toBe(
-        "macOS could not open the file dialog",
-      ),
-    );
-    expect(page.changes).toEqual([]);
+    const recent = root.querySelector("#folders-recent") as HTMLInputElement;
+    expect(recent.value).toBe("10");
+    // userEvent.clear cannot focus a field in a shadow root.
+    const enter = (count: string) => {
+      recent.value = count;
+      recent.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    enter("5");
+    await waitFor(() => expect(page.changes.at(-1)).toEqual({ folders: { recent: 5 } }));
+    enter("20");
+    await waitFor(() => expect(page.changes.at(-1)).toEqual({ folders: null }));
   },
 };

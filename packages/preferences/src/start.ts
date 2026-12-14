@@ -566,55 +566,33 @@ export function joinCommand(words: readonly string[]): string {
     .join(" ");
 }
 
-/** A command that prints folders. */
-export interface FolderCommand {
-  name: string;
-  run: string[];
-}
-
 /** How many folders sessions started in lately are kept unless the file says. */
 export const RECENT = 20;
 
-/** The folder sources `file` sets, each its default when it sets none. */
-export interface FolderSources {
+/** What `file` keeps of the folders, each its default when it sets none. */
+export interface FolderSettings {
   recent: number;
-  pinned: string[];
-  patterns: string[];
-  commands: FolderCommand[];
 }
 
-/** The folder sources `file` sets. */
-export function foldersOf(file: StartFile): FolderSources {
+/** What `file` keeps of the folders. */
+export function foldersOf(file: StartFile): FolderSettings {
   const folders = isObject(file.folders) ? file.folders : {};
-  const commands = Array.isArray(folders.commands) ? folders.commands : [];
-  return {
-    recent: typeof folders.recent === "number" ? folders.recent : RECENT,
-    pinned: strings(folders.pinned),
-    patterns: strings(folders.patterns),
-    commands: commands.flatMap((c) =>
-      isObject(c) && typeof c.name === "string" && Array.isArray(c.run)
-        ? [{ name: c.name, run: strings(c.run) }]
-        : [],
-    ),
-  };
+  return { recent: typeof folders.recent === "number" ? folders.recent : RECENT };
 }
 
-const FOLDER_DEFAULTS: { [K in keyof FolderSources]: FolderSources[K] } = {
+const FOLDER_DEFAULTS: { [K in keyof FolderSettings]: FolderSettings[K] } = {
   recent: RECENT,
-  pinned: [],
-  patterns: [],
-  commands: [],
 };
 
 /**
- * The change that sets the source `key` to `value`, keeping the rest of
- * `folders` as the file has it; a source set back to its default is taken
+ * The change that sets `key` of `folders` to `value`, keeping the rest of
+ * `folders` as the file has it; a key set back to its default is taken
  * out, and `folders` with it once it is empty.
  */
-export function withFolders<K extends keyof FolderSources>(
+export function withFolders<K extends keyof FolderSettings>(
   file: StartFile,
   key: K,
-  value: FolderSources[K],
+  value: FolderSettings[K],
 ): StartChange {
   const folders = withSetting(
     isObject(file.folders) ? file.folders : {},

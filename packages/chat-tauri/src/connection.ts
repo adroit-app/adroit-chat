@@ -24,6 +24,8 @@ export interface SessionInfo {
   settings?: Record<string, unknown> | null;
   /** How the host names the agent, for the window's title and its header. */
   label?: string;
+  /** The `id` of the agent the host runs, by which its sessions are listed. */
+  agentId?: string;
   /** The model and mode the host started the agent with, when it chose them. */
   model?: string | null;
   mode?: string | null;

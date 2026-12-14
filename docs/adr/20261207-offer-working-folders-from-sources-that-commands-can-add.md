@@ -1,6 +1,7 @@
 # Offer working folders from sources that commands can add
 
-Status: Accepted
+Status: Superseded by
+20261214-offer-only-the-folders-used-lately.md.
 
 ## Context
 

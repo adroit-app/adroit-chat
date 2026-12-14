@@ -77,9 +77,12 @@ impl Hosted {
 /// `page` is what that page is told besides the session, over what the
 /// plugin's `page` tells every page. The session ends when the window closes.
 pub fn bind<R: Runtime>(app: &AppHandle<R>, label: impl Into<String>, chat: Chat, page: Value) {
+    let label = label.into();
     if let Some(hosted) = app.try_state::<Hosted>()
-        && let Some(replaced) = hosted.sessions.bind(label, Bound { chat, page })
+        && let Some(replaced) = hosted.sessions.bind(label.clone(), Bound { chat, page })
     {
+        // The page that wrote prompts in them goes with the session it showed.
+        close_editors(app.clone(), label);
         close(vec![replaced.chat]);
     }
 }
@@ -524,13 +527,17 @@ async fn relay<R: Runtime>(
 
 /// Closes the editors the window `label` opened, without waiting.
 fn close_editors<R: Runtime>(app: AppHandle<R>, label: String) {
+    // Taken now, not in the task: a page loaded in the window meanwhile may
+    // open editors of its own under the same ids.
+    let Some(editors) = app
+        .try_state::<Hosted>()
+        .and_then(|hosted| hosted.opened.lock().ok()?.remove(&label))
+    else {
+        return;
+    };
     tauri::async_runtime::spawn(async move {
         let Some(hosted) = app.try_state::<Hosted>() else {
             return;
-        };
-        let editors = match hosted.opened.lock() {
-            Ok(mut opened) => opened.remove(&label).unwrap_or_default(),
-            Err(_) => return,
         };
         for editor in editors {
             let close = json!({ "op": "close", "editor": format!("{label}{BETWEEN}{editor}") });

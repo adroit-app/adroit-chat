@@ -46,7 +46,7 @@ const FILE = {
   $schema: "x",
   agents: [WORK, PI, "not an agent"],
   defaultAgent: "pi-gpt",
-  folders: { pinned: ["~/notebook"], later: true },
+  folders: { recent: 5, later: true },
 };
 
 /** A draft of `kind` with nothing typed but what `rest` sets. */
@@ -397,54 +397,38 @@ describe("splitCommand and joinCommand", () => {
 });
 
 describe("foldersOf", () => {
-  test("is the folder sources the file sets, each empty when it sets none", () => {
-    expect(foldersOf(FILE)).toEqual({
-      recent: 20,
-      pinned: ["~/notebook"],
-      patterns: [],
-      commands: [],
-    });
-    expect(
-      foldersOf({
-        folders: { recent: 5, commands: [{ name: "ghq", run: ["ghq", "list"] }, { name: 1 }] },
-      }),
-    ).toEqual({
-      recent: 5,
-      pinned: [],
-      patterns: [],
-      commands: [{ name: "ghq", run: ["ghq", "list"] }],
-    });
+  test("is what the file keeps of the folders, each its default when it sets none", () => {
+    expect(foldersOf(FILE)).toEqual({ recent: 5 });
+    expect(foldersOf({})).toEqual({ recent: 20 });
   });
 });
 
 describe("withFolders", () => {
-  test("sets one source, keeping what the window does not show", () => {
-    expect(withFolders(FILE, "patterns", ["~/ghq/*/*/*"])).toEqual({
-      folders: { pinned: ["~/notebook"], later: true, patterns: ["~/ghq/*/*/*"] },
-    });
+  test("sets one key, keeping what the window does not show", () => {
+    expect(withFolders(FILE, "recent", 8)).toEqual({ folders: { recent: 8, later: true } });
   });
 
-  test("takes out a source set back to its default, and the folders once empty", () => {
-    expect(withFolders(FILE, "pinned", [])).toEqual({ folders: { later: true } });
+  test("takes out a key set back to its default, and the folders once empty", () => {
+    expect(withFolders(FILE, "recent", 20)).toEqual({ folders: { later: true } });
     expect(withFolders({ folders: { recent: 5 } }, "recent", 20)).toEqual({ folders: null });
   });
 });
 
 describe("startFileOf", () => {
-  test("shows the agents of agents.toml with the folder sources and the default agent of the settings", () => {
+  test("shows the agents of agents.toml with the folders and the default agent of the settings", () => {
     const agents = { path: "a", file: { agents: [PI], later: 1 }, problems: [], readable: true };
-    const settings = { theme: "dark", defaultAgent: "pi-gpt", folders: { pinned: ["~/n"] } };
+    const settings = { theme: "dark", defaultAgent: "pi-gpt", folders: { recent: 3 } };
     expect(startFileOf(agents, settings)).toEqual({
       agents: [PI],
       defaultAgent: "pi-gpt",
-      folders: { pinned: ["~/n"] },
+      folders: { recent: 3 },
     });
     expect(startFileOf(null, {})).toEqual({});
   });
 });
 
 describe("startProblemsOf", () => {
-  test("takes every problem of agents.toml and those of the settings in the folder sources and the default agent", () => {
+  test("takes every problem of agents.toml and those of the settings in the folders and the default agent", () => {
     const agents = {
       path: "a",
       file: {},
@@ -465,7 +449,7 @@ describe("startProblemsOf", () => {
 });
 
 describe("settingsWith", () => {
-  test("sets in the settings the folder sources and the default agent a change has, null taking one out", () => {
+  test("sets in the settings the folders and the default agent a change has, null taking one out", () => {
     const settings = { theme: "dark", defaultAgent: "a", folders: { recent: 1 } };
     expect(settingsWith(settings, { defaultAgent: null, folders: { recent: 2 } })).toEqual({
       theme: "dark",

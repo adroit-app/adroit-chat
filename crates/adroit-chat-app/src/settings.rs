@@ -89,7 +89,7 @@ pub fn check(settings: &Value) -> Vec<Problem> {
     problems
 }
 
-/// Where a problem at `pointer` is cut off: the folder source it is in, or
+/// Where a problem at `pointer` is cut off: the folder setting it is in, or
 /// else the setting at the top.
 fn cut(pointer: &str) -> Vec<String> {
     let parts: Vec<String> = pointer
@@ -401,12 +401,7 @@ mod tests {
             "keymap": { "send": ["Mod+Enter"] },
             "markdown": { "math": true, "rawHtml": "filter" },
             "defaultAgent": "claude-work",
-            "folders": {
-                "recent": 10,
-                "pinned": ["~/notebook"],
-                "patterns": ["~/src/*/*"],
-                "commands": [{ "name": "ghq", "run": ["ghq", "list", "-p"] }]
-            },
+            "folders": { "recent": 10, "scratch": "~/scratch" },
             "somethingElse": 1
         });
         assert_eq!(check(&settings), []);
@@ -437,19 +432,19 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_source_with_a_problem_is_left_out_and_the_other_sources_apply() {
-        let (_dir, path) = written("[folders]\nrecent = -1\npinned = [\"~/x\"]\n");
+    fn a_folder_setting_with_a_problem_is_left_out_and_the_others_are_kept() {
+        let (_dir, path) = written("[folders]\nrecent = -1\nscratch = \"~/s\"\n");
         let loaded = load(&path);
-        assert_eq!(loaded.settings, json!({ "folders": { "pinned": ["~/x"] } }));
+        assert_eq!(loaded.settings, json!({ "folders": { "scratch": "~/s" } }));
         let paths: Vec<_> = loaded.problems.iter().map(|p| p.path.as_str()).collect();
         assert_eq!(paths, ["/folders/recent"]);
     }
 
     #[test]
     fn a_value_the_schema_takes_but_the_app_cannot_read_is_a_problem_of_its_own() {
-        let (_dir, path) = written("[folders]\nrecent = 20.0\npinned = [\"~/p\"]\n");
+        let (_dir, path) = written("[folders]\nrecent = 20.0\nscratch = \"~/s\"\n");
         let loaded = load(&path);
-        assert_eq!(loaded.settings, json!({ "folders": { "pinned": ["~/p"] } }));
+        assert_eq!(loaded.settings, json!({ "folders": { "scratch": "~/s" } }));
         let paths: Vec<_> = loaded.problems.iter().map(|p| p.path.as_str()).collect();
         assert_eq!(paths, ["/folders/recent"]);
     }

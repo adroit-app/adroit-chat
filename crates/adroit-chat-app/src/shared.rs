@@ -1,5 +1,5 @@
 //! What the start form reads, each time it is needed: the agents set up in
-//! `agents.toml`, which the app shares with Adroit, the folder sources and
+//! `agents.toml`, which the app shares with Adroit, the folders kept and
 //! the default agent in the app's settings, and the folders sessions
 //! started in lately.
 

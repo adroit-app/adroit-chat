@@ -2,135 +2,106 @@ import { type ChatError, chatError, errorDetails } from "@adroit-app/chat-core";
 import { chatTokens } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import {
-  activeFolder,
-  agentKind,
-  ago,
-  continuesSessions,
   type FolderChoice,
-  type FolderGroup,
-  type FolderSuggestion,
-  filteredChoice,
-  folderGroups,
+  type FolderOption,
   folderHeading,
-  folderName,
-  folderParent,
-  folderSessionCount,
-  groupTitle,
-  homePath,
+  folderOptions,
   isPath,
-  type Listing,
   nextSuggestion,
-  offeredGroups,
   preselectedAgent,
-  refusals,
-  type SessionAction,
   type SessionChoice,
   type SessionList,
-  type SessionPick,
-  type SessionRow,
-  type ShownGroup,
   type StartAgent,
   type StartChoice,
   type StartFields,
-  sessionCount,
-  sessionList,
-  sessionRows,
-  shortId,
   startChoice,
   startError,
 } from "./model.ts";
-
-/** How long the folder or command rests before the sessions there are asked for. */
-const SETTLE_MS = 250;
+import "./session-picker.ts";
+import type { SessionPicked } from "./session-picker.ts";
 
 /** How long a typed path rests before the folders that complete it are asked for. */
 const COMPLETE_MS = 80;
 
-const ACTION_LABELS: Record<SessionAction, string> = {
-  show: "Show window",
-  fork: "Fork and continue",
-  continue: "Continue",
-};
+/** What the form starts with, as far as the host knows. */
+export interface StartDefaults {
+  agent?: string | null;
+  /** The folder; none for the scratch folder. */
+  cwd?: string | null;
+  /** A session to offer first in the picker, which opens at once. */
+  resume?: string | null;
+  /** Open the picker of the sessions in the folder at once. */
+  pick?: boolean;
+}
+
+/** The picker open: the session it offers first, and its sessions, asked for once. */
+interface Picking {
+  named: string | null;
+  /** The agent and the folder the sessions are listed for, which a pick continues in. */
+  agent: string | null;
+  cwd: string;
+  list: (() => Promise<SessionChoice[] | SessionList>) | null;
+}
+
+/** The key Mac users press for Control elsewhere is pressed. */
+function mod(e: KeyboardEvent): boolean {
+  return e.metaKey || e.ctrlKey;
+}
 
 /**
- * The form a session starts from: the folder on one side, and on the other
- * the agent a new session runs and the sessions every agent has in that
- * folder. It starts nothing itself: a start is a `start` event carrying the
- * choice, for the host to start the session and say why when it cannot.
+ * The screen a session starts from: the agent, the folder it works in (the
+ * scratch folder when none is chosen) and the first prompt. Sending the
+ * prompt asks for the session; Mod+R lists the sessions in the folder, to
+ * continue one instead. It starts nothing itself: a start is a `start`
+ * event carrying the choice, for the host to start the session and say why
+ * when it cannot.
  */
 export class AdroitSessionStart extends LitElement {
   static override properties = {
     agents: { attribute: false },
     defaults: { attribute: false },
+    defaultAgent: {},
+    recentFolders: { attribute: false },
+    completeFolder: { attribute: false },
     pickFolder: { attribute: false },
     listSessions: { attribute: false },
     showSession: { attribute: false },
-    defaultAgent: {},
-    recentFolders: { attribute: false },
-    folderSources: { attribute: false },
-    listFolders: { attribute: false },
-    completeFolder: { attribute: false },
     home: {},
+    scratch: {},
     problem: {},
     starting: { type: Boolean },
     theme: { reflect: true },
     _fields: { state: true },
     _shown: { state: true },
-    _listings: { state: true },
-    _filter: { state: true },
-    _agentFolders: { state: true },
-    _sourceGroups: { state: true },
+    _open: { state: true },
+    _typed: { state: true },
+    _active: { state: true },
     _completions: { state: true },
+    _picking: { state: true },
   };
 
   /** The agents the host can start, in the order offered. */
   declare agents: StartAgent[];
-  /**
-   * The agent to start on when the host chose none and no session started
-   * lately with one that is offered.
-   */
+  /** What the form starts with. */
+  declare defaults: StartDefaults | null;
+  /** The agent to start on when the host chose none and no session started lately with one offered. */
   declare defaultAgent: string | null;
-  /** What the form starts with; `resume` names a session of `agent` to offer first. */
-  declare defaults: Partial<StartFields> | null;
-  /** The system's folder chooser, from the folder chosen; refused with why when it could not open. */
-  declare pickFolder: ((from: string) => Promise<string | null>) | null;
-  /**
-   * The sessions `agent` has in `cwd`, and whether the agent can continue a
-   * copy of one; a bare list is of an agent that cannot. Asked of every
-   * agent offered, each time the folder changes.
-   */
-  declare listSessions:
-    | ((
-        agent: string,
-        cwd: string,
-        command: string | null,
-      ) => Promise<SessionChoice[] | SessionList>)
-    | null;
-  /** Brings forward the window that holds the session `choice` continues. */
-  declare showSession: ((choice: StartChoice) => void) | null;
-  /**
-   * The folders the host started sessions in, latest first; the agent the
-   * latest started with is the one the form starts on. A recent group of
-   * `folderSources` takes their place, and takes when and by which agent
-   * from them.
-   */
+  /** The folders sessions started in lately, latest first; the agent the latest started with is the one the form starts on. */
   declare recentFolders: FolderChoice[];
-  /**
-   * The folders the sources offer, a group per source. Asked for once each
-   * time it is given, since a source may run a command.
-   */
-  declare folderSources: (() => Promise<FolderGroup[]>) | null;
-  /**
-   * The folders `agent` has sessions in, offered last: a list, or a group
-   * whose `failure` says why it lists none.
-   */
-  declare listFolders:
-    | ((agent: string, command: string | null) => Promise<FolderChoice[] | FolderGroup>)
-    | null;
   /** The folders that complete the last segment of `typed`, each a path ending in `/`. */
   declare completeFolder: ((typed: string) => Promise<string[]>) | null;
+  /** The system's folder chooser, from the folder chosen; refused with why when it could not open. */
+  declare pickFolder: ((from: string) => Promise<string | null>) | null;
+  /** The sessions `agent` has in `cwd`, none for the scratch folder, and whether it can continue a copy of one. */
+  declare listSessions:
+    | ((agent: string, cwd: string | null) => Promise<SessionChoice[] | SessionList>)
+    | null;
+  /** Brings forward the window that holds the session `id` of `agent`. */
+  declare showSession: ((agent: string, id: string) => void) | null;
   /** The home folder, which a folder may be written from as `~`. */
   declare home: string | null;
+  /** The scratch folder, where a session with no folder chosen starts. */
+  declare scratch: string | null;
   /** Why the session the host was asked for did not start. */
   declare problem: unknown;
   /** The host is starting the session. */
@@ -139,58 +110,43 @@ export class AdroitSessionStart extends LitElement {
   declare _fields: StartFields;
   /** What is missing, once a start was asked for without it, or why the folder chooser did not open. */
   declare _shown: string | null;
-  /** Each agent's sessions in the chosen folder, as last listed. */
-  declare _listings: ReadonlyMap<string, Listing>;
-  /** What is typed in the folder filter. */
-  declare _filter: string;
-  /** The folders the agent has sessions in, as last listed. */
-  declare _agentFolders: FolderChoice[] | FolderGroup;
-  /** The folders the sources offer, once listed. */
-  declare _sourceGroups: FolderGroup[];
+  /** The folders are listed under the folder field. */
+  declare _open: boolean;
+  /** What is typed in the folder field. */
+  declare _typed: string;
+  /** The folder listed that Enter takes; -1 for none. */
+  declare _active: number;
   /** The folders that complete the typed path, as last listed. */
   declare _completions: string[];
-  /** The session the form was opened to continue, with its agent. */
-  #named: { agent: string; id: string } | null = null;
-  /** What the sessions were last asked for, so a change asks again. */
-  #asked: string | null = null;
-  /** Counts the askings, so an answer to an earlier one is dropped. */
-  #asking = 0;
-  #settle: ReturnType<typeof setTimeout> | undefined;
-  /** What the agent's folders were last asked for, so a change asks again. */
-  #askedFolders: string | null = null;
-  #askingFolders = 0;
-  #settleFolders: ReturnType<typeof setTimeout> | undefined;
-  /** What completions were last asked for. */
-  #askedCompletion: string | null = null;
-  #completing = 0;
-  #settleCompletion: ReturnType<typeof setTimeout> | undefined;
-  #askingSources = 0;
-  /** The user picked an agent, which then stays as what the host gives changes. */
+  /** The picker of the sessions in the folder is open, offering `named` first, listing what `list` gives. */
+  declare _picking: Picking | null;
   #agentPicked = false;
+  #asked: string | null = null;
+  #completing = 0;
+  #settle: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
     this.agents = [];
     this.defaults = null;
+    this.defaultAgent = null;
+    this.recentFolders = [];
+    this.completeFolder = null;
     this.pickFolder = null;
     this.listSessions = null;
     this.showSession = null;
-    this.defaultAgent = null;
-    this.recentFolders = [];
-    this.folderSources = null;
-    this.listFolders = null;
-    this.completeFolder = null;
     this.home = null;
+    this.scratch = null;
     this.problem = null;
     this.starting = false;
     this.theme = undefined;
-    this._fields = { agent: null, cwd: "", resume: "", command: "" };
+    this._fields = { agent: null, cwd: "", prompt: "" };
     this._shown = null;
-    this._listings = new Map();
-    this._filter = "";
-    this._agentFolders = [];
-    this._sourceGroups = [];
+    this._open = false;
+    this._typed = "";
+    this._active = -1;
     this._completions = [];
+    this._picking = null;
   }
 
   protected override willUpdate(changed: Map<string, unknown>): void {
@@ -202,104 +158,59 @@ export class AdroitSessionStart extends LitElement {
     ) {
       const d = this.defaults ?? {};
       this._fields = {
+        ...this._fields,
         agent: preselectedAgent(this.agents, {
           chosen: (this.#agentPicked ? this._fields.agent : null) ?? d.agent,
           recent: this.recentFolders,
           defaultAgent: this.defaultAgent,
         }),
-        cwd: d.cwd ?? this._fields.cwd,
-        resume: d.resume ?? this._fields.resume,
-        command: d.command ?? this._fields.command,
+        cwd: changed.has("defaults") ? (d.cwd ?? "") : this._fields.cwd,
       };
-      if (changed.has("defaults")) {
-        const owner = d.agent ?? this._fields.agent;
-        const id = d.resume?.trim();
-        this.#named = owner && id ? { agent: owner, id } : null;
+      if (changed.has("defaults") && (d.pick || d.resume?.trim())) {
+        this._picking = this.#picking(d.resume?.trim() || null);
       }
     }
-    if (changed.has("listSessions")) this.#asked = null;
-    if (changed.has("listFolders")) this.#askedFolders = null;
-    if (changed.has("completeFolder")) this.#askedCompletion = null;
-    if (changed.has("folderSources")) this.#askForSources();
-    this.#askForSessions();
-    this.#askForFolders();
     this.#askForCompletions();
   }
 
   protected override firstUpdated(): void {
-    this.renderRoot.querySelector<HTMLInputElement>("#filter")?.focus();
-  }
-
-  protected override updated(changed: Map<string, unknown>): void {
-    if (changed.has("_fields") || changed.has("_filter")) {
-      this.renderRoot.querySelector(".folder.active")?.scrollIntoView({ block: "nearest" });
-    }
+    if (!this._picking) this.focusPrompt();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     clearTimeout(this.#settle);
-    clearTimeout(this.#settleFolders);
-    clearTimeout(this.#settleCompletion);
   }
 
-  /** Asks for the folders the chosen agent has sessions in, once the choice rests. */
-  #askForFolders(): void {
-    const agent = this.agents.find((a) => a.id === this._fields.agent);
-    const command = agent?.command ? this._fields.command.trim() || null : null;
-    const list = this.listFolders;
-    const wanted =
-      list && agent && (!agent.command || command) ? JSON.stringify([agent.id, command]) : null;
-    if (wanted === this.#askedFolders) return;
-    this.#askedFolders = wanted;
-    this.#askingFolders += 1;
-    clearTimeout(this.#settleFolders);
-    this._agentFolders = [];
-    if (!list || !agent || wanted === null) return;
-    const asking = this.#askingFolders;
-    this.#settleFolders = setTimeout(() => {
-      list(agent.id, command).then(
-        (folders) => {
-          if (asking === this.#askingFolders) this._agentFolders = folders;
-        },
-        () => {
-          if (asking === this.#askingFolders) this._agentFolders = [];
-        },
-      );
-    }, SETTLE_MS);
+  /** Puts the caret in the first prompt. */
+  focusPrompt(): void {
+    this.renderRoot.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
   }
 
-  #askForSources(): void {
-    this.#askingSources += 1;
-    this._sourceGroups = [];
-    const list = this.folderSources;
-    if (!list) return;
-    const asking = this.#askingSources;
-    list().then(
-      (groups) => {
-        if (asking === this.#askingSources) this._sourceGroups = groups;
-      },
-      () => {
-        if (asking === this.#askingSources) this._sourceGroups = [];
-      },
-    );
+  get #options(): FolderOption[] {
+    return folderOptions({
+      recent: this.recentFolders,
+      completions: this._completions,
+      typed: this._typed,
+      home: this.home,
+      scratch: this.scratch,
+    });
   }
 
-  /** Asks for the folders that complete the path typed in the filter. */
   #askForCompletions(): void {
-    const typed = this._filter.trim();
+    const typed = this._typed.trim();
     const complete = this.completeFolder;
-    const wanted = complete && isPath(typed) ? typed : null;
-    if (wanted === this.#askedCompletion) return;
-    this.#askedCompletion = wanted;
+    const wanted = this._open && complete && isPath(typed) ? typed : null;
+    if (wanted === this.#asked) return;
+    this.#asked = wanted;
     this.#completing += 1;
-    clearTimeout(this.#settleCompletion);
+    clearTimeout(this.#settle);
     if (!complete || wanted === null) {
       this._completions = [];
       return;
     }
     const asking = this.#completing;
-    this.#settleCompletion = setTimeout(() => {
+    this.#settle = setTimeout(() => {
       complete(wanted).then(
         (paths) => {
           if (asking === this.#completing) this._completions = paths;
@@ -311,297 +222,142 @@ export class AdroitSessionStart extends LitElement {
     }, COMPLETE_MS);
   }
 
-  /**
-   * Asks every agent that has sessions for those in the chosen folder, once
-   * the folder rests, each answer standing on its own. What was listed for
-   * the folder before is dropped at once.
-   */
-  #askForSessions(): void {
-    const cwd = this._fields.cwd.trim();
-    const list = this.listSessions;
-    const asked = this.agents
-      .filter(continuesSessions)
-      .map((agent) => ({
-        agent,
-        command: agent.command ? this._fields.command.trim() || null : null,
-      }))
-      .filter(({ agent, command }) => !agent.command || command);
-    const wanted =
-      list && cwd
-        ? JSON.stringify([cwd, asked.map(({ agent, command }) => [agent.id, command])])
-        : null;
-    if (wanted === this.#asked) return;
-    this.#asked = wanted;
-    this.#asking += 1;
-    clearTimeout(this.#settle);
-    if (!list || wanted === null) {
-      this._listings = new Map();
-      return;
-    }
-    this._listings = new Map(asked.map(({ agent }) => [agent.id, { state: "asking" } as Listing]));
-    const asking = this.#asking;
-    const answer = (agent: string, listing: Listing) => {
-      if (asking === this.#asking) this._listings = new Map(this._listings).set(agent, listing);
-    };
-    this.#settle = setTimeout(() => {
-      for (const { agent, command } of asked) {
-        list(agent.id, cwd, command).then(
-          (listed) => answer(agent.id, { state: "listed", ...sessionList(listed) }),
-          (why: unknown) => answer(agent.id, { state: "refused", why }),
-        );
-      }
-    }, SETTLE_MS);
-  }
-
-  #groups(filter: string): ShownGroup[] {
-    return folderGroups({
-      groups: offeredGroups({
-        recent: this.recentFolders,
-        sources: this._sourceGroups,
-        sessions: this._agentFolders,
-      }),
-      completions: this._completions,
-      typed: filter,
-      edited: filter.trim() !== "",
-      home: this.home,
-    });
-  }
-
-  /** Chooses the folder picked; one that completes a path goes on into it. */
-  #pickFolder(folder: FolderSuggestion): void {
-    this.#set({ cwd: folder.path });
-    if (folder.completion) this._filter = folder.path;
-  }
-
-  #filterInput(value: string): void {
-    this._filter = value;
-    const chosen = filteredChoice(this.#groups(value), value);
-    if (chosen !== null) this.#set({ cwd: chosen });
-  }
-
-  #filterKeydown(e: KeyboardEvent, rows: FolderSuggestion[]): void {
-    const current = activeFolder(rows, this._fields.cwd, this.home);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (rows.length === 0) return;
-      e.preventDefault();
-      const next = rows[nextSuggestion(current, e.key === "ArrowDown" ? 1 : -1, rows.length)];
-      if (next) this.#set({ cwd: next.path });
-    } else if (e.key === "Enter") {
-      const row = rows[current];
-      // Enter on a completion goes on into it, as a shell completes a path;
-      // anywhere else it starts the new session.
-      if (row?.completion && row.path !== this._filter) {
-        e.preventDefault();
-        this.#pickFolder(row);
-      }
-    } else if (e.key === "Escape" && this._filter) {
-      e.preventDefault();
-      e.stopPropagation();
-      this._filter = "";
-    }
-  }
-
-  #chooseAgent(id: string): void {
-    this.#agentPicked = true;
-    this.#set({ agent: id });
-  }
-
-  #chipKeydown(e: KeyboardEvent, index: number): void {
-    const step =
-      e.key === "ArrowRight" || e.key === "ArrowDown"
-        ? 1
-        : e.key === "ArrowLeft" || e.key === "ArrowUp"
-          ? -1
-          : 0;
-    if (step === 0) return;
-    e.preventDefault();
-    const next = nextSuggestion(index, step, this.agents.length);
-    const agent = this.agents[next];
-    if (!agent) return;
-    this.#chooseAgent(agent.id);
-    void this.updateComplete.then(() =>
-      this.renderRoot.querySelector<HTMLButtonElement>(`#agent-${next}`)?.focus(),
-    );
-  }
-
   #set(fields: Partial<StartFields>): void {
     this._fields = { ...this._fields, ...fields };
     this._shown = null;
   }
 
-  /** Starts a new session as the form is filled in, or `session`; or says what is missing. */
-  #start(session: SessionPick | null): void {
+  #openFolders(): void {
+    this._open = true;
+    this._typed = "";
+    this._active = -1;
+  }
+
+  #closeFolders(): void {
+    this._open = false;
+    this._typed = "";
+    this._active = -1;
+  }
+
+  /** Takes a path typed and not yet chosen as the folder, as leaving the field or sending does. */
+  #takeTyped(): void {
+    if (this._open && isPath(this._typed)) this.#set({ cwd: this._typed.trim() });
+  }
+
+  /** Chooses the folder offered; one that completes a path goes on into it. */
+  #takeFolder(option: FolderOption): void {
+    if (option.kind === "completion") {
+      this._typed = option.path;
+      this._active = -1;
+      return;
+    }
+    this.#set({ cwd: option.path });
+    this.#closeFolders();
+  }
+
+  #folderKeydown(e: KeyboardEvent): void {
+    if (mod(e)) return;
+    const options = this.#options;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!this._open) this.#openFolders();
+      this._active = nextSuggestion(this._active, e.key === "ArrowDown" ? 1 : -1, options.length);
+    } else if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      const option = options[this._active];
+      if (option) this.#takeFolder(option);
+      else if (isPath(this._typed)) {
+        this.#set({ cwd: this._typed.trim() });
+        this.#closeFolders();
+      } else if (options[0]) this.#takeFolder(options[0]);
+    } else if (e.key === "Escape" && this._open) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#closeFolders();
+    }
+  }
+
+  #keydown(e: KeyboardEvent): void {
+    if (this._picking || !mod(e) || e.isComposing) return;
+    const key = e.key.toLowerCase();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      this.submit();
+    } else if (key === "r" && this.listSessions) {
+      e.preventDefault();
+      this.openPicker();
+    } else if (key === "o" && this.pickFolder) {
+      e.preventDefault();
+      void this.#choose();
+    }
+  }
+
+  /** Lists the sessions the chosen agent has in the chosen folder, to continue one. */
+  openPicker(): void {
+    this.#takeTyped();
+    this.#closeFolders();
+    this._picking = this.#picking(null);
+  }
+
+  #picking(named: string | null): Picking {
+    const agent = this._fields.agent;
+    const cwd = this._fields.cwd.trim() || null;
+    const listSessions = this.listSessions;
+    return {
+      named,
+      agent,
+      cwd: this._fields.cwd,
+      list: listSessions && agent ? () => listSessions(agent, cwd) : null,
+    };
+  }
+
+  #closePicker(): void {
+    this._picking = null;
+    void this.updateComplete.then(() => this.focusPrompt());
+  }
+
+  #picked(picked: SessionPicked): void {
+    const picking = this._picking;
+    if (!picking) return;
+    if (picked.action === "show") {
+      if (picking.agent) this.showSession?.(picking.agent, picked.id);
+      return;
+    }
+    // The fields behind the picker may have changed since it listed the sessions.
+    const fields = { ...this._fields, agent: picking.agent, cwd: picking.cwd };
+    this.#start({ id: picked.id, fork: picked.action === "fork" }, fields);
+  }
+
+  #start(session: { id: string; fork: boolean } | null, fields = this._fields): void {
     if (this.starting) return;
-    const { choice, problem } = startChoice(this.agents, this._fields, session);
+    const { choice, problem } = startChoice(this.agents, fields, session);
     this._shown = problem;
     if (!choice) return;
+    this._picking = null;
     this.dispatchEvent(
       new CustomEvent<StartChoice>("start", { detail: choice, bubbles: true, composed: true }),
     );
   }
 
-  /** Starts a new session of the chosen agent in the chosen folder, or says what is missing. */
+  /** Starts a new session as the form is filled in, or says what is missing. */
   submit(): void {
+    this.#takeTyped();
+    this.#closeFolders();
     this.#start(null);
-  }
-
-  #act(row: SessionRow, action: SessionAction): void {
-    const pick = { agent: row.agent.id, id: row.session.id, fork: action === "fork" };
-    if (action === "show") {
-      const { choice } = startChoice(this.agents, this._fields, pick);
-      if (choice) this.showSession?.(choice);
-      return;
-    }
-    this.#start(pick);
   }
 
   async #choose(): Promise<void> {
     let folder: string | null | undefined;
     try {
-      folder = await this.pickFolder?.(this._fields.cwd);
+      folder = await this.pickFolder?.(this._fields.cwd || this.scratch || "");
     } catch (refused) {
       this._shown = chatError(refused).summary;
       return;
     }
     if (folder) {
-      this._filter = "";
       this.#set({ cwd: folder });
+      this.#closeFolders();
     }
-  }
-
-  #folderPane(groups: ShownGroup[], rows: FolderSuggestion[], active: number): TemplateResult {
-    const chosen = this.agents.find((a) => a.id === this._fields.agent);
-    const agentLabel = (id: string | null) =>
-      id ? (this.agents.find((a) => a.id === id)?.label ?? id) : "";
-    const count = folderSessionCount(this._listings);
-    let index = 0;
-    const option = (f: FolderSuggestion) => {
-      const i = index++;
-      const named = !f.completion && f.name !== folderName(f.path);
-      const by = f.description ?? agentLabel(f.agent);
-      return html`<button
-        type="button"
-        id="folder-${i}"
-        role="option"
-        tabindex="-1"
-        class="folder ${f.completion ? "completion" : ""} ${i === active ? "active" : ""}"
-        aria-selected=${i === active ? "true" : "false"}
-        title=${f.path}
-        @mousedown=${(e: Event) => e.preventDefault()}
-        @click=${() => this.#pickFolder(f)}
-      >
-        <span class="name">${f.name}</span>
-        <span class="parent">${named ? homePath(f.path, this.home) : folderParent(f.path, this.home)}</span>
-        ${by ? html`<span class="by">${by}</span>` : nothing}
-        ${i === active && count ? html`<span class="count" aria-label="${count} sessions">${count}</span>` : nothing}
-      </button>`;
-    };
-    return html`<section class="folders">
-      <label for="filter" class="eyebrow">Folder</label>
-      <input
-        id="filter"
-        name="filter"
-        placeholder="Filter, or type a path"
-        spellcheck="false"
-        autocomplete="off"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded="true"
-        aria-controls="folders"
-        aria-activedescendant=${active >= 0 ? `folder-${active}` : nothing}
-        .value=${this._filter}
-        @input=${(e: Event) => this.#filterInput((e.target as HTMLInputElement).value)}
-        @keydown=${(e: KeyboardEvent) => this.#filterKeydown(e, rows)}
-      />
-      <div id="folders" class="list" role="listbox" aria-label="Folders">
-        ${groups.map((g) => {
-          const title = groupTitle(g.source, chosen?.label ?? "the agent");
-          return html`<div
-            class="group ${g.source.kind} ${g.failure ? "failed" : ""}"
-            role="group"
-            aria-label=${g.failure ? `${title}: failed, ${g.failure}` : title}
-          >
-            <div class="heading" aria-hidden="true">${title}</div>
-            ${g.folders.map(option)}
-            ${
-              g.failure
-                ? html`<div class="failure" aria-hidden="true">
-                    <span class="mark">Failed</span>
-                    <span class="line">${g.failure}</span>
-                  </div>`
-                : nothing
-            }
-          </div>`;
-        })}
-        ${
-          rows.length === 0 && this._filter.trim()
-            ? html`<p class="empty">${isPath(this._filter) ? "No folder inside it" : "No folder matches"}</p>`
-            : nothing
-        }
-      </div>
-      ${
-        this.pickFolder
-          ? html`<button type="button" class="choose" @click=${() => void this.#choose()}>
-              Choose a folder…
-            </button>`
-          : nothing
-      }
-    </section>`;
-  }
-
-  #agentBox(): TemplateResult {
-    const agent = this.agents.find((a) => a.id === this._fields.agent);
-    const problem = this._shown ?? this.problem;
-    const error = problem ? startError(problem) : null;
-    const defaults = agent ? (agent.description ?? agentKind(agent)) : null;
-    return html`<div class="box">
-      ${
-        this.agents.length === 0
-          ? html`<p class="none">No agent to start: set one up in Settings, under Agents.</p>`
-          : html`<div class="agents" role="radiogroup" aria-labelledby="agents-label">
-              <span id="agents-label" class="label">Agent</span>
-              ${this.agents.map((a, i) => {
-                const checked = a.id === agent?.id;
-                const count = sessionCount(this._listings.get(a.id));
-                return html`<button
-                  type="button"
-                  role="radio"
-                  id="agent-${i}"
-                  class="agent ${checked ? "chosen" : ""}"
-                  aria-checked=${checked ? "true" : "false"}
-                  tabindex=${checked || (!agent && i === 0) ? "0" : "-1"}
-                  @click=${() => this.#chooseAgent(a.id)}
-                  @keydown=${(e: KeyboardEvent) => this.#chipKeydown(e, i)}
-                >
-                  <span class="name">${a.label}</span>
-                  ${count ? html`<span class="count" aria-label=", ${count} sessions here">${count}</span>` : nothing}
-                </button>`;
-              })}
-            </div>`
-      }
-      ${
-        agent?.command
-          ? html`<label class="field">
-              <span>Command</span>
-              <input
-                name="command"
-                placeholder="gemini --experimental-acp"
-                spellcheck="false"
-                .value=${this._fields.command}
-                @input=${(e: Event) => this.#set({ command: (e.target as HTMLInputElement).value })}
-              />
-            </label>`
-          : nothing
-      }
-      <div class="go">
-        <span class="defaults">${defaults ?? ""}</span>
-        <button type="submit" class="start" ?disabled=${this.starting}>
-          ${this.starting ? "Starting…" : "New session"}
-        </button>
-      </div>
-      ${error ? html`<p class="problem" role="alert">${error.summary}</p>` : nothing}
-      ${error ? this.#errorDetails(error) : nothing}
-    </div>`;
   }
 
   #errorDetails(error: ChatError): TemplateResult | typeof nothing {
@@ -612,110 +368,202 @@ export class AdroitSessionStart extends LitElement {
     </details>`;
   }
 
-  #sessionRow(row: SessionRow, now: number): TemplateResult {
-    const { session } = row;
-    const when = ago(session.updatedAt, now);
-    const meta = session.open
-      ? html`<span class="open">Open in another window</span>`
-      : session.live
-        ? html`<span class="warning"
-            >Changed ${when || "moments ago"} and may still be running elsewhere, as in a terminal</span
-          >`
-        : row.named && !session.updatedAt
-          ? html`<span>The session this window was opened for</span>`
-          : when;
-    return html`<li
-      class="session ${session.live ? "live" : ""} ${row.named ? "named" : ""}"
-      aria-current=${row.named ? "true" : nothing}
-    >
-      <div class="what">
-        <span class="title ${session.title ? "" : "untitled"}">${session.title || "Untitled"}</span>
-        <span class="meta">
-          <span class="owner">${row.agent.label}</span>
-          <span class="when">${meta}</span>
-          <span class="id">${shortId(session.id)}</span>
-        </span>
-      </div>
-      <div class="actions">
-        ${row.actions.map(
-          (action, i) => html`<button
-            type="button"
-            class="act ${action} ${i === 0 && action === "fork" ? "primary" : ""}"
-            ?disabled=${this.starting}
-            title=${
-              session.live && action === "continue"
-                ? "Only once it has stopped where it was running: continuing it in two places at once corrupts it"
-                : nothing
-            }
-            aria-label="${ACTION_LABELS[action]}: ${session.title || "Untitled"}, ${row.agent.label}"
-            @click=${() => this.#act(row, action)}
-          >
-            ${ACTION_LABELS[action]}
-          </button>`,
-        )}
-      </div>
-    </li>`;
+  #agentLabel(id: string | null): string {
+    return (id && this.agents.find((a) => a.id === id)?.label) || "";
   }
 
-  #sessions(): TemplateResult | typeof nothing {
-    if (!this._fields.cwd.trim() || (this._listings.size === 0 && !this.#named)) return nothing;
-    const rows = sessionRows(this.agents, this._listings, this.#named, Boolean(this.showSession));
-    const refused = refusals(this.agents, this._listings);
-    const asking = [...this._listings.values()].some((l) => l.state === "asking");
-    const now = Date.now();
-    return html`<section
-      class="here" aria-labelledby="sessions-title" aria-busy=${asking ? "true" : "false"}>
-      <h2 id="sessions-title" class="eyebrow">Sessions here</h2>
-      ${
-        rows.length > 0
-          ? html`<ul class="rows">
-              ${rows.map((row) => this.#sessionRow(row, now))}
-            </ul>`
-          : html`<p class="empty">
-              ${asking ? "Looking for sessions…" : "No sessions in this folder yet."}
-            </p>`
-      }
-      ${refused.map(({ agent, why }) => {
-        const error = chatError(why);
-        return html`<div class="failure">
-            <span class="mark">Failed</span>
-            <span class="line">${agent.label}: ${error.summary}</span>
-            ${this.#errorDetails(error)}
-          </div>`;
+  #folderList(options: FolderOption[]): TemplateResult {
+    let heading: string | null = null;
+    return html`<ul id="folders" class="folders" role="listbox" aria-label="Folders">
+      ${options.map((option, i) => {
+        const group =
+          option.kind === "recent"
+            ? "Recent"
+            : option.kind === "completion"
+              ? "Inside the typed folder"
+              : null;
+        const title = group && group !== heading ? group : null;
+        heading = group;
+        return html`${title ? html`<li class="group" role="presentation">${title}</li>` : nothing}
+          <li
+            id="folder-${i}"
+            role="option"
+            class="folder ${option.kind} ${i === this._active ? "active" : ""}"
+            aria-selected=${i === this._active ? "true" : "false"}
+            title=${option.path || (this.scratch ?? "")}
+            @mousedown=${(e: Event) => e.preventDefault()}
+            @click=${() => this.#takeFolder(option)}
+          >
+            ${
+              option.kind === "scratch"
+                ? html`<svg class="star" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z" />
+                  </svg>`
+                : nothing
+            }
+            <span class="name">${option.name}</span>
+            <span class="parent">${option.kind === "scratch" ? "no project" : option.parent}</span>
+            ${option.agent ? html`<span class="by">${this.#agentLabel(option.agent)}</span>` : nothing}
+          </li>`;
       })}
-    </section>`;
+      ${
+        options.length === 0
+          ? html`<li class="none" role="presentation">
+              ${isPath(this._typed) ? "No folder inside it" : "No folder matches"}
+            </li>`
+          : nothing
+      }
+    </ul>`;
+  }
+
+  #card(where: { name: string; path: string; scratch: boolean }): TemplateResult {
+    if (this.agents.length === 0) {
+      return html`<p class="no-agent">No agent to start: set one up in Settings, under Agents.</p>`;
+    }
+    const options = this._open ? this.#options : [];
+    const active = options[this._active];
+    return html`<div class="card">
+      <label for="agent">Agent</label>
+      <select
+        id="agent"
+        .value=${this._fields.agent ?? ""}
+        @change=${(e: Event) => {
+          this.#agentPicked = true;
+          this.#set({ agent: (e.target as HTMLSelectElement).value });
+        }}
+      >
+        ${this.agents.map(
+          (a) =>
+            html`<option value=${a.id} ?selected=${a.id === this._fields.agent}>${a.label}</option>`,
+        )}
+      </select>
+      <label for="folder">Starts in</label>
+      <div class="where">
+        <div class="combo">
+          ${
+            !this._open && where.scratch
+              ? html`<svg class="star" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z" />
+                </svg>`
+              : nothing
+          }
+          <input
+            id="folder"
+            role="combobox"
+            spellcheck="false"
+            autocomplete="off"
+            aria-autocomplete="list"
+            aria-expanded=${this._open ? "true" : "false"}
+            aria-controls="folders"
+            aria-activedescendant=${active ? `folder-${this._active}` : nothing}
+            placeholder="Scratch, a folder used lately, or a path"
+            .value=${this._open ? this._typed : where.scratch ? where.name : where.path}
+            @focus=${() => this.#openFolders()}
+            @click=${() => {
+              if (!this._open) this.#openFolders();
+            }}
+            @blur=${() => {
+              this.#takeTyped();
+              this.#closeFolders();
+            }}
+            @input=${(e: Event) => {
+              this._typed = (e.target as HTMLInputElement).value;
+              this._active = -1;
+            }}
+            @keydown=${(e: KeyboardEvent) => this.#folderKeydown(e)}
+          />
+          ${this._open ? this.#folderList(options) : nothing}
+        </div>
+        ${
+          this.pickFolder
+            ? html`<button type="button" class="choose" @click=${() => void this.#choose()}>
+                Choose…
+              </button>`
+            : nothing
+        }
+      </div>
+    </div>`;
   }
 
   protected override render(): TemplateResult {
-    const groups = this.#groups(this._filter);
-    const rows = groups.flatMap((g) => g.folders);
-    const active = activeFolder(rows, this._fields.cwd, this.home);
-    const shown = rows[active];
-    const heading = folderHeading(
-      this._fields.cwd,
-      this.home,
-      shown && !shown.completion ? shown.name : null,
-    );
-    return html`<form
-      @submit=${(e: Event) => {
-        e.preventDefault();
-        this.submit();
-      }}
-    >
-      ${this.#folderPane(groups, rows, active)}
-      <section class="detail" aria-label="New session">
-        <header>
-          <h1>${heading?.name ?? "Choose a folder"}</h1>
-          <p class="path">${heading?.path ?? "Pick one on the left, or type its path."}</p>
-        </header>
-        ${this.#agentBox()} ${this.#sessions()}
-        <p class="keys" aria-hidden="true">
-          <span><kbd>↑</kbd><kbd>↓</kbd> folder</span>
-          <span><kbd>Tab</kbd> agent</span>
-          <span><kbd>↵</kbd> new session</span>
-        </p>
-      </section>
-    </form>`;
+    const where = folderHeading(this._fields.cwd, this.home, this.scratch);
+    const problem = this._shown ?? this.problem;
+    const error = problem ? startError(problem) : null;
+    const agent = this.#agentLabel(this._fields.agent);
+    return html`<div class="screen" @keydown=${(e: KeyboardEvent) => this.#keydown(e)}>
+      <div class="center">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 9h8M8 13h4" />
+          <path d="M12 20l-3-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v4" />
+          <path d="M16 19h6M19 16v6" />
+        </svg>
+        <h1>New session</h1>
+        <p class="path">${where.path}</p>
+        ${this.#card(where)}
+        ${error ? html`<p class="problem" role="alert">${error.summary}</p>` : nothing}
+        ${error ? this.#errorDetails(error) : nothing}
+        <dl class="keys">
+          <dt>Send the prompt written below</dt>
+          <dd><kbd>Mod</kbd><kbd>↵</kbd></dd>
+          ${
+            this.pickFolder
+              ? html`<dt>Choose a folder</dt>
+                  <dd><kbd>Mod</kbd><kbd>O</kbd></dd>`
+              : nothing
+          }
+          ${
+            this.listSessions
+              ? html`<dt>
+                    <button type="button" class="link" @click=${() => this.openPicker()}>
+                      Resume a session here…
+                    </button>
+                  </dt>
+                  <dd><kbd>Mod</kbd><kbd>R</kbd></dd>`
+              : nothing
+          }
+        </dl>
+      </div>
+      <form
+        class="composer"
+        @submit=${(e: Event) => {
+          e.preventDefault();
+          this.submit();
+        }}
+      >
+        <label for="prompt" class="hidden">First prompt</label>
+        <textarea
+          id="prompt"
+          rows="3"
+          spellcheck="false"
+          placeholder="Write the first prompt"
+          .value=${this._fields.prompt}
+          ?disabled=${this.starting}
+          @input=${(e: Event) => this.#set({ prompt: (e.target as HTMLTextAreaElement).value })}
+        ></textarea>
+        <div class="foot">
+          <span class="target">→ new session${agent ? ` · ${agent}` : ""} · ${where.name}</span>
+          <span class="spacer"></span>
+          <span><kbd>Mod</kbd><kbd>↵</kbd> ${this.starting ? "starting…" : "send"}</span>
+          <button type="submit" class="send" aria-label="Start the session" ?disabled=${this.starting}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+          </button>
+        </div>
+      </form>
+      ${
+        this._picking
+          ? html`<adroit-session-picker
+              .agent=${agent}
+              .folder=${where.path || where.name}
+              .named=${this._picking.named}
+              .theme=${this.theme}
+              ?can-show=${Boolean(this.showSession)}
+              .listSessions=${this._picking.list}
+              @pick=${(e: CustomEvent<SessionPicked>) => this.#picked(e.detail)}
+              @close=${() => this.#closePicker()}
+            ></adroit-session-picker>`
+          : nothing
+      }
+    </div>`;
   }
 
   static override styles = [
@@ -723,462 +571,335 @@ export class AdroitSessionStart extends LitElement {
     css`
       :host {
         display: block;
-        container-type: inline-size;
         height: 100%;
-        overflow-y: auto;
         background: var(--ground);
         color: var(--text);
         font: calc(13 * var(--px)) / 1.5 var(--sans);
       }
-      form {
-        display: grid;
-        grid-template-columns: calc(300 * var(--px)) minmax(0, 1fr);
-        height: 100%;
-        min-height: 100%;
-      }
-      button {
-        font: inherit;
-        cursor: pointer;
-      }
-      button:focus-visible,
-      input:focus-visible {
-        outline: 2px solid var(--run);
-        outline-offset: 1px;
-      }
-      .eyebrow {
-        margin: 0;
-        color: var(--text-3);
-        font-size: calc(11 * var(--px));
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-      input {
-        min-width: 0;
-        height: calc(32 * var(--px));
-        padding: 0 calc(10 * var(--px));
-        border: 1px solid var(--line-strong);
-        border-radius: calc(7 * var(--px));
-        background: var(--panel);
-        color: var(--text);
-        font: calc(13 * var(--px)) var(--sans);
-      }
-      input::placeholder {
-        color: var(--text-4);
-      }
-
-      .folders {
+      .screen {
+        position: relative;
         display: flex;
         flex-direction: column;
-        gap: calc(8 * var(--px));
-        min-height: 0;
-        padding: calc(16 * var(--px)) calc(10 * var(--px));
-        border-right: 1px solid var(--line);
-              }
-      .folders > .eyebrow {
-        padding: 0 calc(8 * var(--px));
+        height: 100%;
       }
-      .folders > input {
-        margin: 0 calc(4 * var(--px));
-      }
-      .list {
+      .center {
         flex: 1;
         min-height: 0;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
-        gap: calc(6 * var(--px));
+        align-items: center;
+        justify-content: safe center;
+        gap: calc(10 * var(--px));
+        padding: calc(24 * var(--px)) calc(32 * var(--px));
+        text-align: center;
+      }
+      .mark {
+        width: calc(28 * var(--px));
+        height: calc(28 * var(--px));
+        margin-bottom: calc(2 * var(--px));
+        fill: none;
+        stroke: var(--text-3);
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      h1 {
+        margin: 0;
+        font-size: calc(15 * var(--px));
+        font-weight: 500;
+      }
+      .path {
+        min-height: 1.4em;
+        margin: 0;
+        overflow-wrap: anywhere;
+        color: var(--text-3);
+        font: calc(12 * var(--px)) / 1.4 var(--mono);
+      }
+      .card {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: calc(8 * var(--px)) calc(16 * var(--px));
+        align-items: center;
+        width: 100%;
+        max-width: calc(440 * var(--px));
+        margin-top: calc(8 * var(--px));
+        padding: calc(14 * var(--px)) calc(16 * var(--px));
+        border: 1px solid var(--line);
+        border-radius: calc(10 * var(--px));
+        background: var(--panel);
+        text-align: left;
+        box-sizing: border-box;
+      }
+      .card > label {
+        color: var(--text-2);
+        font-size: calc(12 * var(--px));
+      }
+      select,
+      input,
+      .choose {
+        box-sizing: border-box;
+        height: calc(28 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(6 * var(--px));
+        background: var(--raised);
+        color: var(--text);
+        font: inherit;
+        outline: none;
+      }
+      select {
+        padding: 0 calc(8 * var(--px));
+      }
+      select:focus,
+      input:focus {
+        border-color: var(--run);
+      }
+      .where {
+        display: flex;
+        gap: calc(8 * var(--px));
+        min-width: 0;
+      }
+      .combo {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+      }
+      .combo > .star {
+        position: absolute;
+        top: 50%;
+        left: calc(8 * var(--px));
+        transform: translateY(-50%);
+      }
+      .combo:has(> .star) input {
+        padding-left: calc(26 * var(--px));
+      }
+      input {
+        width: 100%;
+        padding: 0 calc(8 * var(--px));
+      }
+      input::placeholder,
+      textarea::placeholder {
+        color: var(--text-3);
+      }
+      .star {
+        flex: none;
+        width: calc(13 * var(--px));
+        height: calc(13 * var(--px));
+        fill: none;
+        stroke: var(--wait);
+        stroke-width: 2;
+        stroke-linejoin: round;
+      }
+      .choose,
+      .link {
+        cursor: pointer;
+      }
+      .choose {
+        flex: none;
+        padding: 0 calc(12 * var(--px));
+        border: 0;
+        background: var(--select);
+      }
+      .folders {
+        position: absolute;
+        z-index: 2;
+        top: calc(100% + calc(4 * var(--px)));
+        left: 0;
+        right: 0;
+        max-height: calc(260 * var(--px));
+        overflow-y: auto;
+        margin: 0;
+        padding: calc(6 * var(--px));
+        list-style: none;
+        border: 1px solid var(--line-strong);
+        border-radius: calc(8 * var(--px));
+        background: var(--panel);
+        box-shadow: 0 calc(10 * var(--px)) calc(30 * var(--px)) var(--shadow);
+        font-size: calc(12.5 * var(--px));
       }
       .group {
-        display: flex;
-        flex-direction: column;
-        gap: 1px;
-      }
-      .heading {
         padding: calc(6 * var(--px)) calc(8 * var(--px)) calc(2 * var(--px));
-        color: var(--text-3);
+        color: var(--text-2);
         font-size: calc(11 * var(--px));
-      }
-      .group.command .heading {
-        font-family: var(--mono);
       }
       .folder {
         display: flex;
-        align-items: baseline;
+        align-items: center;
         gap: calc(8 * var(--px));
-        width: 100%;
-        padding: calc(6 * var(--px)) calc(10 * var(--px));
-        border: 0;
-        border-radius: calc(6 * var(--px));
-        background: transparent;
-        color: var(--text-2);
-        text-align: left;
+        padding: calc(5 * var(--px)) calc(8 * var(--px));
+        border-radius: calc(5 * var(--px));
+        cursor: pointer;
+        white-space: nowrap;
       }
-      .folder:hover {
-        background: var(--raised);
-      }
+      .folder:hover,
       .folder.active {
-        background: var(--run-tint);
-        color: var(--text);
+        background: var(--select);
       }
       .folder .name {
         flex: none;
-        max-width: 60%;
+        max-width: 55%;
         overflow: hidden;
         text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text);
-        font-weight: 500;
+        font-weight: 600;
+      }
+      .folder.scratch .name {
+        font-weight: 400;
+      }
+      .folder.completion .name {
+        font-family: var(--mono);
+        font-weight: 400;
       }
       .folder .parent {
         flex: 1;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text-3);
-        font-size: calc(12 * var(--px));
-      }
-      .folder .by,
-      .folder .count {
-        flex: none;
-        max-width: 35%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text-4);
-        font-size: calc(11 * var(--px));
-      }
-      .folder.completion .name {
-        font-family: var(--mono);
-        font-weight: 400;
-      }
-      .failure {
-        display: flex;
-        align-items: baseline;
-        gap: calc(8 * var(--px));
-        margin: 0;
-        padding: calc(3 * var(--px)) calc(10 * var(--px)) calc(5 * var(--px));
-        font-size: calc(12 * var(--px));
-      }
-      .failure .mark {
-        flex: none;
-        padding: 0 calc(6 * var(--px));
-        border-radius: calc(4 * var(--px));
-        background: var(--fail-tint);
-        color: var(--fail);
-        font-weight: 600;
-      }
-      .failure .line {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text-2);
-        font-family: var(--mono);
-      }
-      .empty {
-        margin: 0;
-        padding: calc(12 * var(--px));
-        color: var(--text-3);
-        text-align: center;
-      }
-      .choose {
-        margin: 0 calc(4 * var(--px));
-        padding: calc(7 * var(--px)) calc(10 * var(--px));
-        border: 1px dashed var(--line-strong);
-        border-radius: calc(6 * var(--px));
-        background: transparent;
-        color: var(--text-2);
-        text-align: left;
-      }
-      .choose:hover {
-        background: var(--raised);
-        color: var(--text);
-      }
-
-      .detail {
-        display: flex;
-        flex-direction: column;
-        gap: calc(16 * var(--px));
-        min-width: 0;
-        min-height: 0;
-        overflow-y: auto;
-        padding: calc(24 * var(--px)) calc(28 * var(--px));
-      }
-      header h1 {
-        margin: 0;
-        overflow-wrap: anywhere;
-        font-size: calc(20 * var(--px));
-        font-weight: 600;
-      }
-      header .path {
-        margin: 0;
-        overflow-wrap: anywhere;
-        color: var(--text-3);
-        font: calc(12 * var(--px)) var(--mono);
-      }
-      .box {
-        display: flex;
-        flex-direction: column;
-        gap: calc(12 * var(--px));
-        padding: calc(14 * var(--px));
-        border: 1px solid var(--line-strong);
-        border-radius: calc(10 * var(--px));
-        background: var(--panel);
-      }
-      .agents {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: calc(6 * var(--px));
-      }
-      .agents .label {
-        margin-right: calc(4 * var(--px));
-        color: var(--text-3);
-        font-size: calc(12 * var(--px));
-      }
-      .agent {
-        display: inline-flex;
-        flex: none;
-        white-space: nowrap;
-        align-items: center;
-        gap: calc(6 * var(--px));
-        padding: calc(4 * var(--px)) calc(12 * var(--px));
-        border: 1px solid var(--line-strong);
-        border-radius: 999px;
-        background: transparent;
         color: var(--text-2);
       }
-      .agent:hover {
-        background: var(--raised);
-        color: var(--text);
-      }
-      .agent.chosen {
-        border-color: var(--run);
-        background: var(--run-tint);
-        color: var(--text);
-      }
-      .agent .count {
-        min-width: calc(16 * var(--px));
-        padding: 0 calc(5 * var(--px));
-        border-radius: 999px;
-        background: var(--raised);
+      .folder .by {
+        flex: none;
         color: var(--text-3);
         font-size: calc(11 * var(--px));
-        text-align: center;
       }
       .none {
-        margin: 0;
+        padding: calc(8 * var(--px));
+        color: var(--text-2);
+      }
+      .no-agent {
+        margin: calc(8 * var(--px)) 0 0;
         padding: calc(10 * var(--px)) calc(12 * var(--px));
         border: 1px dashed var(--line-strong);
         border-radius: calc(8 * var(--px));
-        color: var(--text-3);
-      }
-      .field {
-        display: flex;
-        flex-direction: column;
-        gap: calc(4 * var(--px));
-      }
-      .field > span {
-        color: var(--text-3);
-        font-size: calc(12 * var(--px));
-      }
-      .field input {
-        font-family: var(--mono);
-      }
-      .go {
-        display: flex;
-        align-items: center;
-        gap: calc(12 * var(--px));
-      }
-      .defaults {
-        flex: 1;
-        min-width: 0;
-        color: var(--text-3);
-        font-size: calc(12 * var(--px));
-      }
-      .start {
-        flex: none;
-        padding: calc(7 * var(--px)) calc(18 * var(--px));
-        border: none;
-        border-radius: calc(7 * var(--px));
-        background: var(--run);
-        color: white;
-        font-weight: 600;
-      }
-      .start:disabled {
-        opacity: 0.6;
-        cursor: default;
+        color: var(--text-2);
       }
       .problem {
+        max-width: calc(440 * var(--px));
         margin: 0;
         color: var(--fail);
       }
-
       .error-details {
-        min-width: 0;
+        max-width: calc(440 * var(--px));
         color: var(--fail);
-      }
-      .error-details summary {
-        cursor: pointer;
+        text-align: left;
       }
       .error-details pre {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-        font-size: inherit;
         user-select: text;
       }
-
-      .here {
-        display: flex;
-        flex-direction: column;
-        gap: calc(8 * var(--px));
+      .keys {
+        display: grid;
+        grid-template-columns: auto auto;
+        gap: calc(6 * var(--px)) calc(14 * var(--px));
+        align-items: center;
+        margin: calc(6 * var(--px)) 0 0;
+        color: var(--text-2);
+        font-size: calc(12 * var(--px));
+        text-align: left;
       }
-      .rows {
+      .keys dt,
+      .keys dd {
         margin: 0;
+      }
+      .keys dd {
+        justify-self: end;
+      }
+      .link {
         padding: 0;
-        list-style: none;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-decoration: underline dotted;
+      }
+      .link:hover {
+        color: var(--text);
+      }
+      kbd {
+        margin-left: calc(2 * var(--px));
+        padding: 0 calc(4 * var(--px));
+        border: 1px solid var(--line-strong);
+        border-radius: calc(4 * var(--px));
+        background: var(--raised);
+        font: calc(11 * var(--px)) var(--mono);
+      }
+      .composer {
+        flex: none;
+        margin: 0 calc(14 * var(--px)) calc(14 * var(--px));
         border: 1px solid var(--line-strong);
         border-radius: calc(10 * var(--px));
-        overflow: hidden;
+        background: var(--raised);
+        box-shadow: 0 calc(-6 * var(--px)) calc(30 * var(--px)) var(--shadow);
       }
-      .session {
-        position: relative;
+      .composer:focus-within {
+        border-color: var(--focus-border);
+      }
+      textarea {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        padding: calc(12 * var(--px)) calc(14 * var(--px)) calc(4 * var(--px));
+        border: 0;
+        outline: none;
+        resize: none;
+        background: transparent;
+        color: var(--text);
+        font: calc(13 * var(--px)) / calc(17 * var(--px)) var(--mono);
+      }
+      .foot {
         display: flex;
         align-items: center;
-        gap: calc(12 * var(--px));
-        padding: calc(10 * var(--px)) calc(14 * var(--px));
+        gap: calc(6 * var(--px));
+        padding: calc(2 * var(--px)) calc(12 * var(--px)) calc(8 * var(--px));
+        color: var(--text-2);
+        font-size: calc(11.5 * var(--px));
       }
-      .session + .session {
-        border-top: 1px solid var(--line);
-      }
-      .session.named {
-        background: var(--run-tint-soft);
-      }
-      /* Inset past the radius of the list that clips the rows, so the bar never bends round a corner. */
-      .session.named::before {
-        content: "";
-        position: absolute;
-        top: calc(12 * var(--px));
-        bottom: calc(12 * var(--px));
-        left: calc(4 * var(--px));
-        width: calc(3 * var(--px));
-        border-radius: calc(2 * var(--px));
-        background: var(--run);
-      }
-      .session .what {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
+      .target {
         min-width: 0;
-      }
-      .session .title {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: calc(14 * var(--px));
       }
-      .session .title.untitled {
-        color: var(--text-3);
-        font-style: italic;
+      .spacer {
+        flex: 1;
       }
-      .session .meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0 calc(8 * var(--px));
-        color: var(--text-3);
-        font-size: calc(12 * var(--px));
+      .send {
+        display: grid;
+        place-items: center;
+        width: calc(26 * var(--px));
+        height: calc(26 * var(--px));
+        margin-left: calc(4 * var(--px));
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: var(--run);
+        color: var(--ground);
+        cursor: pointer;
       }
-      .session .owner {
-        color: var(--text-2);
+      .send svg {
+        width: calc(14 * var(--px));
+        height: calc(14 * var(--px));
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
       }
-      .session .open {
-        color: var(--run);
-      }
-      .session .warning {
-        color: var(--wait);
-      }
-      .session .id {
-        color: var(--text-4);
-        font-family: var(--mono);
-      }
-      .session.live .id {
-        display: none;
-      }
-      .actions {
-        display: flex;
-        flex: none;
-        gap: calc(6 * var(--px));
-      }
-      .act {
-        padding: calc(5 * var(--px)) calc(10 * var(--px));
-        border: 1px solid var(--line-strong);
-        border-radius: calc(6 * var(--px));
-        background: transparent;
-        color: var(--text-2);
-        font-size: calc(12 * var(--px));
-        white-space: nowrap;
-      }
-      .act:hover {
-        background: var(--raised);
-        color: var(--text);
-      }
-      .act.primary {
-        border-color: var(--run);
-        background: var(--run-tint);
-        color: var(--text);
-      }
-      .act:disabled {
-        opacity: 0.6;
+      .send:disabled {
+        opacity: 0.5;
         cursor: default;
       }
-      .here .empty {
-        border: 1px dashed var(--line-strong);
-        border-radius: calc(10 * var(--px));
+      button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--run);
+        outline-offset: 1px;
       }
-      .here .failure {
-        padding: 0;
-        flex-wrap: wrap;
-      }
-      .failure .error-details {
-        flex-basis: 100%;
-      }
-      .keys {
-        display: flex;
-        flex-wrap: wrap;
-        gap: calc(16 * var(--px));
-        margin: auto 0 0;
-        color: var(--text-4);
-        font-size: calc(12 * var(--px));
-      }
-      kbd {
-        margin-right: calc(2 * var(--px));
-        font: inherit;
-      }
-
-      @container (max-width: 640px) {
-        form {
-          grid-template-columns: minmax(0, 1fr);
-          height: auto;
-        }
-        .folders {
-          border-right: none;
-          border-bottom: 1px solid var(--line);
-        }
-        .list {
-          max-height: calc(240 * var(--px));
-        }
-        .detail {
-          overflow: visible;
-          padding: calc(20 * var(--px)) calc(16 * var(--px));
-        }
-        .session {
-          flex-wrap: wrap;
-        }
-        .keys {
-          display: none;
-        }
+      .hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
       }
     `,
   ];

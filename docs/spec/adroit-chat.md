@@ -262,8 +262,15 @@ The Chat's own provider completes `/` with the agent's commands
 them, a command's input hint listed beside its name. Accepting a command
 writes its name and a space, never the hint: the hint shows faint after
 it until something is written there. An empty list says
-whether the agent has sent no commands yet or none match. A host adds its
-own with `completionProviders`; `@` paths come only from a host, since the
+whether the agent has sent no commands yet or none match.
+
+A host adds commands it runs itself with `hostCommands`, in the agent's
+command shape: `/` offers them before the agent's, in place of an agent's
+command of the same name. A prompt that is one of them, its name and what
+is written after it, is never sent to the agent: the composer is emptied
+and `host-command` is dispatched with `{ name, input }`.
+
+A host adds its own completions with `completionProviders`; `@` paths come only from a host, since the
 Chat reads no files itself. A provider is asked once typing settles, and a
 query typing has passed is aborted through its signal and its answer never
 shown; a provider may stream its items. `complete(trigger, query)` asks the

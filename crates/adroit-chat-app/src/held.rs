@@ -19,10 +19,11 @@ impl Key {
     }
 }
 
-/// The sessions the app's windows hold, by window label.
+/// The sessions the app's windows hold, by window label: the one each
+/// shows, and while it switches, the one it switches to.
 #[derive(Default)]
 pub struct Held {
-    windows: Mutex<HashMap<String, Key>>,
+    windows: Mutex<HashMap<String, Vec<Key>>>,
 }
 
 impl Held {
@@ -31,7 +32,7 @@ impl Held {
         let windows = self.windows.lock().ok()?;
         windows
             .iter()
-            .find(|(_, held)| *held == key)
+            .find(|(_, held)| held.contains(key))
             .map(|(label, _)| label.clone())
     }
 
@@ -40,20 +41,49 @@ impl Held {
         self.holder(key).filter(|holder| holder != label)
     }
 
-    /// Lets the window `label` hold `key`, unless another window holds it:
-    /// then that window's label.
+    /// Lets the window `label` hold `key` alone, unless another window holds
+    /// it: then that window's label.
     pub fn claim(&self, label: &str, key: Key) -> Result<(), String> {
+        self.claim_with(label, key, |held, key| *held = vec![key])
+    }
+
+    /// Lets the window `label` hold `key` beside what it holds, as the
+    /// session it switches to, unless another window holds it: then that
+    /// window's label.
+    pub fn claim_next(&self, label: &str, key: Key) -> Result<(), String> {
+        self.claim_with(label, key, |held, key| {
+            if !held.contains(&key) {
+                held.push(key);
+            }
+        })
+    }
+
+    fn claim_with(
+        &self,
+        label: &str,
+        key: Key,
+        hold: impl FnOnce(&mut Vec<Key>, Key),
+    ) -> Result<(), String> {
         let Ok(mut windows) = self.windows.lock() else {
             return Ok(());
         };
         if let Some((holder, _)) = windows
             .iter()
-            .find(|(holder, held)| **held == key && *holder != label)
+            .find(|(holder, held)| held.contains(&key) && *holder != label)
         {
             return Err(holder.clone());
         }
-        windows.insert(label.to_string(), key);
+        hold(windows.entry(label.to_string()).or_default(), key);
         Ok(())
+    }
+
+    /// The window `label` no longer holds `key`, a session it did not switch to.
+    pub fn give_up(&self, label: &str, key: &Key) {
+        if let Ok(mut windows) = self.windows.lock()
+            && let Some(held) = windows.get_mut(label)
+        {
+            held.retain(|held| held != key);
+        }
     }
 
     /// The window `label` holds no session any more.
@@ -68,6 +98,31 @@ impl Held {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn a_window_switching_holds_both_sessions_until_it_gives_one_up() {
+        let held = Held::default();
+        let (shown, next) = (Key::new("claude", "s1"), Key::new("claude", "s2"));
+        held.claim("window-1", shown.clone()).unwrap();
+        held.claim_next("window-1", next.clone()).unwrap();
+        assert_eq!(held.holder(&shown), Some("window-1".into()));
+        assert_eq!(held.holder(&next), Some("window-1".into()));
+        assert_eq!(
+            held.claim("window-2", shown.clone()),
+            Err("window-1".into())
+        );
+        assert_eq!(
+            held.claim_next("window-2", next.clone()),
+            Err("window-1".into())
+        );
+        held.give_up("window-1", &next);
+        assert_eq!(held.holder(&next), None);
+        assert_eq!(held.holder(&shown), Some("window-1".into()));
+        held.claim_next("window-1", next.clone()).unwrap();
+        held.claim("window-1", next.clone()).unwrap();
+        assert_eq!(held.holder(&shown), None);
+        assert_eq!(held.holder(&next), Some("window-1".into()));
+    }
 
     #[test]
     fn a_session_no_window_holds_can_be_claimed() {

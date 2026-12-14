@@ -121,6 +121,42 @@ export const CommandTaken: Story = {
   },
 };
 
+/**
+ * The host's own commands come first, over the agent's of the same name; one
+ * sent goes to the host as `host-command`, never to the agent.
+ */
+export const HostCommands: Story = {
+  name: "The host's commands",
+  render: (args, { globals }) =>
+    chatWith(
+      args,
+      globals,
+      (chat) => {
+        chat.hostCommands = [
+          { type: "command", name: "resume", description: "Continue another session here" },
+        ];
+      },
+      [...COMMANDS, { name: "resume", description: "The agent's own" }],
+    ),
+  play: async ({ canvasElement }) => {
+    const { chat, area, labels } = await composer(canvasElement);
+    await waitFor(() => expect(area.disabled).toBe(false));
+    type(area, "/re");
+    await waitFor(() => expect(labels()).toEqual(["/resume", "/review", "/release"]));
+    expect(chat.shadowRoot?.querySelector(".commands .command .description")?.textContent).toBe(
+      "Continue another session here",
+    );
+    const sent: unknown[] = [];
+    chat.addEventListener("host-command", (e) => sent.push((e as CustomEvent).detail));
+    await userEvent.keyboard("{Enter}");
+    type(area, "login");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(sent).toEqual([{ name: "resume", input: "login" }]));
+    expect(area.value).toBe("");
+    expect(chat.controller?.state.entries).toEqual([]);
+  },
+};
+
 /** Skills are listed with the commands, as acp-adapter sends them: described, with what they take. */
 export const Skills: Story = {
   name: "Skills",

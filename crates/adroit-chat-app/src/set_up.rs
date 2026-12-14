@@ -1,7 +1,6 @@
 //! What the start form offers: the agents set up in `agents.toml`, which
-//! Adroit Chat and Adroit share, the folders from the sources and the
-//! default agent the app's settings hold, and the folders sessions started
-//! in lately.
+//! Adroit Chat and Adroit share, the default agent the app's settings hold, and the
+//! folders sessions started in lately.
 
 pub mod agents;
 pub mod file;
@@ -28,7 +27,7 @@ pub struct Start {
 }
 
 impl Start {
-    /// `agents`, with the folder sources and the default agent `settings`
+    /// `agents`, with the folders kept and the default agent `settings`
     /// hold as they apply.
     pub fn of(agents: Vec<Agent>, settings: &Value) -> Self {
         let from_settings = json!({
@@ -47,19 +46,18 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     #[test]
-    fn the_folder_sources_and_the_default_agent_come_from_the_settings() {
+    fn the_folders_kept_and_the_default_agent_come_from_the_settings() {
         let agents = vec![Agent::by_itself("goose").unwrap()];
         let start = Start::of(
             agents.clone(),
             &json!({
                 "theme": "dark",
                 "defaultAgent": "goose",
-                "folders": { "pinned": ["~/notebook"], "recent": 0 }
+                "folders": { "recent": 0 }
             }),
         );
         assert_eq!(start.agents, agents);
         assert_eq!(start.default_agent.as_deref(), Some("goose"));
-        assert_eq!(start.folders.pinned, ["~/notebook"]);
         assert_eq!(start.folders.recent, Some(0));
         assert_eq!(Start::of(Vec::new(), &json!({})), Start::default());
     }

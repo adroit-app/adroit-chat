@@ -19,8 +19,12 @@ import {
   terminalSignIn,
 } from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
+import type { HostCommand } from "@adroit-app/chat-ui";
 import { type NeovimPrompt, neovimPrompt } from "@adroit-app/chat-ui/prompt-neovim";
 import "./head.ts";
+import "@adroit-app/session-start";
+import type { SessionList, SessionPicked } from "@adroit-app/session-start";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 async function main(): Promise<void> {
@@ -33,6 +37,7 @@ async function main(): Promise<void> {
     // Signing in opened the session the Chat waited for.
     onReopen: (next) => {
       chat.connection = next;
+      void sendFirstPrompt(chat);
     },
   });
   console.info("adroit-chat: ACP", info.protocol ?? 1, info.acp ?? "");
@@ -82,13 +87,82 @@ async function main(): Promise<void> {
   apply(info.settings ?? {});
   // The host sends the settings again whenever they change: from its menu, or its settings window.
   await listenSettings(apply);
+  if (info.agentId) {
+    const agent = info.agentId;
+    chat.hostCommands = [
+      { type: "command", name: "resume", description: "Continue another session in this folder" },
+    ];
+    chat.addEventListener("host-command", (event) => {
+      const { name } = (event as CustomEvent<HostCommand>).detail;
+      if (name === "resume") resumeIn(chat, { agent, label: info.label ?? agent, cwd: info.cwd });
+    });
+  }
   chat.connection = connection;
   document.body.append(head, chat);
   await chat.updateComplete;
   chat.focusInput();
+  // Until the user signs in there is no session to send it to; signing in sends it.
+  if (!info.signInRequired) await sendFirstPrompt(chat);
 }
 
 type ChatElement = HTMLElementTagNameMap["adroit-chat"];
+
+/** Sends the prompt the session was started with, once. */
+async function sendFirstPrompt(chat: ChatElement): Promise<void> {
+  const prompt = await invoke<string | null>("first_prompt").catch(() => null);
+  if (prompt) chat.send(prompt);
+}
+
+/**
+ * The window is switching to a session picked: one at a time, as a second
+ * start would race the first for the window, even from a picker opened again.
+ */
+let switching = false;
+
+/**
+ * Lists the sessions the agent has in the folder, over the Chat, and
+ * continues the one picked in this window, in place of the session it
+ * shows; one another window holds is shown there instead.
+ */
+function resumeIn(chat: ChatElement, session: { agent: string; label: string; cwd: string }): void {
+  if (document.querySelector("adroit-session-picker")) return;
+  const picker = document.createElement("adroit-session-picker");
+  picker.agent = session.label;
+  picker.folder = session.cwd;
+  picker.theme = chat.theme;
+  picker.canShow = true;
+  picker.listSessions = () =>
+    invoke<SessionList>("list_sessions", { agent: session.agent, cwd: session.cwd });
+  const close = () => {
+    picker.remove();
+    chat.focusInput();
+  };
+  picker.addEventListener("close", close);
+  picker.addEventListener("pick", (event) => {
+    if (switching) return;
+    const { id, action } = (event as CustomEvent<SessionPicked>).detail;
+    if (action === "show") {
+      void invoke("show_session", { agent: session.agent, session: id });
+      close();
+      return;
+    }
+    picker.problem = null;
+    const choice = {
+      agent: session.agent,
+      cwd: session.cwd,
+      resume: id,
+      fork: action === "fork",
+      prompt: null,
+    };
+    switching = true;
+    // Started, the window loads the Chat's page again, for the session picked.
+    invoke("start_session", { choice }).catch((problem: unknown) => {
+      switching = false;
+      picker.problem = problem;
+    });
+  });
+  document.body.append(picker);
+}
 
 /**
  * Writes the prompt in the input the settings name: Neovim, which the plugin

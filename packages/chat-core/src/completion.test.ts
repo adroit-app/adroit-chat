@@ -1,17 +1,19 @@
 import { describe, expect, test } from "vitest";
 import {
   accept,
+  argumentHint,
+  Completer,
   type CompletionItem,
   type CompletionProvider,
-  Completer,
-  commandProvider,
   collect,
+  commandProvider,
   completeAll,
   completionAsks,
   findTrigger,
+  hostCommandOf,
   mergeCompletions,
-  argumentHint,
   resourceLinks,
+  withHostCommands,
 } from "./completion.ts";
 
 const slash: CompletionProvider = { trigger: "/", complete: async () => [] };
@@ -220,6 +222,44 @@ describe("commandProvider", () => {
       kind: "command",
       hint: "<file>",
     });
+  });
+});
+
+describe("withHostCommands", () => {
+  const agent = [
+    { name: "init", description: "Write CLAUDE.md" },
+    { name: "resume", description: "The agent's own resume" },
+  ];
+  const host = [{ name: "resume", description: "Continue another session here" }];
+
+  test("lists the host's commands first, over the agent's of the same name", () => {
+    expect(withHostCommands(agent as never, host as never)).toEqual([
+      { name: "resume", description: "Continue another session here" },
+      { name: "init", description: "Write CLAUDE.md" },
+    ]);
+  });
+
+  test("leaves the agent's commands as they are when the host has none", () => {
+    expect(withHostCommands(agent as never, [])).toBe(agent);
+  });
+});
+
+describe("hostCommandOf", () => {
+  const host = [{ name: "resume", description: "Continue another session here" }];
+
+  test("names the host's command a prompt is, with what is written after it", () => {
+    expect(hostCommandOf("/resume", host as never)).toEqual({ name: "resume", input: "" });
+    expect(hostCommandOf("  /resume  fix login \n", host as never)).toEqual({
+      name: "resume",
+      input: "fix login",
+    });
+  });
+
+  test("leaves a prompt that only starts like one, or names another command, to the agent", () => {
+    expect(hostCommandOf("/resumed", host as never)).toBeNull();
+    expect(hostCommandOf("/init", host as never)).toBeNull();
+    expect(hostCommandOf("please /resume", host as never)).toBeNull();
+    expect(hostCommandOf("/resume", [])).toBeNull();
   });
 });
 

@@ -15,26 +15,38 @@ use crate::{cli, folders};
 pub struct Choice {
     /// The `id` of the agent.
     pub agent: String,
-    pub cwd: PathBuf,
+    /// The folder; none for the scratch folder.
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
     /// A session or thread to continue.
     #[serde(default)]
     pub resume: Option<String>,
     /// Continue a copy of the session `resume` names, leaving it as it is.
     #[serde(default)]
     pub fork: bool,
+    /// The first prompt, sent once the session opens.
+    #[serde(default)]
+    pub prompt: Option<String>,
 }
 
-/// The agent `choice` starts, as `start` sets it up, and where; why not,
-/// said to the user.
+/// The agent `choice` starts, as `start` sets it up, and where: the folder
+/// chosen, else the one `scratch` makes ready; why not, said to the user.
 pub fn chosen(
     choice: Choice,
     start: &Start,
     helper: Vec<OsString>,
+    scratch: impl FnOnce() -> std::io::Result<PathBuf>,
 ) -> Result<(AgentSpec, PathBuf), String> {
-    let cwd = folders::expanded(&choice.cwd.to_string_lossy(), dirs::home_dir().as_deref());
-    if !cwd.is_absolute() || !cwd.is_dir() {
-        return Err(format!("{} is no folder", choice.cwd.display()));
-    }
+    let cwd = match choice.cwd.filter(|cwd| !cwd.as_os_str().is_empty()) {
+        Some(chosen) => {
+            let cwd = folders::expanded(&chosen.to_string_lossy(), dirs::home_dir().as_deref());
+            if !cwd.is_absolute() || !cwd.is_dir() {
+                return Err(format!("{} is no folder", chosen.display()));
+            }
+            cwd
+        }
+        None => scratch().map_err(|error| format!("the scratch folder is not ready: {error}"))?,
+    };
     let resume = choice.resume.filter(|resume| !resume.trim().is_empty());
     let agent = cli::spec_of(start, &choice.agent, resume, helper)
         .ok_or(format!("no agent {}", choice.agent))?;
@@ -51,10 +63,15 @@ mod tests {
     fn choice(agent: &str, cwd: PathBuf) -> Choice {
         Choice {
             agent: agent.into(),
-            cwd,
+            cwd: Some(cwd),
             resume: None,
             fork: false,
+            prompt: None,
         }
+    }
+
+    fn no_scratch() -> std::io::Result<PathBuf> {
+        Err(std::io::Error::other("no scratch"))
     }
 
     fn start() -> Start {
@@ -69,7 +86,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut chose = choice("work", dir.path().into());
         chose.resume = Some("s1".into());
-        let (agent, cwd) = chosen(chose, &start(), vec!["helper".into()]).unwrap();
+        let (agent, cwd) = chosen(chose, &start(), vec!["helper".into()], no_scratch).unwrap();
         assert_eq!(agent.agent, start().agents[0]);
         assert_eq!(agent.resume.as_deref(), Some("s1"));
         assert_eq!(agent.permission_helper, ["helper"]);
@@ -79,10 +96,22 @@ mod tests {
     #[test]
     fn a_kind_not_set_up_starts_as_it_runs_by_itself_and_another_name_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let (agent, _) = chosen(choice("qwen", dir.path().into()), &start(), Vec::new()).unwrap();
+        let (agent, _) = chosen(
+            choice("qwen", dir.path().into()),
+            &start(),
+            Vec::new(),
+            no_scratch,
+        )
+        .unwrap();
         assert_eq!(agent.agent, Agent::by_itself("qwen").unwrap());
         assert_eq!(
-            chosen(choice("aider", dir.path().into()), &start(), Vec::new()).unwrap_err(),
+            chosen(
+                choice("aider", dir.path().into()),
+                &start(),
+                Vec::new(),
+                no_scratch
+            )
+            .unwrap_err(),
             "no agent aider"
         );
     }
@@ -92,7 +121,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut chose = choice("codex", dir.path().into());
         chose.resume = Some("  ".into());
-        let (agent, _) = chosen(chose, &Start::default(), Vec::new()).unwrap();
+        let (agent, _) = chosen(chose, &Start::default(), Vec::new(), no_scratch).unwrap();
         assert_eq!(agent.resume, None);
     }
 
@@ -101,7 +130,13 @@ mod tests {
         let Some(home) = dirs::home_dir() else {
             return;
         };
-        let (_, cwd) = chosen(choice("claude", "~".into()), &Start::default(), Vec::new()).unwrap();
+        let (_, cwd) = chosen(
+            choice("claude", "~".into()),
+            &Start::default(),
+            Vec::new(),
+            no_scratch,
+        )
+        .unwrap();
         assert_eq!(cwd, home);
     }
 
@@ -109,20 +144,41 @@ mod tests {
     fn a_folder_that_is_not_there_is_refused() {
         let missing = choice("claude", "/no/such/folder".into());
         assert_eq!(
-            chosen(missing, &Start::default(), Vec::new()).unwrap_err(),
+            chosen(missing, &Start::default(), Vec::new(), no_scratch).unwrap_err(),
             "/no/such/folder is no folder"
         );
         let relative = choice("claude", "relative".into());
-        assert!(chosen(relative, &Start::default(), Vec::new()).is_err());
+        assert!(chosen(relative, &Start::default(), Vec::new(), no_scratch).is_err());
+    }
+
+    #[test]
+    fn with_no_folder_chosen_the_session_starts_in_the_scratch_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let scratch = dir.path().to_path_buf();
+        for cwd in [None, Some(PathBuf::new())] {
+            let mut chose = choice("claude", PathBuf::new());
+            chose.cwd = cwd;
+            let (_, started_in) =
+                chosen(chose, &Start::default(), Vec::new(), || Ok(scratch.clone())).unwrap();
+            assert_eq!(started_in, scratch);
+        }
+        let mut unready = choice("claude", PathBuf::new());
+        unready.cwd = None;
+        assert_eq!(
+            chosen(unready, &Start::default(), Vec::new(), no_scratch).unwrap_err(),
+            "the scratch folder is not ready: no scratch"
+        );
     }
 
     #[test]
     fn the_form_s_choice_is_read_as_the_page_sends_it() {
         let choice: Choice = serde_json::from_value(
-            json!({ "agent": "work", "cwd": "/w", "resume": null, "command": null, "fork": true }),
+            json!({ "agent": "work", "cwd": null, "resume": null, "fork": true, "prompt": "hi" }),
         )
         .unwrap();
         assert_eq!(choice.agent, "work");
         assert!(choice.fork);
+        assert_eq!(choice.cwd, None);
+        assert_eq!(choice.prompt.as_deref(), Some("hi"));
     }
 }
