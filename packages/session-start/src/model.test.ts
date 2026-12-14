@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   agentKind,
   ago,
+  asksToResume,
   type FolderChoice,
   folderHeading,
   folderName,
@@ -26,6 +27,20 @@ const AGENTS: StartAgent[] = [
   { id: "claude", kind: "claude", label: "Claude Code" },
   { id: "codex", kind: "codex", label: "Codex" },
 ];
+
+describe("asksToResume", () => {
+  test("is the prompt /resume, as a session's window takes it, whatever is written after", () => {
+    expect(asksToResume("/resume")).toBe(true);
+    expect(asksToResume("  /resume  fix login \n")).toBe(true);
+  });
+
+  test("is no other prompt, nor /resume within one", () => {
+    expect(asksToResume("/resumed")).toBe(false);
+    expect(asksToResume("/init")).toBe(false);
+    expect(asksToResume("please /resume")).toBe(false);
+    expect(asksToResume("")).toBe(false);
+  });
+});
 
 describe("startChoice", () => {
   test("starts the chosen agent in the folder, with the first prompt written", () => {

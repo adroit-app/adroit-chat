@@ -1,4 +1,19 @@
-import { type ChatError, chatError } from "@adroit-app/chat-core";
+import {
+  type AvailableCommand,
+  type ChatError,
+  chatError,
+  hostCommandOf,
+} from "@adroit-app/chat-core";
+
+const RESUME: AvailableCommand[] = [{ type: "command", name: "resume", description: "" }];
+
+/**
+ * Whether `prompt` asks for the sessions to continue, as `/resume` does in
+ * a session's window: the agent would take it as a prompt.
+ */
+export function asksToResume(prompt: string): boolean {
+  return hostCommandOf(prompt, RESUME) !== null;
+}
 
 /** Why starting failed, with a way forward when Codex holds the session elsewhere. */
 export function startError(raw: unknown): ChatError {
