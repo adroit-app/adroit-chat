@@ -102,9 +102,8 @@ of those set up in `agents.toml`, and the sessions already in that folder.
 Choosing a folder and an agent is all a new session needs, and the form
 works from the keyboard alone.
 
-The folders offered are those of the settings' sources and those the
-chosen agent has sessions in, in a group per source, a source that failed
-saying why. What is typed narrows them, by name or path, and chooses the
+The folders offered are those sessions started in lately. What is typed
+narrows them, by name or path, and chooses the
 first left; a typed path is itself the folder, and the folders that
 complete it are offered one level at a time; `~` stands for the home
 folder, and folders whose names start with a dot are offered once a dot is
@@ -146,9 +145,7 @@ always named by its `id`, a kind by itself by its kind's name.
 | --- | --- | --- |
 | `start_defaults` | — | `{ agent, cwd, resume, home, problem }`, each a string or `null`: what the form starts with, and why what the window was opened for did not start |
 | `start_agents` | — | The agents offered, in order: `[{ id, name, kind, label }]`, `name` `null` when the agent has none and `label` how it is named |
-| `folder_groups` | — | The groups of the settings' sources, recent first: `[{ source, folders, failure? }]`; a folder of the recent group also has `agent` and `usedAt`, as `recent_folders` gives them |
 | `recent_folders` | — | The folders sessions started in lately, the latest first, each with the agent it started with: `[{ path, agent, usedAt }]`, `usedAt` in RFC 3339 |
-| `session_folders` | `{ agent }` | One group, `source` `{ "kind": "sessions" }`, of the folders the agent has sessions in; `failure` says why it lists none |
 | `complete_folder` | `{ typed }` | The folders that complete the typed path, as strings |
 | `pick_folder` | `{ from }` | The folder chosen in the system's dialog, in front of the window, or `null`; refused with why, as a string, when the system could not open the dialog |
 | `list_sessions` | `{ agent, cwd }` | `{ sessions: [{ id, title, updatedAt, open, live }], forks }`; refused with why, as a string |
@@ -161,10 +158,7 @@ always named by its `id`, a kind by itself by its kind's name.
 | `agent_sign_in` | `{ id }`, an agent added in `agents.toml` | Opens a terminal window running its login in its own account, as the Chat's terminal sign-in does: the app started again for the agent by its `id`, which reads how it is set up, so nothing it is set up with is on the command line or in a file; refused with why, as a string, with the command to run when no terminal can be opened |
 | `open_start_form` | `{ agent }`, an agent's `id` | Opens a window with the start form, that agent chosen, in the folder sessions last started in |
 
-In a group, `source` is `{ "kind": "recent" }`, `{ "kind": "pinned" }`,
-`{ "kind": "patterns" }` or `{ "kind": "command", "name" }`; each folder
-is `{ path, name, description? }`, and `failure`, a string, is there only
-when the source offers nothing because it failed. A session is `open` when
+A session is `open` when
 another window holds it, and `live` when it may still be running
 elsewhere; `forks` says the agent can continue a copy of one, which
 `fork: true` in the choice asks for. A problem is `{ path, message }`, the
@@ -231,9 +225,9 @@ own, is signed in, and Sign in… runs its login in a terminal window in that
 account; a draft is signed in once it is added. Start a session, in the
 editor of an agent added, opens a window with the start form, that agent
 chosen; `<adroit-preferences>` asks for it by a `start-session` event,
-`{ agent }`. Its Folders section sets the folder sources. The agents are written
-to `agents.toml`, which Adroit shares, and the default agent and the folder
-sources to the settings; what they change applies from the next session
+`{ agent }`. Its Folders section sets how many folders used lately are
+offered. The agents are written to `agents.toml`, which Adroit shares, and
+the default agent and the folders to the settings; what they change applies from the next session
 started.
 
 The settings file's first line names its JSON Schema (`#:schema`,
@@ -259,7 +253,7 @@ and ignored.
 | `images` | `{ maxDimension = 1568 }`: the longest side, in pixels, an attached image is sent at |
 | `prompt` | `{ editor = "neovim" }` writes the prompt in Neovim (see [The window's plugin](#the-windows-plugin)); `"builtin"`, the default, in the Chat's own input. `neovim = { program = "nvim", appName = "adroit-chat-prompt" }` names the program and the `NVIM_APPNAME` whose configuration prompts read |
 | `defaultAgent` | The `id` of the agent `adroit-chat` runs when started from a terminal with no agent named, and the start form starts with when no session was started before |
-| `folders` | The sources the start form offers folders from (see `agents-and-folders.md`) |
+| `folders` | `{ recent = 20 }`: how many folders used lately the start form offers (see `agents-and-folders.md`) |
 
 ```toml
 #:schema https://raw.githubusercontent.com/adroit-app/adroit-chat/main/crates/adroit-chat-app/settings.schema.json
@@ -270,9 +264,6 @@ defaultAgent = "claude-work"
 [keymap]
 send = ["Enter"]
 newline = ["Shift+Enter"]
-
-[folders]
-pinned = ["~/notebook"]
 ```
 
 ## Zoom

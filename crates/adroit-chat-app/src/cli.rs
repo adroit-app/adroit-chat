@@ -245,7 +245,7 @@ pub fn found(command: &str) -> bool {
 
 /// What to do for `args` (the program's name first), run from `here`, with
 /// `helper` serving Claude Code's permission prompt tool, `start` setting
-/// up the agents, the default agent and the folder sources, and `found`
+/// up the agents and the default agent, and `found`
 /// telling which programs are on the `PATH`.
 pub fn launch(
     args: impl IntoIterator<Item = OsString>,

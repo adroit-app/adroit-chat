@@ -36,7 +36,7 @@ export interface About {
 /** The About section's id: the last in the list, there when the host gives `about`. */
 export const ABOUT = "about";
 
-/** The sections over the agents and the folder sources, first in the list, there when the host gives `agents`. */
+/** The sections over the agents and the folders, first in the list, there when the host gives `agents`. */
 const START_SECTIONS = [
   { id: "agents", title: "Agents", keys: ["agents", "defaultAgent"] },
   { id: "folders", title: "Folders", keys: ["folders"] },

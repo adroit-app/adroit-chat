@@ -4,11 +4,10 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::set_up::folders::{Folder, Group, Source};
 use adroit_chat::bridge::UiError;
 use adroit_chat::{AgentSpec, Chat, PastSession};
 use include_dir::{Dir, include_dir};
@@ -460,51 +459,6 @@ fn offered_agents(start: &crate::set_up::Start, found: impl Fn(&str) -> bool) ->
         .collect()
 }
 
-/// The folders the settings' sources offer, a group per source; the recent
-/// group's folders each with the agent and the time of the session that
-/// started there.
-#[tauri::command]
-pub async fn folder_groups() -> Vec<Value> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let start = shared::start();
-        let recent = shared::recent_folders();
-        let groups = crate::set_up::folders::offered(
-            &start.folders,
-            &recent,
-            dirs::home_dir().as_deref(),
-            crate::set_up::folders::COMMAND_TIME,
-        );
-        with_recent(groups, &recent)
-    })
-    .await
-    .unwrap_or_default()
-}
-
-/// `groups` with the agent and the time `recent` has for each folder of the
-/// recent group.
-fn with_recent(groups: Vec<Group>, recent: &[crate::set_up::recent::Recent]) -> Vec<Value> {
-    groups
-        .into_iter()
-        .map(|group| {
-            let is_recent = group.source == Source::Recent;
-            let mut shown = json!(group);
-            if is_recent && let Some(folders) = shown["folders"].as_array_mut() {
-                for folder in folders {
-                    let Some(used) = recent.iter().find(|used| {
-                        Some(used.cwd.as_path()) == folder["path"].as_str().map(Path::new)
-                    }) else {
-                        continue;
-                    };
-                    let used = RecentFolder::from(used.clone());
-                    folder["agent"] = json!(used.agent);
-                    folder["usedAt"] = json!(used.used_at);
-                }
-            }
-            shown
-        })
-        .collect()
-}
-
 /// A folder a session started in lately, as the start form offers it.
 #[derive(Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -534,8 +488,20 @@ impl From<crate::set_up::recent::Recent> for RecentFolder {
 /// agent it started with.
 #[tauri::command]
 pub fn recent_folders() -> Vec<RecentFolder> {
-    shared::recent_folders()
+    offered_recent(shared::recent_folders())
+}
+
+/// The folders of `recent` that are still there, each once, however it is reached.
+fn offered_recent(recent: Vec<crate::set_up::recent::Recent>) -> Vec<RecentFolder> {
+    let mut seen = std::collections::HashSet::new();
+    recent
         .into_iter()
+        .filter(|folder| {
+            folder
+                .cwd
+                .canonicalize()
+                .is_ok_and(|real| real.is_dir() && seen.insert(real))
+        })
         .map(RecentFolder::from)
         .collect()
 }
@@ -672,40 +638,6 @@ pub async fn start_session<R: Runtime>(
         .map_err(|error| UiError::invalid(error.to_string()))
 }
 
-/// The folders the agent chosen in the start form (its id) has sessions
-/// in, most recently used first, as a group; why it lists none in the
-/// group's failure.
-#[tauri::command]
-pub async fn session_folders(agent: String) -> Group {
-    let listed = match cli::spec_of(&shared::start(), &agent, None, Vec::new()) {
-        Some(agent) => agent.session_folders().await.map_err(|error| error.message),
-        None => Err(format!("no agent {agent}")),
-    };
-    sessions_group(listed)
-}
-
-/// The group of the folders an agent listed its sessions in.
-fn sessions_group(listed: Result<Vec<adroit_chat::SessionFolder>, String>) -> Group {
-    let (folders, failure) = match listed {
-        Ok(folders) => (
-            folders
-                .into_iter()
-                .map(|folder| Folder::at(folder.cwd))
-                .collect(),
-            None,
-        ),
-        Err(failure) => (Vec::new(), Some(failure)),
-    };
-    let group = Group {
-        source: Source::Sessions,
-        folders,
-        failure,
-    };
-    crate::set_up::folders::distinct(vec![group])
-        .pop()
-        .expect("one group in, one out")
-}
-
 /// The folders that complete the last segment of the path typed in the
 /// start form.
 #[tauri::command]
@@ -760,35 +692,6 @@ mod tests {
     }
 
     #[test]
-    fn the_recent_group_s_folders_carry_the_agent_and_time_of_their_session() {
-        let recent = [crate::set_up::recent::Recent::new(
-            "/w",
-            "work",
-            1_765_000_000,
-        )];
-        let groups = vec![
-            Group {
-                source: Source::Recent,
-                folders: vec![
-                    Folder::at(PathBuf::from("/w")),
-                    Folder::at(PathBuf::from("/x")),
-                ],
-                failure: None,
-            },
-            Group {
-                source: Source::Pinned,
-                folders: vec![Folder::at(PathBuf::from("/w"))],
-                failure: None,
-            },
-        ];
-        let shown = with_recent(groups, &recent);
-        assert_eq!(shown[0]["folders"][0]["agent"], "work");
-        assert_eq!(shown[0]["folders"][0]["usedAt"], "2025-12-06T05:46:40Z");
-        assert_eq!(shown[0]["folders"][1].get("agent"), None);
-        assert_eq!(shown[1]["folders"][0].get("agent"), None);
-    }
-
-    #[test]
     fn a_recent_folder_is_offered_with_its_agent_and_when_it_was_used() {
         let recent = crate::set_up::recent::Recent::new("/w", "work", 1_765_000_000);
         assert_eq!(
@@ -798,26 +701,16 @@ mod tests {
     }
 
     #[test]
-    fn the_folders_an_agent_has_sessions_in_are_a_group_of_those_there() {
+    fn a_recent_folder_is_offered_once_and_only_while_it_is_there() {
         let dir = tempfile::tempdir().unwrap();
-        let listed = Ok(vec![
-            adroit_chat::SessionFolder {
-                cwd: dir.path().into(),
-                updated_at: None,
-            },
-            adroit_chat::SessionFolder {
-                cwd: "/no/such/folder".into(),
-                updated_at: None,
-            },
+        std::fs::create_dir(dir.path().join("a")).unwrap();
+        let at = |path: PathBuf| crate::set_up::recent::Recent::new(path, "work", 1);
+        let offered = offered_recent(vec![
+            at(dir.path().join("a")),
+            at(dir.path().join("gone")),
+            at(dir.path().join("a/../a")),
         ]);
-        let group = serde_json::to_value(sessions_group(listed)).unwrap();
-        assert_eq!(group["source"], json!({ "kind": "sessions" }));
-        assert_eq!(group["folders"].as_array().unwrap().len(), 1);
-        assert_eq!(group.get("failure"), None);
-        let failed = serde_json::to_value(sessions_group(Err("no claude".into()))).unwrap();
-        assert_eq!(
-            failed,
-            json!({ "source": { "kind": "sessions" }, "folders": [], "failure": "no claude" })
-        );
+        let paths: Vec<_> = offered.iter().map(|folder| folder.path.clone()).collect();
+        assert_eq!(paths, [dir.path().join("a")]);
     }
 }

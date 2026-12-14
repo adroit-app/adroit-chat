@@ -124,40 +124,13 @@
       "pattern": "^[A-Za-z0-9_-]+$"
     },
     "folders": {
-      "description": "The sources the start form offers folders from.",
+      "description": "The folders the start form offers.",
       "type": "object",
       "properties": {
         "recent": {
           "description": "How many of the folders sessions started in lately are kept; 0 for none.",
           "type": "integer",
           "minimum": 0
-        },
-        "pinned": {
-          "description": "Folders offered as they are listed.",
-          "type": "array",
-          "items": { "$ref": "#/$defs/path" }
-        },
-        "patterns": {
-          "description": "Folders the patterns match: * and ? match within one part of a path.",
-          "type": "array",
-          "items": { "$ref": "#/$defs/path" }
-        },
-        "commands": {
-          "description": "Commands that print folders, one per line.",
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "run": {
-                "type": "array",
-                "items": { "type": "string" },
-                "minItems": 1,
-                "prefixItems": [{ "type": "string", "minLength": 1 }]
-              }
-            },
-            "required": ["name", "run"]
-          }
         }
       }
     }

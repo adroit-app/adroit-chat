@@ -195,13 +195,11 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             editing::agent_sign_in,
             editing::open_start_form,
             windows::start_agents,
-            windows::folder_groups,
             windows::recent_folders,
             windows::start_defaults,
             windows::pick_folder,
             windows::list_sessions,
             windows::start_session,
-            windows::session_folders,
             windows::complete_folder,
             windows::show_session
         ])

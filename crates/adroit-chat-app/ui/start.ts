@@ -4,7 +4,6 @@
 import "@adroit-app/session-start";
 import type {
   FolderChoice,
-  FolderGroup,
   SessionList,
   StartAgent,
   StartChoice,
@@ -44,8 +43,6 @@ async function main(): Promise<void> {
   page.defaults = fields;
   page.home = defaults.home;
   page.recentFolders = recent;
-  page.folderSources = () => invoke<FolderGroup[]>("folder_groups");
-  page.listFolders = (agent) => invoke<FolderGroup>("session_folders", { agent });
   page.completeFolder = (typed) => invoke<string[]>("complete_folder", { typed });
   page.pickFolder = (from) => invoke<string | null>("pick_folder", { from: from || null });
   page.showSession = ({ agent, resume }) => {
