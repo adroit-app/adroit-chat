@@ -3,11 +3,13 @@ import {
   type AnsweredForm,
   type AskEntry,
   type AskedQuestions,
+  type AskIndex,
   type AttachedImage,
+  BACKGROUND_LINGER,
   type AvailableCommand,
   answeredForm,
   askedQuestions,
-  askFor,
+  askIndex,
   askSubject,
   askTool,
   attachmentsOf,
@@ -74,7 +76,6 @@ import {
   type SendOptions,
   type SessionMessageEntry,
   type SignInMethod,
-  type Span,
   type StartedWith,
   type Subagent,
   type Submission,
@@ -93,7 +94,6 @@ import {
   toolTerminals,
   turnSummary,
   type UnreportedReason,
-  waitingTools,
   withHostCommands,
   workOf,
 } from "@adroit-app/chat-core";
@@ -149,6 +149,7 @@ import {
 } from "./markdown/render.ts";
 import "./markdown/view.ts";
 import type { ImageActions } from "./image-actions.ts";
+import "./elapsed.ts";
 import "./viewer.ts";
 import { composerSettings } from "./composer-settings.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
@@ -841,8 +842,8 @@ export class AdroitChat extends LitElement {
     this.#dark.removeEventListener("change", this.#retheme);
     this.removeEventListener("keydown", this.#onKey);
     this.#follower?.dispose();
-    if (this.#ticker !== null) clearInterval(this.#ticker);
-    this.#ticker = null;
+    if (this.#leaving !== null) clearTimeout(this.#leaving);
+    this.#leaving = null;
     this.#follower = null;
   }
 
@@ -911,7 +912,7 @@ export class AdroitChat extends LitElement {
         .querySelector<HTMLElement>(".commands .command.selected")
         ?.scrollIntoView({ block: "nearest" });
     }
-    this.#tick();
+    this.#expireLater();
     this.#fadeBackground();
     const area = this.renderRoot.querySelector<HTMLElement>(".asking");
     // An ask that takes the composer's place takes its focus too.
@@ -1175,22 +1176,39 @@ export class AdroitChat extends LitElement {
     code.classList.toggle("loc-code", looksLikePath(code.textContent ?? "", this.cwd));
   };
 
-  #ticker: ReturnType<typeof setInterval> | null = null;
+  #leaving: ReturnType<typeof setTimeout> | null = null;
 
-  /** While a timed call or subagent runs, redraws once a second so its count runs. */
-  #tick(): void {
-    const counting = (times: Span | undefined) =>
-      times !== undefined && times.startedAt !== null && times.endedAt === null;
-    const running =
-      (this._state?.entries ?? []).some((e) => e.kind === "tool" && counting(e.times)) ||
-      Object.values(this._state?.subagents ?? {}).some((s) => counting(s.times)) ||
-      (this._state !== null && backgroundLines(this._state, Date.now()).length > 0);
-    if (running && this.#ticker === null) {
-      this.#ticker = setInterval(() => this.requestUpdate(), 1000);
-    } else if (!running && this.#ticker !== null) {
-      clearInterval(this.#ticker);
-      this.#ticker = null;
+  /**
+   * Draws the Chat again when the first finished line of the background list
+   * is to leave it, the wait rounded up to whole seconds: lines that finished
+   * together leave in one drawing, not one each. What still runs counts on in
+   * `<adroit-elapsed>`, by itself, rather than by drawing the whole Chat once
+   * a second.
+   */
+  #expireLater(): void {
+    if (this.#leaving !== null) clearTimeout(this.#leaving);
+    this.#leaving = null;
+    const now = Date.now();
+    let first = Number.POSITIVE_INFINITY;
+    for (const e of this._state?.entries ?? []) {
+      if (e.kind !== "background-end" || !e.at) continue;
+      const left = e.at.time + BACKGROUND_LINGER - now;
+      if (left > 0 && left < first) first = left;
     }
+    if (first === Number.POSITIVE_INFINITY) return;
+    this.#leaving = setTimeout(
+      () => {
+        this.#leaving = null;
+        this.requestUpdate();
+      },
+      Math.ceil(first / 1000) * 1000,
+    );
+  }
+
+  /** A length of time: counting on by itself from `since` while it runs, else `text`. */
+  #elapsed(text: string, since: number | null, format = formatElapsed): unknown {
+    if (since === null) return text;
+    return html`<adroit-elapsed .since=${since} .format=${format}></adroit-elapsed>`;
   }
 
   /** Tells the host, by `input-state-change`, when what an input needs has changed. */
@@ -1492,6 +1510,7 @@ export class AdroitChat extends LitElement {
     // What each finished compaction folds, drawn inside its line when it is opened.
     const history = new Map<string, Item[]>();
     let turn: TurnEntry | null = null;
+    let turnAt = -1;
     // The line goes after the row before it, in the conversation or in the history that row is in.
     let lastList = items;
     const ended = () => {
@@ -1499,7 +1518,7 @@ export class AdroitChat extends LitElement {
       if (t && (t.outcome === "failed" || t.outcome === "cancelled")) {
         lastList.push({ key: `end:${t.id}`, draw: () => this.#turnEnd(t) });
       } else if (t?.outcome === "ended") {
-        const summary = turnSummary(state.entries, t);
+        const summary = turnSummary(state.entries, t, turnAt);
         const line = turnLine(summary);
         const took = summary.took !== null;
         if (line) lastList.push({ key: `end:${t.id}`, draw: () => this.#turnLine(line, took) });
@@ -1519,6 +1538,7 @@ export class AdroitChat extends LitElement {
       if (entry?.kind === "turn") {
         ended();
         turn = entry;
+        turnAt = row.index;
         continue;
       }
       // A prompt after a finished turn starts what comes next, as does background work
@@ -1915,9 +1935,8 @@ export class AdroitChat extends LitElement {
     const asked = askedQuestions(tool, this.#askFor(tool.id, transcript));
     const detail = asked ? null : toolDetail(tool);
     const took = toolDuration(tool, Date.now());
-    const waiting = this._state
-      ? waitingTools(this._state, transcript.sessionId).has(tool.id)
-      : false;
+    const running = tool.times?.endedAt === null ? tool.times.startedAt : null;
+    const waiting = this.#askLookup()?.waiting(transcript.sessionId).has(tool.id) ?? false;
     const asks = asked ? questionsAskLine(asked, waiting) : null;
     return html`<details class="part tool ${state}" ?open=${open}>
       <summary
@@ -1938,7 +1957,7 @@ export class AdroitChat extends LitElement {
               ? html`<span class="ask-state">${asks.outcome}</span>`
               : nothing
         }
-        ${took !== null ? html`<span class="duration" title="How long it took">${formatDuration(took)}</span>` : nothing}
+        ${took !== null ? html`<span class="duration" title="How long it took">${this.#elapsed(formatDuration(took), running, formatDuration)}</span>` : nothing}
         <span class="chevron">${icon("chevronRight", 12)}</span>
       </summary>
       ${open ? this.#toolBox(tool, transcript) : nothing}
@@ -1947,7 +1966,20 @@ export class AdroitChat extends LitElement {
 
   /** The ask the Chat answered, or waits on, for tool call `id` of the session `transcript` is. */
   #askFor(id: string, transcript: Session): AskEntry | null {
-    return this._state ? askFor(this._state, transcript.sessionId, id) : null;
+    return this.#askLookup()?.askFor(transcript.sessionId, id) ?? null;
+  }
+
+  #askIndex: { state: ChatState; index: AskIndex } | null = null;
+
+  /**
+   * The asks of the state drawn, by session and tool call: read from its
+   * entries once for every tool row drawn, not once a row.
+   */
+  #askLookup(): AskIndex | null {
+    const state = this._state;
+    if (!state) return null;
+    if (this.#askIndex?.state !== state) this.#askIndex = { state, index: askIndex(state) };
+    return this.#askIndex.index;
   }
 
   #toolBox(tool: ToolEntry, transcript: Session): TemplateResult {
@@ -2643,11 +2675,13 @@ export class AdroitChat extends LitElement {
     const head = html`<span class="status">${icon(status === "running" ? "loader" : status === "failed" ? "x" : "check", 13)}</span
       ><span class="kind">${icon("robot", 13)}</span>`;
     const times = subagentTimes(subagent?.times, Date.now());
-    return { subagent, status, steps, description, name, head, times };
+    const since = subagent?.times?.endedAt === null ? subagent.times.startedAt : null;
+    const elapsed = times.elapsed === null ? null : this.#elapsed(times.elapsed, since);
+    return { subagent, status, steps, description, name, head, times, elapsed };
   }
 
   #subagent(state: ChatState, sessionId: string, at: Entry): TemplateResult {
-    const { subagent, status, steps, description, name, head, times } = this.#aboutSubagent(
+    const { subagent, status, steps, description, name, head, elapsed } = this.#aboutSubagent(
       state,
       sessionId,
       at,
@@ -2666,7 +2700,7 @@ export class AdroitChat extends LitElement {
         ${head}<span class="name ${running ? "shimmer" : ""}">${name}</span
         ><span class="description ${running ? "shimmer" : ""}">${description}</span
         >${inBackground(state, sessionId) ? html`<span class="where">background</span>` : nothing}<span class="count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
-        >${times.elapsed === null ? nothing : html`<span class="duration">${times.elapsed}</span>`}<span class="chevron">${icon("chevronRight", 12)}</span>
+        >${elapsed === null ? nothing : html`<span class="duration">${elapsed}</span>`}<span class="chevron">${icon("chevronRight", 12)}</span>
       </button>
       ${
         shown.length > 0
@@ -2717,11 +2751,8 @@ export class AdroitChat extends LitElement {
    */
   #sheet(state: ChatState, sheet: { sessionId: string; at: string }): unknown {
     const at = state.entries.find((e) => e.id === sheet.at);
-    const { subagent, status, steps, description, name, head, times } = this.#aboutSubagent(
-      state,
-      sheet.sessionId,
-      at,
-    );
+    const { subagent, status, steps, description, name, head, times, elapsed } =
+      this.#aboutSubagent(state, sheet.sessionId, at);
     const session: Session = subagent ?? { ...state, sessionId: sheet.sessionId };
     const entries = subagent?.entries ?? [];
     const last = lastMessage(entries);
@@ -2734,7 +2765,7 @@ export class AdroitChat extends LitElement {
         ><span class="view-desc">${description}</span
         ><span class="view-count">${steps.length === 1 ? "1 step" : `${steps.length} steps`}</span
         ><span class="view-state ${status}"
-          >${standing(status)}${times.elapsed === null ? nothing : ` · ${times.elapsed}`}</span
+          >${standing(status)}${elapsed === null ? nothing : html` · ${elapsed}`}</span
         >
       </div>
       <div
@@ -2764,7 +2795,8 @@ export class AdroitChat extends LitElement {
    * that counts what still runs; a finished line stays a moment, checked.
    */
   #background(state: ChatState): unknown {
-    const lines = backgroundLines(state, Date.now());
+    const now = Date.now();
+    const lines = backgroundLines(state, now);
     if (lines.length === 0) return nothing;
     const running = lines.filter((l) => l.state === "running").length;
     const sheet = this._sheet;
@@ -2779,12 +2811,21 @@ export class AdroitChat extends LitElement {
         ${repeat(
           lines,
           (l) => `${l.type}:${l.id}`,
-          (l) => this.#backgroundLine(state, l, l.id === open),
+          (l) => this.#backgroundLine(state, l, l.id === open, now),
         )}
       </div>`;
   }
 
-  #backgroundLine(state: ChatState, line: BackgroundLine, current: boolean): TemplateResult {
+  #backgroundLine(
+    state: ChatState,
+    line: BackgroundLine,
+    current: boolean,
+    now: number,
+  ): TemplateResult {
+    const elapsed =
+      line.elapsed === null
+        ? nothing
+        : html`<span class="duration">${this.#elapsed(formatElapsed(line.elapsed), line.state === "running" ? now - line.elapsed : null)}</span>`;
     if (line.type === "other") {
       const about = OTHER_WORK[line.kind ?? ""] ?? OTHER_WORK[""];
       return html`<div class="bg-line" role="listitem"><div class="bg-item running other" title=${otherTitle(line, about)}>
@@ -2792,7 +2833,7 @@ export class AdroitChat extends LitElement {
         ><span class="kind">${icon(about.icon, 12)}</span
         ><span class="bg-name">${line.name ?? about.name}</span
         ><span class="bg-now">${otherDoing(line, about)}</span
-        >${line.elapsed === null ? nothing : html`<span class="duration">${formatElapsed(line.elapsed)}</span>`}<span
+        >${elapsed}<span
           class="chevron"
           aria-hidden="true"
           style="visibility: hidden"
@@ -2818,7 +2859,7 @@ export class AdroitChat extends LitElement {
       ><span class="kind">${icon(subagent ? "robot" : "terminal", 12)}</span
       ><span class="bg-name">${subagent ? name : html`<code>${name}</code>`}</span
       ><span class="bg-now">${finished ? standing(line.state) : subagent ? inline(line.doing ?? "") : (line.doing ?? "")}</span
-      >${line.elapsed === null ? nothing : html`<span class="duration">${formatElapsed(line.elapsed)}</span>`}<span class="chevron">${icon("chevronRight", 11)}</span>
+      >${elapsed}<span class="chevron">${icon("chevronRight", 11)}</span>
     </button></div>`;
   }
 
@@ -2855,7 +2896,8 @@ export class AdroitChat extends LitElement {
    * as a sheet over the conversation, under a header that names it.
    */
   #shellSheet(state: ChatState, terminalId: string): TemplateResult {
-    const line = backgroundLine(state, { type: "terminal", id: terminalId }, Date.now());
+    const now = Date.now();
+    const line = backgroundLine(state, { type: "terminal", id: terminalId }, now);
     const terminal = state.terminals[terminalId];
     const status = line?.state ?? "running";
     const command = terminal?.command ?? "Shell";
@@ -2870,7 +2912,7 @@ export class AdroitChat extends LitElement {
         ><span class="view-name"><code>${command}</code></span
         ><span class="view-desc">Started in the background by the agent</span
         ><span class="view-state ${status}"
-          >${standing(status)}${elapsed === null ? nothing : ` · ${formatElapsed(elapsed)}`}</span
+          >${standing(status)}${elapsed === null ? nothing : html` · ${this.#elapsed(formatElapsed(elapsed), status === "running" ? now - elapsed : null)}`}</span
         >
       </div>
       <div class="view-body">

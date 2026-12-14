@@ -74,6 +74,26 @@ export function headed(chat: AdroitChat, scenario: { agent?: Scenario["agent"] }
   return box;
 }
 
+/** How many times `chat` is drawn from now on, as a function that tells it so far. */
+export function redraws(chat: AdroitChat): () => number {
+  let count = 0;
+  const draw: () => void = Reflect.get(chat, "performUpdate");
+  Reflect.set(chat, "performUpdate", function (this: AdroitChat) {
+    count++;
+    draw.call(this);
+  });
+  return () => count;
+}
+
+/** Whether a count of how long something has run is on anywhere, and so its timer. */
+export function counting(): boolean {
+  const Elapsed = customElements.get("adroit-elapsed");
+  return Elapsed !== undefined && Reflect.get(Elapsed, "ticking") === true;
+}
+
+/** Waits `ms` of real time: the stories freeze only the clock the Chat reads. */
+export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** The colour the Chat's token `name` (`--run`, `--wait`) resolves to, as computed styles give colours. */
 export function tokenColour(chat: AdroitChat, name: string): string {
   const value = getComputedStyle(chat.shadowRoot?.querySelector(".chat") as Element)

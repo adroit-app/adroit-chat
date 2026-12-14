@@ -199,4 +199,27 @@ describe("turnSummary", () => {
     expect(turnSummary([endOnly], endOnly)).toEqual({ took: null, tools: 0, endedAt: 9_000 });
     expect(turnSummary([untimed], untimed)).toEqual({ took: null, tools: 0, endedAt: null });
   });
+
+  test("told where the turn is, reads only its own entries and the next turn", () => {
+    const second = turn("t2", { startedAt: 400_000, endedAt: 500_000 });
+    const entries: Entry[] = [
+      turn("t1", { startedAt: 1_000, endedAt: 363_000 }),
+      toolCall("a"),
+      toolCall("b"),
+      second,
+      toolCall("c"),
+      turn("t3", { startedAt: 600_000, endedAt: null }),
+      toolCall("d"),
+    ];
+    const read: number[] = [];
+    const watched = new Proxy(entries, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) read.push(Number(key));
+        return Reflect.get(target, key, receiver);
+      },
+    });
+
+    expect(turnSummary(watched, second, 3)).toEqual(turnSummary(entries, second));
+    expect(read).toEqual([4, 5]);
+  });
 });
