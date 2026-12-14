@@ -38,6 +38,7 @@ describe("startChoice", () => {
         prompt: "fix the login",
         resume: null,
         fork: false,
+        images: [],
       },
       problem: null,
     });
@@ -45,7 +46,7 @@ describe("startChoice", () => {
 
   test("starts in the scratch folder when no folder is chosen, and with no prompt when none is written", () => {
     expect(startChoice(AGENTS, { agent: "claude", cwd: "  ", prompt: " " })).toEqual({
-      choice: { agent: "claude", cwd: null, prompt: null, resume: null, fork: false },
+      choice: { agent: "claude", cwd: null, prompt: null, resume: null, fork: false, images: [] },
       problem: null,
     });
   });
@@ -58,9 +59,38 @@ describe("startChoice", () => {
         { id: "s1", fork: true },
       ),
     ).toEqual({
-      choice: { agent: "claude", cwd: "/work/app", prompt: null, resume: "s1", fork: true },
+      choice: {
+        agent: "claude",
+        cwd: "/work/app",
+        prompt: null,
+        resume: "s1",
+        fork: true,
+        images: [],
+      },
       problem: null,
     });
+  });
+
+  test("sends the images attached with the first prompt, or alone", () => {
+    const image = { data: "aGk=", mimeType: "image/png" };
+    expect(
+      startChoice(AGENTS, { agent: "claude", cwd: "", prompt: "what is this?", images: [image] })
+        .choice?.images,
+    ).toEqual([image]);
+    expect(
+      startChoice(AGENTS, { agent: "claude", cwd: "", prompt: " ", images: [image] }).choice,
+    ).toMatchObject({ prompt: null, images: [image] });
+  });
+
+  test("continues a session picked with none of the images attached", () => {
+    const image = { data: "aGk=", mimeType: "image/png" };
+    expect(
+      startChoice(
+        AGENTS,
+        { agent: "claude", cwd: "/work/app", prompt: "draft", images: [image] },
+        { id: "s1", fork: false },
+      ).choice?.images,
+    ).toEqual([]);
   });
 
   test("says an agent is missing when none offered is chosen", () => {

@@ -107,10 +107,33 @@ async function main(): Promise<void> {
 
 type ChatElement = HTMLElementTagNameMap["adroit-chat"];
 
-/** Sends the prompt the session was started with, once. */
+/** The prompt the session was started with, and the images attached to it. */
+interface FirstPrompt {
+  text: string;
+  images: { data: string; mimeType: string }[];
+}
+
+/**
+ * Sends the prompt the session was started with, once. Its images are
+ * attached as the composer attaches them; an agent that takes none of them
+ * leaves the prompt written in the composer, which says why, unsent.
+ */
 async function sendFirstPrompt(chat: ChatElement): Promise<void> {
-  const prompt = await invoke<string | null>("first_prompt").catch(() => null);
-  if (prompt) chat.send(prompt);
+  const prompt = await invoke<FirstPrompt | null>("first_prompt").catch(() => null);
+  if (!prompt) return;
+  if (prompt.images.length > 0) {
+    await chat.attach(
+      prompt.images.map(
+        ({ data, mimeType }) =>
+          new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: mimeType }),
+      ),
+    );
+    if (chat.attachments.length < prompt.images.length) {
+      chat.draft = prompt.text;
+      return;
+    }
+  }
+  chat.send(prompt.text);
 }
 
 /**

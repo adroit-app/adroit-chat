@@ -80,6 +80,15 @@ export interface StartFields {
   cwd: string;
   /** The first prompt, sent once the session opens. */
   prompt: string;
+  /** The images attached to the first prompt, in the order attached. */
+  images?: readonly StartImage[];
+}
+
+/** An image attached to the first prompt, as ACP's image content carries it. */
+export interface StartImage {
+  /** The image's bytes, in base64. */
+  data: string;
+  mimeType: string;
 }
 
 /** A session picked to continue. */
@@ -100,6 +109,8 @@ export interface StartChoice {
   resume: string | null;
   /** Continue a copy of the session `resume` names, leaving it as it is (ACP's `session/fork`). */
   fork: boolean;
+  /** The images sent with the first prompt. */
+  images: StartImage[];
 }
 
 /**
@@ -117,7 +128,16 @@ export function startChoice(
   const prompt = session ? null : fields.prompt.trim() || null;
   const resume = session?.id.trim() || null;
   return {
-    choice: { agent: agent.id, cwd, prompt, resume, fork: Boolean(resume && session?.fork) },
+    choice: {
+      agent: agent.id,
+      cwd,
+      prompt,
+      resume,
+      fork: Boolean(resume && session?.fork),
+      images: session
+        ? []
+        : (fields.images ?? []).map(({ data, mimeType }) => ({ data, mimeType })),
+    },
     problem: null,
   };
 }

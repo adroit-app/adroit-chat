@@ -1,5 +1,12 @@
-import { type ChatError, chatError, errorDetails } from "@adroit-app/chat-core";
-import { chatTokens } from "@adroit-app/chat-ui";
+import {
+  type AttachedImage,
+  type ChatError,
+  chatError,
+  errorDetails,
+  IMAGE_MAX_DIMENSION,
+  imageRefusal,
+} from "@adroit-app/chat-core";
+import { chatTokens, dragsFiles, filesOf, readImage } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import {
   type FolderChoice,
@@ -66,6 +73,8 @@ export class AdroitSessionStart extends LitElement {
     pickFolder: { attribute: false },
     listSessions: { attribute: false },
     showSession: { attribute: false },
+    pickImages: { attribute: false },
+    imageMaxDimension: { type: Number, attribute: "image-max-dimension" },
     home: {},
     scratch: {},
     problem: {},
@@ -78,6 +87,9 @@ export class AdroitSessionStart extends LitElement {
     _active: { state: true },
     _completions: { state: true },
     _picking: { state: true },
+    _images: { state: true },
+    _refused: { state: true },
+    _dropping: { state: true },
   };
 
   /** The agents the host can start, in the order offered. */
@@ -98,6 +110,10 @@ export class AdroitSessionStart extends LitElement {
     | null;
   /** Brings forward the window that holds the session `id` of `agent`. */
   declare showSession: ((agent: string, id: string) => void) | null;
+  /** The host's dialog for images to attach; none uses the page's file input. A file the host could not read is `{ refused }` with why. */
+  declare pickImages: (() => Promise<Array<Blob | { refused: string }>>) | null;
+  /** The long side, in pixels, an attached image is scaled down to. */
+  declare imageMaxDimension: number;
   /** The home folder, which a folder may be written from as `~`. */
   declare home: string | null;
   /** The scratch folder, where a session with no folder chosen starts. */
@@ -120,10 +136,18 @@ export class AdroitSessionStart extends LitElement {
   declare _completions: string[];
   /** The picker of the sessions in the folder is open, offering `named` first, listing what `list` gives. */
   declare _picking: Picking | null;
+  /** The images attached to the first prompt, in the order attached. */
+  declare _images: AttachedImage[];
+  /** Why each file offered and not attached was refused. */
+  declare _refused: string[];
+  /** Files are dragged over the screen. */
+  declare _dropping: boolean;
   #agentPicked = false;
   #asked: string | null = null;
   #completing = 0;
   #settle: ReturnType<typeof setTimeout> | undefined;
+  /** The images offered and not yet read, which the prompt waits for. */
+  #attaching: Promise<void> | null = null;
 
   constructor() {
     super();
@@ -135,6 +159,8 @@ export class AdroitSessionStart extends LitElement {
     this.pickFolder = null;
     this.listSessions = null;
     this.showSession = null;
+    this.pickImages = null;
+    this.imageMaxDimension = IMAGE_MAX_DIMENSION;
     this.home = null;
     this.scratch = null;
     this.problem = null;
@@ -147,6 +173,9 @@ export class AdroitSessionStart extends LitElement {
     this._active = -1;
     this._completions = [];
     this._picking = null;
+    this._images = [];
+    this._refused = [];
+    this._dropping = false;
   }
 
   protected override willUpdate(changed: Map<string, unknown>): void {
@@ -337,7 +366,11 @@ export class AdroitSessionStart extends LitElement {
 
   #start(session: { id: string; fork: boolean } | null, fields = this._fields): void {
     if (this.starting) return;
-    const { choice, problem } = startChoice(this.agents, fields, session);
+    const { choice, problem } = startChoice(
+      this.agents,
+      { ...fields, images: this._images },
+      session,
+    );
     this._shown = problem;
     if (!choice) return;
     this._picking = null;
@@ -350,7 +383,105 @@ export class AdroitSessionStart extends LitElement {
   submit(): void {
     this.#takeTyped();
     this.#closeFolders();
-    this.#start(null);
+    // An image still being read goes with the prompt: the start waits for it.
+    if (this.#attaching) void this.#attaching.then(() => this.#start(null));
+    else this.#start(null);
+  }
+
+  /**
+   * Attaches `files` to the first prompt, each image scaled down to
+   * `imageMaxDimension`, after those attached before; a file that is no image
+   * an agent takes is listed as refused instead.
+   */
+  attach(files: Iterable<Blob | { refused: string }>): Promise<void> {
+    const offered = [...files];
+    const attaching = (this.#attaching ?? Promise.resolve()).then(() => this.#read(offered));
+    this.#attaching = attaching;
+    void attaching.then(() => {
+      if (this.#attaching === attaching) this.#attaching = null;
+    });
+    return attaching;
+  }
+
+  async #read(files: Array<Blob | { refused: string }>): Promise<void> {
+    for (const file of files) {
+      if (!(file instanceof Blob)) {
+        this._refused = [...this._refused, file.refused];
+        continue;
+      }
+      const name = file instanceof File ? file.name : "image";
+      const refusal = imageRefusal({ name, type: file.type, size: file.size });
+      if (refusal) {
+        this._refused = [...this._refused, refusal];
+        continue;
+      }
+      try {
+        const read = await readImage(file, this.imageMaxDimension);
+        this._images = [...this._images, { id: crypto.randomUUID(), name, ...read }];
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        this._refused = [...this._refused, `${name}: ${why}`];
+      }
+    }
+  }
+
+  #removeImage(id: string): void {
+    this._images = this._images.filter((image) => image.id !== id);
+  }
+
+  async #pickImages(): Promise<void> {
+    if (!this.pickImages) {
+      this.renderRoot.querySelector<HTMLInputElement>("input.pick")?.click();
+      return;
+    }
+    try {
+      await this.attach(await this.pickImages());
+    } catch (refused) {
+      this._refused = [...this._refused, chatError(refused).summary];
+    }
+  }
+
+  #onPaste = (e: ClipboardEvent): void => {
+    const files = filesOf(e.clipboardData);
+    if (files.length === 0) return;
+    e.preventDefault();
+    void this.attach(files);
+  };
+
+  #onDrag = (e: DragEvent): void => {
+    if (!dragsFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    this._dropping = true;
+  };
+
+  #onDrop = (e: DragEvent): void => {
+    if (!dragsFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    this._dropping = false;
+    void this.attach(filesOf(e.dataTransfer));
+  };
+
+  #attached(): TemplateResult | typeof nothing {
+    if (this._images.length === 0 && this._refused.length === 0) return nothing;
+    return html`<div class="attached">
+      ${this._images.map(
+        (image) => html`<span class="image">
+          <img alt="" src="data:${image.mimeType};base64,${image.data}" />
+          <span class="name">${image.name}</span>
+          <button
+            type="button"
+            class="remove"
+            aria-label="Remove ${image.name}"
+            title="Remove ${image.name}"
+            @click=${() => this.#removeImage(image.id)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </span>`,
+      )}
+      ${this._refused.map((why) => html`<p class="refused" role="alert">${why}</p>`)}
+    </div>`;
   }
 
   async #choose(): Promise<void> {
@@ -497,7 +628,15 @@ export class AdroitSessionStart extends LitElement {
     const problem = this._shown ?? this.problem;
     const error = problem ? startError(problem) : null;
     const agent = this.#agentLabel(this._fields.agent);
-    return html`<div class="screen">
+    return html`<div
+      class="screen ${this._dropping ? "dropping" : ""}"
+      @dragenter=${this.#onDrag}
+      @dragover=${this.#onDrag}
+      @dragleave=${(e: DragEvent) => {
+        if (!e.relatedTarget) this._dropping = false;
+      }}
+      @drop=${this.#onDrop}
+    >
       <div class="center">
         <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M8 9h8M8 13h4" />
@@ -537,6 +676,7 @@ export class AdroitSessionStart extends LitElement {
           this.submit();
         }}
       >
+        ${this.#attached()}
         <label for="prompt" class="hidden">First prompt</label>
         <textarea
           id="prompt"
@@ -546,10 +686,35 @@ export class AdroitSessionStart extends LitElement {
           .value=${this._fields.prompt}
           ?disabled=${this.starting}
           @input=${(e: Event) => this.#set({ prompt: (e.target as HTMLTextAreaElement).value })}
+          @paste=${this.#onPaste}
         ></textarea>
         <div class="foot">
           <span class="target">→ new session${agent ? ` · ${agent}` : ""} · ${where.name}</span>
           <span class="spacer"></span>
+          <input
+            class="pick"
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            multiple
+            hidden
+            @change=${(e: Event) => {
+              const input = e.target as HTMLInputElement;
+              void this.attach([...(input.files ?? [])]);
+              input.value = "";
+            }}
+          />
+          <button
+            type="button"
+            class="attach"
+            aria-label="Attach images"
+            title="Attach images"
+            ?disabled=${this.starting}
+            @click=${() => void this.#pickImages()}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 12.5l-8.5 8.5a5 5 0 0 1-7-7L14 5.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15.5 8.5" />
+            </svg>
+          </button>
           <span><kbd>Mod</kbd><kbd>↵</kbd> ${this.starting ? "starting…" : "send"}</span>
           <button type="submit" class="send" aria-label="Start the session" ?disabled=${this.starting}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
@@ -895,6 +1060,77 @@ export class AdroitSessionStart extends LitElement {
       .send:disabled {
         opacity: 0.5;
         cursor: default;
+      }
+      .attach,
+      .remove {
+        display: grid;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--text-2);
+        cursor: pointer;
+      }
+      .attach {
+        width: calc(24 * var(--px));
+        height: calc(24 * var(--px));
+        border-radius: calc(6 * var(--px));
+      }
+      .attach:hover {
+        color: var(--text);
+      }
+      .attach svg,
+      .remove svg {
+        width: calc(15 * var(--px));
+        height: calc(15 * var(--px));
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .remove svg {
+        width: calc(11 * var(--px));
+        height: calc(11 * var(--px));
+      }
+      .attached {
+        display: flex;
+        flex-wrap: wrap;
+        gap: calc(6 * var(--px));
+        padding: calc(10 * var(--px)) calc(12 * var(--px)) 0;
+      }
+      .image {
+        display: flex;
+        align-items: center;
+        gap: calc(6 * var(--px));
+        max-width: calc(220 * var(--px));
+        padding: calc(3 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px)) calc(3 * var(--px));
+        border: 1px solid var(--line);
+        border-radius: calc(6 * var(--px));
+        font-size: calc(11.5 * var(--px));
+      }
+      .image img {
+        flex: none;
+        width: calc(28 * var(--px));
+        height: calc(28 * var(--px));
+        border-radius: calc(4 * var(--px));
+        object-fit: cover;
+      }
+      .image .name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .refused {
+        flex-basis: 100%;
+        margin: 0;
+        color: var(--fail);
+        font-size: calc(11.5 * var(--px));
+      }
+      .screen.dropping .composer {
+        border-color: var(--run);
+        border-style: dashed;
       }
       button:focus-visible,
       select:focus-visible {
