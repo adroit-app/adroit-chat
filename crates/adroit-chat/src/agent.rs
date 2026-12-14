@@ -1847,6 +1847,15 @@ while :; do sleep 0.1; done",
         assert!(data.contains("no such model"), "{data}");
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_acp_agent_whose_output_ends_before_it_fails_still_says_how() {
+        let agent = Marking::new("echo 'no such model' >&2\nexec >&-\nsleep 0.2\nexit 3");
+        let error = agent.spec.session_list(agent.work()).await.unwrap_err();
+        let data = error.data.map(|data| data.to_string()).unwrap_or_default();
+        assert!(data.contains("no such model"), "{data}");
+    }
+
     #[tokio::test]
     async fn gemini_cli_lists_no_sessions_and_is_not_started_to_say_so() {
         let spec = by_itself("gemini");
