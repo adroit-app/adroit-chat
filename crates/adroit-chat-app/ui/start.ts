@@ -2,6 +2,9 @@
 // the command line or the window it was opened from chose, and the session
 // started in this window when the user sends the first prompt or picks one
 // to continue.
+import { IMAGE_MAX_DIMENSION } from "@adroit-app/chat-core";
+import { imagePicker } from "@adroit-app/chat-core/host";
+import { pluginTransport } from "@adroit-app/chat-tauri";
 import "@adroit-app/session-start";
 import type { FolderChoice, SessionList, StartAgent, StartChoice } from "@adroit-app/session-start";
 import { invoke } from "@tauri-apps/api/core";
@@ -28,10 +31,15 @@ async function main(): Promise<void> {
     invoke<Defaults>("start_defaults"),
     invoke<StartAgent[]>("start_agents").catch(() => []),
     invoke<FolderChoice[]>("recent_folders").catch(() => []),
-    invoke<{ file: { theme?: unknown } }>("preferences_load").catch(() => null),
+    invoke<{ file: { theme?: unknown; images?: { maxDimension?: unknown } } }>(
+      "preferences_load",
+    ).catch(() => null),
   ]);
   const theme = loaded?.file.theme;
   page.theme = theme === "light" || theme === "dark" ? theme : undefined;
+  const max = loaded?.file.images?.maxDimension;
+  page.imageMaxDimension = typeof max === "number" && max > 0 ? max : IMAGE_MAX_DIMENSION;
+  page.pickImages = imagePicker(pluginTransport());
   page.agents = agents;
   if (defaults.problem) page.problem = defaults.problem;
   // start_defaults already falls back to the latest session's agent, then defaultAgent.

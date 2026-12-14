@@ -182,6 +182,7 @@ export const Scratch: Story = {
         prompt: "Sketch a parser for TOML",
         resume: null,
         fork: false,
+        images: [],
       },
     ]);
     page.started = [];
@@ -243,6 +244,7 @@ export const CompletingAFolder: Story = {
         prompt: "Tidy the archive",
         resume: null,
         fork: false,
+        images: [],
       },
     ]);
     await retype(field, "~/work/ar");
@@ -261,7 +263,7 @@ export const InAFolder: Story = {
     expect(root.querySelector(".target")?.textContent).toContain("Codex · adroit-chat");
     await userEvent.click(root.querySelector(".send") as HTMLElement);
     expect(page.started).toEqual([
-      { agent: "codex", cwd: HERE, prompt: null, resume: null, fork: false },
+      { agent: "codex", cwd: HERE, prompt: null, resume: null, fork: false, images: [] },
     ]);
     // A path typed and not chosen is taken as the field is left, or as the prompt is sent from it.
     const field = root.querySelector("#folder") as HTMLInputElement;
@@ -278,6 +280,112 @@ export const InAFolder: Story = {
     const list = await picker(root);
     expect(list.querySelector(".where")?.textContent).toContain("/srv/blog");
     await userEvent.keyboard("{Escape}");
+  },
+};
+
+/** A PNG of `color`, named `name`, as a file pasted, dropped or chosen. */
+async function pngFile(name: string, color: string): Promise<File> {
+  const canvas = document.createElement("canvas");
+  canvas.width = 48;
+  canvas.height = 32;
+  const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 48, 32);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  return new File([blob as Blob], name, { type: "image/png" });
+}
+
+/** `files` as a paste or a drop carries them. */
+function transfer(files: File[]): DataTransfer {
+  const carried = new DataTransfer();
+  for (const file of files) carried.items.add(file);
+  return carried;
+}
+
+/**
+ * Images pasted in the prompt, dropped on the screen or chosen with the
+ * attach button go with the first prompt; one can be taken off again, and a
+ * file that is no image is refused.
+ */
+export const AttachingImages: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    const chosen = await pngFile("chosen.png", "#3a7");
+    page.pickImages = async () => [chosen];
+    const prompt = root.querySelector("#prompt") as HTMLTextAreaElement;
+    prompt.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: transfer([await pngFile("pasted.png", "#c53")]),
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await waitFor(() => expect(text(root, ".image .name")).toEqual(["pasted.png"]));
+    root.querySelector(".screen")?.dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: transfer([
+          new File(["notes"], "notes.txt", { type: "text/plain" }),
+          await pngFile("dropped.png", "#36c"),
+        ]),
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await waitFor(() => expect(text(root, ".image .name")).toEqual(["pasted.png", "dropped.png"]));
+    expect(text(root, ".refused")).toEqual([
+      "notes.txt is not an image the agent can take: PNG, JPEG, GIF or WebP",
+    ]);
+    await userEvent.click(root.querySelector(".attach") as HTMLElement);
+    await waitFor(() =>
+      expect(text(root, ".image .name")).toEqual(["pasted.png", "dropped.png", "chosen.png"]),
+    );
+    await userEvent.click(root.querySelector('[aria-label="Remove dropped.png"]') as HTMLElement);
+    expect(text(root, ".image .name")).toEqual(["pasted.png", "chosen.png"]);
+    await userEvent.click(prompt);
+    await userEvent.keyboard("What is wrong in these?");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    const started = page.started.at(-1);
+    expect(started?.prompt).toBe("What is wrong in these?");
+    expect(started?.images.map((image) => image.mimeType)).toEqual(["image/png", "image/png"]);
+    expect(started?.images[1]?.data).toBe(
+      btoa(String.fromCharCode(...new Uint8Array(await chosen.arrayBuffer()))),
+    );
+    // Sent while an image is still being read, the prompt waits for it.
+    page.started = [];
+    void page.attach([await pngFile("late.png", "#999")]);
+    page.submit();
+    await waitFor(() => expect(page.started).toHaveLength(1));
+    expect(page.started[0]?.images).toHaveLength(3);
+  },
+};
+
+/** The screen's keys work with nothing on it focused, as after a click on its background. */
+export const KeysWithNothingFocused: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    const chosen: string[] = [];
+    page.pickFolder = async (from) => {
+      chosen.push(from);
+      return null;
+    };
+    const blur = () => (root.activeElement as HTMLElement | null)?.blur();
+    blur();
+    await userEvent.keyboard("{Control>}o{/Control}");
+    await waitFor(() => expect(chosen).toEqual([HERE]));
+    blur();
+    await userEvent.keyboard("{Control>}r{/Control}");
+    await picker(root);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector("adroit-session-picker")).toBeNull());
+    blur();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(page.started).toEqual([
+      { agent: "claude-work", cwd: HERE, prompt: null, resume: null, fork: false, images: [] },
+    ]);
   },
 };
 
@@ -316,6 +424,7 @@ export const ResumingASession: Story = {
         prompt: null,
         resume: "0b6f3c1e-8d2a-4c57-9a41-5e2f7d90c3ab",
         fork: false,
+        images: [],
       },
     ]);
     expect(root.querySelector("adroit-session-picker")).toBeNull();

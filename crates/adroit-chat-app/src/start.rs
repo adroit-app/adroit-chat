@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::set_up::Start;
 use adroit_chat::AgentSpec;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{cli, folders};
 
@@ -27,6 +27,39 @@ pub struct Choice {
     /// The first prompt, sent once the session opens.
     #[serde(default)]
     pub prompt: Option<String>,
+    /// The images sent with the first prompt.
+    #[serde(default)]
+    pub images: Vec<Image>,
+}
+
+/// An image attached to the first prompt, as ACP's image content carries it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    /// The image's bytes, in base64.
+    pub data: String,
+    pub mime_type: String,
+}
+
+/// What the session is sent first, once its page connects.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct FirstPrompt {
+    pub text: String,
+    pub images: Vec<Image>,
+}
+
+impl Choice {
+    /// The prompt chosen to be sent first: none when neither text nor an image was.
+    pub fn first_prompt(&self) -> Option<FirstPrompt> {
+        let text = self.prompt.as_deref().unwrap_or_default().trim();
+        if text.is_empty() && self.images.is_empty() {
+            return None;
+        }
+        Some(FirstPrompt {
+            text: text.to_string(),
+            images: self.images.clone(),
+        })
+    }
 }
 
 /// The agent `choice` starts, as `start` sets it up, and where: the folder
@@ -67,6 +100,7 @@ mod tests {
             resume: None,
             fork: false,
             prompt: None,
+            images: Vec::new(),
         }
     }
 
@@ -180,5 +214,35 @@ mod tests {
         assert!(choice.fork);
         assert_eq!(choice.cwd, None);
         assert_eq!(choice.prompt.as_deref(), Some("hi"));
+        assert_eq!(choice.images, []);
+    }
+
+    #[test]
+    fn the_first_prompt_is_the_text_and_the_images_attached_or_none() {
+        let read = |value| {
+            serde_json::from_value::<Choice>(value)
+                .unwrap()
+                .first_prompt()
+        };
+        let image = json!({ "data": "aGk=", "mimeType": "image/png" });
+        assert_eq!(
+            serde_json::to_value(read(
+                json!({ "agent": "work", "prompt": "what is this?", "images": [image] })
+            ))
+            .unwrap(),
+            json!({ "text": "what is this?", "images": [image] })
+        );
+        assert_eq!(
+            serde_json::to_value(read(
+                json!({ "agent": "work", "prompt": null, "images": [image] })
+            ))
+            .unwrap(),
+            json!({ "text": "", "images": [image] })
+        );
+        assert_eq!(
+            read(json!({ "agent": "work", "prompt": " \n", "images": [] })),
+            None
+        );
+        assert_eq!(read(json!({ "agent": "work" })), None);
     }
 }

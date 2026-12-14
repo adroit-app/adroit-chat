@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindo
 
 use crate::cli::{self, Defaults};
 use crate::held::{Held, Key};
-use crate::start::{self, Choice};
+use crate::start::{self, Choice, FirstPrompt};
 use crate::{elsewhere, folders, link, menu, scratch, shared};
 
 /// The scheme the window's pages — the Chat's, the start form's, the
@@ -101,7 +101,7 @@ pub struct Windows {
     /// What a window's form says first, why what it was opened for did not start.
     problems: Mutex<HashMap<String, String>>,
     /// The prompt a window's session is to be sent first, once its page connects.
-    prompts: Mutex<HashMap<String, String>>,
+    prompts: Mutex<HashMap<String, FirstPrompt>>,
 }
 
 impl Windows {
@@ -619,6 +619,7 @@ pub async fn list_sessions<R: Runtime>(
         resume: None,
         fork: false,
         prompt: None,
+        images: Vec::new(),
     };
     let (agent, cwd) = start::chosen(choice, &shared::start(), Vec::new(), scratch::ready)
         .map_err(UiError::invalid)?;
@@ -688,10 +689,7 @@ pub async fn start_session<R: Runtime>(
 ) -> Result<(), UiError> {
     let helper = app.state::<Windows>().helper.clone();
     let fork = choice.fork;
-    let prompt = choice
-        .prompt
-        .clone()
-        .filter(|prompt| !prompt.trim().is_empty());
+    let prompt = choice.first_prompt();
     let (agent, cwd) = start::chosen(choice, &shared::start(), helper, scratch::ready)
         .map_err(UiError::invalid)?;
     let label = window.label().to_string();
@@ -753,7 +751,10 @@ pub async fn start_session<R: Runtime>(
 /// The prompt the session in `window` is to be sent first, once: none after
 /// it was taken, or when none was chosen.
 #[tauri::command]
-pub fn first_prompt<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -> Option<String> {
+pub fn first_prompt<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+) -> Option<FirstPrompt> {
     app.state::<Windows>()
         .prompts
         .lock()

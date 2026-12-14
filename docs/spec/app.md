@@ -106,9 +106,10 @@ links on macOS, Windows and Linux.
 Started from the Dock or Finder with no agent named, or from a terminal
 with none named and none found, it opens a window with the start screen
 instead of a session: the agent, one of those set up in `agents.toml`, the
-folder it works in, and the first prompt. Sending the prompt starts the
-session in that window and sends it; the screen works from the keyboard
-alone.
+folder it works in, and the first prompt. Images are attached to the first
+prompt as in the Chat's composer, and go with it. Sending the prompt starts
+the session in that window and sends it; an agent that takes no images
+leaves it unsent in the composer. The screen works from the keyboard alone.
 
 A session with no folder chosen works in the scratch folder: one folder of
 the app's own, shared by every such session, made readable by the user
