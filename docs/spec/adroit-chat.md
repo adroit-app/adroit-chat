@@ -227,6 +227,13 @@ no ask is shown, and the keys pressed in it are its own: the Chat acts on
 none of them. Taking the element out brings the composer back, with the
 draft it held.
 
+A host can also draw its own content in a conversation where nothing is
+said yet, such as where a session it starts from its first prompt will
+start: an element it appends with `slot="empty"` is drawn there instead of
+what the Chat says of an empty conversation, above the composer, until
+something is said. A prompt not yet taken in, such as a first prompt the
+host could not start the session with, is drawn under it.
+
 ## Completion
 
 A word the composer's caret is in that starts, at the start of a line or

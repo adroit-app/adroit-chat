@@ -1249,12 +1249,14 @@ export class AdroitChat extends LitElement {
             if (this._pick || this._unfound) this.requestUpdate();
           }}
         >
-          <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
           ${
-            !state || (state.entries.length === 0 && state.pending.length === 0)
-              ? this.#empty(state)
+            !state || state.entries.length === 0
+              ? html`<slot name="empty"
+                  >${state && state.pending.length > 0 ? nothing : this.#empty(state)}</slot
+                >`
               : nothing
           }
+          <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
         </div>
         ${
           state && this._sheet
