@@ -88,7 +88,8 @@ value of the user's and whose program is found, as it runs by itself;
 The adroit-chat window's start form offers the folders sessions started in
 lately, the latest first, as many as `folders.recent` in its settings
 (`settings.toml`, see `app.md`) keeps: 20 by default, 0 for none. A folder
-that is not there is not offered.
+that is not there is not offered. The scratch folder a session with
+no folder chosen works in is never kept among them.
 
 They are kept, with the `id` of the agent each was started with, in
 `$XDG_STATE_HOME/adroit/recent.json` (`~/.local/state/adroit/recent.json`;

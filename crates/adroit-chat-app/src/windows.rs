@@ -17,7 +17,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindo
 use crate::cli::{self, Defaults};
 use crate::held::{Held, Key};
 use crate::start::{self, Choice};
-use crate::{elsewhere, folders, link, menu, shared};
+use crate::{elsewhere, folders, link, menu, scratch, shared};
 
 /// The scheme the window's pages — the Chat's, the start form's, the
 /// Preferences page's and the image viewer's — are served under.
@@ -100,6 +100,8 @@ pub struct Windows {
     focused: Mutex<Option<String>>,
     /// What a window's form says first, why what it was opened for did not start.
     problems: Mutex<HashMap<String, String>>,
+    /// The prompt a window's session is to be sent first, once its page connects.
+    prompts: Mutex<HashMap<String, String>>,
 }
 
 impl Windows {
@@ -111,6 +113,7 @@ impl Windows {
             about: Mutex::new(HashMap::new()),
             focused: Mutex::new(None),
             problems: Mutex::new(HashMap::new()),
+            prompts: Mutex::new(HashMap::new()),
         }
     }
 
@@ -167,13 +170,20 @@ impl Windows {
     }
 }
 
-/// The form's defaults for a session of `agent` in `cwd`.
-fn defaults_of(agent: &AgentSpec, cwd: PathBuf) -> Defaults {
+/// The form's defaults for a session of `agent` in `cwd`; none for the scratch folder.
+fn defaults_of(agent: &AgentSpec, cwd: Option<PathBuf>) -> Defaults {
     Defaults {
         agent: Some(agent.agent.id.clone()),
-        cwd: Some(cwd),
+        cwd,
         resume: None,
+        pick: false,
     }
+}
+
+/// `cwd`, unless it is the scratch folder.
+fn chosen_folder(cwd: &std::path::Path) -> Option<PathBuf> {
+    let scratch = scratch::folder();
+    (scratch.as_deref() != Some(cwd)).then(|| cwd.to_path_buf())
 }
 
 /// The session `session` of `agent`.
@@ -202,6 +212,9 @@ pub fn bring_forward<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Resu
 
 /// What the form says when the session it was to start is open in another window.
 const HELD_ELSEWHERE: &str = "That session is open in another window, now in front";
+
+/// What the window says when asked to continue the session it shows.
+const SHOWN_HERE: &str = "That session is the one this window shows";
 
 fn window<R: Runtime>(
     app: &AppHandle<R>,
@@ -235,11 +248,20 @@ impl Session {
         let default = |id: &str| agent.agent.defaults.get(id).cloned();
         let model = agent.model().or_else(|| default("model"));
         let mode = agent.permission_mode.clone().or_else(|| default("mode"));
+        let chosen = chosen_folder(cwd);
+        // The page lists and continues sessions by the id: one that names
+        // another agent, or none, would reach the wrong one.
+        let id = cli::found_again(&shared::start(), &agent.agent).then_some(&agent.agent.id);
         Self {
-            title: cli::title(cwd, agent),
-            page: json!({ "label": name, "model": model, "mode": mode }),
+            title: cli::title(chosen.as_deref(), agent),
+            page: json!({
+                "label": name,
+                "agentId": id,
+                "model": model,
+                "mode": mode,
+            }),
             name,
-            defaults: defaults_of(agent, cwd.to_path_buf()),
+            defaults: defaults_of(agent, chosen),
         }
     }
 }
@@ -275,7 +297,8 @@ fn bind<R: Runtime>(app: &AppHandle<R>, label: &str, chat: Chat, session: Sessio
 }
 
 /// Keeps the folder a session started in, with its agent, as the most
-/// recent one, and lists it under File › Open Recent.
+/// recent one, and lists it under File › Open Recent; the scratch folder is
+/// not one the user chose, and is left out.
 fn remember_folder<R: Runtime>(app: &AppHandle<R>, defaults: &Defaults) {
     let (Some(agent), Some(cwd)) = (&defaults.agent, &defaults.cwd) else {
         return;
@@ -314,35 +337,77 @@ pub fn open_chat<R: Runtime>(
 }
 
 /// Opens what the command line asks for, `agent`'s session in `cwd`, as
-/// [`open_chat`] does. A session to continue that may still be running
-/// elsewhere opens the start form instead, filled in with it, for the user
-/// to say how to continue it; until the agent has listed its sessions to
-/// tell, no window opens.
+/// [`open_chat`] does; with `latest`, continuing the session last active
+/// there, or a new one when there is none; with `fork`, a copy of the
+/// session continued, as [`open_chat`] opens one. When the sessions cannot
+/// be listed to find the last, the start form opens on them instead, to say
+/// why. A session to continue that may still be running elsewhere opens the
+/// start form instead, filled in with it, for the user to say how to
+/// continue it; until the agent has listed its sessions to tell, no window
+/// opens.
 pub fn open_from_command_line<R: Runtime>(
     app: &AppHandle<R>,
-    agent: AgentSpec,
+    mut agent: AgentSpec,
     cwd: PathBuf,
+    latest: bool,
+    fork: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(session) = agent.resume.clone() else {
-        return open_chat(app, agent, cwd, false);
-    };
-    if let Some(holder) = app.state::<Held>().holder(&key_of(&agent, &session)) {
-        bring_forward(app, &holder)?;
-        return Ok(());
+    if fork && !latest {
+        return open_chat(app, agent, cwd, true);
+    }
+    if !latest {
+        let Some(session) = agent.resume.clone() else {
+            return open_chat(app, agent, cwd, false);
+        };
+        if let Some(holder) = app.state::<Held>().holder(&key_of(&agent, &session)) {
+            bring_forward(app, &holder)?;
+            return Ok(());
+        }
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let running = match agent.session_list(cwd.clone()).await {
-            Ok(list) => {
-                elsewhere::listed_may_be_running(&list.sessions, &session, jiff::Timestamp::now())
+        let listed = match agent.session_list(cwd.clone()).await {
+            Ok(list) => list.sessions,
+            // Which session is the last cannot be told: the start screen lists
+            // the sessions again, and says why it cannot.
+            Err(error) if latest => {
+                tracing::warn!(error = %error.message, "could not list the sessions to continue");
+                let mut defaults = defaults_of(&agent, chosen_folder(&cwd));
+                defaults.pick = true;
+                if let Err(error) = open_form(&app, defaults) {
+                    tracing::warn!(%error, "could not open a window");
+                }
+                return;
             }
             Err(error) => {
                 tracing::warn!(error = %error.message, "could not list the sessions to continue");
-                false
+                Vec::new()
             }
         };
+        if latest {
+            agent.resume = last_active(&listed).map(|session| session.id.clone());
+        }
+        let Some(session) = agent.resume.clone() else {
+            if let Err(error) = open_chat(&app, agent, cwd, false) {
+                tracing::warn!(%error, "could not open a window");
+            }
+            return;
+        };
+        if fork {
+            if let Err(error) = open_chat(&app, agent, cwd, true) {
+                tracing::warn!(%error, "could not open a window");
+            }
+            return;
+        }
+        if let Some(holder) = app.state::<Held>().holder(&key_of(&agent, &session)) {
+            if let Err(error) = bring_forward(&app, &holder) {
+                tracing::warn!(%error, "could not bring the window forward");
+            }
+            return;
+        }
+        let running = elsewhere::listed_may_be_running(&listed, &session, jiff::Timestamp::now());
         let opened = if running {
-            let mut defaults = defaults_of(&agent, cwd);
+            let mut defaults = defaults_of(&agent, chosen_folder(&cwd));
             defaults.resume = Some(session);
             open_form(&app, defaults).map(|_| ()).map_err(Into::into)
         } else {
@@ -353,6 +418,20 @@ pub fn open_from_command_line<R: Runtime>(
         }
     });
     Ok(())
+}
+
+/// The session of `sessions` last active, by when the agent says it was.
+fn last_active(sessions: &[PastSession]) -> Option<&PastSession> {
+    let at = |session: &PastSession| {
+        let at = session.updated_at.as_deref()?;
+        at.parse::<jiff::Timestamp>().ok()
+    };
+    sessions
+        .iter()
+        .filter_map(|session| Some((at(session)?, session)))
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, session)| session)
+        .or_else(|| sessions.first())
 }
 
 /// Opens a window with the start form, starting from `defaults`.
@@ -398,7 +477,7 @@ pub fn open_link<R: Runtime>(
 
 /// What the start form in `window` starts with: the agent the window was
 /// opened for, else the one the last session started with, else
-/// `defaultAgent`; the home folder when no folder was given.
+/// `defaultAgent`; the folder, none for the scratch folder, which it names.
 #[tauri::command]
 pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -> Value {
     let defaults = app
@@ -413,7 +492,6 @@ pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -
         last.map(|folder| folder.agent)
             .or_else(|| shared::start().default_agent)
     });
-    let cwd = defaults.cwd.clone().or_else(dirs::home_dir);
     let problem = app
         .state::<Windows>()
         .problems
@@ -423,8 +501,10 @@ pub fn start_defaults<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -
     json!({
         "problem": problem,
         "agent": agent,
-        "cwd": cwd,
+        "cwd": defaults.cwd,
         "resume": defaults.resume,
+        "pick": defaults.pick,
+        "scratch": scratch::folder(),
         "home": dirs::home_dir(),
     })
 }
@@ -523,24 +603,25 @@ pub async fn pick_folder<R: Runtime>(
     .map_err(|unopened| unopened.to_string())
 }
 
-/// The sessions the agent chosen in the start form has in the chosen folder,
-/// most recent first, for the user to continue one, and whether the agent
+/// The sessions the agent chosen has in the chosen folder, none for the
+/// scratch folder, most recent first, for the user to continue one, and whether the agent
 /// can continue a copy of one; why not, said to the user.
 #[tauri::command]
 pub async fn list_sessions<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     agent: String,
-    cwd: PathBuf,
+    cwd: Option<PathBuf>,
 ) -> Result<ListedSessions, UiError> {
     let choice = Choice {
         agent,
         cwd,
         resume: None,
         fork: false,
+        prompt: None,
     };
-    let (agent, cwd) =
-        start::chosen(choice, &shared::start(), Vec::new()).map_err(UiError::invalid)?;
+    let (agent, cwd) = start::chosen(choice, &shared::start(), Vec::new(), scratch::ready)
+        .map_err(UiError::invalid)?;
     let list = agent
         .session_list(cwd)
         .await
@@ -595,9 +676,10 @@ pub fn show_session<R: Runtime>(app: AppHandle<R>, agent: String, session: Strin
     bring_forward(&app, &holder).is_ok()
 }
 
-/// Starts the session the form in `window` was filled in for, in that
-/// window, and shows it there once the agent runs; why not, when it cannot
-/// start, with the form left as it was to send again.
+/// Starts the session chosen in `window`, in that window in place of what
+/// it shows, the start form or another session, and shows it there once
+/// the agent runs, to be sent the first prompt chosen; why not, when it
+/// cannot start, with the window left as it was.
 #[tauri::command]
 pub async fn start_session<R: Runtime>(
     app: AppHandle<R>,
@@ -606,15 +688,35 @@ pub async fn start_session<R: Runtime>(
 ) -> Result<(), UiError> {
     let helper = app.state::<Windows>().helper.clone();
     let fork = choice.fork;
-    let (agent, cwd) = start::chosen(choice, &shared::start(), helper).map_err(UiError::invalid)?;
+    let prompt = choice
+        .prompt
+        .clone()
+        .filter(|prompt| !prompt.trim().is_empty());
+    let (agent, cwd) = start::chosen(choice, &shared::start(), helper, scratch::ready)
+        .map_err(UiError::invalid)?;
     let label = window.label().to_string();
+    let held = app.state::<Held>();
     // A copy is a session of its own, claimed by its id once it opens.
-    if !fork && let Err(holder) = claim(&app, &label, &agent) {
-        bring_forward(&app, &holder).map_err(|error| UiError::invalid(error.to_string()))?;
-        return Err(UiError::invalid(HELD_ELSEWHERE));
+    let next = match agent.resume.as_deref() {
+        Some(session) if !fork => Some(key_of(&agent, session)),
+        _ => None,
+    };
+    if let Some(key) = &next {
+        if held.holder(key).as_deref() == Some(label.as_str()) {
+            return Err(UiError::invalid(SHOWN_HERE));
+        }
+        // The window keeps holding the session it shows until the next one runs.
+        if let Err(holder) = held.claim_next(&label, key.clone()) {
+            bring_forward(&app, &holder).map_err(|error| UiError::invalid(error.to_string()))?;
+            return Err(UiError::invalid(HELD_ELSEWHERE));
+        }
     }
     let session = Session::of(&agent, &cwd);
-    let release = || app.state::<Held>().release(&label);
+    let release = || {
+        if let Some(key) = &next {
+            held.give_up(&label, key);
+        }
+    };
     let started = if fork {
         agent.fork(cwd)
     } else {
@@ -629,13 +731,34 @@ pub async fn start_session<R: Runtime>(
         let _ = chat.close().await;
         return Err(error);
     }
+    // The session the window showed closes as the next one is bound.
+    match next {
+        Some(key) => {
+            let _ = held.claim(&label, key);
+        }
+        None => held.release(&label),
+    }
     let title = bind(&app, window.label(), chat, session);
+    if let (Some(prompt), Ok(mut prompts)) = (prompt, app.state::<Windows>().prompts.lock()) {
+        prompts.insert(label.clone(), prompt);
+    }
     window
         .set_title(&title)
         .map_err(|error| UiError::invalid(error.to_string()))?;
     window
         .navigate(page_address("index.html"))
         .map_err(|error| UiError::invalid(error.to_string()))
+}
+
+/// The prompt the session in `window` is to be sent first, once: none after
+/// it was taken, or when none was chosen.
+#[tauri::command]
+pub fn first_prompt<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -> Option<String> {
+    app.state::<Windows>()
+        .prompts
+        .lock()
+        .ok()?
+        .remove(window.label())
 }
 
 /// The folders that complete the last segment of the path typed in the
@@ -698,6 +821,24 @@ mod tests {
             serde_json::to_value(RecentFolder::from(recent)).unwrap(),
             json!({ "path": "/w", "agent": "work", "usedAt": "2025-12-06T05:46:40Z" })
         );
+    }
+
+    #[test]
+    fn the_session_last_active_is_the_one_updated_last_else_the_first_listed() {
+        let past = |id: &str, at: Option<&str>| PastSession {
+            id: id.into(),
+            title: None,
+            updated_at: at.map(Into::into),
+        };
+        let listed = [
+            past("a", Some("2026-12-01T00:00:00Z")),
+            past("b", None),
+            past("c", Some("2026-12-03T09:00:00+09:00")),
+        ];
+        assert_eq!(last_active(&listed).map(|s| s.id.as_str()), Some("c"));
+        let undated = [past("x", None), past("y", None)];
+        assert_eq!(last_active(&undated).map(|s| s.id.as_str()), Some("x"));
+        assert!(last_active(&[]).is_none());
     }
 
     #[test]

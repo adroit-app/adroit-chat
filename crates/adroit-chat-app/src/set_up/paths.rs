@@ -1,4 +1,4 @@
-//! Where `agents.toml` and the folders used lately are kept.
+//! Where `agents.toml`, the folders used lately and the scratch folder are kept.
 
 use std::path::{Path, PathBuf};
 
@@ -12,12 +12,18 @@ pub fn recent_file() -> Option<PathBuf> {
     recent_file_in(&Environment::current())
 }
 
+/// The scratch folder: where a session starts when no folder is chosen, on this machine.
+pub fn scratch_folder() -> Option<PathBuf> {
+    scratch_folder_in(&Environment::current())
+}
+
 /// What the files' places depend on.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Environment {
     pub home: Option<PathBuf>,
     pub xdg_config_home: Option<PathBuf>,
     pub xdg_state_home: Option<PathBuf>,
+    pub xdg_data_home: Option<PathBuf>,
     /// `%APPDATA%` and `%LOCALAPPDATA%`, on Windows.
     pub windows: Option<(PathBuf, PathBuf)>,
 }
@@ -33,6 +39,7 @@ impl Environment {
             home: dirs::home_dir(),
             xdg_config_home: std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
             xdg_state_home: std::env::var_os("XDG_STATE_HOME").map(PathBuf::from),
+            xdg_data_home: std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
             windows,
         }
     }
@@ -62,6 +69,18 @@ pub(crate) fn recent_file_in(env: &Environment) -> Option<PathBuf> {
     Some(dir.join("adroit").join("recent.json"))
 }
 
+pub(crate) fn scratch_folder_in(env: &Environment) -> Option<PathBuf> {
+    let dir = match &env.windows {
+        Some((_, local)) => local.clone(),
+        None => base(
+            env.xdg_data_home.as_deref(),
+            env.home.as_deref(),
+            ".local/share",
+        )?,
+    };
+    Some(dir.join("adroit-chat").join("scratch"))
+}
+
 /// An XDG base folder: the variable's path when it is absolute, as the XDG
 /// specification asks, or else `fallback` in `home`.
 fn base(variable: Option<&Path>, home: Option<&Path>, fallback: &str) -> Option<PathBuf> {
@@ -81,6 +100,7 @@ mod tests {
             home: Some("/home/me".into()),
             xdg_config_home: config.map(PathBuf::from),
             xdg_state_home: state.map(PathBuf::from),
+            xdg_data_home: None,
             windows: None,
         }
     }
@@ -99,6 +119,30 @@ mod tests {
         let set = unix(Some("/cfg"), Some("/st"));
         assert_eq!(agents_file_in(&set), Some("/cfg/adroit/agents.toml".into()));
         assert_eq!(recent_file_in(&set), Some("/st/adroit/recent.json".into()));
+    }
+
+    #[test]
+    fn the_scratch_folder_is_the_app_s_own_under_the_xdg_data_folder_or_its_default() {
+        assert_eq!(
+            scratch_folder_in(&unix(None, None)),
+            Some("/home/me/.local/share/adroit-chat/scratch".into())
+        );
+        let set = Environment {
+            xdg_data_home: Some("/data".into()),
+            ..unix(None, None)
+        };
+        assert_eq!(
+            scratch_folder_in(&set),
+            Some("/data/adroit-chat/scratch".into())
+        );
+        let relative = Environment {
+            xdg_data_home: Some("data".into()),
+            ..unix(None, None)
+        };
+        assert_eq!(
+            scratch_folder_in(&relative),
+            Some("/home/me/.local/share/adroit-chat/scratch".into())
+        );
     }
 
     #[test]
@@ -130,6 +174,10 @@ mod tests {
         assert_eq!(
             recent_file_in(&env),
             Some("C:/Users/me/AppData/Local/adroit/recent.json".into())
+        );
+        assert_eq!(
+            scratch_folder_in(&env),
+            Some("C:/Users/me/AppData/Local/adroit-chat/scratch".into())
         );
     }
 

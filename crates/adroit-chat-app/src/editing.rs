@@ -113,6 +113,7 @@ fn start_form_for(agent: String, recent: &[Recent]) -> Defaults {
         agent: Some(agent),
         cwd: recent.first().map(|folder| folder.cwd.clone()),
         resume: None,
+        pick: false,
     }
 }
 

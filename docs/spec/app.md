@@ -14,11 +14,11 @@ agent advertises those capabilities.
 ## Starting it
 
 ```sh
-adroit-chat <agent set up> [--resume <session> [--fork]]
-adroit-chat claude [--model <model>] [--resume <session> [--fork]]
-adroit-chat codex [--model <model>] [--resume <thread> [--fork]]
-adroit-chat gemini|qwen|pi [--model <model>] [--resume <session> [--fork]]
-adroit-chat opencode|goose|antigravity [--resume <session> [--fork]]
+adroit-chat <agent set up> [--continue | --resume [<session>]] [--fork]
+adroit-chat claude [--model <model>] [--continue | --resume [<session>]] [--fork]
+adroit-chat codex [--model <model>] [--continue | --resume [<thread>]] [--fork]
+adroit-chat gemini|qwen|pi [--model <model>] [--continue | --resume [<session>]] [--fork]
+adroit-chat opencode|goose|antigravity [--continue | --resume [<session>]] [--fork]
 adroit-chat --acp -- <agent that speaks ACP>…
 ```
 
@@ -39,6 +39,8 @@ adroit-chat --acp -- <agent that speaks ACP>…
   chosen in the session.
 - `--acp -- <command>…` runs any agent that speaks ACP, as it is.
 - The agent works in the current folder, or in the one `--cwd <dir>` names.
+  Started from the Dock or Finder with no `--cwd`, it works in the scratch
+  folder (see below), an agent named or not.
 - Opened from the Dock, Finder or a launcher rather than a terminal, the
   app finds agents and commands on the `PATH` the user's login shell sets,
   as a terminal would.
@@ -60,8 +62,13 @@ adroit-chat --acp -- <agent that speaks ACP>…
   shows what was said in it before it takes a prompt. A session whose
   history changed in the last few minutes may still be running elsewhere,
   as in a terminal, and two programs continuing it corrupt it: such a
-  session opens the start form filled in with it instead, which says so.
-- `--fork` with `--resume` continues a copy of the session, under an id
+  session opens the start screen on it instead, which says so.
+- `--continue` continues the session last active in the folder, as
+  `--resume` would, and starts a new one when there is none; an agent that
+  cannot list its sessions opens the start screen on them, which says why.
+- `--resume` with no session opens the start screen on the agent's
+  sessions in the folder, to choose one.
+- `--fork` with `--resume <session>` or `--continue` continues a copy of the session, under an id
   of its own, and leaves the session itself as it is, for an agent that
   forks its sessions; one that does not says so in the window.
 - Closing a window ends its session: the agent is told, and stops. The
@@ -96,40 +103,50 @@ links on macOS, Windows and Linux.
 
 ## Starting a session from a window
 
-Started with no agent named, it opens a window with a start form instead
-of a session: the folder to work in, the agent a new session runs, one
-of those set up in `agents.toml`, and the sessions already in that folder.
-Choosing a folder and an agent is all a new session needs, and the form
-works from the keyboard alone.
+Started from the Dock or Finder with no agent named, or from a terminal
+with none named and none found, it opens a window with the start screen
+instead of a session: the agent, one of those set up in `agents.toml`, the
+folder it works in, and the first prompt. Sending the prompt starts the
+session in that window and sends it; the screen works from the keyboard
+alone.
 
-The folders offered are those sessions started in lately. What is typed
-narrows them, by name or path, and chooses the
-first left; a typed path is itself the folder, and the folders that
-complete it are offered one level at a time; `~` stands for the home
-folder, and folders whose names start with a dot are offered once a dot is
-typed. A folder can still be chosen in the system's dialog. The folder is
-`--cwd`, or the current folder from a terminal; the agent is the one the
-last session started with, or the settings' `defaultAgent`.
+A session with no folder chosen works in the scratch folder: one folder of
+the app's own, shared by every such session, made readable by the user
+alone the first time a session starts there. It is `adroit-chat/scratch`
+in the user's data folder, or the folder the settings' `folders.scratch`
+names.
 
-The form lists the sessions every agent offered has in the chosen folder,
-newest first, each with its title, its agent and how long ago it was used,
-and says how many each agent has; choosing the agent for a new session
-leaves the list as it is. An agent that cannot list its sessions says why
-there, and the others' are still listed. A session is continued with its
-own agent. One another window holds brings that window to the front. One
-that may still be running elsewhere, as `--resume` above tells it, is
-marked with a warning, and for an agent that forks its sessions it is
-offered as a copy first, the session itself only to be continued once it
-has stopped where it ran. A form opened for a session marks that session.
+The folders offered are the scratch folder and those sessions started in
+lately; the scratch folder is never recorded as one used lately. What is
+typed narrows them, by name or path; a typed path is itself the folder,
+and the folders that complete it are offered one level at a time; `~`
+stands for the home folder, and folders whose names start with a dot are
+offered once a dot is typed. A folder can still be chosen in the system's
+dialog. The folder is `--cwd`, or else the scratch folder; the agent is the
+one the last session started with, or the settings' `defaultAgent`.
+
+Asked for, the screen lists the chosen agent's sessions in the chosen
+folder, newest first, each with its title and how long ago it was used;
+typing narrows them. One picked is continued in the window, or a copy of
+it, for an agent that forks its sessions. One another window holds brings
+that window to the front. One that may still be running elsewhere, as
+`--resume` above tells it, is marked with a warning, and for an agent that
+forks its sessions picking it continues a copy. A screen opened for a
+session lists the sessions at once, that session first. An agent that
+cannot list its sessions says why.
 
 Starting runs the agent in that window, as it is set up, and records the
-folder as used lately; one that cannot start says why in the form, which
+folder as used lately; one that cannot start says why on the screen, which
 can be sent again.
 
-File › New Window (Cmd+N) opens another window with the form, filled in
-with what the window in front was started with. File › Open Recent lists
-the folders sessions were last started in, each with its agent; one
-picked opens a window with the form filled in with it, and Clear Menu
+In a session's window, `/resume` in the composer lists the agent's
+sessions in the session's folder the same way; the one picked replaces the
+session the window shows. A session started with `--acp` has no `/resume`.
+
+File › New Window (Cmd+N) opens another window with the start screen,
+filled in with what the window in front was started with. File › Open
+Recent lists the folders sessions were last started in, each with its
+agent; one picked opens a window with the start screen filled in with it, and Clear Menu
 forgets them. They are the folders used lately that the settings' `folders.recent` keeps,
 shared with Adroit; a file that cannot be read leaves the list empty. Each window is its own
 session; Sign Out signs out the agent of the window in front.
@@ -143,14 +160,15 @@ always named by its `id`, a kind by itself by its kind's name.
 
 | Command | Arguments | Result |
 | --- | --- | --- |
-| `start_defaults` | — | `{ agent, cwd, resume, home, problem }`, each a string or `null`: what the form starts with, and why what the window was opened for did not start |
+| `start_defaults` | — | `{ agent, cwd, resume, pick, scratch, home, problem }`: what the screen starts with, `cwd` `null` for the scratch folder, `pick` whether it opens on the sessions in the folder, and why what the window was opened for did not start |
 | `start_agents` | — | The agents offered, in order: `[{ id, name, kind, label }]`, `name` `null` when the agent has none and `label` how it is named |
 | `recent_folders` | — | The folders sessions started in lately, the latest first, each with the agent it started with: `[{ path, agent, usedAt }]`, `usedAt` in RFC 3339 |
 | `complete_folder` | `{ typed }` | The folders that complete the typed path, as strings |
 | `pick_folder` | `{ from }` | The folder chosen in the system's dialog, in front of the window, or `null`; refused with why, as a string, when the system could not open the dialog |
-| `list_sessions` | `{ agent, cwd }` | `{ sessions: [{ id, title, updatedAt, open, live }], forks }`; refused with why, as a string |
+| `list_sessions` | `{ agent, cwd }`, `cwd` `null` for the scratch folder | `{ sessions: [{ id, title, updatedAt, open, live }], forks }`; refused with why, as a string |
 | `show_session` | `{ agent, session }` | Whether a window held the session and was brought to the front |
-| `start_session` | `{ choice: { agent, cwd, resume, fork } }`, other keys of the choice ignored | Starts the session in the form's window, which then shows the Chat; refused with why, as a string, the form left to send again |
+| `start_session` | `{ choice: { agent, cwd, resume, fork, prompt } }`, `cwd` `null` for the scratch folder, other keys of the choice ignored | Starts the session in the calling window in place of what it shows, which then shows the Chat and sends `prompt`; refused with why, as a string, the window left as it was |
+| `first_prompt` | — | The prompt the window's session was started with, once; `null` after |
 | `agents_load` | — | `agents.toml` for Preferences: `{ path, file, problems, readable }`, `file` as JSON |
 | `agents_save` | `{ agents }` | Sets `agents` in `agents.toml`, on the file as it is then, keeping the rest as it was written; resolves as `agents_load`, or is refused with the problems and writes nothing |
 | `find_programs` | `{ agents }`, each `{ kind, program?, command? }` as `agents.toml` sets it, a draft too | For each, the program it runs and where it is on the `PATH`: `[{ program, path }]`, `path` `null` when it is not found, both when it names no program |
@@ -253,7 +271,7 @@ and ignored.
 | `images` | `{ maxDimension = 1568 }`: the longest side, in pixels, an attached image is sent at |
 | `prompt` | `{ editor = "neovim" }` writes the prompt in Neovim (see [The window's plugin](#the-windows-plugin)); `"builtin"`, the default, in the Chat's own input. `neovim = { program = "nvim", appName = "adroit-chat-prompt" }` names the program and the `NVIM_APPNAME` whose configuration prompts read |
 | `defaultAgent` | The `id` of the agent `adroit-chat` runs when started from a terminal with no agent named, and the start form starts with when no session was started before |
-| `folders` | `{ recent = 20 }`: how many folders used lately the start form offers (see `agents-and-folders.md`) |
+| `folders` | `{ recent = 20 }`: how many folders used lately the start form offers (see `agents-and-folders.md`); `scratch`, the folder a session with no folder chosen works in, written whole or from `~`, in place of the app's own |
 
 ```toml
 #:schema https://raw.githubusercontent.com/adroit-app/adroit-chat/main/crates/adroit-chat-app/settings.schema.json

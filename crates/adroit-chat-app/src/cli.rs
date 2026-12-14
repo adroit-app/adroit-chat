@@ -16,10 +16,11 @@ use crate::set_up::Start;
     name = "adroit-chat",
     version,
     about = "A chat window for a coding agent, in the current directory",
-    after_help = "An agent set up in agents.toml runs by its id: adroit-chat <id> [--resume <session> [--fork]]"
+    after_help = "An agent set up in agents.toml runs by its id: adroit-chat <id> [--continue | --resume [<session>]] [--fork]"
 )]
 pub struct Cli {
-    /// The directory the agent works in; the current one by default.
+    /// The directory the agent works in; the current one by default, the
+    /// scratch folder when started from the Dock or Finder.
     #[arg(long, global = true)]
     pub cwd: Option<PathBuf>,
     /// Run an agent that speaks ACP itself: `--acp -- <command>…`.
@@ -35,12 +36,45 @@ pub struct Cli {
 /// Continuing a session, as every agent takes it.
 #[derive(Debug, Default, clap::Args)]
 pub struct Resuming {
-    /// A session to continue.
-    #[arg(long)]
+    /// A session to continue; left bare, the start form lists the sessions in
+    /// the folder to choose one.
+    #[arg(long, num_args = 0..=1, default_missing_value = "", conflicts_with = "latest")]
     pub resume: Option<String>,
-    /// Continue a copy of the `--resume` session, leaving the session itself as it is.
-    #[arg(long, requires = "resume")]
+    /// Continue the session last active in the folder; a new one when there is none.
+    #[arg(long = "continue", id = "latest")]
+    pub latest: bool,
+    /// Continue a copy of the session `--resume` or `--continue` names,
+    /// leaving the session itself as it is.
+    #[arg(long)]
     pub fork: bool,
+}
+
+/// What [`Resuming`] asks for, once it is known to make sense.
+#[derive(Debug, Default, PartialEq)]
+struct Asked {
+    resume: Option<String>,
+    latest: bool,
+    pick: bool,
+    fork: bool,
+}
+
+impl Resuming {
+    fn asked(self) -> Result<Asked, clap::Error> {
+        let pick = self.resume.as_deref() == Some("");
+        let resume = self.resume.filter(|session| !session.is_empty());
+        if self.fork && resume.is_none() && !self.latest {
+            return Err(Cli::command().error(
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "--fork needs the session to copy: --resume <session> or --continue",
+            ));
+        }
+        Ok(Asked {
+            resume,
+            latest: self.latest,
+            pick,
+            fork: self.fork,
+        })
+    }
 }
 
 /// The agent the command line names: a kind by its name, with its options,
@@ -110,11 +144,11 @@ pub enum Named {
 }
 
 /// The command line of an agent set up, its id taken out: `adroit-chat
-/// <id> [--resume <session> [--fork]]`.
+/// <id> [--continue | --resume [<session>]] [--fork]`.
 #[derive(Debug, Parser)]
 #[command(name = "adroit-chat")]
 struct SetUpCli {
-    /// The directory the agent works in; the current one by default.
+    /// The directory the agent works in.
     #[arg(long)]
     cwd: Option<PathBuf>,
     #[command(flatten)]
@@ -157,16 +191,18 @@ fn set_up_id(args: &[OsString]) -> Option<(usize, String)> {
 /// What the program does when started.
 #[derive(Debug, PartialEq)]
 pub enum Launch {
-    /// A window with the agent's session in `cwd`.
+    /// A window with the agent's session in `cwd`, none for the scratch folder.
     Chat {
         agent: Box<AgentSpec>,
-        cwd: PathBuf,
+        cwd: Option<PathBuf>,
         title: String,
         /// Continue a copy of the session `agent` continues, leaving it as it is.
         fork: bool,
+        /// Continue the session last active in `cwd`, which `agent` does not name yet.
+        latest: bool,
     },
-    /// Started with no agent, as from Finder: a window with the start form,
-    /// these its defaults.
+    /// Started with no agent from the Dock or Finder, or asked to choose a
+    /// session: a window with the start form, these its defaults.
     Form(Defaults),
     /// Started with one of the app's links alone, as the system opens one.
     Link(String),
@@ -178,10 +214,13 @@ pub enum Launch {
 #[serde(rename_all = "camelCase")]
 pub struct Defaults {
     pub agent: Option<String>,
+    /// The folder; none for the scratch folder.
     pub cwd: Option<PathBuf>,
     /// A session to continue, which the form starts with when continuing it
     /// needs the user's word.
     pub resume: Option<String>,
+    /// The form opens on the list of the sessions in the folder, to choose one.
+    pub pick: bool,
 }
 
 /// The agent `name` names on the command line, as `start` sets it up: the
@@ -216,6 +255,12 @@ pub fn spec_of(
     spec.resume = resume;
     spec.permission_helper = helper;
     Some(spec)
+}
+
+/// Whether `agent`'s id names `agent` itself in `start`, so that a later
+/// request can find it again by the id: not one `--acp` runs.
+pub fn found_again(start: &Start, agent: &Agent) -> bool {
+    named(start, &agent.id).as_ref() == Some(agent)
 }
 
 /// An agent that speaks ACP, run as `command` says.
@@ -264,7 +309,8 @@ pub fn launch(
     let folder = |cwd: &Option<PathBuf>| match cwd {
         Some(cwd) if cwd.is_absolute() => Some(cwd.clone()),
         Some(cwd) => Some(here.join(cwd)),
-        // Started from Finder the folder is the root, where no one works.
+        // Started from the Dock or Finder the folder is the root, where no
+        // one works: the session starts in the scratch folder.
         None if here == Path::new("/") => None,
         None => Some(here.to_path_buf()),
     };
@@ -282,33 +328,29 @@ pub fn launch(
             .filter(|agent| agent.id == id)
             .ok_or_else(|| unknown(&id))?;
         let mut spec = AgentSpec::new(agent);
-        spec.resume = set_up.resuming.resume;
         spec.permission_helper = helper;
-        let cwd = folder(&set_up.cwd).unwrap_or_else(|| here.to_path_buf());
-        let title = title(&cwd, &spec);
-        return Ok(Launch::Chat {
-            agent: Box::new(spec),
-            cwd,
-            title,
-            fork: set_up.resuming.fork,
-        });
+        return Ok(launched(
+            spec,
+            folder(&set_up.cwd),
+            set_up.resuming.asked()?,
+        ));
     }
     let cli = Cli::try_parse_from(args)?;
     let cwd = folder(&cli.cwd);
     let kind = |name: &str, model: Option<String>, resuming: Resuming| {
-        let mut spec =
-            spec_of(start, name, resuming.resume, helper.clone()).ok_or_else(|| unknown(name))?;
+        let asked = resuming.asked()?;
+        let mut spec = spec_of(start, name, None, helper.clone()).ok_or_else(|| unknown(name))?;
         spec.model = model;
-        Ok::<_, clap::Error>((spec, resuming.fork))
+        Ok::<_, clap::Error>((spec, asked))
     };
-    let (agent, fork) = match (cli.acp, cli.agent) {
+    let (agent, asked) = match (cli.acp, cli.agent) {
         (true, Some(_)) => {
             return Err(Cli::command().error(
                 clap::error::ErrorKind::ArgumentConflict,
                 "name an agent or `--acp -- <command>`, not both",
             ));
         }
-        (true, None) => (acp(&cli.command), false),
+        (true, None) => (acp(&cli.command), Asked::default()),
         (
             false,
             Some(Named::Claude {
@@ -317,9 +359,9 @@ pub fn launch(
                 resuming,
             }),
         ) => {
-            let (mut spec, fork) = kind("claude", model, resuming)?;
+            let (mut spec, asked) = kind("claude", model, resuming)?;
             spec.permission_mode = permission_mode;
-            (spec, fork)
+            (spec, asked)
         }
         (false, Some(Named::Codex { model, resuming })) => kind("codex", model, resuming)?,
         (false, Some(Named::Gemini { model, resuming })) => kind("gemini", model, resuming)?,
@@ -336,34 +378,53 @@ pub fn launch(
                 Some(agent) => {
                     let mut spec = AgentSpec::new(agent);
                     spec.permission_helper = helper.clone();
-                    (spec, false)
+                    (spec, Asked::default())
                 }
                 None => {
                     return Ok(Launch::Form(Defaults {
                         agent: start.default_agent.clone(),
                         cwd,
                         resume: None,
+                        pick: false,
                     }));
                 }
             }
         }
     };
-    let cwd = cwd.unwrap_or_else(|| here.to_path_buf());
-    let title = title(&cwd, &agent);
-    Ok(Launch::Chat {
+    Ok(launched(agent, cwd, asked))
+}
+
+/// What `agent` is asked to do in `cwd`, none for the scratch folder: open
+/// a session, or the start form listing its sessions there.
+fn launched(mut agent: AgentSpec, cwd: Option<PathBuf>, asked: Asked) -> Launch {
+    if asked.pick {
+        return Launch::Form(Defaults {
+            agent: Some(agent.agent.id.clone()),
+            cwd,
+            resume: None,
+            pick: true,
+        });
+    }
+    agent.resume = asked.resume;
+    let title = title(cwd.as_deref(), &agent);
+    Launch::Chat {
         agent: Box::new(agent),
         cwd,
         title,
-        fork,
-    })
+        fork: asked.fork,
+        latest: asked.latest,
+    }
 }
 
-/// The window's title: the folder, then the agent.
-pub fn title(cwd: &Path, agent: &AgentSpec) -> String {
-    let folder = cwd
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| cwd.display().to_string());
+/// The window's title: the folder, none for the scratch folder, then the agent.
+pub fn title(cwd: Option<&Path>, agent: &AgentSpec) -> String {
+    let folder = match cwd {
+        None => "Scratch".to_string(),
+        Some(cwd) => cwd
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| cwd.display().to_string()),
+    };
     format!("{folder} — {}", agent.label())
 }
 
@@ -412,6 +473,7 @@ mod tests {
             cwd,
             title,
             fork,
+            latest,
         } = launched.unwrap()
         else {
             panic!("a chat")
@@ -420,9 +482,10 @@ mod tests {
         assert_eq!(agent.model.as_deref(), Some("opus"));
         assert_eq!(agent.resume.as_deref(), Some("s1"));
         assert_eq!(agent.permission_helper, helper());
-        assert_eq!(cwd, PathBuf::from("/work/app"));
+        assert_eq!(cwd, Some(PathBuf::from("/work/app")));
         assert_eq!(title, "app — Claude Code");
         assert!(!fork);
+        assert!(!latest);
     }
 
     #[test]
@@ -456,11 +519,28 @@ mod tests {
             };
             assert_eq!(
                 (agent.agent.id.as_str(), cwd),
-                ("work", PathBuf::from("/x"))
+                ("work", Some(PathBuf::from("/x")))
             );
         }
         let (acp, ..) = chat(run_with(&["adroit-chat", "--acp", "--", "work"], &start).unwrap());
         assert_eq!(acp.agent.id, "acp");
+    }
+
+    #[test]
+    fn only_an_agent_its_id_names_again_is_found_again_by_it() {
+        let start =
+            start(json!({ "agents": [{ "id": "acp", "kind": "acp", "command": ["set-up"] }] }));
+        let named = |args: &[&str]| chat(run_with(args, &start).unwrap()).0.agent;
+        assert!(found_again(&start, &named(&["adroit-chat", "acp"])));
+        assert!(found_again(&start, &named(&["adroit-chat", "claude"])));
+        assert!(!found_again(
+            &start,
+            &named(&["adroit-chat", "--acp", "--", "other"])
+        ));
+        assert!(!found_again(
+            &Start::default(),
+            &named(&["adroit-chat", "--acp", "--", "set-up"])
+        ));
     }
 
     #[test]
@@ -568,12 +648,12 @@ mod tests {
         else {
             panic!("a chat")
         };
-        assert_eq!(cwd, Path::new("/work/app/../lib"));
+        assert_eq!(cwd.as_deref(), Some(Path::new("/work/app/../lib")));
         let Launch::Chat { cwd, .. } = run(&["adroit-chat", "--cwd", "/x", "claude"]).unwrap()
         else {
             panic!("a chat")
         };
-        assert_eq!(cwd, Path::new("/x"));
+        assert_eq!(cwd.as_deref(), Some(Path::new("/x")));
     }
 
     #[test]
@@ -593,8 +673,82 @@ mod tests {
                 agent: Some("w".into()),
                 cwd: None,
                 resume: None,
+                pick: false,
             })
         );
+    }
+
+    fn from_the_dock(args: &[&str], start: &Start) -> Launch {
+        launch(
+            args.iter().map(OsString::from),
+            Path::new("/"),
+            Vec::new(),
+            start,
+            |_| true,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn an_agent_named_from_the_dock_starts_in_the_scratch_folder() {
+        let start = start(json!({ "agents": [{ "id": "work", "kind": "goose" }] }));
+        for args in [["adroit-chat", "claude"], ["adroit-chat", "work"]] {
+            let Launch::Chat { cwd, title, .. } = from_the_dock(&args, &start) else {
+                panic!("a chat")
+            };
+            assert_eq!(cwd, None);
+            assert!(title.starts_with("Scratch — "), "{title}");
+        }
+        let Launch::Chat { cwd, .. } =
+            from_the_dock(&["adroit-chat", "claude", "--cwd", "/w"], &start)
+        else {
+            panic!("a chat")
+        };
+        assert_eq!(cwd, Some(PathBuf::from("/w")));
+    }
+
+    #[test]
+    fn continue_asks_for_the_session_last_active_in_the_folder() {
+        let start = start(json!({ "agents": [{ "id": "work", "kind": "goose" }] }));
+        for args in [
+            ["adroit-chat", "claude", "--continue"],
+            ["adroit-chat", "work", "--continue"],
+        ] {
+            let (agent, ..) = chat(run_with(&args, &start).unwrap());
+            assert_eq!(agent.resume, None);
+            let Launch::Chat { latest, fork, .. } = run_with(&args, &start).unwrap() else {
+                panic!("a chat")
+            };
+            assert!(latest);
+            assert!(!fork);
+        }
+        let (_, _, fork) = chat(run(&["adroit-chat", "codex", "--continue", "--fork"]).unwrap());
+        assert!(fork);
+        assert!(run(&["adroit-chat", "codex", "--continue", "--resume", "s1"]).is_err());
+    }
+
+    #[test]
+    fn resume_left_bare_opens_the_form_on_the_sessions_in_the_folder() {
+        let start = start(json!({ "agents": [{ "id": "work", "kind": "goose" }] }));
+        assert_eq!(
+            run_with(&["adroit-chat", "work", "--resume"], &start).unwrap(),
+            Launch::Form(Defaults {
+                agent: Some("work".into()),
+                cwd: Some("/work/app".into()),
+                resume: None,
+                pick: true,
+            })
+        );
+        assert_eq!(
+            from_the_dock(&["adroit-chat", "claude", "--resume"], &start),
+            Launch::Form(Defaults {
+                agent: Some("claude".into()),
+                cwd: None,
+                resume: None,
+                pick: true,
+            })
+        );
+        assert!(run(&["adroit-chat", "claude", "--resume", "--fork"]).is_err());
     }
 
     #[test]

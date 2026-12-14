@@ -11,6 +11,7 @@ mod link;
 mod login_path;
 mod menu;
 mod plugin;
+mod scratch;
 mod set_up;
 mod settings;
 mod shared;
@@ -140,6 +141,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
                         agent: Some(folder.agent),
                         cwd: Some(folder.cwd),
                         resume: None,
+                        pick: false,
                     };
                     if let Err(error) = windows::open_form(app, defaults) {
                         tracing::warn!(%error, "could not open a window");
@@ -200,6 +202,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             windows::pick_folder,
             windows::list_sessions,
             windows::start_session,
+            windows::first_prompt,
             windows::complete_folder,
             windows::show_session
         ])
@@ -223,11 +226,15 @@ fn open<R: Runtime>(
         Launch::Chat {
             agent,
             cwd,
-            fork: true,
+            fork,
+            latest,
             ..
-        } => windows::open_chat(app, *agent, cwd, true).map(|()| None),
-        Launch::Chat { agent, cwd, .. } => {
-            windows::open_from_command_line(app, *agent, cwd).map(|()| None)
+        } => {
+            let cwd = match cwd {
+                Some(cwd) => cwd,
+                None => scratch::ready()?,
+            };
+            windows::open_from_command_line(app, *agent, cwd, latest, fork).map(|()| None)
         }
         Launch::Form(defaults) => Ok(Some(windows::open_form(app, defaults)?)),
         Launch::Link(link) => windows::open_link(app, &link).map(|()| None),

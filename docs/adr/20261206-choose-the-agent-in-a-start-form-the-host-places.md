@@ -1,6 +1,7 @@
 # Choose the agent in a start form the host places
 
-Status: Accepted
+Status: Accepted. Superseded in part by
+20261214-lead-the-start-screen-with-the-prompt-and-resume-through-a-picker.md.
 
 ## Context
 

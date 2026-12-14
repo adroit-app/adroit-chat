@@ -61,7 +61,7 @@ a workstation, `just check` runs all of it but the visual tests, and
 | `packages/chat-tauri/` | the adroit-chat window's connection to its Tauri plugin: its transport, the session it runs as a connection for the Chat, and the settings it sends; not published |
 | `packages/fake-agent/` | a scripted ACP agent, v2 and v1 with or without acp-adapter's extensions, that plays scenarios with realistic timing |
 | `packages/preferences/` | `<adroit-preferences>`, the adroit-chat window's Preferences page over its `settings.toml` and the `agents.toml` it shares with Adroit: the sections, their fields and how a change is written |
-| `packages/session-start/` | `<adroit-session-start>`, the form a session starts from: the agent, the folder and a session to continue, for the host to start |
+| `packages/session-start/` | `<adroit-session-start>`, the screen a session starts from: the agent, the folder and the first prompt, and `<adroit-session-picker>`, the sessions in a folder to continue one, for the host to start |
 | `stories/`, `.storybook/` | Storybook: one story per scenario, and the visual tests run from them |
 | `scripts/` | scripts the justfile runs |
 | `crates/adroit-chat/` | the Rust library any host of the Chat takes, in parts: the agents, each an ACP connection any client takes; an in-process ACP client; and every request a page makes of its host, with the services that answer it; those beside a window (the file dialog, the clipboard, the share sheet) with the `window` feature; and prompts written in Neovim beside the page, with the `neovim` feature |

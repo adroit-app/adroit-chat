@@ -131,6 +131,11 @@
           "description": "How many of the folders sessions started in lately are kept; 0 for none.",
           "type": "integer",
           "minimum": 0
+        },
+        "scratch": {
+          "description": "The folder a session starts in when none is chosen, written whole or from ~; the app's own when left out.",
+          "type": "string",
+          "minLength": 1
         }
       }
     }
