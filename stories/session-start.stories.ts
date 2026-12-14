@@ -281,6 +281,33 @@ export const InAFolder: Story = {
   },
 };
 
+/** The screen's keys work with nothing on it focused, as after a click on its background. */
+export const KeysWithNothingFocused: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    const chosen: string[] = [];
+    page.pickFolder = async (from) => {
+      chosen.push(from);
+      return null;
+    };
+    const blur = () => (root.activeElement as HTMLElement | null)?.blur();
+    blur();
+    await userEvent.keyboard("{Control>}o{/Control}");
+    await waitFor(() => expect(chosen).toEqual([HERE]));
+    blur();
+    await userEvent.keyboard("{Control>}r{/Control}");
+    await picker(root);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector("adroit-session-picker")).toBeNull());
+    blur();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(page.started).toEqual([
+      { agent: "claude-work", cwd: HERE, prompt: null, resume: null, fork: false },
+    ]);
+  },
+};
+
 /**
  * Mod+R lists the agent's sessions in the folder, newest first; typing
  * narrows them, Enter continues one, Mod+Enter a copy of it, and one open

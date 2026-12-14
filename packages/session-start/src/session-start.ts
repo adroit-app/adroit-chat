@@ -177,8 +177,15 @@ export class AdroitSessionStart extends LitElement {
     if (!this._picking) this.focusPrompt();
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // On the document, so the keys work with nothing in the screen focused.
+    this.ownerDocument.addEventListener("keydown", this.#onKeydown);
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.ownerDocument.removeEventListener("keydown", this.#onKeydown);
     clearTimeout(this.#settle);
   }
 
@@ -277,7 +284,7 @@ export class AdroitSessionStart extends LitElement {
     }
   }
 
-  #keydown(e: KeyboardEvent): void {
+  #onKeydown = (e: KeyboardEvent): void => {
     if (this._picking || !mod(e) || e.isComposing) return;
     const key = e.key.toLowerCase();
     if (e.key === "Enter") {
@@ -290,7 +297,7 @@ export class AdroitSessionStart extends LitElement {
       e.preventDefault();
       void this.#choose();
     }
-  }
+  };
 
   /** Lists the sessions the chosen agent has in the chosen folder, to continue one. */
   openPicker(): void {
@@ -490,7 +497,7 @@ export class AdroitSessionStart extends LitElement {
     const problem = this._shown ?? this.problem;
     const error = problem ? startError(problem) : null;
     const agent = this.#agentLabel(this._fields.agent);
-    return html`<div class="screen" @keydown=${(e: KeyboardEvent) => this.#keydown(e)}>
+    return html`<div class="screen">
       <div class="center">
         <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M8 9h8M8 13h4" />
