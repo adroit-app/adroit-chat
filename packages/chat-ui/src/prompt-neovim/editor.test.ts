@@ -36,7 +36,7 @@ class FakeLink implements NeovimLink {
 }
 
 const FRAME: NeovimFrame = {
-  lines: [{ text: "hi" }],
+  lines: [{ text: "hi", cells: ["h", "i"] }],
   cursor: { line: 0, column: 2 },
   mode: "insert",
   popup: null,

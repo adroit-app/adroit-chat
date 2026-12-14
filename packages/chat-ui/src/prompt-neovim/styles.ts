@@ -30,6 +30,19 @@ export const neovimStyles = css`
     white-space: pre;
     overflow: hidden;
   }
+  .neovim-line > span {
+    display: inline-block;
+    width: calc(var(--cells, 1) * var(--neovim-cell, 1ch));
+    overflow: hidden;
+    vertical-align: top;
+  }
+  /* A wide character comes from a fallback font whose glyph is an em wide,
+     narrower than two cells; drawn larger, it fills them, as terminals size
+     their fallback fonts. */
+  .neovim-line > .neovim-wide {
+    font-size: min(calc(2 * var(--neovim-cell, 1ch)), 1lh);
+    text-align: center;
+  }
   .neovim-cursor {
     display: inline-block;
     background: var(--text);

@@ -10,11 +10,14 @@ import type {
 const TOKEN: NeovimStyle = { bg: "#3e5f7a", fg: "#e6edf3" };
 const HINT: NeovimStyle = { fg: "#8a9099", italic: true };
 
-/** The cells `text` takes: two for a wide character, as Neovim counts them. */
+/** The cells `text` fills, as Neovim fills them: a wide character's second cell empty. */
+function filled(text: string): string[] {
+  return [...text].flatMap((char) => ((char.codePointAt(0) ?? 0) >= 0x1100 ? [char, ""] : [char]));
+}
+
+/** The cells `text` takes. */
 function cells(text: string): number {
-  let n = 0;
-  for (const char of text) n += (char.codePointAt(0) ?? 0) >= 0x1100 ? 2 : 1;
-  return n;
+  return filled(text).length;
 }
 
 /**
@@ -171,13 +174,14 @@ export class FakeNeovim implements NeovimLink {
       if (this.#caret >= start && this.#caret <= end) {
         cursor = { line: at, column: cells(text.slice(0, this.#caret - start)) };
       }
-      lines.push({ text, runs });
+      lines.push({ text, cells: filled(text), runs });
       start = end + 1;
     }
     const last = lines.at(-1);
     if (last && this.#hint !== null) {
       const from = cells(last.text);
       last.text += this.#hint;
+      last.cells = [...last.cells, ...filled(this.#hint)];
       last.runs = [...(last.runs ?? []), { from, to: from + cells(this.#hint), style: HINT }];
     }
     const frame: NeovimFrame = {

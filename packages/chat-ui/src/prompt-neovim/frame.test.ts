@@ -1,42 +1,98 @@
 import { describe, expect, test } from "vitest";
-import { cellWidth, segments } from "./frame.ts";
+import { type NeovimLine, type Segment, segments, typed } from "./frame.ts";
+
+/** A line as the host tells it, from the cells Neovim filled. */
+function line(cells: string[], runs?: NeovimLine["runs"]): NeovimLine {
+  return { text: cells.join(""), cells, ...(runs && { runs }) };
+}
+
+const cellsOf = (drawn: Segment[]) => drawn.reduce((sum, segment) => sum + segment.cells, 0);
 
 describe("a line Neovim draws", () => {
-  test("counts a wide character two cells", () => {
-    expect(cellWidth("a")).toBe(1);
-    expect(cellWidth("日")).toBe(2);
-    expect(cellWidth("ア")).toBe(2);
-    expect(cellWidth("ｱ")).toBe(1);
-    expect(cellWidth("Ａ")).toBe(2);
+  test("keeps the columns after a wide character where Neovim has them", () => {
+    const bold = { bold: true };
+    expect(segments(line(["日", "", "a", "b"], [{ from: 2, to: 3, style: bold }]))).toEqual([
+      { text: "日", cells: 2, wide: true },
+      { text: "a", cells: 1, style: bold },
+      { text: "b", cells: 1 },
+    ]);
   });
 
   test("is drawn in the styles of its runs, counted in cells", () => {
     const bold = { bold: true };
-    expect(segments({ text: "Fix 日本語 now", runs: [{ from: 4, to: 10, style: bold }] })).toEqual([
-      { text: "Fix " },
-      { text: "日本語", style: bold },
-      { text: " now" },
+    const cells = ["F", "i", "x", " ", "日", "", "本", "", " ", "n", "o", "w"];
+    expect(segments(line(cells, [{ from: 4, to: 8, style: bold }]))).toEqual([
+      { text: "Fix ", cells: 4 },
+      { text: "日", cells: 2, wide: true, style: bold },
+      { text: "本", cells: 2, wide: true, style: bold },
+      { text: " now", cells: 4 },
     ]);
   });
 
-  test("marks the character the cursor is on", () => {
-    expect(segments({ text: "日本x" }, 2)).toEqual([
-      { text: "日" },
-      { text: "本", cursor: true },
-      { text: "x" },
+  test("takes a character as wide as Neovim tells, whatever its code point", () => {
+    expect(segments(line(["😀", "", "x"]))).toEqual([
+      { text: "😀", cells: 2, wide: true },
+      { text: "x", cells: 1 },
+    ]);
+    expect(segments(line(["é", "x"]), 1)).toEqual([
+      { text: "é", cells: 1 },
+      { text: "x", cells: 1, cursor: true },
     ]);
   });
 
-  test("puts the cursor after the text on a cell of its own", () => {
-    expect(segments({ text: "ab" }, 2)).toEqual([{ text: "ab" }, { text: " ", cursor: true }]);
-    expect(segments({ text: "" }, 0)).toEqual([{ text: " ", cursor: true }]);
+  test("marks the wide character the cursor is on, both its cells", () => {
+    expect(segments(line(["日", "", "本", "", "x"]), 2)).toEqual([
+      { text: "日", cells: 2, wide: true },
+      { text: "本", cells: 2, wide: true, cursor: true },
+      { text: "x", cells: 1 },
+    ]);
+  });
+
+  test("puts the cursor after a wide character on the cell after it", () => {
+    expect(segments(line(["日", ""]), 2)).toEqual([
+      { text: "日", cells: 2, wide: true },
+      { text: " ", cells: 1, cursor: true },
+    ]);
+  });
+
+  test("adds no cell for a cursor on the text", () => {
+    for (const [cells, cursor] of [
+      [["a", "b"], 1],
+      [["日", "", "x"], 2],
+      [["😀", "", "x"], 0],
+    ] as const) {
+      expect(cellsOf(segments(line([...cells]), cursor))).toBe(cells.length);
+    }
+  });
+
+  test("reaches a cursor past the text across the blank cells before it", () => {
+    expect(segments(line(["a"]), 3)).toEqual([
+      { text: "a", cells: 1 },
+      { text: "  ", cells: 2 },
+      { text: " ", cells: 1, cursor: true },
+    ]);
+    expect(segments(line([]), 0)).toEqual([{ text: " ", cells: 1, cursor: true }]);
   });
 
   test("keeps the style of the run the cursor is in", () => {
     const red = { fg: "#ff0000" };
-    expect(segments({ text: "ab", runs: [{ from: 0, to: 2, style: red }] }, 1)).toEqual([
-      { text: "a", style: red },
-      { text: "b", style: red, cursor: true },
+    expect(segments(line(["a", "b"], [{ from: 0, to: 2, style: red }]), 1)).toEqual([
+      { text: "a", cells: 1, style: red },
+      { text: "b", cells: 1, style: red, cursor: true },
     ]);
+  });
+});
+
+describe("the command line Neovim tells", () => {
+  test("marks the character the cursor is on, counted in characters", () => {
+    expect(typed(":日本w", 2)).toEqual([
+      { text: ":日" },
+      { text: "本", cursor: true },
+      { text: "w" },
+    ]);
+  });
+
+  test("puts the cursor after the text on a cell of its own", () => {
+    expect(typed(":w", 2)).toEqual([{ text: ":w" }, { text: " ", cursor: true }]);
   });
 });

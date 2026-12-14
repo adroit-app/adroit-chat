@@ -85,6 +85,6 @@ it, beside the `editor` it is for and its fields:
 
 | Notice | Fields |
 | --- | --- |
-| `draw` | the screen: `lines`, each a `text` and its styled `runs`; the `cursor` cell; the `mode`; Neovim's `popup`, `cmdline` and `message` while shown |
+| `draw` | the screen: `lines`, each a `text`, its `cells` as Neovim filled them (the second cell of a wide character empty) and its styled `runs`; the `cursor` cell; the `mode`; Neovim's `popup`, `cmdline` and `message` while shown |
 | `changed` | `text`, `caret`, `anchor` and `inserting`, after every change to the text, the caret or the selection, the host's edits included |
 | `closed` | nothing more: Neovim ended, as `:q` ends it, and the editor is gone |

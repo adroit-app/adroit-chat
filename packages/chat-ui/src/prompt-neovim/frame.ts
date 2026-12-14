@@ -13,6 +13,11 @@ export interface NeovimStyle {
 
 export interface NeovimLine {
   text: string;
+  /**
+   * The text of each cell, as Neovim filled them: the second cell of a
+   * character two cells wide is empty.
+   */
+  cells: string[];
   /** Columns `from` up to `to`, counted in cells, drawn in `style`. */
   runs?: Array<{ from: number; to: number; style: NeovimStyle }>;
 }
@@ -36,51 +41,69 @@ export interface NeovimFrame {
   message: string | null;
 }
 
-/** A stretch of a line drawn alike. */
+/** A stretch of a line drawn alike, on as many cells as Neovim gave it. */
 export interface Segment {
   text: string;
+  cells: number;
+  /** A character two cells wide. */
+  wide?: boolean;
   style?: NeovimStyle;
   cursor?: boolean;
 }
 
-/** The cells `char` takes: two for an East Asian wide or full-width one. */
-export function cellWidth(char: string): 1 | 2 {
-  const code = char.codePointAt(0) ?? 0;
-  const wide =
-    (code >= 0x1100 && code <= 0x115f) ||
-    (code >= 0x2e80 && code <= 0x303e) ||
-    (code >= 0x3041 && code <= 0x33ff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0xa000 && code <= 0xa4cf) ||
-    (code >= 0xac00 && code <= 0xd7a3) ||
-    (code >= 0xf900 && code <= 0xfaff) ||
-    (code >= 0xfe30 && code <= 0xfe4f) ||
-    (code >= 0xff00 && code <= 0xff60) ||
-    (code >= 0xffe0 && code <= 0xffe6) ||
-    (code >= 0x1f300 && code <= 0x1f64f) ||
-    (code >= 0x1f900 && code <= 0x1f9ff) ||
-    (code >= 0x20000 && code <= 0x3fffd);
-  return wide ? 2 : 1;
-}
+/** A character a monospace font may lack, which a fallback font draws in a width of its own. */
+const UNSURE = /[^\x20-\x7e]/u;
 
 /**
  * `line` in the segments it is drawn in: each in the style of the run its
- * first cell is in, and the character in the cell `cursor` marked.
+ * first cell is in, the character in the cell `cursor` marked, and a cursor
+ * past the text on a blank cell of its own. A wide character, one a font may
+ * lack, and the cursor's are each a segment apart, so each can be held to
+ * the cells Neovim gave it.
  */
 export function segments(line: NeovimLine, cursor?: number): Segment[] {
   const out: Segment[] = [];
   const styleAt = (cell: number) =>
     line.runs?.find((run) => run.from <= cell && cell < run.to)?.style;
+  let lastApart = true;
   let cell = 0;
-  for (const char of line.text) {
+  while (cell < line.cells.length) {
+    // An empty cell without a wide character before it is left blank.
+    const text = line.cells[cell] || " ";
+    const wide = line.cells[cell + 1] === "";
+    const width = wide ? 2 : 1;
     const style = styleAt(cell);
-    const here = cell === cursor;
+    const here = cursor !== undefined && cell <= cursor && cursor < cell + width;
+    const apart = wide || here || UNSURE.test(text);
     const last = out.at(-1);
-    if (last && !here && !last.cursor && last.style === style) last.text += char;
-    else out.push({ text: char, ...(style && { style }), ...(here && { cursor: true }) });
-    cell += cellWidth(char);
+    if (last && !apart && !lastApart && last.style === style) {
+      last.text += text;
+      last.cells += 1;
+    } else {
+      out.push({
+        text,
+        cells: width,
+        ...(wide && { wide: true }),
+        ...(style && { style }),
+        ...(here && { cursor: true }),
+      });
+    }
+    lastApart = apart;
+    cell += width;
   }
-  if (cursor !== undefined && cursor >= cell) out.push({ text: " ", cursor: true });
+  if (cursor !== undefined && cursor >= cell) {
+    if (cursor > cell) out.push({ text: " ".repeat(cursor - cell), cells: cursor - cell });
+    out.push({ text: " ", cells: 1, cursor: true });
+  }
   return out;
+}
+
+/** The command line's `text` with the character at `cursor`, counted in characters, marked. */
+export function typed(text: string, cursor: number): Array<{ text: string; cursor?: boolean }> {
+  const chars = [...text];
+  return [
+    { text: chars.slice(0, cursor).join("") },
+    { text: chars[cursor] ?? " ", cursor: true },
+    { text: chars.slice(cursor + 1).join("") },
+  ].filter((part) => part.text !== "");
 }

@@ -118,6 +118,36 @@ fn a_wide_character_counts_two_columns_and_adds_its_text_once() {
 }
 
 #[test]
+fn a_line_tells_its_cells_as_neovim_filled_them_the_second_of_a_wide_one_empty() {
+    let ui = ui(r#"[
+        ["grid_resize",[1,6,1]],
+        ["grid_line",[1,0,0,[["日"],[""],["x"],["本"],[""]],false]]
+    ]"#);
+    assert_eq!(ui.frame().lines[0].cells, ["日", "", "x", "本", ""]);
+}
+
+#[test]
+fn a_character_is_wide_as_neovim_says_not_as_a_table_would() {
+    // An emoji, and a letter with a combining mark taking one cell.
+    let ui = ui(r#"[
+        ["grid_resize",[1,6,1]],
+        ["grid_line",[1,0,0,[["😀"],[""],["é"],["x"]],false]]
+    ]"#);
+    let line = &ui.frame().lines[0];
+    assert_eq!(line.cells, ["😀", "", "e\u{301}", "x"]);
+    assert_eq!(line.text, "😀e\u{301}x");
+}
+
+#[test]
+fn blank_cells_after_the_text_are_not_told() {
+    let ui = ui(r#"[
+        ["grid_resize",[1,6,1]],
+        ["grid_line",[1,0,0,[["a"],[" ",0,5]],false]]
+    ]"#);
+    assert_eq!(ui.frame().lines[0].cells, ["a"]);
+}
+
+#[test]
 fn grid_scroll_moves_rows_up() {
     let ui = ui(r#"[
         ["grid_resize",[1,1,3]],
@@ -182,6 +212,7 @@ fn a_styled_wide_character_ending_a_line_keeps_both_its_cells() {
     ]"#);
     let line = &ui.frame().lines[0];
     assert_eq!(line.text, "日");
+    assert_eq!(line.cells, ["日", ""]);
     assert_eq!((line.runs[0].from, line.runs[0].to), (0, 2));
 }
 
