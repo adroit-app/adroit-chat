@@ -6,28 +6,29 @@ import {
   type AttachedImage,
   type AvailableCommand,
   answeredForm,
-  type BackgroundEndEntry,
-  type BackgroundLine,
-  backgroundEnd,
-  backgroundLine,
-  backgroundLines,
-  formatElapsed,
-  startedSubagent,
   askedQuestions,
   askFor,
   askSubject,
   askTool,
   attachmentsOf,
+  type BackgroundEndEntry,
+  type BackgroundLine,
+  backgroundEnd,
+  backgroundLine,
+  backgroundLines,
   type ChatConnection,
   ChatController,
   type ChatError,
   type ChatState,
-  type CompactionEntry,
   type Compacted,
+  type CompactionEntry,
+  formatElapsed,
+  startedSubagent,
   type CompletionItem,
   type CompletionProvider,
   type ContentBlock,
   commandProvider,
+  compacted,
   completeAll,
   completionAsks,
   contextFill,
@@ -35,12 +36,13 @@ import {
   displayTitle,
   draftOf,
   type ElicitationPropertySchema,
-  errorDetails,
   type Entry,
+  errorDetails,
   type FileFinder,
   firstLine,
   formatBytes,
   formatDuration,
+  hostCommandOf,
   IMAGE_MAX_DIMENSION,
   type InputState,
   type Instant,
@@ -50,7 +52,6 @@ import {
   isWorking,
   type Location,
   lastTurn,
-  compacted,
   layOut,
   linkTarget,
   looksLikePath,
@@ -60,62 +61,63 @@ import {
   openAsks,
   type PermissionOption,
   type PlanUpdateContent,
-  parseLocation,
   type PromptContext,
   type PromptDelivery,
+  parseLocation,
   promptOf,
   queued,
+  type RequestPermissionRequest,
+  type Row,
   relativeTo,
   resolveLocation,
   restoredDraft,
-  type RequestPermissionRequest,
-  type Row,
   type SendOptions,
   type SessionMessageEntry,
-  type Span,
   type SignInMethod,
-  type Subagent,
+  type Span,
   type StartedWith,
+  type Subagent,
   type Submission,
   sameInputState,
   sessionFiles,
   suggestionText,
-  takesApiKey,
   type ToolEntry,
   type Transcript,
   type TurnEntry,
-  type UnreportedReason,
-  turnSummary,
+  takesApiKey,
   textOf,
   tokens,
   toolDetail,
   toolDiffs,
   toolDuration,
   toolTerminals,
+  turnSummary,
+  type UnreportedReason,
   waitingTools,
+  withHostCommands,
   workOf,
 } from "@adroit-app/chat-core";
 import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
+import { composerCue } from "./attention.ts";
 import { emptyCompletionText, placeholderOf } from "./composer.ts";
 import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
+import { tileRow } from "./gallery.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
-import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
-import { composerCue } from "./attention.ts";
-import { tileRow } from "./gallery.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
 import { picksTemplate } from "./picks.ts";
 import { type Completion, Composer } from "./prompt-composer.ts";
+import { foldedAmount } from "./prompt-fold.ts";
 import { type PromptInput, selectionOf } from "./prompt-input.ts";
 import { promptTexts } from "./prompt-recall.ts";
 import { registerAnimatedProperties } from "./properties.ts";
-import { foldedAmount } from "./prompt-fold.ts";
-import { thinkingOpen } from "./thinking.ts";
 import { TextareaPromptInput } from "./textarea-input.ts";
+import { thinkingOpen } from "./thinking.ts";
 
 /** The unfinished text after a change in the composer or by its host. */
 export interface DraftChange {
@@ -135,6 +137,7 @@ interface Item {
   key: string;
   draw: () => unknown;
 }
+
 import { markdownSheet } from "./markdown/frontend.ts";
 import { svgElementImage } from "./markdown/picture.ts";
 import {
@@ -147,12 +150,12 @@ import {
 import "./markdown/view.ts";
 import type { ImageActions } from "./image-actions.ts";
 import "./viewer.ts";
+import { composerSettings } from "./composer-settings.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
-import { composerSettings } from "./composer-settings.ts";
-import { earlierSteps, stepsShown, standing, subagentState } from "./subagent-row.ts";
-import { backgroundEndLine, promptClock, subagentTimes, turnLine } from "./times.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
+import { earlierSteps, standing, stepsShown, subagentState } from "./subagent-row.ts";
+import { backgroundEndLine, promptClock, subagentTimes, turnLine } from "./times.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
 /** How long the composer says the agent takes no images, in ms. */
@@ -244,6 +247,7 @@ export class AdroitChat extends LitElement {
     _openPick: { state: true },
     _sheet: { state: true },
     completionProviders: { attribute: false },
+    hostCommands: { attribute: false },
     terminalSignIn: { attribute: false },
     imageMaxDimension: { type: Number, attribute: "image-max-dimension" },
     openImage: { attribute: false },
@@ -335,6 +339,12 @@ export class AdroitChat extends LitElement {
    * answers. The Chat reads no files itself; paths come from a provider.
    */
   declare completionProviders: CompletionProvider[];
+  /**
+   * Slash commands the host runs itself: `/` offers them before the agent's,
+   * and a prompt that is one of them is never sent; the Chat dispatches
+   * `host-command` with `{ name, input }` instead.
+   */
+  declare hostCommands: AvailableCommand[];
   /** The mentions in the draft are being read before it is sent. */
   declare _resolving: boolean;
   /** Why the draft was not sent, until the user sends again or dismisses it. */
@@ -443,6 +453,7 @@ export class AdroitChat extends LitElement {
     this._openPick = null;
     this._sheet = null;
     this.completionProviders = [];
+    this.hostCommands = [];
     this._signInStep = null;
     this.terminalSignIn = null;
     this.imageMaxDimension = IMAGE_MAX_DIMENSION;
@@ -480,7 +491,7 @@ export class AdroitChat extends LitElement {
   readonly #composer = new Composer({
     providers: () => this.#providers,
     commandProvider: () => this.#commandProvider,
-    commands: () => this._state?.commands ?? [],
+    commands: () => this.#commands,
     keymap: () => this.effectiveKeymap,
     history: () => promptTexts(this._state?.entries ?? []),
     attach: (files) => void this.attach(files),
@@ -529,7 +540,12 @@ export class AdroitChat extends LitElement {
     return [this.#commandProvider, ...this.completionProviders];
   }
 
-  #commandProvider = commandProvider(() => this._state?.commands ?? []);
+  #commandProvider = commandProvider(() => this.#commands);
+
+  /** The agent's commands, with the host's. */
+  get #commands(): AvailableCommand[] {
+    return withHostCommands(this._state?.commands ?? [], this.hostCommands);
+  }
 
   /**
    * What the providers of `trigger` complete `query` with, merged: the same
@@ -3244,6 +3260,18 @@ ${terminal?.output ?? ""}</pre>
     if (!text.trim() && this._attachments.length === 0) return;
     this._unsent = [];
     this.#composer.closeCompletion();
+    const command = hostCommandOf(text, this.hostCommands);
+    if (command) {
+      this.#composer.sent();
+      this.dispatchEvent(
+        new CustomEvent<HostCommand>("host-command", {
+          detail: command,
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      return;
+    }
     const mentions = this.#composer.mentions;
     if (!mentions.needsResolving(text)) {
       this.#sendDraft(text, mentions.links(text));
@@ -3369,6 +3397,13 @@ function replyTokens(entries: Entry[]): Map<string, number> {
 }
 
 /** A file the user clicked in the Chat, for the host to open. */
+/** A slash command of the host's the user sent: the `host-command` event's detail. */
+export interface HostCommand {
+  name: string;
+  /** What was written after the command's name. */
+  input: string;
+}
+
 export interface OpenLocation extends Location {
   source: "tool" | "diff" | "mention" | "link" | "code";
   toolCallId?: string;
