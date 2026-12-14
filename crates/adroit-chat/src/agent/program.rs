@@ -90,7 +90,11 @@ impl Program {
                 eof: eof.clone(),
                 waiting: None,
             },
-            stdout: Watched { stdout, eof },
+            stdout: Watched {
+                stdout,
+                eof,
+                held: None,
+            },
             stderr,
         })
     }
@@ -107,8 +111,9 @@ impl ConnectTo<Client> for Program {
             stdout,
             stderr,
         } = self.start()?;
+        let eof = stdout.eof.clone();
         let protocol = ConnectTo::<Client>::connect_to(ByteStreams::new(stdin, stdout), client);
-        supervise(running, stderr, protocol).await
+        supervise(running, eof, stderr, protocol).await
     }
 
     /// As the transport's own, so that a client done with the connection
@@ -122,11 +127,12 @@ impl ConnectTo<Client> for Program {
                 stdout,
                 stderr,
             }) => {
+                let eof = stdout.eof.clone();
                 let (channel, driver) =
                     ConnectTo::<Client>::into_channel_and_future(ByteStreams::new(stdin, stdout));
                 let driver = driver
                     .expect("the byte transport owns its I/O")
-                    .map_future(|protocol| supervise(running, stderr, protocol));
+                    .map_future(|protocol| supervise(running, eof, stderr, protocol));
                 (channel, Some(driver))
             }
             Err(error) => {
@@ -152,13 +158,14 @@ enum Ended {
 /// ended by then.
 async fn supervise(
     mut running: Running,
+    eof: Arc<Eof>,
     stderr: async_process::ChildStderr,
     protocol: impl Future<Output = Result<(), Error>>,
 ) -> Result<(), Error> {
     let kept = Kept::default();
     let mut draining = pin!(keep(stderr, kept.clone()));
     let (ended, drained) = {
-        let run = pin!(run(&mut running, protocol));
+        let run = pin!(run(&mut running, &eof, protocol));
         match select(run, draining.as_mut()).await {
             Either::Left((ended, _)) => (ended, false),
             Either::Right(((), run)) => (run.await, true),
@@ -185,7 +192,11 @@ async fn supervise(
 
 /// Runs `protocol` until it or the program ends, giving the other
 /// [`GRACE`] to follow.
-async fn run(running: &mut Running, protocol: impl Future<Output = Result<(), Error>>) -> Ended {
+async fn run(
+    running: &mut Running,
+    eof: &Eof,
+    protocol: impl Future<Output = Result<(), Error>>,
+) -> Ended {
     #[cfg(unix)]
     let group = running.group();
     let protocol = pin!(protocol);
@@ -211,6 +222,7 @@ async fn run(running: &mut Running, protocol: impl Future<Output = Result<(), Er
         }
         Either::Right((Ok(status), _)) if !status.success() => Ended::Failed(status),
         Either::Right((status, protocol)) => {
+            eof.exited();
             Ended::Connection(match tokio::time::timeout(GRACE, protocol).await {
                 Ok(result) => result,
                 Err(_) => status.map(drop).map_err(Error::into_internal_error),
@@ -273,17 +285,33 @@ async fn keep(mut stderr: async_process::ChildStderr, kept: Kept) {
 }
 
 /// Whether the program's stdout has ended, and the write waiting on its
-/// stdin to hear of it.
+/// stdin to hear of it; and whether the program has, and the read waiting
+/// on its stdout to hear of it.
 #[derive(Default)]
 struct Eof {
     seen: AtomicBool,
     writer: AtomicWaker,
+    exited: AtomicBool,
+    reader: AtomicWaker,
 }
 
-/// The program's stdout, which says when it ends.
+impl Eof {
+    /// Tells the read waiting on the program's stdout that it ended well.
+    fn exited(&self) {
+        self.exited.store(true, Ordering::Release);
+        self.reader.wake();
+    }
+}
+
+/// The program's stdout, which says when it ends, and whose end the
+/// connection hears of once the program's exit is seen, or [`GRACE`] after:
+/// a program that fails closes its stdout as it exits, and the connection
+/// hearing of that first would fail what it waits on with no more than the
+/// transport closing, before the program's stderr could say why.
 struct Watched {
     stdout: async_process::ChildStdout,
     eof: Arc<Eof>,
+    held: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl AsyncRead for Watched {
@@ -293,13 +321,22 @@ impl AsyncRead for Watched {
         buf: &mut [u8],
     ) -> Poll<std::io::Result<usize>> {
         let read = Pin::new(&mut self.stdout).poll_read(cx, buf);
-        if let Poll::Ready(Ok(0)) = read
-            && !buf.is_empty()
-        {
-            self.eof.seen.store(true, Ordering::Release);
-            self.eof.writer.wake();
+        if !matches!(read, Poll::Ready(Ok(0))) || buf.is_empty() {
+            return read;
         }
-        read
+        self.eof.seen.store(true, Ordering::Release);
+        self.eof.writer.wake();
+        self.eof.reader.register(cx.waker());
+        if self.eof.exited.load(Ordering::Acquire) {
+            return read;
+        }
+        let held = self
+            .held
+            .get_or_insert_with(|| Box::pin(tokio::time::sleep(GRACE)));
+        match held.as_mut().poll(cx) {
+            Poll::Ready(()) => read,
+            Poll::Pending => Poll::Pending,
+        }
     }
 }
 
