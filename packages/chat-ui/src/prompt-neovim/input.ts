@@ -7,7 +7,7 @@ import {
   type PromptState,
 } from "../prompt-input.ts";
 import { NeovimEditor } from "./editor.ts";
-import { type NeovimFrame, type NeovimStyle, segments } from "./frame.ts";
+import { type NeovimFrame, type NeovimStyle, segments, typed } from "./frame.ts";
 import { keyNotation, typedKeys } from "./keys.ts";
 import type { NeovimBackground, NeovimLink } from "./protocol.ts";
 import { neovimStyles } from "./styles.ts";
@@ -169,12 +169,16 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     });
     // Laid out only once the Chat draws it, after it opened.
     this.#resizing = new ResizeObserver(() => {
+      // Every cell is drawn this wide, so the lines hold the columns Neovim is told.
+      this.element.style.setProperty("--neovim-cell", `${this.#cell()}px`);
       const columns = this.#fit();
       if (columns === null || columns === this.#columns) return;
       this.#columns = columns;
       this.#editor.resize(columns, this.#rows);
     });
     this.#resizing.observe(this.element);
+    // The font, and with it the cell, can change while the input keeps its size.
+    this.#resizing.observe(this.#probe);
   }
 
   set(text: string, caret?: number): void {
@@ -230,6 +234,8 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
           ...segments(line, frame.cursor?.line === at ? frame.cursor.column : undefined).map(
             (segment) => {
               const span = element("span", segment.cursor ? "neovim-cursor" : "", segment.text);
+              span.style.setProperty("--cells", String(segment.cells));
+              if (segment.wide) span.classList.add("neovim-wide");
               paint(span, segment.style);
               return span;
             },
@@ -239,7 +245,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     );
     this.#drawPopup(frame);
     const below = frame.cmdline
-      ? segments({ text: frame.cmdline.text }, frame.cmdline.cursor)
+      ? typed(frame.cmdline.text, frame.cmdline.cursor)
       : frame.message
         ? [{ text: frame.message }]
         : [];

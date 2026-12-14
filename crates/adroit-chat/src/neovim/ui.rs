@@ -351,8 +351,10 @@ impl Ui {
         for run in &mut runs {
             run.to = run.to.min(end as u16);
         }
+        let cells = &row[..end];
         FrameLine {
-            text: row[..end].iter().map(|cell| cell.text.as_str()).collect(),
+            text: cells.iter().map(|cell| cell.text.as_str()).collect(),
+            cells: cells.iter().map(|cell| cell.text.clone()).collect(),
             runs,
         }
     }

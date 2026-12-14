@@ -18,6 +18,10 @@ pub struct Frame {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FrameLine {
     pub text: String,
+    /// The text of each cell, as Neovim filled them: the second cell of a
+    /// character two cells wide is empty.
+    #[serde(default)]
+    pub cells: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<Run>,
 }

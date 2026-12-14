@@ -531,6 +531,7 @@ mod tests {
             frame: Frame {
                 lines: vec![FrameLine {
                     text: "hi".into(),
+                    cells: vec!["h".into(), "i".into()],
                     runs: Vec::new(),
                 }],
                 cursor: Some(Place { line: 0, column: 2 }),
@@ -542,7 +543,7 @@ mod tests {
             serde_json::to_value(&notice).unwrap(),
             json!({
                 "notice": "draw", "editor": "e1",
-                "lines": [{ "text": "hi" }],
+                "lines": [{ "text": "hi", "cells": ["h", "i"] }],
                 "cursor": { "line": 0, "column": 2 },
                 "mode": "insert",
                 "popup": null, "cmdline": null, "message": null,

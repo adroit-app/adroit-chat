@@ -118,6 +118,25 @@ async fn an_editor_holds_its_draft_and_draws_what_is_typed() {
 }
 
 #[tokio::test]
+async fn wide_characters_are_drawn_on_the_cells_neovim_gives_them() {
+    let home = tempfile::tempdir().unwrap();
+    let (editors, mut notices) = editors(home.path());
+    open(&editors, "日x😀").await;
+
+    let notice = until(&mut notices, |one| match one {
+        Notice::Draw { frame, .. } => frame.lines.first().is_some_and(|line| line.text == "日x😀"),
+        _ => false,
+    })
+    .await;
+
+    let Notice::Draw { frame, .. } = notice else {
+        unreachable!()
+    };
+    assert_eq!(frame.lines[0].cells, ["日", "", "x", "😀", ""]);
+    assert_eq!(frame.cursor.map(|at| at.column), Some(5));
+}
+
+#[tokio::test]
 async fn an_editor_opens_inserting_at_the_end_of_its_draft() {
     let home = tempfile::tempdir().unwrap();
     let (editors, mut notices) = editors(home.path());
