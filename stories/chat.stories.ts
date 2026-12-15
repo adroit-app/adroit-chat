@@ -983,6 +983,42 @@ export const LongConversation: Story = {
     await waitFor(() => expect(root().querySelector(".jump-latest.on")).not.toBeNull());
   },
 };
+/** A host's keys scroll the transcript by lines, halves and pages, and back to the end, where it follows again. */
+export const ScrolledByTheHost: Story = {
+  ...story("long-conversation"),
+  name: "Scrolled by the host",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const last = () => [...root().querySelectorAll(".part.tool .title")].at(-1)?.textContent;
+    await waitFor(() => expect(last()).toContain("src/index.ts"), { timeout: 5000 });
+    await waitFor(() => expect(root().querySelector(".jump-latest.on")).not.toBeNull());
+    const scroller = root().querySelector(".parts") as HTMLElement;
+    const end = () => scroller.scrollHeight - scroller.clientHeight;
+    const line = Number.parseFloat(getComputedStyle(scroller).lineHeight);
+    const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+
+    chat.scrollToEnd();
+    await waitFor(() => near(scroller.scrollTop, end()));
+    await waitFor(() => expect(root().querySelector(".jump-latest.on")).toBeNull());
+
+    // A move stops at either end, as a reader's scrolling does.
+    const moved = (from: number, by: number) => Math.min(Math.max(from + by, 0), end());
+    const at = () => scroller.scrollTop;
+    const step = (amount: "line" | "half" | "page", direction: 1 | -1, by: number) => {
+      const from = at();
+      chat.scrollTranscript(amount, direction);
+      near(at(), moved(from, direction * by));
+    };
+    step("line", -1, line);
+    step("half", -1, Math.floor(scroller.clientHeight / 2));
+    expect(at()).toBeGreaterThan(0);
+    step("page", -1, scroller.clientHeight - 2 * line);
+    expect(at()).toBe(0);
+    step("page", 1, scroller.clientHeight - 2 * line);
+    near(at(), end());
+  },
+};
 export const ToolKinds = story("tool-kinds", { openTools: true });
 /** A turn of tools, the agent's own machinery among them; every row carries its mark. */
 export const MixedTurn: Story = {

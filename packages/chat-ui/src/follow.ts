@@ -4,6 +4,20 @@ const NEAR = 32;
 /** How long after a click a growing view counts as opened by it, in milliseconds. */
 const CLICK_GRACE = 400;
 
+/** How far a reader moves the transcript at once. */
+export type ScrollAmount = "line" | "half" | "page";
+
+/**
+ * How far, in pixels, `amount` moves a view `view` pixels high whose text is
+ * `line` pixels a line: a page keeps two lines of the last in sight, as
+ * Vim's does, and nothing moves less than a line.
+ */
+export function scrollStep(amount: ScrollAmount, view: number, line: number): number {
+  const step =
+    amount === "line" ? line : amount === "half" ? Math.floor(view / 2) : view - 2 * line;
+  return Math.max(step, line);
+}
+
 /**
  * Keeps a transcript at its newest output while it is read there; marks
  * where output came in while it is read further up, and shows the way back

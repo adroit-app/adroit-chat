@@ -216,6 +216,13 @@ it changes:
 `focusInput()` and `focusTranscript()` move the focus between the input and
 the transcript.
 
+A host that binds keys of its own scrolls the transcript with them:
+`scrollTranscript(amount, direction)` moves it by a `"line"`, a `"half"` of
+its view or a `"page"`, down for `1` and up for `-1`, and `scrollToStart()`
+and `scrollToEnd()` take it to either end. They move it as the reader's own
+scrolling does: away from the end the newest output is no longer kept in
+view, and back at the end it is again. The Chat binds no such keys itself.
+
 ## The host's card
 
 A host can draw its own content in the composer's place, for a session

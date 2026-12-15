@@ -105,7 +105,7 @@ import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { composerCue } from "./attention.ts";
 import { emptyCompletionText, placeholderOf } from "./composer.ts";
 import { DrawnRows } from "./drawn-rows.ts";
-import { Follower } from "./follow.ts";
+import { Follower, type ScrollAmount, scrollStep } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { tileRow } from "./gallery.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
@@ -849,6 +849,27 @@ export class AdroitChat extends LitElement {
     if (!scroller || this.#follower?.following !== false) return;
     if (scroller.scrollTop > scroller.clientHeight) return;
     if (this.#rows.earlier(this.#rowCount)) this.requestUpdate();
+  }
+
+  /**
+   * Scrolls the transcript to its newest output, where it follows what
+   * comes in again.
+   */
+  scrollToEnd(): void {
+    this.#follower?.toEnd();
+  }
+
+  /**
+   * Scrolls the transcript by a line, half its view or a page, down for 1
+   * and up for -1, as a reader's keys do: away from the end it stops
+   * following what comes in, and back at the end it follows again.
+   */
+  scrollTranscript(amount: ScrollAmount, direction: 1 | -1): void {
+    const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
+    if (!scroller) return;
+    const style = getComputedStyle(scroller);
+    const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
+    scroller.scrollBy({ top: direction * scrollStep(amount, scroller.clientHeight, line) });
   }
 
   override connectedCallback(): void {
