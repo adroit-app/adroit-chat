@@ -38,10 +38,17 @@ export interface TurnSummary {
   endedAt: number | null;
 }
 
-/** What `turn` came to: the entries after it up to the next turn are its own. */
-export function turnSummary(entries: readonly Entry[], turn: TurnEntry): TurnSummary {
+/**
+ * What `turn` came to: the entries after it up to the next turn are its own.
+ * `index`, where the turn is in `entries`, spares looking for it.
+ */
+export function turnSummary(
+  entries: readonly Entry[],
+  turn: TurnEntry,
+  index = entries.indexOf(turn),
+): TurnSummary {
   let tools = 0;
-  for (let i = entries.indexOf(turn) + 1; i < entries.length; i++) {
+  for (let i = index + 1; i < entries.length; i++) {
     const e = entries[i] as Entry;
     if (e.kind === "turn") break;
     if (e.kind === "tool" && !isQuiet(e)) tools++;

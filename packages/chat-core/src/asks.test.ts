@@ -4,6 +4,7 @@ import {
   askRecord,
   askSubject,
   askFor,
+  askIndex,
   askTool,
   openAsks,
   reasonOf,
@@ -137,6 +138,51 @@ describe("waitingTools", () => {
     const request = command("rm -rf dist");
     (request.subject as { toolCallId?: string }).toolCallId = "rm";
     expect(waitingTools(asked(request))).toEqual(new Set(["rm"]));
+  });
+});
+
+describe("askIndex", () => {
+  /** A parent with an answered and an open ask on its calls, and a subagent's ask on a call with a parent's id. */
+  function mixed(): ChatState {
+    const state = asked(onTool("t1", "List"), onTool("t2", "Read"), onTool("t1", "List again"));
+    const answered = reduce(state, {
+      type: "permission-answered",
+      id: "ask-0",
+      outcome: { outcome: "selected", optionId: "once" },
+    });
+    return reduce(answered, {
+      type: "permission-asked",
+      id: "ask-child",
+      request: { ...onTool("t2", "Remove"), sessionId: "child" },
+    });
+  }
+
+  test("finds what waitingTools and askFor find, for each session", () => {
+    const state = mixed();
+    const index = askIndex(state);
+    for (const session of ["s1", "child", "other"]) {
+      expect(new Set(index.waiting(session))).toEqual(waitingTools(state, session));
+      for (const tool of ["t1", "t2", "t3"]) {
+        expect(index.askFor(session, tool)).toBe(askFor(state, session, tool));
+      }
+    }
+  });
+
+  test("reads each entry once, however many tool calls are looked up", () => {
+    const state = mixed();
+    let reads = 0;
+    const entries = new Proxy(state.entries, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const index = askIndex({ ...state, entries });
+    for (let n = 0; n < 50; n++) {
+      index.waiting("s1");
+      index.askFor("s1", `t${n}`);
+    }
+    expect(reads).toBe(state.entries.length);
   });
 });
 

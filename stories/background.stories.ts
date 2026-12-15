@@ -1,10 +1,23 @@
-import { formatClock } from "@adroit-app/chat-core";
+import {
+  type BackgroundWork as Listed,
+  formatClock,
+  type SessionUpdate,
+} from "@adroit-app/chat-core";
 import type { AdroitChat } from "@adroit-app/chat-ui";
 import { SAFE_MARKDOWN } from "@adroit-app/chat-ui";
-import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
+import { type FakeAgent, SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { CHAT_ARG_TYPES, type ChatArgs, frame, mount, tokenColour } from "./play.ts";
+import {
+  CHAT_ARG_TYPES,
+  type ChatArgs,
+  counting,
+  frame,
+  mount,
+  pause,
+  redraws,
+  tokenColour,
+} from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
   title: "Chat/Background",
@@ -108,6 +121,53 @@ export const BackgroundWork: Story = {
     // Back where it was opened from: its line.
     expect(root.activeElement).toBe(lines(canvasElement)[0]);
     (root.activeElement as HTMLElement).blur();
+    // The times count on by themselves: the Chat is not drawn again for them.
+    expect(counting()).toBe(true);
+    await pause(300);
+    const drawn = redraws(chat);
+    await pause(2_200);
+    expect(drawn()).toBe(0);
+  },
+};
+
+/**
+ * Work listed in a history the agent replayed has no time this Chat saw it
+ * start: its line counts nothing, and nothing counts on once a second.
+ */
+export const BackgroundReplayed: Story = {
+  name: "Background work, replayed",
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        {
+          id: "background-replayed",
+          title: "Background work, replayed",
+          description: "A history that ends with work the agent listed in the background.",
+          steps: [
+            { type: "user", text: "Index the docs in the background." },
+            { type: "start" },
+            { type: "say", text: "Indexing runs in the background; I'll report when it is done." },
+            {
+              type: "stop",
+              background: [{ type: "_acp-adapter/unreported-work" } as Listed],
+            },
+          ],
+        },
+        args,
+        globals.theme === "light" ? "light" : "dark",
+      ),
+    ),
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(1));
+    // Told live, the line counts from when it was first listed.
+    expect(said(lines(canvasElement)[0] as HTMLElement)[2]).toBe("0s");
+    expect(counting()).toBe(true);
+    await (chat.connection as FakeAgent).play([
+      { type: "update", update: { sessionUpdate: "replay_complete" } as SessionUpdate },
+    ]);
+    await waitFor(() => expect(said(lines(canvasElement)[0] as HTMLElement)[2]).toBeNull());
+    expect(counting()).toBe(false);
   },
 };
 

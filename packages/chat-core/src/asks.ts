@@ -71,22 +71,49 @@ function askSession(entry: AskEntry, state: ChatState): string {
 
 /** The tool calls of session `sessionId` an open ask is about. */
 export function waitingTools(state: ChatState, sessionId = state.sessionId): Set<string> {
-  const ids = new Set<string>();
-  for (const ask of openAsks(state)) {
-    const id = askTool(ask);
-    if (id && askSession(ask, state) === sessionId) ids.add(id);
-  }
-  return ids;
+  return new Set(askIndex(state).waiting(sessionId));
 }
 
 /** The ask, answered or open, about tool call `toolCallId` of session `sessionId`. */
 export function askFor(state: ChatState, sessionId: string, toolCallId: string): AskEntry | null {
-  return (
-    state.entries.find(
-      (e): e is AskEntry =>
-        e.kind === "ask" && askTool(e) === toolCallId && askSession(e, state) === sessionId,
-    ) ?? null
-  );
+  return askIndex(state).askFor(sessionId, toolCallId);
+}
+
+/** The asks about tool calls, by the session and the call, read from the entries at once. */
+export interface AskIndex {
+  /** The tool calls of session `sessionId` an open ask is about. */
+  waiting(sessionId: string): ReadonlySet<string>;
+  /** The first ask, answered or open, about tool call `toolCallId` of session `sessionId`. */
+  askFor(sessionId: string, toolCallId: string): AskEntry | null;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * What `waitingTools` and `askFor` tell, for every session and tool call at
+ * once: a transcript drawn row by row asks for each of its tool calls.
+ */
+export function askIndex(state: ChatState): AskIndex {
+  const asks = new Map<string, Map<string, AskEntry>>();
+  const waiting = new Map<string, Set<string>>();
+  for (const entry of state.entries) {
+    if (entry.kind !== "ask") continue;
+    const id = askTool(entry);
+    if (!id) continue;
+    const session = askSession(entry, state);
+    const byTool = asks.get(session) ?? new Map<string, AskEntry>();
+    asks.set(session, byTool);
+    if (!byTool.has(id)) byTool.set(id, entry);
+    if (entry.answer === null) {
+      const ids = waiting.get(session) ?? new Set<string>();
+      waiting.set(session, ids);
+      ids.add(id);
+    }
+  }
+  return {
+    waiting: (sessionId) => waiting.get(sessionId) ?? NONE,
+    askFor: (sessionId, toolCallId) => asks.get(sessionId)?.get(toolCallId) ?? null,
+  };
 }
 
 /** The reason a permission answer carries in `_meta.reason`, as the Chat sends one. */
