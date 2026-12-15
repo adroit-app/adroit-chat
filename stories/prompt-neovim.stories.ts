@@ -110,3 +110,47 @@ export const NeovimCloses: Story = {
     );
   },
 };
+
+/** Sends `field` what an input method tells while it composes `text`. */
+function compose(field: HTMLTextAreaElement, text: string): void {
+  field.value = text;
+  field.dispatchEvent(
+    new InputEvent("input", { inputType: "insertCompositionText", data: text, isComposing: true }),
+  );
+}
+
+/** What an input method composes is drawn at the cursor on the cells Neovim gives it once committed. */
+export const NeovimComposes: Story = {
+  name: "Neovim input: composes",
+  render: (args, { globals }) => withNeovim(args, globals.theme === "light" ? "light" : "dark"),
+  play: async ({ canvasElement }) => {
+    const { root, field, lines } = await neovim(canvasElement);
+    field.focus();
+    await userEvent.keyboard("Hi ");
+    field.dispatchEvent(new CompositionEvent("compositionstart"));
+    compose(field, "日本");
+    field.dispatchEvent(new CompositionEvent("compositionend", { data: "日本" }));
+    await waitFor(() => expect(lines()).toEqual(["Hi 日本 "]));
+
+    field.dispatchEvent(new CompositionEvent("compositionstart"));
+    compose(field, "ごです");
+
+    const composing = root().querySelector<HTMLElement>(".neovim-composing") as HTMLElement;
+    await waitFor(() => expect(composing.hidden).toBe(false));
+    const drawn = [...root().querySelectorAll<HTMLElement>(".neovim-line .neovim-wide")];
+    const preedit = [...composing.querySelectorAll<HTMLElement>("span")];
+    expect(preedit.map((s) => s.textContent)).toEqual(["ご", "で", "す"]);
+    const look = (s: HTMLElement) => {
+      const style = getComputedStyle(s);
+      return {
+        width: s.getBoundingClientRect().width,
+        fontSize: style.fontSize,
+        fontFamily: style.fontFamily,
+      };
+    };
+    for (const span of preedit) expect(look(span)).toEqual(look(drawn[0] as HTMLElement));
+    const cursor = root().querySelector<HTMLElement>(".neovim-cursor") as HTMLElement;
+    expect(composing.getBoundingClientRect().left).toBe(cursor.getBoundingClientRect().left);
+    expect(composing.getBoundingClientRect().top).toBe(cursor.getBoundingClientRect().top);
+  },
+};

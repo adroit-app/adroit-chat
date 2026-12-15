@@ -7,7 +7,14 @@ import {
   type PromptState,
 } from "../prompt-input.ts";
 import { NeovimEditor } from "./editor.ts";
-import { type NeovimFrame, type NeovimStyle, segments, typed } from "./frame.ts";
+import {
+  composed,
+  type NeovimFrame,
+  type NeovimStyle,
+  type Segment,
+  segments,
+  typed,
+} from "./frame.ts";
 import { typedKeys } from "./keys.ts";
 import type { NeovimBackground, NeovimLink } from "./protocol.ts";
 import { neovimStyles } from "./styles.ts";
@@ -82,6 +89,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
   readonly #placeholder = element("div", "neovim-placeholder");
   readonly #below = element("div", "neovim-below");
   readonly #popup = element("ul", "neovim-popup");
+  readonly #composing = element("div", "neovim-composing");
   readonly #probe = element("span", "neovim-probe", "0".repeat(10));
   #columns = UNMEASURED_COLUMNS;
   #resizing: ResizeObserver | null = null;
@@ -110,11 +118,13 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     this.field.setAttribute("aria-label", "Prompt, edited in Neovim");
     this.#popup.hidden = true;
     this.#below.hidden = true;
+    this.#composing.hidden = true;
     this.element = element(
       "div",
       "neovim",
       this.#lines,
       this.#placeholder,
+      this.#composing,
       this.#popup,
       this.#below,
       this.field,
@@ -139,7 +149,9 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
       if (typing.beforeinput(event)) event.preventDefault();
     });
     this.field.addEventListener("input", (event) => {
-      typing.input(event instanceof InputEvent && event.isComposing);
+      const composing = event instanceof InputEvent && event.isComposing;
+      if (composing) this.#drawComposing();
+      typing.input(composing);
     });
     this.field.addEventListener("compositionstart", () => {
       this.field.classList.add("composing");
@@ -147,6 +159,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     });
     this.field.addEventListener("compositionend", (event) => {
       this.field.classList.remove("composing");
+      this.#composing.hidden = true;
       typing.compositionend(event.timeStamp);
     });
     this.field.addEventListener("paste", (event) => {
@@ -235,9 +248,8 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
           "neovim-line",
           ...segments(line, frame.cursor?.line === at ? frame.cursor.column : undefined).map(
             (segment) => {
-              const span = element("span", segment.cursor ? "neovim-cursor" : "", segment.text);
-              span.style.setProperty("--cells", String(segment.cells));
-              if (segment.wide) span.classList.add("neovim-wide");
+              const span = cells(segment);
+              if (segment.cursor) span.classList.add("neovim-cursor");
               paint(span, segment.style);
               return span;
             },
@@ -281,6 +293,12 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     );
   }
 
+  /** Draws what the input method composes over the cursor, on the cells Neovim will give it. */
+  #drawComposing(): void {
+    this.#composing.replaceChildren(...composed(this.field.value).map(cells));
+    this.#composing.hidden = this.field.value === "";
+  }
+
   #drawPlaceholder(): void {
     this.#placeholder.hidden =
       this.#editor.state.text !== "" || this.#placeholder.textContent === "";
@@ -290,8 +308,12 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
   #follow(): void {
     const cursor = this.#lines.querySelector<HTMLElement>(".neovim-cursor");
     if (!cursor) return;
-    this.field.style.left = `${cursor.offsetLeft}px`;
-    this.field.style.top = `${cursor.offsetTop}px`;
+    const position = cursor.getBoundingClientRect();
+    const origin = this.element.getBoundingClientRect();
+    this.field.style.left = `${position.left - origin.left}px`;
+    this.field.style.top = `${position.top - origin.top}px`;
+    this.#composing.style.left = this.field.style.left;
+    this.#composing.style.top = this.field.style.top;
   }
 
   #send(text: string): void {
@@ -311,6 +333,13 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     if (width === 0) return null;
     return Math.max(20, Math.floor(width / this.#cell()));
   }
+}
+
+/** A span on the cells `segment` is given. */
+function cells(segment: Segment): HTMLSpanElement {
+  const span = element("span", segment.wide ? "neovim-wide" : "", segment.text);
+  span.style.setProperty("--cells", String(segment.cells));
+  return span;
 }
 
 function paint(span: HTMLElement, style: NeovimStyle | undefined): void {

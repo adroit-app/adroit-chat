@@ -30,7 +30,8 @@ export const neovimStyles = css`
     white-space: pre;
     overflow: hidden;
   }
-  .neovim-line > span {
+  .neovim-line > span,
+  .neovim-composing > span {
     display: inline-block;
     width: calc(var(--cells, 1) * var(--neovim-cell, 1ch));
     overflow: hidden;
@@ -39,7 +40,8 @@ export const neovimStyles = css`
   /* A wide character comes from a fallback font whose glyph is an em wide,
      narrower than two cells; drawn larger, it fills them, as terminals size
      their fallback fonts. */
-  .neovim-line > .neovim-wide {
+  .neovim-line > .neovim-wide,
+  .neovim-composing > .neovim-wide {
     font-size: min(calc(2 * var(--neovim-cell, 1ch)), 1lh);
     text-align: center;
   }
@@ -68,6 +70,7 @@ export const neovimStyles = css`
     white-space: pre;
   }
   .neovim-placeholder[hidden],
+  .neovim-composing[hidden],
   .neovim-below[hidden],
   .neovim-popup[hidden] {
     display: none;
@@ -106,6 +109,20 @@ export const neovimStyles = css`
   .neovim-choice .menu {
     color: var(--text-2);
   }
+  /* What an input method composes, drawn on the cells Neovim will give it
+     over the cursor; the field it is composed in stays unseen, since a text
+     area draws its text in the font's own widths. */
+  .neovim-composing {
+    position: absolute;
+    z-index: 1;
+    min-height: var(--neovim-line);
+    white-space: pre;
+    background: var(--raised);
+    pointer-events: none;
+  }
+  .neovim-composing > span {
+    text-decoration: underline;
+  }
   .neovim-input {
     appearance: none;
     position: absolute;
@@ -124,10 +141,8 @@ export const neovimStyles = css`
     opacity: 0;
   }
   .neovim-input.composing {
-    opacity: 1;
     width: auto;
     min-width: 1px;
-    background: var(--raised);
   }
   .neovim-probe {
     position: absolute;

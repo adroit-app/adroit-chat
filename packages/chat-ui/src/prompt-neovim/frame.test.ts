@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type NeovimLine, type Segment, segments, typed } from "./frame.ts";
+import { composed, type NeovimLine, type Segment, segments, typed } from "./frame.ts";
 
 /** A line as the host tells it, from the cells Neovim filled. */
 function line(cells: string[], runs?: NeovimLine["runs"]): NeovimLine {
@@ -94,5 +94,50 @@ describe("the command line Neovim tells", () => {
 
   test("puts the cursor after the text on a cell of its own", () => {
     expect(typed(":w", 2)).toEqual([{ text: ":w" }, { text: " ", cursor: true }]);
+  });
+});
+
+describe("what an input method composes", () => {
+  test("puts each wide character on two cells, as Neovim will", () => {
+    expect(composed("にほんご")).toEqual([
+      { text: "に", cells: 2, wide: true },
+      { text: "ほ", cells: 2, wide: true },
+      { text: "ん", cells: 2, wide: true },
+      { text: "ご", cells: 2, wide: true },
+    ]);
+  });
+
+  test("puts a narrow character on one cell", () => {
+    expect(composed("aｱ")).toEqual([
+      { text: "a", cells: 1 },
+      { text: "ｱ", cells: 1 },
+    ]);
+  });
+
+  test("puts full-width forms, kanji and hangul on two cells", () => {
+    expect(composed("Ａ漢한、").map((s) => s.cells)).toEqual([2, 2, 2, 2]);
+  });
+
+  test("keeps a character outside the basic plane whole", () => {
+    expect(composed("𠮷")).toEqual([{ text: "𠮷", cells: 2, wide: true }]);
+  });
+
+  test("keeps a combining mark on the cells of the character it marks", () => {
+    expect(composed("éが")).toEqual([
+      { text: "é", cells: 1 },
+      { text: "が", cells: 2, wide: true },
+    ]);
+  });
+
+  test("puts an emoji an input method converts to on two cells", () => {
+    expect(composed("🚀👍❤️")).toEqual([
+      { text: "🚀", cells: 2, wide: true },
+      { text: "👍", cells: 2, wide: true },
+      { text: "❤️", cells: 2, wide: true },
+    ]);
+  });
+
+  test("puts a pictograph outside the basic plane on two cells, and one inside it on one", () => {
+    expect(composed("🌡🕶☺").map((s) => s.cells)).toEqual([2, 2, 1]);
   });
 });
