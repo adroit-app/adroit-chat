@@ -323,6 +323,8 @@ export const chatStyles = css`
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* The Chat keeps the part read in place itself, the same in every engine. */
+    overflow-anchor: none;
     padding: calc(12 * var(--px)) calc(20 * var(--px)) calc(20 * var(--px));
     user-select: text;
     cursor: auto;
