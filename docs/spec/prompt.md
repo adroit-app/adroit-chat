@@ -47,7 +47,8 @@ an input whose text is edited in Neovim, `nvim --embed`, that runs beside
 the page's window. It resolves once Neovim is open, and fails when it
 cannot start, so the host keeps the built-in input. The input draws the
 screen Neovim draws, sends it the keys and the text typed and composed in
-it, and grows with the text up to `options.rows` lines. `link`, a
+it, the text an input method commits once and none of the keys that
+compose or confirm it, and grows with the text up to `options.rows` lines. `link`, a
 `NeovimLink`, is how the host carries the page's requests and relays the
 notices below: `ask(request)` answers a request, and `listen(handler)`
 hears every notice for the page until the function it returns is called.
