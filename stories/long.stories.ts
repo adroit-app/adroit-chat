@@ -157,3 +157,29 @@ export const LongConversationTallView: Story = {
     (chat.parentElement as HTMLElement).style.height = "100vh";
   },
 };
+
+/**
+ * The transcript's keys reach the rows not drawn yet: `gg` goes to the
+ * first row of the conversation, and a search finds text in rows only the
+ * reader scrolling back would have drawn.
+ */
+export const LongConversationKeys: Story = {
+  name: "Long conversation, the transcript's keys",
+  render: (args, { globals }) =>
+    frame(mount(LONG, args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(drawn(canvasElement, `Answer ${EXCHANGES}.`)).toBe(true));
+    await chat.updateComplete;
+    expect(drawn(canvasElement, "Answer 3.")).toBe(false);
+    chat.focusTranscript();
+
+    expect(await chat.transcript.search("Answer 3.")).toBe(1);
+    await waitFor(() => expect(chat.transcript.item?.textContent).toContain("Answer 3."));
+
+    chat.transcript.last();
+    await chat.transcript.first();
+    await waitFor(() => expect(chat.transcript.item?.textContent).toContain("Question 1."));
+    await waitFor(() => expect(scrollerOf(canvasElement).scrollTop).toBe(0));
+  },
+};

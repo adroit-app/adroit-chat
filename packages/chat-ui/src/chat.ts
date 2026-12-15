@@ -87,6 +87,7 @@ import {
   type TurnEntry,
   takesApiKey,
   textOf,
+  copiedText,
   tokens,
   toolDetail,
   toolDiffs,
@@ -105,7 +106,7 @@ import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { composerCue } from "./attention.ts";
 import { emptyCompletionText, placeholderOf } from "./composer.ts";
 import { DrawnRows } from "./drawn-rows.ts";
-import { Follower, type ScrollAmount, scrollStep } from "./follow.ts";
+import { Follower, type ScrollAmount } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { tileRow } from "./gallery.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
@@ -119,6 +120,8 @@ import { promptTexts } from "./prompt-recall.ts";
 import { registerAnimatedProperties } from "./properties.ts";
 import { TextareaPromptInput } from "./textarea-input.ts";
 import { thinkingOpen } from "./thinking.ts";
+import { TranscriptKeys } from "./transcript-keys.ts";
+import { TranscriptNavigator } from "./transcript-nav.ts";
 
 /** The unfinished text after a change in the composer or by its host. */
 export interface DraftChange {
@@ -209,6 +212,9 @@ const UNFOUND_NOTE_MS = 3000;
 /** The widest the menu of the files a clicked path may name is drawn, in pixels. */
 const PICK_WIDTH = 360;
 
+/** Chats made so far, to name each one's search highlights. */
+let searchers = 0;
+
 /** A transcript drawn, with the session it is: the Chat's own or a subagent's. */
 type Session = Transcript & { sessionId: string };
 
@@ -262,6 +268,8 @@ export class AdroitChat extends LitElement {
     _noImages: { state: true },
     _lightbox: { state: true },
     _imageList: { state: true },
+    transcriptKeys: { attribute: false },
+    _searching: { state: true },
   };
 
   static override styles = [themeTokens, chatStyles, documentTokens];
@@ -399,6 +407,14 @@ export class AdroitChat extends LitElement {
     | { from: "message"; images: readonly OpenImage[] }
     | { from: "attachment" }
     | null;
+  /**
+   * The focused transcript takes Vim's keys: a cursor over its items, a
+   * search, folding and copying. Off, it takes none of them, and a host
+   * drives the same through `transcript`.
+   */
+  declare transcriptKeys: boolean;
+  /** The search field is open, to search down for 1 and up for -1. */
+  declare _searching: 1 | -1 | null;
 
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -427,6 +443,43 @@ export class AdroitChat extends LitElement {
   /** The thinking tokens of each turn, by the turn's last reply. */
   #replyTokens = new Map<string, number>();
   #dark = matchMedia("(prefers-color-scheme: dark)");
+  readonly #keys = new TranscriptKeys();
+  // Highlights are named in the document, not the shadow root, so each Chat takes names of its own.
+  readonly #highlights = {
+    all: `adroit-chat-match-${++searchers}`,
+    current: `adroit-chat-match-current-${searchers}`,
+  };
+  readonly #nav = new TranscriptNavigator(
+    {
+      scroller: () => this.renderRoot.querySelector<HTMLElement>(".parts"),
+      copiedText: (item) => {
+        const state = this._state;
+        const id = item.dataset.entry;
+        const entry = state && id ? state.entries.find((e) => e.id === id) : undefined;
+        return state && entry ? copiedText(entry, state) : null;
+      },
+      copy: (text) =>
+        this.imageActions?.copyText
+          ? this.imageActions.copyText(text)
+          : navigator.clipboard.writeText(text),
+      focusInput: () => this.focusInput(),
+      toEnd: () => this.scrollToEnd(),
+      drawAll: async () => {
+        this.#rows.all();
+        this.requestUpdate();
+        await this.updateComplete;
+      },
+      toStart: async () => {
+        this.scrollToStart();
+        await this.updateComplete;
+      },
+      openSearch: (direction) => {
+        this._searching = direction;
+      },
+      changed: () => this.requestUpdate(),
+    },
+    this.#highlights,
+  );
 
   constructor() {
     super();
@@ -467,6 +520,8 @@ export class AdroitChat extends LitElement {
     this.imageActions = null;
     this.pickImages = null;
     this.promptContext = null;
+    this.transcriptKeys = true;
+    this._searching = null;
     this._attachments = [];
     this._rejected = [];
     this._dropping = false;
@@ -865,11 +920,15 @@ export class AdroitChat extends LitElement {
    * following what comes in, and back at the end it follows again.
    */
   scrollTranscript(amount: ScrollAmount, direction: 1 | -1): void {
-    const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
-    if (!scroller) return;
-    const style = getComputedStyle(scroller);
-    const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
-    scroller.scrollBy({ top: direction * scrollStep(amount, scroller.clientHeight, line) });
+    this.#nav.scroll(amount, direction);
+  }
+
+  /**
+   * The transcript's cursor, search, folding and copying, as its keys drive
+   * them, for a host to drive itself.
+   */
+  get transcript(): TranscriptNavigator {
+    return this.#nav;
   }
 
   override connectedCallback(): void {
@@ -884,6 +943,7 @@ export class AdroitChat extends LitElement {
     this.#composer.mentions.abort();
     this.#dark.removeEventListener("change", this.#retheme);
     this.removeEventListener("keydown", this.#onKey);
+    this.#nav.clearSearch();
     this.#follower?.dispose();
     if (this.#leaving !== null) clearTimeout(this.#leaving);
     this.#leaving = null;
@@ -892,7 +952,12 @@ export class AdroitChat extends LitElement {
 
   protected override firstUpdated(): void {
     const root = this.renderRoot as ShadowRoot;
-    this.#sheets = [markdownSheet(), ...root.adoptedStyleSheets];
+    const matches = new CSSStyleSheet();
+    matches.replaceSync(`
+      ::highlight(${this.#highlights.all}) { background: var(--wait-tint); color: inherit; }
+      ::highlight(${this.#highlights.current}) { background: var(--wait); color: var(--ground); }
+    `);
+    this.#sheets = [markdownSheet(), ...root.adoptedStyleSheets, matches];
     this.#adoptInputStyles();
   }
 
@@ -978,6 +1043,10 @@ export class AdroitChat extends LitElement {
         () => this.#fillIfShort(scroller),
       );
     }
+    this.#nav.redraw();
+    if (changed.has("_searching") && this._searching !== null) {
+      this.renderRoot.querySelector<HTMLInputElement>(".transcript-search input")?.focus();
+    }
   }
 
   /** Draws more rows at the end while those drawn do not fill the view, which then could not be scrolled back. */
@@ -989,6 +1058,41 @@ export class AdroitChat extends LitElement {
     ) {
       this.requestUpdate();
     }
+  }
+
+  #searchKey = (e: KeyboardEvent): void => {
+    if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const direction = this._searching ?? 1;
+    const query = e.target instanceof HTMLInputElement ? e.target.value : "";
+    this._searching = null;
+    this.focusTranscript();
+    if (e.key === "Enter" && query !== "") void this.#nav.search(query, direction);
+    else this.#nav.clearSearch();
+  };
+
+  #search(): unknown {
+    const found = this.#nav.found;
+    if (this._searching !== null) {
+      return html`<div class="transcript-search">
+        <span class="search-mark">${this._searching > 0 ? "/" : "?"}</span
+        ><input
+          aria-label="Search the transcript"
+          spellcheck="false"
+          @keydown=${this.#searchKey}
+          @blur=${() => {
+            this._searching = null;
+          }}
+        />
+      </div>`;
+    }
+    if (!found) return nothing;
+    return html`<div class="transcript-search found" role="status">
+      <span class="search-mark">${icon("search", 12)}</span
+      ><span class="query">${found.query}</span
+      ><span class="count">${found.matches === 0 ? "No match" : found.current === 0 ? `${found.matches}` : `${found.current}/${found.matches}`}</span>
+    </div>`;
   }
 
   #retheme = (): void => this.requestUpdate();
@@ -1342,6 +1446,7 @@ export class AdroitChat extends LitElement {
           }
           <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
         </div>
+        ${this.#search()}
         ${
           state && this._sheet
             ? "terminalId" in this._sheet
@@ -1766,7 +1871,7 @@ export class AdroitChat extends LitElement {
     switch (row.type) {
       case "quiet": {
         const tool = entries[row.index] as ToolEntry;
-        return html`<div class="part row quiet ${toolState(tool.status)}">
+        return html`<div class="part row quiet ${toolState(tool.status)}" data-entry=${tool.id}>
           <span class="status">${icon(statusIcon(tool.status), 13)}</span><span class="kind">${icon(kindIcon(tool.toolKind), 13)}</span
           ><span class="title">${inline(tool.title || tool.toolKind)}</span>
         </div>`;
@@ -1841,6 +1946,7 @@ export class AdroitChat extends LitElement {
     // Folded, the whole card opens it; open, only its corner folds it, so the text stays to select.
     return html`<div
       class="part message user prompt ${sending ? "sending" : ""} ${folded ? "folded" : ""}"
+      data-entry=${id ?? nothing}
       @click=${folded && id !== undefined ? () => this.#toggle(this.#prompts, id) : nothing}
     >
       <div class="who">
@@ -1880,7 +1986,7 @@ export class AdroitChat extends LitElement {
 
   /** A subagent's task, with when it was given, by when the subagent started, if that is known. */
   #fromParent(entry: SessionMessageEntry, given: string | null = null): TemplateResult {
-    return html`<div class="part message user from-parent">
+    return html`<div class="part message user from-parent" data-entry=${entry.id}>
       <div class="who">Task from the agent${given === null ? nothing : ` · ${given}`}</div>
       ${this.#markdown(textOf(entry.content))}
     </div>`;
@@ -1888,7 +1994,7 @@ export class AdroitChat extends LitElement {
 
   #agent(entry: MessageEntry, streaming: boolean): TemplateResult {
     const text = textOf(entry.content);
-    return html`<div class="part message agent">
+    return html`<div class="part message agent" data-entry=${entry.id}>
       ${text.trim() ? this.#markdown(text, {}, streaming) : nothing} ${this.#attachments(entry.content)}
       ${
         this.#replyTokens.has(entry.id)
@@ -1908,7 +2014,7 @@ export class AdroitChat extends LitElement {
       foldThinking: this.foldThinking,
       chosen: this.#thoughts.get(entry.id),
     });
-    return html`<div class="part thinking ${open ? "open" : ""} ${now ? "running" : "done"}">
+    return html`<div class="part thinking ${open ? "open" : ""} ${now ? "running" : "done"}" data-entry=${entry.id}>
       <button
         class="thinking-head"
         aria-expanded=${open ? "true" : "false"}
@@ -2005,7 +2111,7 @@ export class AdroitChat extends LitElement {
     const running = tool.times?.endedAt === null ? tool.times.startedAt : null;
     const waiting = this.#askLookup()?.waiting(transcript.sessionId).has(tool.id) ?? false;
     const asks = asked ? questionsAskLine(asked, waiting) : null;
-    return html`<details class="part tool ${state}" ?open=${open}>
+    return html`<details class="part tool ${state}" ?open=${open} data-entry=${tool.id}>
       <summary
         title=${tool.name ?? tool.title}
         @click=${(e: Event) => {
@@ -2658,7 +2764,7 @@ export class AdroitChat extends LitElement {
 
   #notice(entry: NoticeEntry): TemplateResult {
     const name: IconName = entry.severity === "info" ? "infoCircle" : "alertCircle";
-    return html`<div class="part row notice ${entry.severity}">
+    return html`<div class="part row notice ${entry.severity}" data-entry=${entry.id}>
       <span class="status"></span><span class="kind">${icon(name, 13)}</span
       ><span class="title">${entry.title}</span><span class="note">${entry.description ?? ""}</span>
     </div>`;
@@ -2687,7 +2793,7 @@ export class AdroitChat extends LitElement {
       entry.status === "failed"
         ? `Compaction failed${entry.error ? `: ${entry.error}` : ""}`
         : "Context compacted";
-    return html`<details class="part compaction folded" ?open=${open}>
+    return html`<details class="part compaction folded" ?open=${open} data-entry=${entry.id}>
       <summary
         aria-expanded=${open ? "true" : "false"}
         title=${open ? "Fold the earlier conversation" : "Show the earlier conversation"}
@@ -3439,6 +3545,7 @@ ${terminal?.output ?? ""}</pre>
     ) {
       return;
     }
+    if (this.#transcriptKey(e, target)) return;
     if (!this.#asking) return;
     const asks = openAsks(state);
     const ask = asks[Math.min(this._askIndex, asks.length - 1)];
@@ -3452,6 +3559,23 @@ ${terminal?.output ?? ""}</pre>
     e.preventDefault();
     this.#controller?.answerPermission(ask.id, option.optionId);
   };
+
+  /**
+   * Takes a key of the transcript's keymap, pressed in the transcript: not
+   * in an ask, which keeps its own keys, nor Enter on a control, which
+   * presses it. Returns whether it took the key.
+   */
+  #transcriptKey(e: KeyboardEvent, target: EventTarget | undefined): boolean {
+    const parts = this.renderRoot.querySelector(".parts");
+    if (!this.transcriptKeys || !parts || !(target instanceof Element)) return false;
+    if (!parts.contains(target) || target.closest(".ask")) return false;
+    if (e.key === "Enter" && (this.#asking || target.closest("button, summary, a"))) return false;
+    const action = this.#keys.read(e, this.#nav.selecting);
+    if (action === null) return false;
+    e.preventDefault();
+    if (action !== "pending") this.#nav.act(action);
+    return true;
+  }
 
   /** The key comes from what the host put in the `composer` slot, which owns its keys. */
   #fromSlot(e: KeyboardEvent): boolean {
