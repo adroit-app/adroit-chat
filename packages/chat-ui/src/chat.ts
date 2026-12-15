@@ -104,6 +104,7 @@ import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { composerCue } from "./attention.ts";
 import { emptyCompletionText, placeholderOf } from "./composer.ts";
+import { DrawnRows } from "./drawn-rows.ts";
 import { Follower } from "./follow.ts";
 import { numberInput } from "./form.ts";
 import { tileRow } from "./gallery.ts";
@@ -402,6 +403,10 @@ export class AdroitChat extends LitElement {
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
   #follower: Follower | null = null;
+  /** Which rows of the conversation are drawn: its end, and what was scrolled back to. */
+  #rows = new DrawnRows();
+  /** How many rows the conversation had when last drawn, drawn or not. */
+  #rowCount = 0;
   #tools = new Set<string>();
   /** Errors the user opened the details of, by where they are shown. */
   #errors = new Set<string>();
@@ -823,10 +828,27 @@ export class AdroitChat extends LitElement {
     line?.focus();
   }
 
-  /** Scrolls the transcript to its start, as a reader going back up does. */
+  /** Scrolls the transcript to its start, as a reader going back up does, every row drawn. */
   scrollToStart(): void {
+    this.#rows.all();
+    this.requestUpdate();
+    this.#follower?.toStart();
+    void this.updateComplete.then(() => this.#follower?.toStart());
+  }
+
+  /**
+   * Draws earlier rows once the view, read back, is within a screen of the
+   * first one drawn. Asked only on a scroll, not after a draw: until the
+   * Follower has moved the view down past the rows drawn above, it still
+   * reads as near them, and every row would be drawn at once. Its move is a
+   * scroll, which asks again from where the view has settled.
+   */
+  #drawEarlierIfNear(): void {
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
-    if (scroller) scroller.scrollTop = 0;
+    this.#follower?.settle();
+    if (!scroller || this.#follower?.following !== false) return;
+    if (scroller.scrollTop > scroller.clientHeight) return;
+    if (this.#rows.earlier(this.#rowCount)) this.requestUpdate();
   }
 
   override connectedCallback(): void {
@@ -878,6 +900,12 @@ export class AdroitChat extends LitElement {
       this.#adoptInputStyles();
     }
     if (changed.has("_state") || changed.has("_localTitle")) this.#titleChanged();
+    // Back at the newest output, what comes next lets go of the rows drawn for
+    // reading back; away from it, what comes next takes no row from the reader.
+    if (changed.has("_state") && this.#follower) {
+      if (this.#follower.following) this.#rows.letGo();
+      else this.#rows.hold(this.#rowCount);
+    }
     if (changed.has("connection")) {
       this.#composer.resetRecall();
       this.#cancelDraftResolution();
@@ -922,7 +950,23 @@ export class AdroitChat extends LitElement {
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
     const inner = this.renderRoot.querySelector<HTMLElement>(".parts-inner");
     if (scroller && inner && !this.#follower) {
-      this.#follower = new Follower(scroller, inner, this.renderRoot.querySelector(".jump-latest"));
+      this.#follower = new Follower(
+        scroller,
+        inner,
+        this.renderRoot.querySelector(".jump-latest"),
+        () => this.#fillIfShort(scroller),
+      );
+    }
+  }
+
+  /** Draws more rows at the end while those drawn do not fill the view, which then could not be scrolled back. */
+  #fillIfShort(scroller: HTMLElement): void {
+    if (
+      this.#rows.hidden(this.#rowCount) > 0 &&
+      scroller.scrollHeight <= scroller.clientHeight &&
+      this.#rows.widen(this.#rowCount)
+    ) {
+      this.requestUpdate();
     }
   }
 
@@ -1265,6 +1309,7 @@ export class AdroitChat extends LitElement {
           @pointerover=${this.#onTranscriptOver}
           @scroll=${() => {
             if (this._pick || this._unfound) this.requestUpdate();
+            this.#drawEarlierIfNear();
           }}
         >
           ${
@@ -1567,8 +1612,9 @@ export class AdroitChat extends LitElement {
     for (const p of state.pending) {
       if (p.sending) items.push({ key: `sending:${p.id}`, draw: () => this.#user(p.prompt, true) });
     }
+    this.#rowCount = items.length;
     return html`${repeat(
-      items,
+      this.#rows.slice(items),
       (item) => item.key,
       (item) => item.draw(),
     )}
