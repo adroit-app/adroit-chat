@@ -414,6 +414,54 @@ export const chatStyles = css`
       opacity 0.15s,
       transform 0.15s;
   }
+  /* The transcript's cursor, shown only while the transcript has the keys. */
+  .parts:focus-within .part[data-cursor] {
+    box-shadow: inset calc(2 * var(--px)) 0 0 var(--focus-line);
+    background: var(--panel);
+  }
+  .part[data-selected] {
+    background: var(--select);
+  }
+  .transcript-search {
+    position: absolute;
+    top: calc(8 * var(--px));
+    right: calc(16 * var(--px));
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    padding: calc(3 * var(--px)) calc(8 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(6 * var(--px));
+    background: var(--raised);
+    color: var(--text);
+    font-size: calc(12 * var(--px));
+    box-shadow: 0 calc(2 * var(--px)) calc(8 * var(--px)) var(--shadow);
+  }
+  .transcript-search .search-mark {
+    display: flex;
+    color: var(--text-3);
+    font-family: var(--mono);
+  }
+  .transcript-search input {
+    width: calc(200 * var(--px));
+    border: none;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-family: var(--mono);
+  }
+  .transcript-search .query {
+    font-family: var(--mono);
+    max-width: calc(200 * var(--px));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .transcript-search .count {
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
   .jump-latest.on {
     opacity: 1;
     pointer-events: auto;

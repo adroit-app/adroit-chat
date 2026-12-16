@@ -216,6 +216,47 @@ it changes:
 `focusInput()` and `focusTranscript()` move the focus between the input and
 the transcript.
 
+A host that binds keys of its own scrolls the transcript with them:
+`scrollTranscript(amount, direction)` moves it by a `"line"`, a `"half"` of
+its view or a `"page"`, down for `1` and up for `-1`, and `scrollToStart()`
+and `scrollToEnd()` take it to either end. They move it as the reader's own
+scrolling does: away from the end the newest output is no longer kept in
+view, and back at the end it is again.
+
+### The transcript's keys
+
+The focused transcript takes Vim's keys. A cursor, shown only while the
+transcript has the focus, sits on one item: a message, a tool call, a
+thought, a notice. The keys move it, scrolling it into view. They reach the
+whole conversation, the rows not drawn yet among it, and a search keeps up
+with what comes in while it is open.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k`, ↓ ↑ | The next or the previous item |
+| `gg`, `G` | The first item; the last, where the newest output is followed again |
+| Ctrl+`d` Ctrl+`u`, Ctrl+`f` Ctrl+`b`, Ctrl+`e` Ctrl+`y` | Scroll half a page, a page, a line, keeping the cursor in view |
+| `zz` `zt` `zb` | Put the cursor item at the center, the top, the bottom of the view |
+| `]]` `[[` | The user's next or previous prompt |
+| `/` `?` | Search down or up; Enter goes to the match and highlights every one |
+| `n` `N` | The next match, the previous one |
+| Enter, `l`, `zo` | Open what the item folds, or show its image |
+| `h`, `zc` | Fold it |
+| `za` | Open or fold it |
+| `zR` `zM` | Open or fold every item |
+| `yy` | Copy the item: a message as Markdown, a tool call as its command and output |
+| `V` | Select whole items from the cursor; `j` `k` extend it, `y` copies them all |
+| `i` `a` `o` `I` `A` | Go to the input |
+| `q`, Escape | End the selection, or else clear the search, or else leave the cursor and follow the newest output |
+
+Keys it does not take, Ctrl+Q among them, reach the host. An ask in the
+transcript keeps its own keys, and selecting text with the mouse works as
+before. With `transcriptKeys` set to `false` the transcript takes none of
+these keys; `transcript` does the same for a host that binds its own:
+`move(n)`, `first()`, `last()`, `scroll()`, `place()`, `prompt()`,
+`search(query)`, `next()`, `clearSearch()`, `open()`, `fold()`, `toggle()`,
+`openAll()`, `foldAll()`, `select()`, `yank()` and `leave()`.
+
 ## The host's card
 
 A host can draw its own content in the composer's place, for a session

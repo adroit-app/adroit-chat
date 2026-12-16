@@ -983,6 +983,278 @@ export const LongConversation: Story = {
     await waitFor(() => expect(root().querySelector(".jump-latest.on")).not.toBeNull());
   },
 };
+/** A host's keys scroll the transcript by lines, halves and pages, and back to the end, where it follows again. */
+export const ScrolledByTheHost: Story = {
+  ...story("long-conversation"),
+  name: "Scrolled by the host",
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const last = () => [...root().querySelectorAll(".part.tool .title")].at(-1)?.textContent;
+    await waitFor(() => expect(last()).toContain("src/index.ts"), { timeout: 5000 });
+    await waitFor(() => expect(root().querySelector(".jump-latest.on")).not.toBeNull());
+    const scroller = root().querySelector(".parts") as HTMLElement;
+    const end = () => scroller.scrollHeight - scroller.clientHeight;
+    const line = Number.parseFloat(getComputedStyle(scroller).lineHeight);
+    const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+
+    chat.scrollToEnd();
+    await waitFor(() => near(scroller.scrollTop, end()));
+    await waitFor(() => expect(root().querySelector(".jump-latest.on")).toBeNull());
+
+    // A move stops at either end, as a reader's scrolling does.
+    const moved = (from: number, by: number) => Math.min(Math.max(from + by, 0), end());
+    const at = () => scroller.scrollTop;
+    const step = (amount: "line" | "half" | "page", direction: 1 | -1, by: number) => {
+      const from = at();
+      chat.scrollTranscript(amount, direction);
+      near(at(), moved(from, direction * by));
+    };
+    step("line", -1, line);
+    step("half", -1, Math.floor(scroller.clientHeight / 2));
+    expect(at()).toBeGreaterThan(0);
+    step("page", -1, scroller.clientHeight - 2 * line);
+    expect(at()).toBe(0);
+    step("page", 1, scroller.clientHeight - 2 * line);
+    near(at(), end());
+  },
+};
+/** Presses `keys` in the focused transcript, one keydown each; `^d` holds Ctrl. */
+function press(chat: AdroitChat, ...keys: string[]): void {
+  const parts = (chat.shadowRoot as ShadowRoot).querySelector(".parts") as HTMLElement;
+  for (const key of keys) {
+    const ctrlKey = key.startsWith("^") && key.length > 1;
+    parts.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: ctrlKey ? key.slice(1) : key,
+        ctrlKey,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+  }
+}
+
+async function readTranscript(canvasElement: HTMLElement): Promise<AdroitChat> {
+  const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+  const root = chat.shadowRoot as ShadowRoot;
+  const last = () => [...root.querySelectorAll(".part.tool .title")].at(-1)?.textContent;
+  await waitFor(() => expect(last()).toContain("src/index.ts"), { timeout: 5000 });
+  await waitFor(() => expect(root.querySelector(".part.tool.done:last-of-type")).not.toBeNull());
+  chat.focusTranscript();
+  return chat;
+}
+
+function items(chat: AdroitChat): HTMLElement[] {
+  return [...(chat.shadowRoot as ShadowRoot).querySelectorAll<HTMLElement>(".parts-inner > .part")];
+}
+
+const cursorAt = (chat: AdroitChat) => items(chat).findIndex((i) => i.hasAttribute("data-cursor"));
+
+/** Vim's keys move a cursor over the transcript's items, open what one folds and leave it. */
+export const TranscriptCursor: Story = {
+  ...story("long-conversation"),
+  name: "Transcript keys: cursor",
+  play: async ({ canvasElement }) => {
+    const chat = await readTranscript(canvasElement);
+    // Turned off, the transcript takes none of the keys.
+    chat.transcriptKeys = false;
+    press(chat, "j");
+    expect(cursorAt(chat)).toBe(-1);
+    chat.transcriptKeys = true;
+
+    press(chat, "g", "g");
+    await waitFor(() => expect(cursorAt(chat)).toBe(0));
+    press(chat, "j", "j", "k");
+    expect(cursorAt(chat)).toBe(1);
+    // Keys it does not take pass on, untouched: the host's Ctrl-q, Space.
+    const passed = new KeyboardEvent("keydown", {
+      key: "q",
+      ctrlKey: true,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    (chat.shadowRoot as ShadowRoot).querySelector(".parts")?.dispatchEvent(passed);
+    expect(passed.defaultPrevented).toBe(false);
+
+    press(chat, "]", "]");
+    const prompt = items(chat)[cursorAt(chat)] as HTMLElement;
+    expect(prompt.matches(".message.user")).toBe(true);
+    expect(prompt.textContent).toContain("module 2");
+    press(chat, "[", "[");
+    expect(items(chat)[cursorAt(chat)]?.textContent).toContain("module 1");
+
+    // A tool call opens and folds under the cursor.
+    press(chat, "]", "]", "j");
+    const tool = items(chat)[cursorAt(chat)] as HTMLDetailsElement;
+    expect(tool.matches("details.tool")).toBe(true);
+    press(chat, "l");
+    await waitFor(() => expect(tool.open).toBe(true));
+    press(chat, "h");
+    await waitFor(() => expect(tool.open).toBe(false));
+    press(chat, "z", "a");
+    await waitFor(() => expect(tool.open).toBe(true));
+
+    // G goes to the end, where the transcript follows again.
+    const scroller = (chat.shadowRoot as ShadowRoot).querySelector(".parts") as HTMLElement;
+    press(chat, "G");
+    expect(cursorAt(chat)).toBe(items(chat).length - 1);
+    await waitFor(() =>
+      expect(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop).toBeLessThan(2),
+    );
+    // i hands the keys to the input; back in the transcript the cursor is where it was.
+    press(chat, "i");
+    expect(chat.shadowRoot?.activeElement?.closest(".parts")).toBeFalsy();
+    chat.focusTranscript();
+    await chat.transcript.first();
+    press(chat, "]", "]", "j");
+    chat.transcript.place("top");
+  },
+};
+
+/** / finds text in the transcript, every match highlighted and the current one apart. */
+export const TranscriptSearch: Story = {
+  ...story("long-conversation"),
+  name: "Transcript keys: search",
+  play: async ({ canvasElement }) => {
+    const chat = await readTranscript(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    press(chat, "g", "g");
+    await waitFor(() => expect(cursorAt(chat)).toBe(0));
+    press(chat, "/");
+    const field = await waitFor(() => {
+      const input = root.querySelector<HTMLInputElement>(".transcript-search input");
+      expect(input).not.toBeNull();
+      expect(root.activeElement).toBe(input);
+      return input as HTMLInputElement;
+    });
+    await userEvent.type(field, "caches");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(root.querySelector(".transcript-search.found")).not.toBeNull());
+    const found = chat.transcript.found;
+    expect(found?.matches).toBeGreaterThan(0);
+    expect(found?.current).toBe(1);
+    expect(items(chat)[cursorAt(chat)]?.textContent?.toLowerCase()).toContain("caches");
+
+    // A capital makes the search mind case.
+    const capital = await chat.transcript.search("Module");
+    await chat.transcript.first();
+    const all = await chat.transcript.search("module");
+    expect(capital).toBeLessThan(all);
+    expect(all).toBeGreaterThan(2);
+    expect(chat.transcript.found?.current).toBe(1);
+    press(chat, "n");
+    expect(chat.transcript.found?.current).toBe(2);
+    press(chat, "N", "N");
+    expect(chat.transcript.found?.current).toBe(all);
+    press(chat, "n");
+    expect(chat.transcript.found?.current).toBe(1);
+    press(chat, "n", "n");
+    await waitFor(() =>
+      expect(root.querySelector(".transcript-search.found .count")?.textContent).toBe(`3/${all}`),
+    );
+  },
+};
+
+/** A search keeps up with the transcript: text that comes in, text drawn anew, and blocks that end. */
+export const TranscriptSearchFollows: Story = {
+  ...story("long-conversation"),
+  name: "Transcript keys: search follows the transcript",
+  play: async ({ canvasElement }) => {
+    const chat = await readTranscript(canvasElement);
+    const root = chat.shadowRoot as ShadowRoot;
+    const replies = () => [
+      ...root.querySelectorAll<HTMLElement>(".part.message.agent .markdown-body"),
+    ];
+    const count = () => chat.transcript.found?.matches;
+
+    expect(await chat.transcript.search("plugins")).toBe(1);
+    // Output that comes in after the search is searched too.
+    const last = replies().at(-1) as HTMLElement;
+    const added = document.createElement("p");
+    added.textContent = "It loads plugins as well.";
+    last.append(added);
+    await waitFor(() => expect(count()).toBe(2));
+
+    // A reply drawn anew, as a streamed one is, is searched again: its match is still found, once.
+    const first = replies()[1] as HTMLElement;
+    first.replaceChildren(...[...first.childNodes].map((node) => node.cloneNode(true)));
+    await waitFor(() => expect(count()).toBe(2));
+    const ranges = () =>
+      [...(CSS.highlights.values() as Iterable<Highlight>)].flatMap((h) => [...h]);
+    await waitFor(() =>
+      expect(
+        ranges().filter((r) => r.startContainer.isConnected && r.toString() !== ""),
+      ).toHaveLength(2),
+    );
+
+    // The match gone to stays current as one comes in above it.
+    press(chat, "n");
+    expect(chat.transcript.found?.current).toBe(2);
+    const above = document.createElement("p");
+    above.textContent = "No plugins here.";
+    (replies()[0] as HTMLElement).prepend(above);
+    await waitFor(() => expect(count()).toBe(3));
+    expect(chat.transcript.found?.current).toBe(3);
+    above.remove();
+    await waitFor(() => expect(count()).toBe(2));
+    expect(chat.transcript.found?.current).toBe(2);
+
+    // Text on either side of a block, ending or starting, does not run on.
+    const block = document.createElement("div");
+    block.textContent = "ends here";
+    added.replaceChildren(block, "Next");
+    await waitFor(async () => expect(await chat.transcript.search("hereNext")).toBe(0));
+    expect(await chat.transcript.search("ends here")).toBe(1);
+    const empty = document.createElement("div");
+    empty.append(document.createElement("span"));
+    added.replaceChildren("Start", empty, "Over");
+    await waitFor(async () => expect(await chat.transcript.search("StartOver")).toBe(0));
+  },
+};
+
+/** V selects whole items; y copies them, each as its own text. */
+export const TranscriptSelection: Story = {
+  ...story("long-conversation"),
+  name: "Transcript keys: selection",
+  play: async ({ canvasElement }) => {
+    const chat = await readTranscript(canvasElement);
+    const copied: string[] = [];
+    chat.imageActions = {
+      copyText: async (text) => {
+        copied.push(text);
+      },
+    };
+    const selected = () =>
+      items(chat).flatMap((item, i) => (item.hasAttribute("data-selected") ? [i] : []));
+
+    press(chat, "g", "g");
+    await waitFor(() => expect(cursorAt(chat)).toBe(0));
+    press(chat, "y", "y");
+    await waitFor(() => expect(copied).toEqual(["What does module 1 do?"]));
+
+    press(chat, "V", "j", "j");
+    expect(selected()).toEqual([0, 1, 2]);
+    press(chat, "Escape");
+    expect(selected()).toEqual([]);
+
+    // Ending the selection leaves the cursor where it went.
+    expect(cursorAt(chat)).toBe(2);
+    press(chat, "g", "g");
+    await waitFor(() => expect(cursorAt(chat)).toBe(0));
+    press(chat, "V", "j", "j", "y");
+    await waitFor(() => expect(copied).toHaveLength(2));
+    expect(copied[1]).toMatch(/^What does module 1 do\?\n\n/);
+    expect(copied[1]).toContain("Module 1 parses the config.");
+    expect(selected()).toEqual([]);
+
+    // The look: a selection going on, over a prompt and what answered it.
+    press(chat, "]", "]", "V", "j", "j");
+    expect(selected()).toHaveLength(3);
+  },
+};
 export const ToolKinds = story("tool-kinds", { openTools: true });
 /** A turn of tools, the agent's own machinery among them; every row carries its mark. */
 export const MixedTurn: Story = {

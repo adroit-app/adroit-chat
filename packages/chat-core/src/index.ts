@@ -4,6 +4,7 @@ export * from "./completion.ts";
 export * from "./config.ts";
 export * from "./connection.ts";
 export * from "./controller.ts";
+export * from "./copied.ts";
 export * from "./diff.ts";
 export * from "./input.ts";
 export * from "./layout.ts";
