@@ -107,3 +107,23 @@ export function typed(text: string, cursor: number): Array<{ text: string; curso
     { text: chars.slice(cursor + 1).join("") },
   ].filter((part) => part.text !== "");
 }
+
+/**
+ * The characters East Asian Width calls wide or full-width, emoji shown as
+ * emoji, and pictographs outside the basic plane: those Neovim puts on two cells.
+ */
+const WIDE =
+  /^(?:[\u{1100}-\u{115f}\u{2e80}-\u{303e}\u{3041}-\u{33ff}\u{3400}-\u{4dbf}\u{4e00}-\u{9fff}\u{a000}-\u{a4cf}\u{ac00}-\u{d7a3}\u{f900}-\u{faff}\u{fe30}-\u{fe4f}\u{ff00}-\u{ff60}\u{ffe0}-\u{ffe6}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}]|\p{Emoji_Presentation}|(?=[\u{1f000}-\u{1faff}])\p{Extended_Pictographic}|\p{Extended_Pictographic}\u{fe0f})/u;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * What an input method composes, a character as a reader sees it to a
+ * segment, combining marks and all, on the cells Neovim will put it on
+ * once it is committed.
+ */
+export function composed(text: string): Segment[] {
+  return [...graphemes.segment(text)].map(({ segment }) =>
+    WIDE.test(segment) ? { text: segment, cells: 2, wide: true } : { text: segment, cells: 1 },
+  );
+}
