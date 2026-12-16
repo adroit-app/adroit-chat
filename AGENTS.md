@@ -48,7 +48,9 @@ A chat window for any coding agent that speaks the Agent Client Protocol.
 
 ## Quality gate
 
-Run `just ci` before reporting a change as done. CI runs the same recipe. On
+Run `just ci` before reporting a change as done. Routine CI runs the same recipe on Linux.
+Darwin compilation runs on Linux with `nix develop .#cross -c just darwin`;
+macOS execution checks are requested through the Native verification workflow. On
 a workstation, `just check` runs all of it but the visual tests, and
 `just ci-vm` runs the web half of it, with the visual tests, in a VM.
 

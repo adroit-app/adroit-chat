@@ -9,6 +9,10 @@ name: Bundle
 on:
   workflow_call:
     inputs:
+      macos:
+        description: Include the macOS bundle
+        type: boolean
+        default: true
       version:
         description: The version to stamp and to name the bundles by, with or without a leading v
         type: string
@@ -70,15 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: macos-aarch64, os: macos-latest }
-          # A named release rather than ubuntu-latest: the glibc the bundles
-          # are built against is the oldest they run on.
-          - { name: linux-x86_64, os: ubuntu-22.04 }
-          - { name: linux-aarch64, os: ubuntu-22.04-arm }
-          # Unsigned: no identity Windows trusts is held, and SmartScreen
-          # warns of an unsigned download either way.
-          - { name: windows-x86_64, os: windows-latest }
+        include: ${{ fromJSON(inputs.macos && '[{"name":"macos-aarch64","os":"macos-latest"},{"name":"linux-x86_64","os":"ubuntu-22.04"},{"name":"linux-aarch64","os":"ubuntu-22.04-arm"},{"name":"windows-x86_64","os":"windows-latest"}]' || '[{"name":"linux-x86_64","os":"ubuntu-22.04"},{"name":"linux-aarch64","os":"ubuntu-22.04-arm"},{"name":"windows-x86_64","os":"windows-latest"}]') }}
     runs-on: ${{ matrix.os }}
     environment: ${{ inputs.sign && matrix.os == 'macos-latest' && 'release' || '' }}
     timeout-minutes: 60

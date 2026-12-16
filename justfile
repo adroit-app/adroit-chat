@@ -173,3 +173,7 @@ bundle:
 [positional-arguments]
 run *args: ui
     if [ "${1:-}" = "--" ]; then shift; fi; cargo run -p adroit-chat-app -- "$@"
+
+# Compile and link Apple-specific Rust code on Linux, without running it.
+darwin: ui
+    cargo zigbuild --locked --workspace --all-targets --target aarch64-apple-darwin
