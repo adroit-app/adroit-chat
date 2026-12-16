@@ -8,9 +8,10 @@ import {
 } from "../prompt-input.ts";
 import { NeovimEditor } from "./editor.ts";
 import { type NeovimFrame, type NeovimStyle, segments, typed } from "./frame.ts";
-import { keyNotation, typedKeys } from "./keys.ts";
+import { typedKeys } from "./keys.ts";
 import type { NeovimBackground, NeovimLink } from "./protocol.ts";
 import { neovimStyles } from "./styles.ts";
+import { Typing } from "./typing.ts";
 
 /** The most bytes of keys sent at once; longer text is pasted. */
 const KEYS_AT_ONCE = 4096;
@@ -124,28 +125,29 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
       event.preventDefault();
       this.focus();
     });
-    this.field.addEventListener("keydown", (event) => {
-      // A key the Chat acted on is not the text's.
-      if (event.isComposing || event.defaultPrevented) return;
-      const keys = keyNotation(event);
-      if (keys === undefined) return;
-      event.preventDefault();
-      this.#editor.keys(keys);
+    const typing = new Typing(this.field, {
+      keys: (keys) => this.#editor.keys(keys),
+      text: (text) => this.#send(text),
     });
-    // Typed text is taken as it is typed, not read back from the field, which an
-    // input method, or a test's typing, may still hold more of.
+    // A key the Chat acted on is not the text's.
+    this.field.addEventListener("keydown", (event) => {
+      if (typing.keydown(event)) event.preventDefault();
+    });
+    this.field.addEventListener("keyup", () => typing.keyup());
+    this.field.addEventListener("focus", () => typing.focus());
     this.field.addEventListener("beforeinput", (event) => {
-      if (event.isComposing || event.inputType !== "insertText" || !event.data) return;
-      event.preventDefault();
-      this.#send(event.data);
+      if (typing.beforeinput(event)) event.preventDefault();
     });
     this.field.addEventListener("input", (event) => {
-      if (!(event instanceof InputEvent && event.isComposing)) this.#flush();
+      typing.input(event instanceof InputEvent && event.isComposing);
     });
-    this.field.addEventListener("compositionstart", () => this.field.classList.add("composing"));
-    this.field.addEventListener("compositionend", () => {
+    this.field.addEventListener("compositionstart", () => {
+      this.field.classList.add("composing");
+      typing.compositionstart();
+    });
+    this.field.addEventListener("compositionend", (event) => {
       this.field.classList.remove("composing");
-      this.#flush();
+      typing.compositionend(event.timeStamp);
     });
     this.field.addEventListener("paste", (event) => {
       // The Chat took the images in it.
@@ -290,12 +292,6 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     if (!cursor) return;
     this.field.style.left = `${cursor.offsetLeft}px`;
     this.field.style.top = `${cursor.offsetTop}px`;
-  }
-
-  #flush(): void {
-    const text = this.field.value;
-    this.field.value = "";
-    this.#send(text);
   }
 
   #send(text: string): void {
