@@ -9,6 +9,10 @@ name: Bundle
 on:
   workflow_call:
     inputs:
+      targets:
+        description: JSON array of bundle target names
+        type: string
+        default: '["macos-aarch64", "linux-x86_64", "linux-aarch64", "windows-x86_64"]'
       version:
         description: The version to stamp and to name the bundles by, with or without a leading v
         type: string
@@ -65,22 +69,14 @@ jobs:
 
   # Each job is named <os>-<arch>, as the artifact it uploads is.
   bundle:
-    name: bundle (${{ matrix.name }})
+    name: bundle (${{ matrix.target }})
     needs: ui
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: macos-aarch64, os: macos-latest }
-          # A named release rather than ubuntu-latest: the glibc the bundles
-          # are built against is the oldest they run on.
-          - { name: linux-x86_64, os: ubuntu-22.04 }
-          - { name: linux-aarch64, os: ubuntu-22.04-arm }
-          # Unsigned: no identity Windows trusts is held, and SmartScreen
-          # warns of an unsigned download either way.
-          - { name: windows-x86_64, os: windows-latest }
-    runs-on: ${{ matrix.os }}
-    environment: ${{ inputs.sign && matrix.os == 'macos-latest' && 'release' || '' }}
+        target: ${{ fromJSON(inputs.targets) }}
+    runs-on: ${{ fromJSON('{"macos-aarch64":"macos-latest","linux-x86_64":"ubuntu-22.04","linux-aarch64":"ubuntu-22.04-arm","windows-x86_64":"windows-latest"}')[matrix.target] }}
+    environment: ${{ inputs.sign && matrix.target == 'macos-aarch64' && 'release' || '' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -109,7 +105,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: inputs.version == '0.0.0-ci'
         with:
-          key: ${{ matrix.name }}
+          key: ${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Runs the Tauri CLI (scripts/bundle.sh).
       - uses: oven-sh/setup-bun@v2
@@ -137,7 +133,7 @@ jobs:
         run: just bundle
       - uses: actions/upload-artifact@v7
         with:
-          name: bundle-${{ matrix.name }}
+          name: bundle-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           # A release attaches what it built; a pull request's only needs to

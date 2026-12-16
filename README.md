@@ -201,6 +201,25 @@ them. A story with no baseline fails the comparison. When a change means to
 alter how stories look, or adds one, `just ci-vm-baselines` takes every
 baseline anew in that image; look the changed PNGs over before keeping them.
 
+### CI platforms
+
+Routine CI runs on Linux. It also compiles and links Darwin Rust binaries
+and tests on Linux with `nix develop .#cross -c just darwin`; this does not
+run the resulting programs. The cross shell pins Zig through nixpkgs and a
+checksum-verified macOS SDK, with macOS 11 as the deployment target.
+
+Use the **Native verification** workflow on the intended branch to run the
+macOS tests and app bundle. There is no scheduled native build. Run it before releasing
+changes that need native execution coverage; a Linux cross-build cannot
+verify AppKit, system integration or runtime behavior.
+
+Routine bundles cover Linux. Releases still build and sign the
+macOS app and create its DMG on macOS.
+
+Windows installer checks are available through the manually dispatched
+**Native Windows verification** workflow. Routine CI does not acquire a
+Windows runner; release Windows artifacts remain supported.
+
 ### Releasing
 
 Write the notes and publish a GitHub release with a new tag `vX.Y.Z` on
