@@ -213,8 +213,12 @@ macOS tests and app bundle. There is no scheduled native build. Run it before re
 changes that need native execution coverage; a Linux cross-build cannot
 verify AppKit, system integration or runtime behavior.
 
-Routine bundles cover Linux and Windows. Releases still build and sign the
+Routine bundles cover Linux. Releases still build and sign the
 macOS app and create its DMG on macOS.
+
+Windows installer checks are available through the manually dispatched
+**Native Windows verification** workflow. Routine CI does not acquire a
+Windows runner; release Windows artifacts remain supported.
 
 ### Releasing
 
