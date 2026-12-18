@@ -911,3 +911,52 @@ async fn a_neovim_that_cannot_start_fails_to_open() {
 
     assert!(editors.ask(request).await.is_err());
 }
+
+fn message(notice: &Notice) -> Option<&str> {
+    match notice {
+        Notice::Draw { frame, .. } => frame.message.as_deref(),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn lines_put_in_are_not_counted_to_the_user() {
+    let home = tempfile::tempdir().unwrap();
+    let (editors, mut notices) = editors(home.path());
+    open(&editors, "again").await;
+
+    ask(
+        &editors,
+        json!({ "op": "keys", "editor": "e1", "keys": "<Esc>yy9p" }),
+    )
+    .await;
+    changed_to(&mut notices, &["again"; 10].join("\n")).await;
+    ask(
+        &editors,
+        json!({ "op": "keys", "editor": "e1", "keys": ":echo 'done'<CR>" }),
+    )
+    .await;
+
+    let said = until(&mut notices, |one| message(one).is_some()).await;
+    assert_eq!(message(&said), Some("done"));
+}
+
+#[tokio::test]
+async fn a_message_goes_once_the_page_sets_the_text() {
+    let home = tempfile::tempdir().unwrap();
+    let (editors, mut notices) = editors(home.path());
+    open(&editors, "Fix it").await;
+    ask(
+        &editors,
+        json!({ "op": "keys", "editor": "e1", "keys": "<Esc>:echo 'done'<CR>" }),
+    )
+    .await;
+    until(&mut notices, |one| message(one) == Some("done")).await;
+
+    ask(&editors, json!({ "op": "set", "editor": "e1", "text": "" })).await;
+
+    until(&mut notices, |one| {
+        matches!(one, Notice::Draw { .. }) && message(one).is_none() && drawn(one) == [""]
+    })
+    .await;
+}
