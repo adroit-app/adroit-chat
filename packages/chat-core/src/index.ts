@@ -23,3 +23,4 @@ export * from "./errors.ts";
 export * from "./mentions.ts";
 export * from "./background.ts";
 export * from "./suggestion.ts";
+export * from "./earlier.ts";

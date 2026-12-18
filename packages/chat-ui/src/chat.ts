@@ -22,6 +22,7 @@ import {
   ChatController,
   type ChatError,
   type ChatState,
+  type Earlier,
   type Compacted,
   type CompactionEntry,
   formatElapsed,
@@ -904,6 +905,58 @@ export class AdroitChat extends LitElement {
     if (!scroller || this.#follower?.following !== false) return;
     if (scroller.scrollTop > scroller.clientHeight) return;
     if (this.#rows.earlier(this.#rowCount)) this.requestUpdate();
+    else this.#loadEarlier();
+  }
+
+  /** Asks the connection for the history before the first row, when it may hold more of it. */
+  #loadEarlier(): void {
+    if (this._state?.earlier?.status === "more") void this.#controller?.loadEarlier();
+  }
+
+  /** Whether history before what is shown may still come, so that nothing shown is not yet the conversation's start. */
+  #earlierAwaited(state: ChatState): boolean {
+    return state.earlier?.status === "more" || state.earlier?.status === "loading";
+  }
+
+  /** The transcript, after a line that says where its earlier history stands once every row is drawn. */
+  #transcriptFromStart(state: ChatState): unknown {
+    const transcript = this.#transcript(state);
+    const earlier = state.earlier;
+    const line =
+      earlier && this.#rows.hidden(this.#rowCount) === 0 ? this.#earlier(earlier) : nothing;
+    // One template whatever the line shows: another would draw every row anew,
+    // and what is read would be lost from under the reader.
+    return html`${line}${transcript}`;
+  }
+
+  #earlier(earlier: Earlier): unknown {
+    switch (earlier.status) {
+      case "loading":
+        return html`<div class="earlier loading" role="status">
+          ${icon("loader", 12)}<span class="shimmer">Loading earlier messages…</span>
+        </div>`;
+      case "start":
+        return html`<div class="earlier start">The start of the conversation</div>`;
+      case "failed":
+        return html`<div class="unsent earlier-error" role="alert">
+            ${icon("alertCircle", 12)}
+            <span class="why">Could not load earlier messages: ${earlier.error.summary}</span>
+            ${this.#errorSwitch("earlier")}
+            <button
+              type="button"
+              class="retry"
+              title="Try again"
+              aria-label="Try again"
+              @click=${() => {
+                this.#errors.delete("earlier");
+                void this.#controller?.loadEarlier();
+              }}
+            >${icon("refresh", 11)}</button>
+          </div>
+          ${this.#errorOpened("earlier", earlier.error)}`;
+      default:
+        return nothing;
+    }
   }
 
   /**
@@ -1051,6 +1104,9 @@ export class AdroitChat extends LitElement {
 
   /** Draws more rows at the end while those drawn do not fill the view, which then could not be scrolled back. */
   #fillIfShort(scroller: HTMLElement): void {
+    if (this.#rows.hidden(this.#rowCount) === 0 && scroller.scrollHeight <= scroller.clientHeight) {
+      this.#loadEarlier();
+    }
     if (
       this.#rows.hidden(this.#rowCount) > 0 &&
       scroller.scrollHeight <= scroller.clientHeight &&
@@ -1438,13 +1494,13 @@ export class AdroitChat extends LitElement {
           }}
         >
           ${
-            !state || state.entries.length === 0
+            !state || (state.entries.length === 0 && !this.#earlierAwaited(state))
               ? html`<slot name="empty"
                   >${state && state.pending.length > 0 ? nothing : this.#empty(state)}</slot
                 >`
               : nothing
           }
-          <div class="parts-inner">${state ? this.#transcript(state) : nothing}</div>
+          <div class="parts-inner">${state ? this.#transcriptFromStart(state) : nothing}</div>
         </div>
         ${this.#search()}
         ${

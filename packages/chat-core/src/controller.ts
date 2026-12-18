@@ -1,6 +1,12 @@
-import type { ContentBlock, CreateElicitationResponse, RequestPermissionOutcome } from "./acp.ts";
+import type {
+  ContentBlock,
+  CreateElicitationResponse,
+  RequestPermissionOutcome,
+  UpdateSessionNotification,
+} from "./acp.ts";
 import { openAsks } from "./asks.ts";
-import type { Abilities, AuthHandle, ChatConnection } from "./connection.ts";
+import type { Abilities, AuthHandle, ChatConnection, EarlierHistory } from "./connection.ts";
+import { toldAfter } from "./earlier.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import { type ChatEvent, isWorking, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
@@ -28,6 +34,13 @@ export class ChatController {
   readonly #disconnect: () => void;
   readonly #closing = new AbortController();
   #next = 0;
+  /**
+   * What was told, kept while the connection may tell earlier history, to
+   * fold again after it; none once nothing earlier is left.
+   */
+  #told: ChatEvent[] | null = null;
+  /** The runs of earlier history told, the latest first. */
+  readonly #pages: UpdateSessionNotification[][] = [];
 
   /**
    * What the host gives each prompt to go with it, asked only where the
@@ -38,6 +51,10 @@ export class ChatController {
   constructor(connection: ChatConnection) {
     this.#connection = connection;
     this.#state = initialState(connection.sessionId);
+    if (connection.earlier) {
+      this.#told = [];
+      this.#state = reduce(this.#state, { type: "earlier-told", more: true });
+    }
     this.#disconnect = connection.connect({
       sessionUpdate: (notification) =>
         this.#apply({ type: "update", notification, at: Date.now() }),
@@ -266,6 +283,33 @@ export class ChatController {
     this.#apply({ type: "retry-done" });
   }
 
+  /**
+   * Asks the connection for the next run of the session's history before
+   * what is shown, and folds it in above, as if told first. Asks once at a
+   * time, and no more once the start was reached; one that failed says why,
+   * and is asked again on the next call.
+   */
+  async loadEarlier(): Promise<void> {
+    const earlier = this.#connection.earlier;
+    const status = this.#state.earlier?.status;
+    if (!earlier || !this.#told || status === "loading" || status === "start") return;
+    this.#notify(reduce(this.#state, { type: "earlier-asked" }));
+    let page: EarlierHistory;
+    try {
+      page = await earlier.call(this.#connection);
+    } catch (error) {
+      this.#notify(reduce(this.#state, { type: "earlier-failed", error: chatError(error) }));
+      return;
+    }
+    this.#pages.push(page.updates);
+    const folded = toldAfter(this.#state.sessionId, this.#pages, this.#told);
+    this.#notify(reduce(folded, { type: "earlier-told", more: page.more }));
+    if (!page.more) {
+      this.#told = null;
+      this.#pages.length = 0;
+    }
+  }
+
   /** Stops listening, and lets go of what the agent asked, so it waits on nothing. */
   dispose(): void {
     this.#closing.abort();
@@ -386,7 +430,12 @@ export class ChatController {
   }
 
   #apply(event: ChatEvent): void {
-    this.#state = reduce(this.#state, event);
+    this.#told?.push(event);
+    this.#notify(reduce(this.#state, event));
+  }
+
+  #notify(state: ChatState): void {
+    this.#state = state;
     for (const listener of this.#listeners) listener(this.#state);
   }
 

@@ -13,6 +13,7 @@ import type {
   ChatConnection,
   Delivering,
   DeliveryOutcome,
+  EarlierHistory,
   PromptDelivery,
   QueuedPrompt,
 } from "./connection.ts";
@@ -922,5 +923,149 @@ describe("a prompt's context", () => {
     chat.retrySignedOut();
 
     expect(contextOf(wire, 1)).toEqual(["The timeline is empty: record your plan there."]);
+  });
+});
+
+/** A connection that tells the session's earlier history a page at a time, as the test answers each ask. */
+class Paged extends Wire {
+  asks: Array<{
+    resolve: (page: EarlierHistory) => void;
+    reject: (e: unknown) => void;
+  }> = [];
+
+  earlier(): Promise<EarlierHistory> {
+    return new Promise((resolve, reject) => this.asks.push({ resolve, reject }));
+  }
+}
+
+const chunk = (messageId: string, t: string): UpdateSessionNotification => ({
+  sessionId: "s1",
+  update: { sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text: t } },
+});
+
+describe("the earlier history", () => {
+  test("is not asked of a connection that cannot tell it", async () => {
+    const chat = new ChatController(new Wire());
+
+    await chat.loadEarlier();
+
+    expect(chat.state.earlier).toBeNull();
+  });
+
+  test("is told above what was told already, and says whether more is left", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+    wire.update(chunk("a2", "Later.").update);
+    expect(chat.state.earlier).toEqual({ status: "more" });
+
+    const loaded = chat.loadEarlier();
+    expect(chat.state.earlier).toEqual({ status: "loading" });
+    wire.asks[0]?.resolve({ updates: [chunk("a1", "Sooner.")], more: true });
+    await loaded;
+
+    expect(chat.state.entries.map((e) => e.id)).toEqual(["a1", "a2"]);
+    expect(chat.state.earlier).toEqual({ status: "more" });
+  });
+
+  test("is asked once at a time", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+
+    void chat.loadEarlier();
+    void chat.loadEarlier();
+
+    expect(wire.asks).toHaveLength(1);
+  });
+
+  test("is asked no more once its start is reached", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+    const loaded = chat.loadEarlier();
+    wire.asks[0]?.resolve({ updates: [chunk("a1", "First.")], more: false });
+    await loaded;
+
+    await chat.loadEarlier();
+
+    expect(chat.state.earlier).toEqual({ status: "start" });
+    expect(wire.asks).toHaveLength(1);
+  });
+
+  test("walks further back with each page", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+    wire.update(chunk("a3", "Third.").update);
+
+    const first = chat.loadEarlier();
+    wire.asks[0]?.resolve({ updates: [chunk("a2", "Second.")], more: true });
+    await first;
+    const second = chat.loadEarlier();
+    wire.asks[1]?.resolve({ updates: [chunk("a1", "First.")], more: false });
+    await second;
+
+    expect(chat.state.entries.map((e) => e.id)).toEqual(["a1", "a2", "a3"]);
+  });
+
+  test("keeps what came while it was asked for", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+    const loaded = chat.loadEarlier();
+    wire.update(chunk("a2", "Meanwhile.").update);
+
+    wire.asks[0]?.resolve({ updates: [chunk("a1", "Before.")], more: true });
+    await loaded;
+
+    expect(chat.state.entries.map((e) => e.id)).toEqual(["a1", "a2"]);
+  });
+
+  test("that failed says why, and is asked again on the next try", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+    wire.update(chunk("a2", "Later.").update);
+
+    const failed = chat.loadEarlier();
+    wire.asks[0]?.reject({ code: -32603, message: "The log is gone" });
+    await failed;
+    expect(chat.state.earlier).toMatchObject({
+      status: "failed",
+      error: { message: "The log is gone" },
+    });
+    expect(chat.state.entries.map((e) => e.id)).toEqual(["a2"]);
+
+    const again = chat.loadEarlier();
+    wire.asks[1]?.resolve({ updates: [], more: false });
+    await again;
+    expect(chat.state.earlier).toEqual({ status: "start" });
+  });
+
+  test("leaves an ask open before it answerable after", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+    const answered = wire.client?.requestPermission({
+      sessionId: "s1",
+      title: "Run it?",
+      options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+    }) as Promise<RequestPermissionResponse>;
+    const loaded = chat.loadEarlier();
+    wire.asks[0]?.resolve({ updates: [chunk("a1", "Before.")], more: false });
+    await loaded;
+
+    const ask = openAsks(chat.state)[0];
+    chat.answerPermission(ask?.id ?? "", "yes");
+
+    expect(await answered).toEqual({ outcome: { outcome: "selected", optionId: "yes" } });
+    expect(chat.state.entries.map((e) => e.kind)).toEqual(["agent", "ask"]);
+  });
+
+  test("tells listeners of each change", async () => {
+    const wire = new Paged();
+    const chat = new ChatController(wire);
+    const heard: string[] = [];
+    chat.subscribe((s) => heard.push(s.earlier?.status ?? "none"));
+
+    const loaded = chat.loadEarlier();
+    wire.asks[0]?.resolve({ updates: [], more: false });
+    await loaded;
+
+    expect(heard).toEqual(["loading", "start"]);
   });
 });

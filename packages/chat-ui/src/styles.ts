@@ -1432,6 +1432,25 @@ export const chatStyles = css`
     color: var(--run);
     animation: spin 1s linear infinite;
   }
+  /* Where the conversation's earlier history stands, above its first row. */
+  .earlier {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(6 * var(--px));
+    padding: calc(6 * var(--px)) calc(10 * var(--px));
+    color: var(--text-3);
+    font-size: calc(11.5 * var(--px));
+    user-select: none;
+  }
+  .earlier svg {
+    flex: none;
+    color: var(--run);
+    animation: spin 1s linear infinite;
+  }
+  .unsent.earlier-error {
+    margin-bottom: calc(12 * var(--px));
+  }
 
   /* A notice and a compaction: lines of the session, not of the conversation. */
   /* A notice is a row: a warning asks nothing of the user, so only an error, which ended something, is coloured. */

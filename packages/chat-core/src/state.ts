@@ -356,9 +356,24 @@ export interface ChatState extends Transcript {
    * a prompt, or work started or was cancelled.
    */
   suggestion: ContentBlock[] | null;
+  /**
+   * How much of the session's history before what was told the connection
+   * can still tell (`ChatConnection.earlier`); none where it tells none.
+   */
+  earlier: Earlier | null;
   /** The next number this state hands out for an id of its own. */
   serial: number;
+  /** What the ids this state hands out begin with, so that those of history told later stay apart. */
+  ids: string;
 }
+
+/**
+ * The session's history before what was told: `more` may be left, `loading`
+ * is being asked for, `start` was reached, and `failed` could not be told, with why.
+ */
+export type Earlier =
+  | { status: "more" | "loading" | "start" }
+  | { status: "failed"; error: ChatError };
 
 export function initialState(sessionId: string): ChatState {
   return {
@@ -385,6 +400,8 @@ export function initialState(sessionId: string): ChatState {
     account: null,
     lastSubmission: null,
     suggestion: null,
+    earlier: null,
     serial: 0,
+    ids: "e",
   };
 }
