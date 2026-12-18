@@ -45,6 +45,7 @@ interface ChatConnection {
   withdraw?(idempotencyKey: string): Promise<boolean>;
   deliver?(idempotencyKey: string, delivery: Delivery): Promise<"changed" | "taken" | "kept" | "absent">;
   setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
+  earlier?(): Promise<{ updates: UpdateSessionNotification[]; more: boolean }>;
   connect(client: ChatClient): () => void;
 }
 
@@ -78,6 +79,16 @@ prompts. `fromV1` and the adroit-chat window's connection send it to
 acp-adapter as `_meta.acpAdapter.context`, and say the agent is given
 context when acp-adapter's `initialize` advertises it. The controller
 takes the same function as its `promptContext`.
+
+A host that tells only the latest part of a session through `connect`
+may hold its earlier history and give it through `earlier`: each call
+tells the next older run of the session's updates, in the order the agent
+told them, and whether anything older is left. The Chat asks for it only
+as the user reads back to the first row, one call at a time, and never
+again once nothing older is left. What it tells is shown as if it had
+been told first: a message, tool call or plan it began and what was told
+later continued is one, where it began. A connection without `earlier` is
+taken to have told the whole session.
 
 A connection may pass a signal with an ask and abort it once the agent no
 longer waits on it: when the agent cancels the request, or another client
@@ -574,6 +585,11 @@ call is drawn by its kind and what its input carries:
   the view is scrolled up to them, without moving what is read, and let go
   once the view follows the newest output again. `scrollToStart()` draws
   them all. Rows not drawn are not in the page, for its find to reach.
+- Where the host holds the session's earlier history, it is asked for
+  once the view is scrolled up to the first row, or when what is shown
+  does not fill the view, and drawn above without moving what is read. A
+  line at the top says while it loads, when the conversation's start is
+  reached, and why it could not be loaded, with a way to try again.
 - A prompt is sent when it is written, even while the agent works. One
   sent while nothing runs or waits is shown at once as the user's message,
   marked as being sent until the agent takes it in. Prompts sent while the

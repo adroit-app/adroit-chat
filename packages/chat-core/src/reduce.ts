@@ -81,7 +81,12 @@ export type ChatEvent =
   /** The agent's answer to the change: every option as it then stands. */
   | { type: "config-changed"; configOptions: SessionConfigOption[] }
   | { type: "config-change-failed"; configId: string; error: ChatError }
-  | { type: "config-error-dismissed" };
+  | { type: "config-error-dismissed" }
+  /** The connection's earlier history was asked for. */
+  | { type: "earlier-asked" }
+  /** A run of the earlier history was told, and folded in already; whether more is left. */
+  | { type: "earlier-told"; more: boolean }
+  | { type: "earlier-failed"; error: ChatError };
 
 /**
  * The Chat's state after `event`. A pure fold: the state holds nothing the
@@ -332,7 +337,18 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
       return answer(state, event.id, { type: "elicitation", response: event.response });
     case "ask-withdrawn":
       return answer(state, event.id, { type: "withdrawn" });
+    case "earlier-asked":
+      return { ...state, earlier: { status: "loading" } };
+    case "earlier-told":
+      return { ...state, earlier: { status: event.more ? "more" : "start" } };
+    case "earlier-failed":
+      return { ...state, earlier: { status: "failed", error: event.error } };
   }
+}
+
+/** The id `state` hands out next for an entry of its own. */
+function mintedId(state: ChatState): string {
+  return `${state.ids}${state.serial}`;
 }
 
 /** `submission` to send again as it was: its prompt, key and context. */
@@ -418,7 +434,7 @@ function applyUpdate(
     const subagent = known ?? newSubagent(sessionId);
     const moved: Subagent = {
       ...subagent,
-      ...applyToTranscript(subagent, update, `e${state.serial}`, at),
+      ...applyToTranscript(subagent, update, mintedId(state), at),
     };
     const next = withSubagentTimes(subagent, moved, null, liveFor(state, subagent, at));
     return withSubagent(known ? state : announce(state, sessionId, at), next, serial);
@@ -479,7 +495,7 @@ function applyUpdate(
       return withSubagent(known ? state : announce(state, u.sessionId, at), subagent, serial);
     }
     default: {
-      const transcript = applyToTranscript(state, update, `e${state.serial}`, at);
+      const transcript = applyToTranscript(state, update, mintedId(state), at);
       const settled = transcript.activity === "idle" && state.activity !== "idle";
       const background =
         update.sessionUpdate === "state_update"
@@ -496,7 +512,7 @@ function applyUpdate(
           : state.subagents;
       const ends =
         update.sessionUpdate === "state_update" && state.background && background
-          ? endsOf(state.background, background, `e${state.serial}`, at)
+          ? endsOf(state.background, background, mintedId(state), at)
           : [];
       return {
         ...state,

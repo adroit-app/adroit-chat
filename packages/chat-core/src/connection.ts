@@ -129,11 +129,27 @@ export interface ChatConnection {
    */
   setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   /**
+   * Tells the session's history from before what the connection has told
+   * through `connect`, when the host holds it, a run at a time: the next
+   * older run on each call, in the order the agent told it, and whether
+   * anything is older still. Asked only as the user reads back to it, one
+   * call at a time, and never again once nothing older is left.
+   */
+  earlier?(): Promise<EarlierHistory>;
+  /**
    * Routes the agent's calls on this session, and on the subagent sessions
    * it owns, to `client` until the returned function is called. A host that
    * resumes the session replays its history through the same client.
    */
   connect(client: ChatClient): () => void;
+}
+
+/** A run of the session's history, older than all told before it. */
+export interface EarlierHistory {
+  /** The session's updates, its subagents' included, in the order the agent told them. */
+  updates: UpdateSessionNotification[];
+  /** Whether anything older is left to tell. */
+  more: boolean;
 }
 
 /**
