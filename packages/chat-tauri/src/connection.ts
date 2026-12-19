@@ -54,6 +54,8 @@ export interface SessionInfo {
   context?: boolean;
   /** The agent tells what fills its context window, as acp-adapter's `initialize` said. */
   contextBreakdown?: boolean;
+  /** The agent tells its MCP servers and changes them, as acp-adapter's `initialize` said. */
+  mcp?: boolean;
 }
 
 /** A message from the Rust side, as `adroit_chat::bridge::ToUi` writes it. */

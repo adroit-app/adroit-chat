@@ -13,6 +13,7 @@ import type {
 } from "./acp.ts";
 import type { AuthStatus, ContextBreakdown, PromptDelivery, QueuedPrompt } from "./connection.ts";
 import { type ChatError, chatError } from "./errors.ts";
+import { type McpEvent, reduceMcp } from "./mcp.ts";
 import {
   type AskEntry,
   AUTH_REQUIRED,
@@ -82,6 +83,7 @@ export type ChatEvent =
   | { type: "config-changed"; configOptions: SessionConfigOption[] }
   | { type: "config-change-failed"; configId: string; error: ChatError }
   | { type: "config-error-dismissed" }
+  | McpEvent
   | { type: "context-asked" }
   | { type: "context-told"; breakdown: ContextBreakdown }
   | { type: "context-failed"; error: ChatError }
@@ -286,6 +288,13 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
         ...state,
         breakdown: { reading: false, told: state.breakdown?.told ?? null, error: event.error },
       };
+    case "mcp-asked":
+    case "mcp-told":
+    case "mcp-failed":
+    case "mcp-change-asked":
+    case "mcp-changed":
+    case "mcp-change-failed":
+      return { ...state, mcp: reduceMcp(state.mcp, event) };
     case "retry-done":
       return { ...state, retry: null };
     case "auth-status": {

@@ -414,6 +414,100 @@ export const ContextUnread: Story = {
   },
 };
 
+const mcpPanel = (canvas: HTMLElement) => root(canvas).querySelector<HTMLElement>(".mcp-panel");
+const mcpServer = (canvas: HTMLElement, name: string) =>
+  mcpPanel(canvas)?.querySelector<HTMLElement>(`[data-server="${name}"]`) as HTMLElement;
+const mcpStands = (canvas: HTMLElement, name: string) =>
+  mcpServer(canvas, name).querySelector(".mcp-status")?.textContent;
+const mcpButton = (canvas: HTMLElement, name: string, label: string) =>
+  [...mcpServer(canvas, name).querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label,
+  ) as HTMLElement;
+
+/** Opens the MCP servers as the user does, by command. */
+async function openMcp(canvas: HTMLElement): Promise<HTMLTextAreaElement> {
+  const area = root(canvas).querySelector("textarea") as HTMLTextAreaElement;
+  await waitFor(() => expect(area.disabled).toBe(false));
+  await userEvent.type(area, "/mcp");
+  await userEvent.click(root(canvas).querySelector(".composer-button.send") as HTMLElement);
+  await waitFor(() => expect(mcpServer(canvas, "docs")).toBeTruthy());
+  return area;
+}
+
+/** `/mcp` opens the agent's MCP servers and is not sent. */
+export const McpServers: Story = {
+  ...story("mcp-servers"),
+  name: "MCP servers",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const said = chat.controller?.state.entries.length;
+    const area = await openMcp(canvasElement);
+    expect(area.value).toBe("");
+    expect(chat.controller?.state.entries.length).toBe(said);
+    expect(chat.controller?.state.pending).toEqual([]);
+    expect(mcpStands(canvasElement, "docs")).toBe("Connected");
+    expect(mcpServer(canvasElement, "browser").textContent).toContain("ENOENT: no such file");
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(mcpPanel(canvasElement)));
+  },
+};
+
+/** Escape closes the servers, back on the input. */
+export const McpServersClosed: Story = {
+  ...story("mcp-servers"),
+  name: "MCP servers, closed",
+  play: async ({ canvasElement }) => {
+    const area = await openMcp(canvasElement);
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(mcpPanel(canvasElement)));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(mcpPanel(canvasElement)).toBeNull());
+    expect(root(canvasElement).activeElement).toBe(area);
+  },
+};
+
+/** A server is turned off in place; one that cannot be changed says why. */
+export const McpServerChanged: Story = {
+  ...story("mcp-servers"),
+  name: "MCP servers, changed",
+  play: async ({ canvasElement }) => {
+    await openMcp(canvasElement);
+    await userEvent.click(mcpButton(canvasElement, "docs", "Turn off"));
+    await waitFor(() => expect(mcpStands(canvasElement, "docs")).toBe("Off"));
+    expect(mcpButton(canvasElement, "docs", "Turn on")).toBeTruthy();
+    await userEvent.click(mcpButton(canvasElement, "browser", "Reconnect"));
+    await waitFor(() =>
+      expect(mcpServer(canvasElement, "browser").querySelector("[role=alert]")?.textContent).toBe(
+        "ENOENT: still no such file or directory",
+      ),
+    );
+  },
+};
+
+/** A sign-in opens its page through the host, and can be ended by the address it led to. */
+export const McpSignIn: Story = {
+  ...story("mcp-servers"),
+  name: "MCP servers, signing in",
+  play: async ({ canvasElement }) => {
+    const opened: string[] = [];
+    chatOf(canvasElement).openLink = (url) => {
+      opened.push(url);
+      return true;
+    };
+    await openMcp(canvasElement);
+    await userEvent.click(mcpButton(canvasElement, "tracker", "Sign in"));
+    const page = () => mcpServer(canvasElement, "tracker").querySelector<HTMLElement>(".mcp-page");
+    await waitFor(() => expect(page()).toBeTruthy());
+    expect(opened).toEqual([]);
+    await userEvent.click(page() as HTMLElement);
+    expect(opened).toEqual(["https://example.com/authorize?server=tracker"]);
+    const summary = mcpServer(canvasElement, "tracker").querySelector(".mcp-sign-in summary");
+    await userEvent.click(summary as HTMLElement);
+    const input = mcpServer(canvasElement, "tracker").querySelector("input") as HTMLInputElement;
+    await userEvent.type(input, "http://localhost:1/callback?code=c{Enter}");
+    await waitFor(() => expect(mcpStands(canvasElement, "tracker")).toBe("Connected"));
+    expect(page()).toBeNull();
+  },
+};
+
 /** Before the agent reports its context window, nothing stands for it. */
 export const NoContext: Story = {
   ...story("reply"),

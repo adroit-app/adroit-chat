@@ -10,6 +10,8 @@ import type {
   ChatConnection,
   ContentBlock,
   ContextBreakdown,
+  McpHandle,
+  McpServer,
   CreateElicitationRequest,
   DeliveryOutcome,
   PromptDelivery,
@@ -132,6 +134,44 @@ export interface FakeAgentOptions {
   context?: boolean;
   /** What it says fills its context window, or why it cannot; unset, it has no such request. */
   breakdown?: ContextBreakdown | { refused: string };
+  /**
+   * The MCP servers it has, each changed when asked; unset, it has no such
+   * request. One named in `refusals` takes no change, and says why. A
+   * sign-in gives a page, and is over once an address is handed over.
+   */
+  mcp?: { servers: McpServer[]; refusals?: Record<string, string> };
+}
+
+/** MCP servers that stand as the changes asked of them leave them. */
+function fakeMcp({ servers, refusals = {} }: NonNullable<FakeAgentOptions["mcp"]>): McpHandle {
+  let now = servers;
+  const stand = (name: string, status: McpServer["status"], actions: McpServer["actions"]) => {
+    now = now.map((s) => {
+      if (s.name !== name) return s;
+      const { error: _, ...rest } = s;
+      return { ...rest, status, actions: actions ?? [] };
+    });
+  };
+  return {
+    list: async () => now,
+    change: async (name, change) => {
+      const refused = refusals[name];
+      if (refused) throw { code: -32603, message: "Internal error", data: refused };
+      switch (change.action) {
+        case "sign_in":
+          return { signInUrl: `https://example.com/authorize?server=${name}` };
+        case "disable":
+          stand(name, "disabled", ["enable"]);
+          break;
+        case "sign_out":
+          stand(name, "needs_sign_in", ["sign_in", "reconnect", "disable"]);
+          break;
+        default:
+          stand(name, "connected", ["reconnect", "disable"]);
+      }
+      return {};
+    },
+  };
 }
 
 /** A change to a setting the fake agent refuses. */
@@ -167,6 +207,7 @@ export class FakeAgent implements ChatConnection {
   readonly abilities: Abilities;
   readonly deliver?: (idempotencyKey: string, delivery: PromptDelivery) => Promise<DeliveryOutcome>;
   readonly readContext?: () => Promise<ContextBreakdown>;
+  readonly mcp?: McpHandle;
   readonly signInRequired: boolean;
   readonly configOptions?: SessionConfigOption[];
   readonly auth?: AuthHandle;
@@ -203,6 +244,7 @@ export class FakeAgent implements ChatConnection {
         return breakdown;
       };
     }
+    if (options.mcp) this.mcp = fakeMcp(options.mcp);
     this.#signedOut = this.signInRequired;
     if (options.signIn) {
       this.auth = {

@@ -2,6 +2,8 @@ import {
   type ChatClient,
   type ChatConnection,
   type ContextBreakdown,
+  type McpChange,
+  type McpServer,
   type DeliveryOutcome,
   fromV1,
   type HeldPrompt,
@@ -141,6 +143,16 @@ export async function tauriChat(
       : {}),
     ...(opened.contextBreakdown
       ? { readContext: () => transport.invoke<ContextBreakdown>("read_context") }
+      : {}),
+    ...(opened.mcp
+      ? {
+          mcp: {
+            list: async () =>
+              (await transport.invoke<{ servers: McpServer[] }>("mcp_servers")).servers,
+            change: (server: string, change: McpChange) =>
+              transport.invoke<{ signInUrl?: string }>("change_mcp_server", { server, change }),
+          },
+        }
       : {}),
     auth: {
       methods: opened.authMethods ?? [],

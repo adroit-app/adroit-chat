@@ -13,6 +13,8 @@ const COMMANDS: &[&str] = &[
     "sign_in_terminal",
     "set_title",
     "read_context",
+    "mcp_servers",
+    "change_mcp_server",
     "set_config_option",
     "open_image",
     "image",

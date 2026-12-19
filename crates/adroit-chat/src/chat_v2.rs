@@ -171,6 +171,7 @@ where
             let context_breakdown = ours
                 .as_ref()
                 .is_some_and(|ours| !ours["contextBreakdown"].is_null());
+            let mcp = ours.as_ref().is_some_and(|ours| !ours["mcp"].is_null());
             let revision = ours
                 .and_then(|ours| ours.get("acp").cloned())
                 .unwrap_or(Value::Null);
@@ -193,6 +194,7 @@ where
                 delivery: delivery.clone(),
                 context,
                 context_breakdown,
+                mcp,
             };
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open =
@@ -327,6 +329,26 @@ where
                         };
                         let sent = UntypedMessage::new(READ_CONTEXT, json!({ "sessionId": id.0 }))
                             .map(|read| cx.send_request(read));
+                        tokio::spawn(async move {
+                            let told = match sent {
+                                Ok(sent) => sent.block_task().await,
+                                Err(error) => Err(error),
+                            };
+                            let _ = reply.send(told.map_err(|e| UiError::from_acp(&e)));
+                        });
+                    }
+                    Command::Mcp {
+                        method,
+                        mut params,
+                        reply,
+                    } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Err(UiError::auth_required()));
+                            continue;
+                        };
+                        params["sessionId"] = json!(id.0);
+                        let sent =
+                            UntypedMessage::new(method, params).map(|ask| cx.send_request(ask));
                         tokio::spawn(async move {
                             let told = match sent {
                                 Ok(sent) => sent.block_task().await,

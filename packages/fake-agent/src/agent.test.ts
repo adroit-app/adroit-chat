@@ -358,6 +358,26 @@ describe("what fills the context window", () => {
   });
 });
 
+describe("MCP servers", () => {
+  test("stand as the changes asked of them leave them", async () => {
+    const { mcp } = new FakeAgent({
+      mcp: {
+        servers: [
+          { name: "docs", status: "connected" },
+          { name: "broken", status: "failed" },
+        ],
+        refusals: { broken: "ENOENT" },
+      },
+    });
+    await mcp?.change("docs", { action: "disable" });
+    await expect(mcp?.change("broken", { action: "reconnect" })).rejects.toMatchObject({
+      data: "ENOENT",
+    });
+    expect((await mcp?.list())?.map((s) => s.status)).toEqual(["disabled", "failed"]);
+    expect(new FakeAgent().mcp).toBeUndefined();
+  });
+});
+
 describe("a prompt's context", () => {
   test("an agent that is given context says so, and keeps each prompt's", () => {
     const { agent, chat } = setup({ context: true });

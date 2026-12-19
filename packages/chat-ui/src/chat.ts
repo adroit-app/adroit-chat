@@ -59,6 +59,9 @@ import {
   layOut,
   linkTarget,
   isContextCommand,
+  isMcpCommand,
+  MCP_COMMAND,
+  mcpSettles,
   looksLikePath,
   type MessageEntry,
   type NoticeEntry,
@@ -109,6 +112,7 @@ import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { composerCue } from "./attention.ts";
 import { emptyCompletionText, placeholderOf } from "./composer.ts";
 import { contextPanel } from "./context-panel.ts";
+import { mcpPanel } from "./mcp-panel.ts";
 import { DrawnRows } from "./drawn-rows.ts";
 import { Follower, type ScrollAmount } from "./follow.ts";
 import { numberInput } from "./form.ts";
@@ -222,6 +226,9 @@ let searchers = 0;
 /** A transcript drawn, with the session it is: the Chat's own or a subagent's. */
 type Session = Transcript & { sessionId: string };
 
+/** How long after a reading the MCP servers are read again while one moves. */
+const MCP_AGAIN_MS = 2000;
+
 /**
  * The Chat: one ACP session's transcript, the asks it waits on, and a
  * composer to prompt it. Its only input is `connection`.
@@ -258,6 +265,7 @@ export class AdroitChat extends LitElement {
     _unsent: { state: true },
     _openPick: { state: true },
     _contextFrom: { state: true },
+    _mcpOpen: { state: true },
     _sheet: { state: true },
     completionProviders: { attribute: false },
     hostCommands: { attribute: false },
@@ -348,6 +356,10 @@ export class AdroitChat extends LitElement {
   declare _openPick: string | null;
   /** What opened the panel of what fills the context window, for focus to go back to; none while it is closed. */
   declare _contextFrom: "ring" | "input" | null;
+  /** The panel of the MCP servers is open. */
+  declare _mcpOpen: boolean;
+  /** Reads the MCP servers again while one is about to stand otherwise. */
+  #mcpAgain: ReturnType<typeof setTimeout> | null = null;
   /** The subagent whose transcript lies over the conversation, and the entry that started it. */
   declare _sheet: Sheet | null;
   /**
@@ -517,6 +529,7 @@ export class AdroitChat extends LitElement {
     this._resolving = false;
     this._unsent = [];
     this._openPick = null;
+    this._mcpOpen = false;
     this._contextFrom = null;
     this._sheet = null;
     this.completionProviders = [];
@@ -613,7 +626,10 @@ export class AdroitChat extends LitElement {
 
   /** The agent's commands, with the Chat's own and the host's, the host's standing over both. */
   get #commands(): AvailableCommand[] {
-    const own = this.#controller?.canReadContext ? [CONTEXT_COMMAND] : [];
+    const own = [
+      ...(this.#controller?.canReadContext ? [CONTEXT_COMMAND] : []),
+      ...(this.#controller?.canManageMcp ? [MCP_COMMAND] : []),
+    ];
     return withHostCommands(withHostCommands(this._state?.commands ?? [], own), this.hostCommands);
   }
 
@@ -1008,6 +1024,8 @@ export class AdroitChat extends LitElement {
     this.#follower?.dispose();
     if (this.#leaving !== null) clearTimeout(this.#leaving);
     this.#leaving = null;
+    if (this.#mcpAgain !== null) clearTimeout(this.#mcpAgain);
+    this.#mcpAgain = null;
     this.#follower = null;
   }
 
@@ -1053,8 +1071,10 @@ export class AdroitChat extends LitElement {
       if (this.#follower.following) this.#rows.letGo();
       else this.#rows.hold(this.#rowCount);
     }
+    if (changed.has("_state") || changed.has("_mcpOpen")) this.#followMcp();
     if (changed.has("connection")) {
       this._contextFrom = null;
+      this._mcpOpen = false;
       this.#composer.resetRecall();
       this.#cancelDraftResolution();
       this.#unsubscribe?.();
@@ -3236,7 +3256,7 @@ ${terminal?.output ?? ""}</pre>
       e.preventDefault();
       void this.#submit();
     }}>
-      ${this.#contextPanel(state)}${completion ? this.#completionList(completion) : nothing}
+      ${this.#contextPanel(state)}${this.#mcpPanel(state)}${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
       ${this.#input.element}${this.#attachmentStrip()}
       <div class="composer-foot">
@@ -3527,6 +3547,42 @@ ${terminal?.output ?? ""}</pre>
     });
   }
 
+  /** Opens the panel of the agent's MCP servers, read anew. */
+  #showMcp(): void {
+    this._mcpOpen = true;
+    this.#controller?.readMcp();
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".mcp-panel")?.focus(),
+    );
+  }
+
+  /** The agent's MCP servers, over the composer while they are open. */
+  #mcpPanel(state: ChatState | null): TemplateResult | typeof nothing {
+    if (!this._mcpOpen || !state?.mcp) return nothing;
+    return mcpPanel({
+      mcp: state.mcp,
+      retry: () => this.#controller?.readMcp(),
+      change: (server, change) => this.#controller?.changeMcp(server, change),
+      openPage: (url) => this.#openUrl(url),
+      hide: (refocus) => {
+        this._mcpOpen = false;
+        if (refocus) this.#input.focus();
+      },
+    });
+  }
+
+  /** While the panel is open, reads the servers again as long as one moves unasked. */
+  #followMcp(): void {
+    const follow = this._mcpOpen && mcpSettles(this._state?.mcp ?? null);
+    if (!follow && this.#mcpAgain !== null) clearTimeout(this.#mcpAgain);
+    if (!follow) this.#mcpAgain = null;
+    if (!follow || this.#mcpAgain !== null) return;
+    this.#mcpAgain = setTimeout(() => {
+      this.#mcpAgain = null;
+      this.#controller?.readMcp();
+    }, MCP_AGAIN_MS);
+  }
+
   /** Whether there is something to send. */
   #canSend(empty: boolean): boolean {
     return !empty || this._attachments.length > 0;
@@ -3601,6 +3657,11 @@ ${terminal?.output ?? ""}</pre>
     if (this.#controller?.canReadContext && isContextCommand(text)) {
       this.#composer.sent();
       this.#showContext("input");
+      return;
+    }
+    if (this.#controller?.canManageMcp && isMcpCommand(text)) {
+      this.#composer.sent();
+      this.#showMcp();
       return;
     }
     const mentions = this.#composer.mentions;
