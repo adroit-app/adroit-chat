@@ -345,6 +345,19 @@ describe("the fake agent's settings", () => {
   });
 });
 
+describe("what fills the context window", () => {
+  test("is told by an agent given it, and asked of no other", async () => {
+    const breakdown = { used: 30, size: 100, parts: [] };
+    expect(await new FakeAgent({ pace: "instant", breakdown }).readContext?.()).toEqual(breakdown);
+    expect(new FakeAgent().readContext).toBeUndefined();
+  });
+
+  test("is refused with why by an agent told to", async () => {
+    const agent = new FakeAgent({ pace: "instant", breakdown: { refused: "too old" } });
+    await expect(agent.readContext?.()).rejects.toEqual({ code: -32603, message: "too old" });
+  });
+});
+
 describe("a prompt's context", () => {
   test("an agent that is given context says so, and keeps each prompt's", () => {
     const { agent, chat } = setup({ context: true });

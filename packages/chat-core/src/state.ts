@@ -18,7 +18,7 @@ import type {
   Usage,
 } from "./acp.ts";
 import type { ConfigChange } from "./config.ts";
-import type { PromptDelivery } from "./connection.ts";
+import type { ContextBreakdown, PromptDelivery } from "./connection.ts";
 import type { ChatError } from "./errors.ts";
 
 /**
@@ -309,6 +309,16 @@ export interface ContextUsage {
   cost: Cost | null;
 }
 
+/** What fills the context window, as last read from the agent, and how reading it goes. */
+export interface ContextReading {
+  /** It was asked for and the agent has not answered yet. */
+  reading: boolean;
+  /** What the agent last told; kept while it is read again. */
+  told: ContextBreakdown | null;
+  /** Why the last reading failed. */
+  error: ChatError | null;
+}
+
 export interface ChatState extends Transcript {
   sessionId: string;
   subagents: Record<string, Subagent>;
@@ -319,6 +329,8 @@ export interface ChatState extends Transcript {
   /** When each piece of the listed background work was first seen listed, in ms since the epoch, by `backgroundKeys`. */
   backgroundSince: Record<string, number>;
   context: ContextUsage | null;
+  /** What fills the context window; none before it was first asked for. */
+  breakdown: ContextReading | null;
   commands: AvailableCommand[];
   /** The agent has sent a list of its commands, if an empty one. */
   commandsReported: boolean;
@@ -386,6 +398,7 @@ export function initialState(sessionId: string): ChatState {
     background: null,
     backgroundSince: {},
     context: null,
+    breakdown: null,
     commands: [],
     commandsReported: false,
     configOptions: [],

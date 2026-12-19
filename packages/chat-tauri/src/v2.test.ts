@@ -434,6 +434,22 @@ describe("renaming the session", () => {
   });
 });
 
+describe("reading what fills the context window", () => {
+  test("asks the agent when it said it tells", async () => {
+    const host = new Host();
+    const told = { used: 30, size: 100, parts: [{ name: "Tools", tokens: 30, kind: "used" }] };
+    host.replies.set("session", { ...INFO, contextBreakdown: true });
+    host.replies.set("read_context", told);
+    const { connection } = await tauriChat(host);
+    expect(await connection.readContext?.()).toEqual(told);
+  });
+
+  test("is not offered when it did not", async () => {
+    const { connection } = await tauriChat(new Host());
+    expect(connection.readContext).toBeUndefined();
+  });
+});
+
 describe("changing a setting", () => {
   test("goes to the agent, and resolves with every option as the agent answered", async () => {
     const host = new Host();

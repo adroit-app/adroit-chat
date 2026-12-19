@@ -12,13 +12,14 @@ use acp_adapter::adapter::Redelivery;
 use acp_adapter::adapter::ext::{
     QueueChangedNotification, QueueDeliverRequest, QueueRemoveRequest,
 };
+use agent_client_protocol::UntypedMessage;
 use agent_client_protocol::v2::InitializeOutcome;
 use agent_client_protocol::v2::schema as v2;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::bridge::{self, ToUi, UiError};
-use crate::chat::{Command, Defaults, Opening, SessionInfo, Shared};
+use crate::chat::{Command, Defaults, Opening, READ_CONTEXT, SessionInfo, Shared};
 
 /// How a v2 connection ended.
 pub(crate) enum Ran {
@@ -167,6 +168,9 @@ where
             let context = ours
                 .as_ref()
                 .is_some_and(|ours| !ours.get("context").unwrap_or(&Value::Null).is_null());
+            let context_breakdown = ours
+                .as_ref()
+                .is_some_and(|ours| !ours["contextBreakdown"].is_null());
             let revision = ours
                 .and_then(|ours| ours.get("acp").cloned())
                 .unwrap_or(Value::Null);
@@ -188,6 +192,7 @@ where
                 modes: Value::Null,
                 delivery: delivery.clone(),
                 context,
+                context_breakdown,
             };
             let invalid = |e: UiError| acp_adapter::acp::Error::invalid_params().data(e.message);
             let open =
@@ -313,6 +318,21 @@ where
                                 Err(error) => Err(error),
                             };
                             let _ = reply.send(renamed);
+                        });
+                    }
+                    Command::ReadContext { reply } => {
+                        let Some(id) = &session else {
+                            let _ = reply.send(Err(UiError::auth_required()));
+                            continue;
+                        };
+                        let sent = UntypedMessage::new(READ_CONTEXT, json!({ "sessionId": id.0 }))
+                            .map(|read| cx.send_request(read));
+                        tokio::spawn(async move {
+                            let told = match sent {
+                                Ok(sent) => sent.block_task().await,
+                                Err(error) => Err(error),
+                            };
+                            let _ = reply.send(told.map_err(|e| UiError::from_acp(&e)));
                         });
                     }
                     Command::SetConfigOption {

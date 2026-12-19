@@ -214,6 +214,7 @@ fn commands<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static 
         open_image,
         image,
         set_title,
+        read_context,
         set_config_option,
         neovim
     ]
@@ -324,6 +325,15 @@ async fn set_title<R: Runtime>(
     title: String,
 ) -> Result<(), UiError> {
     hosted.chat(window.label())?.set_title(title).await
+}
+
+/// What fills the session's context window, as the agent counts it now.
+#[tauri::command]
+async fn read_context<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+) -> Result<Value, UiError> {
+    hosted.chat(window.label())?.read_context().await
 }
 
 /// Sets one of the session's config options (`session/set_config_option`),

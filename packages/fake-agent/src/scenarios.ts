@@ -30,6 +30,8 @@ export interface Scenario {
   delivery?: FakeAgentOptions["delivery"];
   /** The agent is given a prompt's context. */
   context?: boolean;
+  /** What the agent says fills its context window, or why it cannot. */
+  breakdown?: FakeAgentOptions["breakdown"];
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
@@ -1455,6 +1457,50 @@ export const SCENARIOS: Scenario[] = [
         size: 200_000,
         cost: { amount: 0.42, currency: "USD" },
       }),
+    ],
+  },
+  {
+    id: "context-breakdown",
+    title: "What fills the context window",
+    description: "An agent that tells what fills its context window, part by part, when asked.",
+    breakdown: {
+      model: "claude-opus-5-5",
+      used: 78_900,
+      size: 200_000,
+      parts: [
+        { name: "System prompt", tokens: 3_200, kind: "used" },
+        { name: "System tools", tokens: 12_400, kind: "used" },
+        {
+          name: "MCP tools",
+          tokens: 8_600,
+          kind: "used",
+          items: [
+            { name: "search_issues", source: "tracker", tokens: 4_900 },
+            { name: "create_issue", source: "tracker", tokens: 2_500 },
+            { name: "fetch", source: "web", tokens: 1_200 },
+          ],
+        },
+        {
+          name: "Memory files",
+          tokens: 6_300,
+          kind: "used",
+          items: [
+            { name: "/work/app/AGENTS.md", source: "Project", tokens: 4_100 },
+            { name: "~/.claude/CLAUDE.md", source: "User", tokens: 2_200 },
+          ],
+        },
+        { name: "Skills", tokens: 400, kind: "used" },
+        { name: "Messages", tokens: 48_000, kind: "used" },
+        { name: "Free space", tokens: 88_100, kind: "free" },
+        { name: "Autocompact buffer", tokens: 33_000, kind: "reserved" },
+        { name: "MCP tools (deferred)", tokens: 21_700, kind: "deferred" },
+      ],
+    },
+    steps: [
+      ...turn("Explain the build pipeline.", [
+        { type: "say", text: "It has three stages: lint, test, and package." },
+      ]),
+      update({ sessionUpdate: "usage_update", used: 78_900, size: 200_000 }),
     ],
   },
   {

@@ -1083,6 +1083,85 @@ async fn an_agent_that_cannot_rename_its_session_says_so() {
 }
 
 #[tokio::test]
+async fn an_agent_that_cannot_tell_what_fills_its_context_says_so() {
+    let chat = start();
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!info.context_breakdown);
+    let error = tokio::time::timeout(TIMEOUT, chat.read_context())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, -32601);
+}
+
+/// A v2 agent that says it tells what fills its context window, and answers
+/// as it was asked with the session it was asked of.
+fn telling_context() -> impl ConnectTo<Client> {
+    Agent
+        .v2()
+        .on_receive_request(
+            async |_: v2::InitializeRequest, responder, _cx| {
+                responder.respond(
+                    serde_json::from_value::<v2::InitializeResponse>(json!({
+                        "protocolVersion": 2,
+                        "info": { "name": "counting", "version": "0" },
+                        "capabilities": {},
+                        "_meta": { "acpAdapter": { "contextBreakdown": 1 } },
+                    }))
+                    .unwrap(),
+                )
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async |_: v2::NewSessionRequest, responder, _cx| {
+                responder.respond(v2::NewSessionResponse::new("s1"))
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async |asked: agent_client_protocol::UntypedMessage, responder, _cx| {
+                if asked.method() != "_acp-adapter/session/context" {
+                    return responder
+                        .respond_with_error(acp_adapter::acp::Error::method_not_found());
+                }
+                responder.respond(json!({
+                    "used": 30,
+                    "size": 100,
+                    "parts": [{ "name": asked.params()["sessionId"], "tokens": 30, "kind": "used" }],
+                }))
+            },
+            on_receive_request!(),
+        )
+}
+
+#[tokio::test]
+async fn what_fills_the_context_is_read_from_an_agent_that_tells_it() {
+    let chat =
+        Chat::start_v2_with(telling_context, std::env::temp_dir(), Default::default()).unwrap();
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(info.context_breakdown);
+    let told = tokio::time::timeout(TIMEOUT, chat.read_context())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        told,
+        json!({
+            "used": 30,
+            "size": 100,
+            "parts": [{ "name": "s1", "tokens": 30, "kind": "used" }],
+        })
+    );
+}
+
+#[tokio::test]
 async fn the_session_opens_with_the_config_options_the_agent_offers() {
     let info = tokio::time::timeout(TIMEOUT, start().info())
         .await

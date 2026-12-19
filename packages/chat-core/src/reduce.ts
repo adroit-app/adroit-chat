@@ -11,7 +11,7 @@ import type {
   UpdateOf,
   UpdateSessionNotification,
 } from "./acp.ts";
-import type { AuthStatus, PromptDelivery, QueuedPrompt } from "./connection.ts";
+import type { AuthStatus, ContextBreakdown, PromptDelivery, QueuedPrompt } from "./connection.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import {
   type AskEntry,
@@ -82,6 +82,9 @@ export type ChatEvent =
   | { type: "config-changed"; configOptions: SessionConfigOption[] }
   | { type: "config-change-failed"; configId: string; error: ChatError }
   | { type: "config-error-dismissed" }
+  | { type: "context-asked" }
+  | { type: "context-told"; breakdown: ContextBreakdown }
+  | { type: "context-failed"; error: ChatError }
   /** The connection's earlier history was asked for. */
   | { type: "earlier-asked" }
   /** A run of the earlier history was told, and folded in already; whether more is left. */
@@ -271,6 +274,18 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
       };
     case "config-error-dismissed":
       return { ...state, configError: null };
+    case "context-asked":
+      return {
+        ...state,
+        breakdown: { reading: true, told: state.breakdown?.told ?? null, error: null },
+      };
+    case "context-told":
+      return { ...state, breakdown: { reading: false, told: event.breakdown, error: null } };
+    case "context-failed":
+      return {
+        ...state,
+        breakdown: { reading: false, told: state.breakdown?.told ?? null, error: event.error },
+      };
     case "retry-done":
       return { ...state, retry: null };
     case "auth-status": {

@@ -38,6 +38,15 @@ const dark = css`
   --tint-fail: #392b3b;
   --tint-wait: #3c3f3c;
   --tint-coord: #31324e;
+  /* Told apart in this order on --raised, also with colour blindness; a new one is checked against its neighbours. */
+  --hue-1: #338ced;
+  --hue-2: #e76624;
+  --hue-3: #00a888;
+  --hue-4: #d28e05;
+  --hue-5: #e24d8b;
+  --hue-6: #0aac23;
+  --hue-7: #9887ef;
+  --hue-8: #eb6263;
 `;
 
 const light = css`
@@ -73,6 +82,14 @@ const light = css`
   --tint-fail: #eac8d3;
   --tint-wait: #ecdfce;
   --tint-coord: #eedbed;
+  --hue-1: #257de0;
+  --hue-2: #f47230;
+  --hue-3: #00b894;
+  --hue-4: #f2a600;
+  --hue-5: #ee7fac;
+  --hue-6: #008a17;
+  --hue-7: #6a4ce2;
+  --hue-8: #ec4647;
 `;
 
 export const tokens = css`
@@ -3276,7 +3293,8 @@ export const chatStyles = css`
   }
   .composer-button:focus-visible,
   .composer-tool:focus-visible,
-  .composer-pick > button:focus-visible {
+  .composer-pick > button:focus-visible,
+  button.composer-context:focus-visible {
     outline: calc(2 * var(--px)) solid var(--run);
     outline-offset: 1px;
   }
@@ -3391,6 +3409,20 @@ export const chatStyles = css`
     font-size: calc(11 * var(--px));
     font-variant-numeric: tabular-nums;
   }
+  button.composer-context {
+    height: calc(28 * var(--px));
+    padding: 0 calc(6 * var(--px));
+    border: 0;
+    border-radius: calc(7 * var(--px));
+    background: transparent;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  button.composer-context:hover,
+  button.composer-context[aria-expanded="true"] {
+    background: var(--select);
+    color: var(--text);
+  }
   .composer-context .ring {
     width: calc(16 * var(--px));
     height: calc(16 * var(--px));
@@ -3404,6 +3436,192 @@ export const chatStyles = css`
   }
   .ring .ring-fill {
     stroke: var(--text-3);
+  }
+  button.composer-context:is(:hover, [aria-expanded="true"]) .ring-track {
+    stroke: var(--line-strong);
+  }
+  /* What fills the context window, opened over the composer as a pick's choices are. The
+     composer holds its place only while it is open: placed, its shadow would be drawn over
+     the end of the transcript. */
+  .composer:has(> .context-panel) {
+    position: relative;
+  }
+  .context-panel {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6 * var(--px));
+    z-index: 4;
+    box-sizing: border-box;
+    width: min(100%, calc(400 * var(--px)));
+    max-height: 60vh;
+    overflow: auto;
+    padding: calc(12 * var(--px)) calc(14 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(9 * var(--px));
+    background: var(--raised);
+    box-shadow: 0 calc(8 * var(--px)) calc(24 * var(--px)) var(--shadow);
+    color: var(--text-2);
+    font-size: calc(12 * var(--px));
+    font-variant-numeric: tabular-nums;
+    outline: none;
+  }
+  .context-error {
+    margin: 0 0 calc(10 * var(--px));
+  }
+  .context-error:last-child {
+    margin-bottom: 0;
+  }
+  .context-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: calc(2 * var(--px)) calc(8 * var(--px));
+  }
+  .context-title {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .context-model {
+    overflow-wrap: anywhere;
+  }
+  .context-total {
+    margin-left: auto;
+  }
+  .context-cells {
+    display: grid;
+    grid-template-columns: repeat(20, 1fr);
+    gap: calc(2 * var(--px));
+    margin: calc(10 * var(--px)) 0;
+  }
+  .context-cells .cell {
+    height: calc(12 * var(--px));
+    border-radius: calc(2 * var(--px));
+  }
+  .swatch {
+    flex: none;
+    width: calc(10 * var(--px));
+    height: calc(10 * var(--px));
+    border-radius: calc(2 * var(--px));
+  }
+  .context-panel .hue-1 {
+    background: var(--hue-1);
+  }
+  .context-panel .hue-2 {
+    background: var(--hue-2);
+  }
+  .context-panel .hue-3 {
+    background: var(--hue-3);
+  }
+  .context-panel .hue-4 {
+    background: var(--hue-4);
+  }
+  .context-panel .hue-5 {
+    background: var(--hue-5);
+  }
+  .context-panel .hue-6 {
+    background: var(--hue-6);
+  }
+  .context-panel .hue-7 {
+    background: var(--hue-7);
+  }
+  .context-panel .hue-8 {
+    background: var(--hue-8);
+  }
+  .context-panel .other {
+    background: var(--text-3);
+  }
+  .context-panel :is(.cell, .swatch).free {
+    box-shadow: inset 0 0 0 1px var(--focus-border);
+  }
+  .context-panel :is(.cell, .swatch).reserved {
+    background: repeating-linear-gradient(
+      135deg,
+      var(--text-4) 0 calc(1.5 * var(--px)),
+      transparent calc(1.5 * var(--px)) calc(4 * var(--px))
+    );
+    box-shadow: inset 0 0 0 1px var(--text-4);
+  }
+  .context-part {
+    display: flex;
+    align-items: center;
+    gap: calc(8 * var(--px));
+    padding: calc(3 * var(--px)) 0;
+  }
+  summary.context-part {
+    border-radius: calc(4 * var(--px));
+    cursor: pointer;
+    list-style: none;
+  }
+  summary.context-part::-webkit-details-marker {
+    display: none;
+  }
+  summary.context-part:hover .part-name {
+    color: var(--run);
+  }
+  summary.context-part:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(2 * var(--px));
+  }
+  .context-part .part-name {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .context-part .chevron {
+    display: inline-flex;
+    margin-left: calc(4 * var(--px));
+    color: var(--text-3);
+    vertical-align: middle;
+  }
+  .context-panel details[open] .chevron {
+    transform: rotate(90deg);
+  }
+  .part-tokens {
+    flex: none;
+    color: var(--text-2);
+    text-align: right;
+  }
+  .part-share {
+    flex: none;
+    min-width: calc(34 * var(--px));
+    color: var(--text-2);
+    text-align: right;
+  }
+  .context-parts.deferred {
+    margin-top: calc(8 * var(--px));
+    padding-top: calc(8 * var(--px));
+    border-top: 1px solid var(--line-strong);
+  }
+  .context-group {
+    padding-bottom: calc(2 * var(--px));
+    font-size: calc(11 * var(--px));
+  }
+  .context-item {
+    display: flex;
+    align-items: baseline;
+    gap: calc(8 * var(--px));
+    padding: calc(2 * var(--px)) calc(42 * var(--px)) calc(2 * var(--px)) calc(18 * var(--px));
+    font-size: calc(11.5 * var(--px));
+  }
+  .context-item .item-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .context-item .item-source {
+    flex: none;
+    color: var(--text-3);
+  }
+  .context-item .part-tokens {
+    margin-left: auto;
+  }
+  /* Where the system draws its own colours, the cells keep theirs: they are the picture. */
+  @media (forced-colors: active) {
+    .context-panel :is(.cell, .swatch) {
+      forced-color-adjust: none;
+    }
   }
   /* A refused setting's whole error, under the line that says why. */
   .composer-top > .error-box {

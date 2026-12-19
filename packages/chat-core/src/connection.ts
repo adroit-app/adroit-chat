@@ -129,6 +129,11 @@ export interface ChatConnection {
    */
   setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   /**
+   * Reads what fills the session's context window, running or not, when the
+   * agent side can tell; rejects with the JSON-RPC error when it could not.
+   */
+  readContext?(): Promise<ContextBreakdown>;
+  /**
    * Tells the session's history from before what the connection has told
    * through `connect`, when the host holds it, a run at a time: the next
    * older run on each call, in the order the agent told it, and whether
@@ -142,6 +147,37 @@ export interface ChatConnection {
    * resumes the session replays its history through the same client.
    */
   connect(client: ChatClient): () => void;
+}
+
+/** What fills a session's context window, as the agent last counted it. */
+export interface ContextBreakdown {
+  /** The model whose window it is. */
+  model?: string | null;
+  /** The tokens used. */
+  used: number;
+  /** The tokens the window holds. */
+  size: number;
+  parts: ContextPart[];
+}
+
+/** One part of the context window, such as the system prompt or the messages. */
+export interface ContextPart {
+  name: string;
+  tokens: number;
+  /**
+   * `used` fills the window, `free` is left, `reserved` is kept from use, as
+   * for compacting, and `deferred` is not in the window until it is needed.
+   */
+  kind: "used" | "free" | "reserved" | "deferred";
+  /** What the part is made of, such as each memory file. */
+  items?: ContextItem[];
+}
+
+export interface ContextItem {
+  name: string;
+  /** Where it comes from, such as the MCP server of a tool. */
+  source?: string | null;
+  tokens: number;
 }
 
 /** A run of the session's history, older than all told before it. */

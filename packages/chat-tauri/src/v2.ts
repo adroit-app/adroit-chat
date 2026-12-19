@@ -1,6 +1,7 @@
 import {
   type ChatClient,
   type ChatConnection,
+  type ContextBreakdown,
   type DeliveryOutcome,
   fromV1,
   type HeldPrompt,
@@ -137,6 +138,9 @@ export async function tauriChat(
       ).configOptions,
     ...(opened.canSetTitle
       ? { setTitle: (title: string) => transport.invoke<void>("set_title", { title }) }
+      : {}),
+    ...(opened.contextBreakdown
+      ? { readContext: () => transport.invoke<ContextBreakdown>("read_context") }
       : {}),
     auth: {
       methods: opened.authMethods ?? [],
