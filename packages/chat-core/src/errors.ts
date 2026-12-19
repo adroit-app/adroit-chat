@@ -62,6 +62,8 @@ export function errorDetails(error: ChatError): string {
     ...(error.data !== null ? { data: error.data } : {}),
   };
   try {
+    // JavaScriptCore takes seconds to find a cycle while it indents, and none to speak of without.
+    JSON.stringify(whole);
     return JSON.stringify(whole, null, 2);
   } catch {
     return JSON.stringify({ ...whole, data: String(error.data) }, null, 2);
