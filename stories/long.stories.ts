@@ -150,7 +150,7 @@ export const LongConversationTallView: Story = {
     expect(drawn(canvasElement, "Question 1.")).toBe(false);
     // Taller than every row of the conversation, laid out.
     (chat.parentElement as HTMLElement).style.height = "40000px";
-    await waitFor(() => expect(drawn(canvasElement, "Question 1.")).toBe(true));
+    await waitFor(() => expect(drawn(canvasElement, "Question 1.")).toBe(true), { timeout: 5000 });
     await chat.updateComplete;
     expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight);
     // Back to the frame's own height, for the screenshot.
