@@ -186,6 +186,17 @@ impl Backend for Scripted {
                         let _ = events.send(event);
                     }
                     AgentCommand::Deliver { .. } => {}
+                    AgentCommand::ReadContext { read } => {
+                        let breakdown = json!({
+                            "used": 30,
+                            "size": 100,
+                            "parts": [{ "name": "Messages", "tokens": 30, "kind": "used" }],
+                        });
+                        let _ = events.send(AgentEvent::ContextRead {
+                            read,
+                            result: Ok(from(breakdown)),
+                        });
+                    }
                     AgentCommand::Withdraw { ids } => {
                         for id in ids {
                             let _ = events.send(AgentEvent::Recalled { id, recalled: true });
@@ -1097,51 +1108,26 @@ async fn an_agent_that_cannot_tell_what_fills_its_context_says_so() {
     assert_eq!(error.code, -32601);
 }
 
-/// A v2 agent that says it tells what fills its context window, and answers
-/// as it was asked with the session it was asked of.
-fn telling_context() -> impl ConnectTo<Client> {
-    Agent
-        .v2()
-        .on_receive_request(
-            async |_: v2::InitializeRequest, responder, _cx| {
-                responder.respond(
-                    serde_json::from_value::<v2::InitializeResponse>(json!({
-                        "protocolVersion": 2,
-                        "info": { "name": "counting", "version": "0" },
-                        "capabilities": {},
-                        "_meta": { "acpAdapter": { "contextBreakdown": 1 } },
-                    }))
-                    .unwrap(),
-                )
-            },
-            on_receive_request!(),
-        )
-        .on_receive_request(
-            async |_: v2::NewSessionRequest, responder, _cx| {
-                responder.respond(v2::NewSessionResponse::new("s1"))
-            },
-            on_receive_request!(),
-        )
-        .on_receive_request(
-            async |asked: agent_client_protocol::UntypedMessage, responder, _cx| {
-                if asked.method() != "_acp-adapter/session/context" {
-                    return responder
-                        .respond_with_error(acp_adapter::acp::Error::method_not_found());
-                }
-                responder.respond(json!({
-                    "used": 30,
-                    "size": 100,
-                    "parts": [{ "name": asked.params()["sessionId"], "tokens": 30, "kind": "used" }],
-                }))
-            },
-            on_receive_request!(),
-        )
+/// The scripted agent, saying that it tells what fills its context window.
+struct Telling;
+
+impl Backend for Telling {
+    fn info(&self) -> AgentInfo {
+        Scripted.info()
+    }
+
+    fn tells_context(&self) -> bool {
+        true
+    }
+
+    fn open(&self, open: Open) -> BoxFuture<'static, Result<Opened, acp_adapter::acp::Error>> {
+        Scripted.open(open)
+    }
 }
 
 #[tokio::test]
 async fn what_fills_the_context_is_read_from_an_agent_that_tells_it() {
-    let chat =
-        Chat::start_v2_with(telling_context, std::env::temp_dir(), Default::default()).unwrap();
+    let chat = Chat::start_v2(|| Adapter::new(Telling), std::env::temp_dir()).unwrap();
     let info = tokio::time::timeout(TIMEOUT, chat.info())
         .await
         .unwrap()
@@ -1156,7 +1142,7 @@ async fn what_fills_the_context_is_read_from_an_agent_that_tells_it() {
         json!({
             "used": 30,
             "size": 100,
-            "parts": [{ "name": "s1", "tokens": 30, "kind": "used" }],
+            "parts": [{ "name": "Messages", "tokens": 30, "kind": "used" }],
         })
     );
 }
