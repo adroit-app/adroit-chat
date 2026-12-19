@@ -450,6 +450,29 @@ describe("reading what fills the context window", () => {
   });
 });
 
+describe("the agent's MCP servers", () => {
+  test("are read and changed through the agent when it said it does", async () => {
+    const host = new Host();
+    host.replies.set("session", { ...INFO, mcp: true });
+    host.replies.set("mcp_servers", { servers: [{ name: "docs", status: "connected" }] });
+    host.replies.set("change_mcp_server", { signInUrl: "https://example.com" });
+    const { connection } = await tauriChat(host);
+    expect(await connection.mcp?.list()).toEqual([{ name: "docs", status: "connected" }]);
+    expect(await connection.mcp?.change("docs", { action: "sign_in" })).toEqual({
+      signInUrl: "https://example.com",
+    });
+    expect(host.calls).toContainEqual({
+      command: "change_mcp_server",
+      args: { server: "docs", change: { action: "sign_in" } },
+    });
+  });
+
+  test("are not offered when it did not", async () => {
+    const { connection } = await tauriChat(new Host());
+    expect(connection.mcp).toBeUndefined();
+  });
+});
+
 describe("changing a setting", () => {
   test("goes to the agent, and resolves with every option as the agent answered", async () => {
     const host = new Host();

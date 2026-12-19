@@ -32,6 +32,7 @@ export interface Scenario {
   context?: boolean;
   /** What the agent says fills its context window, or why it cannot. */
   breakdown?: FakeAgentOptions["breakdown"];
+  mcp?: FakeAgentOptions["mcp"];
 }
 
 type ToolStep = Extract<Step, { type: "tool" }>;
@@ -1458,6 +1459,41 @@ export const SCENARIOS: Scenario[] = [
         cost: { amount: 0.42, currency: "USD" },
       }),
     ],
+  },
+  {
+    id: "mcp-servers",
+    title: "MCP servers",
+    description: "An agent that tells its MCP servers and changes them when asked.",
+    mcp: {
+      servers: [
+        {
+          name: "docs",
+          status: "connected",
+          scope: "project",
+          transport: "stdio",
+          tools: ["search", "fetch"],
+          actions: ["reconnect", "disable"],
+        },
+        {
+          name: "tracker",
+          status: "needs_sign_in",
+          scope: "user",
+          transport: "http",
+          actions: ["sign_in", "reconnect", "disable"],
+        },
+        {
+          name: "browser",
+          status: "failed",
+          error: "ENOENT: no such file or directory",
+          scope: "local",
+          transport: "stdio",
+          actions: ["reconnect", "disable"],
+        },
+        { name: "metrics", status: "disabled", scope: "user", actions: ["enable"] },
+      ],
+      refusals: { browser: "ENOENT: still no such file or directory" },
+    },
+    steps: [...turn("Look the issue up.", [])],
   },
   {
     id: "context-breakdown",

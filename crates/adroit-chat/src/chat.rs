@@ -66,11 +66,20 @@ pub struct SessionInfo {
     /// ([`Chat::read_context`]), as acp-adapter says in
     /// `_meta.acpAdapter.contextBreakdown`.
     pub context_breakdown: bool,
+    /// The agent tells its MCP servers and changes them
+    /// ([`Chat::mcp_servers`]), as acp-adapter says in
+    /// `_meta.acpAdapter.mcp`.
+    pub mcp: bool,
 }
 
 /// acp-adapter's request for what fills a session's context window, which
 /// only an agent on ACP v2 is asked.
 pub(crate) const READ_CONTEXT: &str = "_acp-adapter/session/context";
+
+/// acp-adapter's requests for the agent's MCP servers and a change to one,
+/// which only an agent on ACP v2 is asked.
+pub(crate) const MCP_SERVERS: &str = "_acp-adapter/session/mcp";
+pub(crate) const CHANGE_MCP_SERVER: &str = "_acp-adapter/session/mcp/change";
 
 /// Where messages for the webview go once it is attached.
 pub type Sink = Arc<dyn Fn(ToUi) + Send + Sync>;
@@ -116,6 +125,13 @@ pub(crate) enum Command {
     /// Reads what fills the session's context window
     /// (`_acp-adapter/session/context`).
     ReadContext {
+        reply: oneshot::Sender<Result<Value, UiError>>,
+    },
+    /// Asks about the agent's MCP servers: `method` with `params` beside the
+    /// session's id.
+    Mcp {
+        method: &'static str,
+        params: Value,
         reply: oneshot::Sender<Result<Value, UiError>>,
     },
     /// Sets one of the session's config options (`session/set_config_option`)
@@ -605,6 +621,41 @@ impl Chat {
         logged(READ_CONTEXT, replied.await.map_err(|_| UiError::closed())?)
     }
 
+    /// The agent's MCP servers, as they stand now (acp-adapter's
+    /// `_acp-adapter/session/mcp`). An agent that cannot tell answers that
+    /// the method is not found.
+    pub async fn mcp_servers(&self) -> Result<Value, UiError> {
+        self.mcp(MCP_SERVERS, json!({})).await
+    }
+
+    /// Changes the MCP server `server` as `change` says: its `action`, and
+    /// what comes with it. Resolves with the agent's answer, which holds the
+    /// page a sign-in goes on at.
+    pub async fn change_mcp_server(
+        &self,
+        server: impl Into<String>,
+        change: Value,
+    ) -> Result<Value, UiError> {
+        let mut params = change;
+        if !params.is_object() {
+            return Err(UiError::invalid("a change to an MCP server is an object"));
+        }
+        params["server"] = Value::String(server.into());
+        self.mcp(CHANGE_MCP_SERVER, params).await
+    }
+
+    async fn mcp(&self, method: &'static str, params: Value) -> Result<Value, UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::Mcp {
+                method,
+                params,
+                reply,
+            })
+            .map_err(|_| UiError::closed())?;
+        logged(method, replied.await.map_err(|_| UiError::closed())?)
+    }
+
     /// Sets the config option `config_id` to `value`, a value id or a
     /// boolean (`session/set_config_option`). Resolves with the agent's
     /// response, every option as it then stands; a change the agent refuses
@@ -777,6 +828,7 @@ where
                 delivery: delivery.clone(),
                 context,
                 context_breakdown: false,
+                mcp: false,
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.
@@ -892,6 +944,9 @@ where
                     }
                     Command::ReadContext { reply } => {
                         let _ = reply.send(Err(UiError::not_found(READ_CONTEXT)));
+                    }
+                    Command::Mcp { method, reply, .. } => {
+                        let _ = reply.send(Err(UiError::not_found(method)));
                     }
                     Command::SetConfigOption {
                         config_id,

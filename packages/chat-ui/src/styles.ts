@@ -3618,6 +3618,148 @@ export const chatStyles = css`
   .context-item .part-tokens {
     margin-left: auto;
   }
+  /* The agent's MCP servers, where the context panel opens and in its look. */
+  .mcp-panel {
+    width: min(100%, calc(480 * var(--px)));
+  }
+  .mcp-panel :is(button, summary) {
+    cursor: pointer;
+  }
+  .mcp-panel :is(button, input, summary):focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(1 * var(--px));
+  }
+  .mcp-close {
+    display: inline-flex;
+    margin-left: auto;
+    padding: calc(2 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: transparent;
+    color: var(--text-3);
+  }
+  .mcp-none {
+    padding-top: calc(8 * var(--px));
+  }
+  .mcp-servers {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .mcp-server {
+    padding: calc(9 * var(--px)) 0;
+  }
+  .mcp-server + .mcp-server {
+    border-top: 1px solid var(--line);
+  }
+  .mcp-server:last-child {
+    padding-bottom: 0;
+  }
+  .mcp-line {
+    display: flex;
+    align-items: baseline;
+    gap: calc(8 * var(--px));
+  }
+  .mcp-dot {
+    flex: none;
+    width: calc(7 * var(--px));
+    height: calc(7 * var(--px));
+    border-radius: 50%;
+    background: var(--text-4);
+  }
+  .mcp-dot.connected {
+    background: var(--done);
+  }
+  .mcp-dot.connecting {
+    background: var(--run);
+  }
+  .mcp-dot.needs_sign_in {
+    background: var(--wait);
+  }
+  .mcp-dot.failed {
+    background: var(--fail);
+  }
+  .mcp-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mcp-line .item-source {
+    flex: none;
+    color: var(--text-3);
+  }
+  .mcp-status {
+    flex: none;
+    margin-left: auto;
+  }
+  .mcp-error,
+  .mcp-tools,
+  .mcp-actions,
+  .mcp-sign-in {
+    margin: calc(4 * var(--px)) 0 0 calc(15 * var(--px));
+    overflow-wrap: anywhere;
+  }
+  .mcp-error {
+    color: var(--fail);
+  }
+  .mcp-panel summary {
+    width: fit-content;
+    border-radius: calc(4 * var(--px));
+    list-style: none;
+  }
+  .mcp-panel summary::-webkit-details-marker {
+    display: none;
+  }
+  .mcp-tools .chevron {
+    display: inline-flex;
+    margin-left: calc(4 * var(--px));
+    vertical-align: middle;
+  }
+  .mcp-actions,
+  .mcp-finish {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(6 * var(--px));
+  }
+  .mcp-actions button,
+  .mcp-sign-in button {
+    padding: calc(3 * var(--px)) calc(8 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(6 * var(--px));
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+  }
+  .mcp-actions button:hover,
+  .mcp-sign-in button:hover {
+    border-color: var(--focus-border);
+  }
+  .mcp-panel button:disabled {
+    color: var(--text-3);
+    cursor: default;
+  }
+  .mcp-sign-in button.mcp-page {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(5 * var(--px));
+    margin-bottom: calc(6 * var(--px));
+    border-color: var(--run);
+  }
+  .mcp-finish {
+    margin-top: calc(4 * var(--px));
+  }
+  .mcp-finish input {
+    flex: 1;
+    min-width: calc(120 * var(--px));
+    padding: calc(3 * var(--px)) calc(6 * var(--px));
+    border: 1px solid var(--line-strong);
+    border-radius: calc(6 * var(--px));
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+  }
   /* Where the system draws its own colours, the cells keep theirs: they are the picture. */
   @media (forced-colors: active) {
     .context-panel :is(.cell, .swatch) {

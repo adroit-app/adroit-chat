@@ -215,6 +215,8 @@ fn commands<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static 
         image,
         set_title,
         read_context,
+        mcp_servers,
+        change_mcp_server,
         set_config_option,
         neovim
     ]
@@ -334,6 +336,29 @@ async fn read_context<R: Runtime>(
     hosted: State<'_, Hosted>,
 ) -> Result<Value, UiError> {
     hosted.chat(window.label())?.read_context().await
+}
+
+/// The agent's MCP servers, as they stand now.
+#[tauri::command]
+async fn mcp_servers<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+) -> Result<Value, UiError> {
+    hosted.chat(window.label())?.mcp_servers().await
+}
+
+/// Changes one of the agent's MCP servers.
+#[tauri::command]
+async fn change_mcp_server<R: Runtime>(
+    window: tauri::Window<R>,
+    hosted: State<'_, Hosted>,
+    server: String,
+    change: Value,
+) -> Result<Value, UiError> {
+    hosted
+        .chat(window.label())?
+        .change_mcp_server(server, change)
+        .await
 }
 
 /// Sets one of the session's config options (`session/set_config_option`),

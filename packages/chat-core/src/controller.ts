@@ -5,9 +5,16 @@ import type {
   UpdateSessionNotification,
 } from "./acp.ts";
 import { openAsks } from "./asks.ts";
-import type { Abilities, AuthHandle, ChatConnection, EarlierHistory } from "./connection.ts";
+import type {
+  Abilities,
+  AuthHandle,
+  ChatConnection,
+  EarlierHistory,
+  McpChange,
+} from "./connection.ts";
 import { toldAfter } from "./earlier.ts";
 import { type ChatError, chatError } from "./errors.ts";
+import type { McpEvent } from "./mcp.ts";
 import { type ChatEvent, isWorking, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
 
@@ -39,6 +46,8 @@ export class ChatController {
    * fold again after it; none once nothing earlier is left.
    */
   #told: ChatEvent[] | null = null;
+  /** A change was made since the MCP servers' reading under way was asked for. */
+  #mcpOutdated = false;
   /** The runs of earlier history told, the latest first. */
   readonly #pages: UpdateSessionNotification[][] = [];
 
@@ -260,6 +269,53 @@ export class ChatController {
       (breakdown) => this.#apply({ type: "context-told", breakdown }),
       (error: unknown) => this.#apply({ type: "context-failed", error: chatError(error) }),
     );
+  }
+
+  /** The connection tells the agent's MCP servers and changes them. */
+  get canManageMcp(): boolean {
+    return this.#connection.mcp !== undefined;
+  }
+
+  /** Reads the agent's MCP servers into the state, one reading at a time. */
+  readMcp(): void {
+    const { mcp } = this.#connection;
+    if (!mcp || this.#state.mcp?.reading) return;
+    this.#apply({ type: "mcp-asked" });
+    this.#listMcp(mcp);
+  }
+
+  #listMcp(mcp: NonNullable<ChatConnection["mcp"]>): void {
+    this.#mcpOutdated = false;
+    const end = (event: McpEvent) => {
+      if (this.#mcpOutdated) this.#listMcp(mcp);
+      else this.#apply(event);
+    };
+    mcp.list().then(
+      (servers) => end({ type: "mcp-told", servers }),
+      (error: unknown) => end({ type: "mcp-failed", error: chatError(error) }),
+    );
+  }
+
+  /**
+   * Changes one MCP server, one change at a time, and reads them again
+   * however it went: one that could not be made may still have moved it.
+   */
+  changeMcp(server: string, change: McpChange): void {
+    const { mcp } = this.#connection;
+    if (!mcp || this.#state.mcp?.changing) return;
+    this.#apply({ type: "mcp-change-asked", server, action: change.action });
+    mcp
+      .change(server, change)
+      .then(
+        ({ signInUrl }) =>
+          this.#apply({ type: "mcp-changed", server, signInUrl: signInUrl ?? null }),
+        (error: unknown) =>
+          this.#apply({ type: "mcp-change-failed", server, error: chatError(error) }),
+      )
+      .then(() => {
+        this.#mcpOutdated = true;
+        this.readMcp();
+      });
   }
 
   /**

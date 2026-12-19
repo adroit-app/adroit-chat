@@ -19,6 +19,7 @@ import type {
 } from "./acp.ts";
 import type { ConfigChange } from "./config.ts";
 import type { ContextBreakdown, PromptDelivery } from "./connection.ts";
+import type { McpServers } from "./mcp.ts";
 import type { ChatError } from "./errors.ts";
 
 /**
@@ -331,6 +332,8 @@ export interface ChatState extends Transcript {
   context: ContextUsage | null;
   /** What fills the context window; none before it was first asked for. */
   breakdown: ContextReading | null;
+  /** The agent's MCP servers; none before they were first asked for. */
+  mcp: McpServers | null;
   commands: AvailableCommand[];
   /** The agent has sent a list of its commands, if an empty one. */
   commandsReported: boolean;
@@ -399,6 +402,7 @@ export function initialState(sessionId: string): ChatState {
     backgroundSince: {},
     context: null,
     breakdown: null,
+    mcp: null,
     commands: [],
     commandsReported: false,
     configOptions: [],

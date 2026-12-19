@@ -133,6 +133,8 @@ export interface ChatConnection {
    * agent side can tell; rejects with the JSON-RPC error when it could not.
    */
   readContext?(): Promise<ContextBreakdown>;
+  /** The MCP servers of the session's agent, when the agent side tells and changes them. */
+  readonly mcp?: McpHandle;
   /**
    * Tells the session's history from before what the connection has told
    * through `connect`, when the host holds it, a run at a time: the next
@@ -148,6 +150,37 @@ export interface ChatConnection {
    */
   connect(client: ChatClient): () => void;
 }
+
+/** Reads the agent's MCP servers and changes one, running or not; each rejects with the JSON-RPC error. */
+export interface McpHandle {
+  list(): Promise<McpServer[]>;
+  /** Resolves once it is made; a sign-in, with the page the user goes on at when it needs one. */
+  change(server: string, change: McpChange): Promise<{ signInUrl?: string | null }>;
+}
+
+/** An MCP server, as the agent has it. */
+export interface McpServer {
+  /** The agent's name for it, which a change names it by. */
+  name: string;
+  status: "connected" | "connecting" | "needs_sign_in" | "failed" | "disabled" | "unknown";
+  /** Why it failed. */
+  error?: string | null;
+  /** Where it is configured, in the agent's word. */
+  scope?: string | null;
+  /** How it is reached, in the agent's word. */
+  transport?: string | null;
+  /** The names of the tools it gives the agent. */
+  tools?: string[];
+  /** The changes that make sense for it as it stands. */
+  actions?: Exclude<McpAction, "finish_sign_in">[];
+}
+
+export type McpChange =
+  | { action: "enable" | "disable" | "reconnect" | "sign_in" | "sign_out" }
+  /** Ends a sign-in by the address its browser was sent to and could not open. */
+  | { action: "finish_sign_in"; callbackUrl: string };
+
+export type McpAction = McpChange["action"];
 
 /** What fills a session's context window, as the agent last counted it. */
 export interface ContextBreakdown {

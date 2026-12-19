@@ -46,6 +46,10 @@ interface ChatConnection {
   deliver?(idempotencyKey: string, delivery: Delivery): Promise<"changed" | "taken" | "kept" | "absent">;
   setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   readContext?(): Promise<ContextBreakdown>;
+  readonly mcp?: {
+    list(): Promise<McpServer[]>;
+    change(server: string, change: McpChange): Promise<{ signInUrl?: string }>;
+  };
   earlier?(): Promise<{ updates: UpdateSessionNotification[]; more: boolean }>;
   connect(client: ChatClient): () => void;
 }
@@ -73,6 +77,21 @@ interface ContextPart {
   kind: "used" | "free" | "reserved" | "deferred";
   items?: { name: string; source?: string; tokens: number }[];
 }
+
+// An MCP server of the agent's, and a change to one. `actions` are the
+// changes offered for it as it stands.
+interface McpServer {
+  name: string;
+  status: "connected" | "connecting" | "needs_sign_in" | "failed" | "disabled" | "unknown";
+  error?: string;
+  scope?: string;
+  transport?: string;
+  tools?: string[];
+  actions?: ("enable" | "disable" | "reconnect" | "sign_in" | "sign_out")[];
+}
+type McpChange =
+  | { action: "enable" | "disable" | "reconnect" | "sign_in" | "sign_out" }
+  | { action: "finish_sign_in"; callbackUrl: string };
 ```
 
 A connection that knows how the agent holds each queued prompt tells the
@@ -213,6 +232,18 @@ reading that fails says why and can be tried again. Escape closes it, as
 does moving focus elsewhere. `/context` opens the same, also before the
 agent has reported how full the window is.
 
+Where the connection offers `mcp`, `/mcp` opens the agent's MCP servers over
+the composer, whether a turn runs or not: each with how it stands, where it
+is configured, its tools and why it failed. The changes the agent offers for
+a server are made in place, one at a time, and one it refuses says why. A
+sign-in gives a page to open, which goes to the host as a web link does when
+the user presses it; any address but a web page is refused. The list follows
+by itself while a server connects or is signed in to. A browser that cannot
+open the page a sign-in ends at, as one on another machine than the agent,
+shows its address: pasted into the panel, it ends the sign-in. Escape closes
+the panel, as does moving focus elsewhere in the window; leaving for the
+browser does not.
+
 When the agent suggests the prompt the user may send next
 (`prompt_suggestions_update`), the empty composer shows its most likely
 one faintly where the placeholder was, cut to the field's height, and
@@ -345,9 +376,9 @@ writes its name and a space, never the hint: the hint shows faint after
 it until something is written there. An empty list says
 whether the agent has sent no commands yet or none match.
 
-The Chat runs one command itself, `/context`, where the connection offers
-`readContext`: it is never sent to the agent, and stands in place of an
-agent's command of the same name.
+The Chat runs `/context` itself where the connection offers `readContext`,
+and `/mcp` where it offers `mcp`: they are never sent to the agent, and stand
+in place of an agent's command of the same name.
 
 A host adds commands it runs itself with `hostCommands`, in the agent's
 command shape: `/` offers them before the others, in place of an agent's

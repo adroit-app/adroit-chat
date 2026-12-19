@@ -16,6 +16,7 @@ use acp_adapter::adapter::{
     Adapter, AgentCommand, AgentEvent, AgentInfo, AgentLink, Answer, AskId, Backend, Delivering,
     Delivery, Open, Opened, Question, Redelivery,
 };
+use acp_adapter::mcp::{McpAnswer, McpAsk};
 use adroit_chat::Chat;
 use adroit_chat::bridge::ToUi;
 use serde_json::{Value, json};
@@ -195,6 +196,20 @@ impl Backend for Scripted {
                         let _ = events.send(AgentEvent::ContextRead {
                             read,
                             result: Ok(from(breakdown)),
+                        });
+                    }
+                    AgentCommand::Mcp { read, ask } => {
+                        let result = match ask {
+                            McpAsk::List => McpAnswer::Servers(from(json!([
+                                { "name": "docs", "status": "needs_sign_in", "actions": ["sign_in"] },
+                            ]))),
+                            McpAsk::Change { server, change } => McpAnswer::Changed {
+                                sign_in_url: Some(format!("https://{server}/{change:?}")),
+                            },
+                        };
+                        let _ = events.send(AgentEvent::McpAnswered {
+                            read,
+                            result: Ok(result),
                         });
                     }
                     AgentCommand::Withdraw { ids } => {
@@ -1108,7 +1123,8 @@ async fn an_agent_that_cannot_tell_what_fills_its_context_says_so() {
     assert_eq!(error.code, -32601);
 }
 
-/// The scripted agent, saying that it tells what fills its context window.
+/// The scripted agent, saying that it tells what fills its context window
+/// and its MCP servers.
 struct Telling;
 
 impl Backend for Telling {
@@ -1117,6 +1133,10 @@ impl Backend for Telling {
     }
 
     fn tells_context(&self) -> bool {
+        true
+    }
+
+    fn manages_mcp(&self) -> bool {
         true
     }
 
@@ -1145,6 +1165,44 @@ async fn what_fills_the_context_is_read_from_an_agent_that_tells_it() {
             "parts": [{ "name": "Messages", "tokens": 30, "kind": "used" }],
         })
     );
+}
+
+#[tokio::test]
+async fn the_agent_s_mcp_servers_are_read_and_changed_where_it_manages_them() {
+    let chat = Chat::start_v2(|| Adapter::new(Telling), std::env::temp_dir()).unwrap();
+    assert!(chat.info().await.unwrap().mcp);
+    let told = tokio::time::timeout(TIMEOUT, chat.mcp_servers())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        told,
+        json!({ "servers": [
+            { "name": "docs", "status": "needs_sign_in", "actions": ["sign_in"] },
+        ] })
+    );
+    let changed = tokio::time::timeout(
+        TIMEOUT,
+        chat.change_mcp_server("docs", json!({ "action": "sign_in" })),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(changed, json!({ "signInUrl": "https://docs/SignIn" }));
+}
+
+#[tokio::test]
+async fn an_agent_that_manages_no_mcp_servers_says_so() {
+    let chat = start();
+    assert!(!chat.info().await.unwrap().mcp);
+    for error in [
+        chat.mcp_servers().await.unwrap_err(),
+        chat.change_mcp_server("docs", json!({ "action": "enable" }))
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(error.code, -32601);
+    }
 }
 
 #[tokio::test]
