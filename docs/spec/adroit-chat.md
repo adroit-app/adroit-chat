@@ -451,10 +451,12 @@ host whose `actions.local` is false says that an image's path is not a
 file where the user is: the path is not offered to copy and does not count
 as the image's file. Shown over the Chat, it has a button
 to move the image to a window of its own when the host's
-`actions.openInWindow` does. Given the `images` its image came with, as the
-Chat gives it a prompt's, it says which of them it shows and steps through
-them with its buttons, the arrow keys or a strip of them all; the host's
-`open-image` still carries the one image clicked.
+`actions.openInWindow` does. Where the viewer itself is narrow, as on a
+phone, every control stays within reach and large enough for a finger,
+copying and the move to a window from the More menu. Given the `images`
+its image came with, as the Chat gives it a prompt's, it says which of them
+it shows and steps through them with its buttons, the arrow keys or a strip
+of them all; the host's `open-image` still carries the one image clicked.
 
 ## Asks
 
