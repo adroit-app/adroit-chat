@@ -91,6 +91,12 @@ const scrolled = (scroller: HTMLElement, top: number) => {
   scroller.dispatchEvent(new Event("scroll"));
 };
 
+/** Nothing came at the end, so nothing may say it did. */
+const nothingNew = (root: ShadowRoot) => {
+  expect(root.querySelector(".jump-latest.on")).toBeNull();
+  expect(root.querySelector("[data-new-from]")).toBeNull();
+};
+
 /** Scrolls to the top until the earlier history is asked for. */
 const readBackToStart = async (canvas: HTMLElement, agent: LoggedAgent, asked: number) => {
   await waitFor(async () => {
@@ -103,8 +109,9 @@ const readBackToStart = async (canvas: HTMLElement, agent: LoggedAgent, asked: n
 /**
  * A host that told only the latest part of a session: read back to its
  * first row, the run before it is asked for, a line says it loads, and it
- * comes in above without moving what is read; at the conversation's start,
- * a line says so, and nothing more is asked for.
+ * comes in above without moving what is read or being taken for new
+ * output; at the conversation's start, a line says so, and nothing more is
+ * asked for.
  */
 export const EarlierHistoryStory: Story = {
   name: "Earlier history",
@@ -132,6 +139,8 @@ export const EarlierHistoryStory: Story = {
 
     await readBackToStart(canvasElement, agent, 1);
     await waitFor(() => expect(root.querySelector(".earlier.loading")).not.toBeNull());
+    await painted();
+    nothingNew(root);
     const first = rows(canvasElement)[0] as HTMLElement;
     expect(first.textContent).toContain(`Question ${RUNS * RUN + 1}.`);
     const before = first.getBoundingClientRect().top;
@@ -145,6 +154,7 @@ export const EarlierHistoryStory: Story = {
     expect(first.isConnected).toBe(true);
     expect(Math.abs(first.getBoundingClientRect().top - before)).toBeLessThan(1);
     expect(root.querySelector(".earlier.loading")).toBeNull();
+    nothingNew(root);
 
     await readBackToStart(canvasElement, agent, 2);
     agent.release();
@@ -153,5 +163,6 @@ export const EarlierHistoryStory: Story = {
     scrolled(scrollerOf(canvasElement), 0);
     await painted();
     expect(agent.asked).toBe(2);
+    nothingNew(root);
   },
 };

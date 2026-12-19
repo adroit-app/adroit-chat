@@ -4,6 +4,13 @@ const NEAR = 32;
 /** How long after a click a growing view counts as opened by it, in milliseconds. */
 const CLICK_GRACE = 400;
 
+/**
+ * How far, in pixels, a view can seem to have grown below what is read when
+ * nothing came there: `scrollHeight` is rounded to whole pixels, and what
+ * moved the part read is not.
+ */
+const ROUNDING = 1;
+
 /** How far a reader moves the transcript at once. */
 export type ScrollAmount = "line" | "half" | "page";
 
@@ -225,7 +232,7 @@ export class Follower {
     } else {
       // What grew above the part read moved the view to keep it; the rest grew below it.
       const below = this.#scroller.scrollHeight - this.#height - this.#hold();
-      const came = below > 0 ? this.#came() : null;
+      const came = below > ROUNDING ? this.#came() : null;
       if (came) {
         if (!this.#away) {
           this.#away = true;
