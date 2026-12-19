@@ -20,7 +20,9 @@ const MARGIN = 40;
  * host's `actions` go. A `closable` viewer, laid over a page, has a close
  * button and closes on Escape, saying so with `close`. Given the `images`
  * the shown one came with, it steps through them with its buttons, the
- * arrow keys and a strip of them all under the image.
+ * arrow keys and a strip of them all under the image. Where it is narrow
+ * itself, however wide the page, its header takes two rows of larger
+ * buttons, and copying and the move to a window go into the More menu.
  */
 export class AdroitImageViewer extends LitElement {
   static override properties = {
@@ -288,6 +290,10 @@ export class AdroitImageViewer extends LitElement {
     else this.fit();
   };
 
+  get #movable(): boolean {
+    return this.closable && this.actions?.openInWindow !== undefined;
+  }
+
   /** Moves the image to a window of its own, and closes it here. */
   async #openInWindow(): Promise<void> {
     const image = this.image;
@@ -331,11 +337,12 @@ export class AdroitImageViewer extends LitElement {
             : nothing
         }
         <span class="controls">
+          <span class="zoom">
           <button title="Zoom out (-)" aria-label="Zoom out" @click=${() => this.zoom(1 / STEP)}>
             ${icon("zoomOut", 14)}
           </button>
           <span class="scale" aria-live="polite">${Math.round(scale * 100)}%</span>
-          <button title="Zoom in (+)" aria-label="Zoom in" @click=${() => this.zoom(STEP)}>
+          <button class="zoom-in" title="Zoom in (+)" aria-label="Zoom in" @click=${() => this.zoom(STEP)}>
             ${icon("zoomIn", 14)}
           </button>
           <button
@@ -343,14 +350,18 @@ export class AdroitImageViewer extends LitElement {
             title="Fit the window (0, or a double click)"
             @click=${() => this.fit()}
           >Fit</button>
-          <button title="Actual size (1)" @click=${() => this.actualSize()}>Actual size</button>
+          <button title="Actual size (1)" aria-label="Actual size" @click=${() => this.actualSize()}>
+            <span class="wide">Actual size</span><span class="narrow">1:1</span>
+          </button>
+          </span>
           <span class="rule"></span>
+          <span class="acts">
           <button class="copy" title="Copy the image (Cmd+C)" aria-label="Copy the image" @click=${() => void this.copy()}>
             ${icon("copy", 14)}
           </button>
           ${
-            items.length > 0
-              ? html`<span class="share">
+            this.image
+              ? html`<span class="share ${items.length === 0 ? "narrow" : ""}">
                   <button
                     class=${this._menu ? "on" : ""}
                     title="More"
@@ -368,7 +379,7 @@ export class AdroitImageViewer extends LitElement {
               : nothing
           }
           ${
-            this.closable && this.actions?.openInWindow
+            this.#movable
               ? html`<button class="pop-out" title="Open in a window" aria-label="Open in a window" @click=${() => void this.#openInWindow()}>
                   ${icon("appWindow", 14)}
                 </button>`
@@ -381,6 +392,7 @@ export class AdroitImageViewer extends LitElement {
                 </button>`
               : nothing
           }
+          </span>
         </span>
       </header>
       <div class="stage">
@@ -458,6 +470,24 @@ export class AdroitImageViewer extends LitElement {
       share: "share",
     } as const;
     return html`<div class="menu" role="menu">
+      <button
+        class="narrow"
+        role="menuitem"
+        @click=${() => {
+          this._menu = false;
+          this.focus();
+          void this.copy();
+        }}
+      >
+        ${icon("copy", 14)}<span>Copy the image</span>
+      </button>
+      ${
+        this.#movable
+          ? html`<button class="narrow" role="menuitem" @click=${() => void this.#openInWindow()}>
+              ${icon("appWindow", 14)}<span>Open in a window</span>
+            </button>`
+          : nothing
+      }
       ${items.map(
         (item) => html`<button
           role="menuitem"
@@ -484,9 +514,11 @@ export class AdroitImageViewer extends LitElement {
       }
       .viewer {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto minmax(0, 1fr);
         height: 100%;
         position: relative;
+        container-type: inline-size;
       }
       header {
         display: flex;
@@ -504,7 +536,9 @@ export class AdroitImageViewer extends LitElement {
         white-space: nowrap;
         font-weight: 600;
       }
-      .controls {
+      .controls,
+      .zoom,
+      .acts {
         display: inline-flex;
         align-items: center;
         gap: calc(4 * var(--px));
@@ -742,6 +776,77 @@ export class AdroitImageViewer extends LitElement {
         border-radius: calc(8 * var(--px));
         background: var(--raised);
         border: 1px solid var(--line-strong);
+      }
+      .viewer .narrow {
+        display: none;
+      }
+      /*
+       * In em, the only unit here a container query reads that grows with the
+       * font scale: at 43em, 537px as designed, one row still leaves the name room.
+       */
+      @container (max-width: 43em) {
+        .viewer .narrow {
+          display: inline-flex;
+        }
+        .wide,
+        .rule,
+        .controls .copy,
+        .controls .pop-out {
+          display: none;
+        }
+        header {
+          display: grid;
+          grid-template-columns: minmax(0, auto) minmax(max-content, 1fr) auto;
+          gap: calc(6 * var(--px)) calc(8 * var(--px));
+          padding: calc(6 * var(--px)) calc(8 * var(--px));
+        }
+        .controls {
+          display: contents;
+        }
+        .acts {
+          grid-column: 3;
+          grid-row: 1;
+        }
+        .zoom {
+          display: flex;
+          grid-column: 1 / -1;
+        }
+        .zoom button {
+          flex: 0 1 calc(44 * var(--px));
+        }
+        .zoom .zoom-in {
+          margin-right: auto;
+        }
+        .controls button {
+          min-width: calc(32 * var(--px));
+          height: calc(40 * var(--px));
+        }
+        .acts button {
+          min-width: calc(44 * var(--px));
+        }
+        /* Placed by the viewer rather than its button, so it has the viewer's width and height. */
+        .share {
+          position: static;
+        }
+        .menu {
+          top: calc(46 * var(--px));
+          right: calc(8 * var(--px));
+          min-width: min(calc(220 * var(--px)), calc(100% - 16 * var(--px)));
+          max-width: calc(100% - 16 * var(--px));
+          max-height: calc(100% - 54 * var(--px));
+          box-sizing: border-box;
+          overflow-y: auto;
+        }
+        .controls .menu button {
+          flex: none;
+          height: auto;
+          min-height: calc(40 * var(--px));
+          white-space: normal;
+        }
+        .step {
+          width: calc(40 * var(--px));
+          height: calc(40 * var(--px));
+        }
       }
     `,
   ];

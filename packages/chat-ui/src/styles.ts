@@ -2936,7 +2936,8 @@ export const chatStyles = css`
     inset: 0;
     z-index: 6;
     display: flex;
-    padding: calc(24 * var(--px));
+    /* A percentage is of the Chat's width: 24 from 600 up, down to 8 at 440. */
+    padding: clamp(calc(8 * var(--px)), calc(10% - 36 * var(--px)), calc(24 * var(--px)));
     background: rgba(0, 0, 0, 0.72);
     cursor: zoom-out;
   }

@@ -784,6 +784,160 @@ export const ViewerGalleryMany: Story = {
   },
 };
 
+/** The controls of `viewer` drawn now, each by its accessible name. */
+function controls(viewer: AdroitImageViewer): Map<string, HTMLElement> {
+  const buttons = [
+    ...(viewer.shadowRoot as ShadowRoot).querySelectorAll<HTMLElement>("header button, .step"),
+  ].filter((b) => b.getClientRects().length > 0);
+  return new Map(buttons.map((b) => [b.getAttribute("aria-label") ?? b.textContent.trim(), b]));
+}
+
+/** Why a press on the middle of `button` would not reach it, or null when it would. */
+function unreachable(viewer: AdroitImageViewer, button: HTMLElement): string | null {
+  const box = viewer.getBoundingClientRect();
+  const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
+  if (left < box.left || right > box.right || top < box.top || bottom > box.bottom) {
+    return `at ${Math.round(left)}-${Math.round(right)}, outside ${box.left}-${box.right}`;
+  }
+  const hit = viewer.shadowRoot?.elementFromPoint(left + width / 2, top + height / 2);
+  return hit && button.contains(hit) ? null : `covered by ${hit?.className || hit?.tagName}`;
+}
+
+/**
+ * As narrow as a phone leaves it, at either size of text, the viewer keeps
+ * every control inside it, large enough for a finger: the zoom on a row of
+ * its own, copying and the move to a window in the More menu.
+ */
+export const ViewerNarrow: Story = {
+  name: "Viewer, narrow",
+  render: (_, { globals }) => {
+    const viewer = document.createElement("adroit-image-viewer") as AdroitImageViewer;
+    viewer.theme = theme(globals);
+    viewer.closable = true;
+    viewer.style.height = "640px";
+    return viewer;
+  },
+  play: async ({ canvasElement }) => {
+    const viewer = canvasElement.querySelector("adroit-image-viewer") as AdroitImageViewer;
+    const all = recording();
+    const hosts: Array<[string, ImageActions | null]> = [
+      ["no actions", null],
+      ["a window only", { openInWindow: all.openInWindow }],
+      ["every action", all],
+    ];
+    const drawn = screens(12).map((image) => ({ ...image, path: `/work/${image.name}` }));
+    const failures: string[] = [];
+    const show = async (
+      width: number,
+      scale: number,
+      count: number,
+      actions: ImageActions | null,
+    ) => {
+      viewer.style.width = `${width}px`;
+      viewer.style.setProperty("--adroit-chat-font-scale", String(scale));
+      const images = drawn.slice(0, count);
+      viewer.images = images;
+      viewer.image = images[count - 1] ?? null;
+      viewer.actions = actions;
+      await viewer.updateComplete;
+    };
+    // 320px and 390px screens, less the 36px or 8px a host leaves at either side.
+    for (const width of [248, 304, 318, 374]) {
+      for (const scale of [1, 1.2]) {
+        for (const count of [1, 12]) {
+          for (const [host, actions] of hosts) {
+            await show(width, scale, count, actions);
+            const where = `${width}px at ${scale}, ${count} images, ${host}`;
+            const check = (names: string[]) => {
+              const shown = controls(viewer);
+              for (const name of names) {
+                const button = shown.get(name);
+                button?.scrollIntoView({ block: "nearest" });
+                const why = button ? unreachable(viewer, button) : "not drawn";
+                if (why) failures.push(`${where}: ${name} ${why}`);
+                const { width: w = 0, height: h = 0 } = button?.getBoundingClientRect() ?? {};
+                if (button && Math.min(w, h) < 36) failures.push(`${where}: ${name} ${w}x${h}`);
+              }
+            };
+            check(["Zoom out", "Zoom in", "Fit", "Actual size", "More", "Close"]);
+            if (count > 1) check(["The previous image", "The next image"]);
+            const more = controls(viewer).get("More");
+            if (!more) continue;
+            more.click();
+            await viewer.updateComplete;
+            check([
+              "Copy the image",
+              ...(actions?.openInWindow ? ["Open in a window"] : []),
+              ...(actions?.share
+                ? ["Open with the default app", "Show in folder", "Copy path", "Share…"]
+                : []),
+            ]);
+            // Lower than the menu is tall, as the smallest window leaves it: the menu scrolls.
+            viewer.style.height = "300px";
+            check(["Copy the image", ...(actions?.share ? ["Copy path", "Share…"] : [])]);
+            viewer.style.height = "640px";
+            more.click();
+            await viewer.updateComplete;
+          }
+        }
+      }
+    }
+    expect(failures.join("\n")).toBe("");
+
+    await show(374, 1, 5, all);
+    controls(viewer).get("More")?.click();
+    await viewer.updateComplete;
+    controls(viewer).get("Copy the image")?.click();
+    await waitFor(() => expect(all.done.at(-1)).toBe("copy image 960x600"));
+    await waitFor(() => expect(controls(viewer).has("Copy the image")).toBe(false));
+    const closed = new Promise((resolve) => viewer.addEventListener("close", resolve));
+    controls(viewer).get("More")?.click();
+    await viewer.updateComplete;
+    controls(viewer).get("Open in a window")?.click();
+    await closed;
+    await waitFor(() => expect(all.done.at(-1)).toBe("window"));
+    // Pictured once what the copy said is gone.
+    await waitFor(() => expect(viewer.shadowRoot?.querySelector(".note")).toBeNull(), {
+      timeout: 3000,
+    });
+    (document.activeElement as HTMLElement | null)?.blur();
+  },
+};
+
+/** Over a Chat as narrow as a phone, the viewer takes nearly all its width, and closes with its button. */
+export const LightboxNarrow: Story = {
+  name: "Lightbox, narrow",
+  render: (args, { globals }) => {
+    const chat = seeing(sentImages(5), args, theme(globals));
+    chat.imageActions = recording();
+    chat.fontScale = 1.2;
+    const box = frame(chat);
+    box.style.width = "320px";
+    return box;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    const tile = () => root.querySelector<HTMLElement>(".message.user .prompt-images .image-thumb");
+    const viewer = () => root.querySelector<AdroitImageViewer>(".lightbox adroit-image-viewer");
+    const open = async () => {
+      await waitFor(() => expect(tile()).not.toBeNull());
+      await userEvent.click(tile() as HTMLElement);
+      await waitFor(() => expect(viewer()).not.toBeNull());
+      await viewer()?.updateComplete;
+      return viewer() as AdroitImageViewer;
+    };
+    const opened = await open();
+    expect(opened.getBoundingClientRect().width).toBeGreaterThanOrEqual(300);
+    const close = controls(opened).get("Close") as HTMLElement;
+    expect(unreachable(opened, close)).toBeNull();
+    await userEvent.click(close);
+    await waitFor(() => expect(viewer()).toBeNull());
+    // Opened again, for its picture.
+    await open();
+  },
+};
+
 /** A tile of a sent prompt opens the viewer on that image, among the prompt's others. */
 export const SentImagesOpened: Story = {
   name: "Sent images, one opened",
