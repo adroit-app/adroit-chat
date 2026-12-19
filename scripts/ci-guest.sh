@@ -18,4 +18,7 @@ baselines) run='just install && just visual-baselines' ;;
   exit 2
   ;;
 esac
-nix --extra-experimental-features "nix-command flakes" develop -c sh -c "$run"
+export NIX_CONFIG="extra-experimental-features = nix-command flakes"
+# Nix runs Git to fetch the flake's rust-overlay, and the image may have none.
+# Not apt's: an image just booted may hold apt's lock.
+nix shell --inputs-from . nixpkgs#git -c nix develop -c sh -c "$run"
