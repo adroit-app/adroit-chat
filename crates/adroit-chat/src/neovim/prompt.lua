@@ -11,6 +11,8 @@ o.ruler = false
 o.laststatus = 0
 o.cmdheight = 0
 o.shortmess = o.shortmess .. "IcF"
+-- How many lines a paste or an undo changed is in plain sight in the prompt.
+o.report = 2147483647
 o.number = false
 o.relativenumber = false
 o.signcolumn = "no"
@@ -158,6 +160,11 @@ function M.set(text, at)
   end
   local all = vim.split(text, "\n", { plain = true })
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, all)
+  -- What Neovim said was of the text before; it takes nothing back by itself.
+  -- Before the page is attached there is nothing said, and no one to tell.
+  if #vim.api.nvim_list_uis() > 0 then
+    vim.api.nvim_echo({ { "" } }, false, {})
+  end
   caret(place(all, at or #text))
   M.tell()
 end
