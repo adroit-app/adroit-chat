@@ -12,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "authenticate",
     "sign_in_terminal",
     "set_title",
+    "read_context",
     "set_config_option",
     "open_image",
     "image",

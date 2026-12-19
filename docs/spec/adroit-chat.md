@@ -45,6 +45,7 @@ interface ChatConnection {
   withdraw?(idempotencyKey: string): Promise<boolean>;
   deliver?(idempotencyKey: string, delivery: Delivery): Promise<"changed" | "taken" | "kept" | "absent">;
   setConfigOption?(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
+  readContext?(): Promise<ContextBreakdown>;
   earlier?(): Promise<{ updates: UpdateSessionNotification[]; more: boolean }>;
   connect(client: ChatClient): () => void;
 }
@@ -62,6 +63,16 @@ type Delivery = "now" | "next" | "later";
 // What the agent makes of each delivery, and whether it gives back a prompt
 // it was given (`now` or `next`), as acp-adapter's initialize says.
 interface Delivering { now: Delivery; next: Delivery; recall: boolean }
+
+// What fills the context window. `reserved` room is kept from use, as for
+// compacting; a `deferred` part is outside the window until it is needed.
+interface ContextBreakdown { model?: string; used: number; size: number; parts: ContextPart[] }
+interface ContextPart {
+  name: string;
+  tokens: number;
+  kind: "used" | "free" | "reserved" | "deferred";
+  items?: { name: string; source?: string; tokens: number }[];
+}
 ```
 
 A connection that knows how the agent holds each queued prompt tells the
@@ -190,6 +201,17 @@ cannot be opened.
 Beside the send button, a ring and a percentage say how full the context
 window is, as the agent last reported it (`usage_update`); nothing shows
 until it has.
+
+Where the connection offers `readContext`, pressing the ring opens what
+fills the window over the composer: a picture of the window, and each part
+with its tokens and its share, such as the system prompt, the tools, the
+memory files and the messages. A part the agent itemizes opens to its
+items. What is kept from use is told apart from what is free, and what is
+outside the window until needed is listed on its own. Each opening reads it
+anew, whether a turn runs or not, with the last reading shown meanwhile; a
+reading that fails says why and can be tried again. Escape closes it, as
+does moving focus elsewhere. `/context` opens the same, also before the
+agent has reported how full the window is.
 
 When the agent suggests the prompt the user may send next
 (`prompt_suggestions_update`), the empty composer shows its most likely
@@ -323,9 +345,13 @@ writes its name and a space, never the hint: the hint shows faint after
 it until something is written there. An empty list says
 whether the agent has sent no commands yet or none match.
 
+The Chat runs one command itself, `/context`, where the connection offers
+`readContext`: it is never sent to the agent, and stands in place of an
+agent's command of the same name.
+
 A host adds commands it runs itself with `hostCommands`, in the agent's
-command shape: `/` offers them before the agent's, in place of an agent's
-command of the same name. A prompt that is one of them, its name and what
+command shape: `/` offers them before the others, in place of an agent's
+or the Chat's command of the same name. A prompt that is one of them, its name and what
 is written after it, is never sent to the agent: the composer is emptied
 and `host-command` is dispatched with `{ name, input }`.
 

@@ -62,7 +62,15 @@ pub struct SessionInfo {
     /// as acp-adapter says in `_meta.acpAdapter.context`; false from another
     /// agent, which is sent none.
     pub context: bool,
+    /// The agent tells what fills its context window
+    /// ([`Chat::read_context`]), as acp-adapter says in
+    /// `_meta.acpAdapter.contextBreakdown`.
+    pub context_breakdown: bool,
 }
+
+/// acp-adapter's request for what fills a session's context window, which
+/// only an agent on ACP v2 is asked.
+pub(crate) const READ_CONTEXT: &str = "_acp-adapter/session/context";
 
 /// Where messages for the webview go once it is attached.
 pub type Sink = Arc<dyn Fn(ToUi) + Send + Sync>;
@@ -104,6 +112,11 @@ pub(crate) enum Command {
     SetTitle {
         title: String,
         reply: oneshot::Sender<Result<(), UiError>>,
+    },
+    /// Reads what fills the session's context window
+    /// (`_acp-adapter/session/context`).
+    ReadContext {
+        reply: oneshot::Sender<Result<Value, UiError>>,
     },
     /// Sets one of the session's config options (`session/set_config_option`)
     /// to a value id, or to true or false.
@@ -580,6 +593,18 @@ impl Chat {
         )
     }
 
+    /// What fills the session's context window, as the agent counts it now
+    /// (acp-adapter's `_acp-adapter/session/context`): the window's parts
+    /// and their tokens. An agent that cannot tell answers that the method
+    /// is not found.
+    pub async fn read_context(&self) -> Result<Value, UiError> {
+        let (reply, replied) = oneshot::channel();
+        self.commands
+            .send(Command::ReadContext { reply })
+            .map_err(|_| UiError::closed())?;
+        logged(READ_CONTEXT, replied.await.map_err(|_| UiError::closed())?)
+    }
+
     /// Sets the config option `config_id` to `value`, a value id or a
     /// boolean (`session/set_config_option`). Resolves with the agent's
     /// response, every option as it then stands; a change the agent refuses
@@ -751,6 +776,7 @@ where
                 modes: given["modes"].clone(),
                 delivery: delivery.clone(),
                 context,
+                context_breakdown: false,
             };
             // The session opens once the agent has a signed-in user; until
             // then the Chat asks for a sign-in.
@@ -863,6 +889,9 @@ where
                     }
                     Command::SetTitle { reply, .. } => {
                         let _ = reply.send(Err(UiError::not_found("session/set_title")));
+                    }
+                    Command::ReadContext { reply } => {
+                        let _ = reply.send(Err(UiError::not_found(READ_CONTEXT)));
                     }
                     Command::SetConfigOption {
                         config_id,

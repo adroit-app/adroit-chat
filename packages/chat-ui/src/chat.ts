@@ -34,6 +34,7 @@ import {
   compacted,
   completeAll,
   completionAsks,
+  CONTEXT_COMMAND,
   contextFill,
   contextShare,
   displayTitle,
@@ -57,6 +58,7 @@ import {
   lastTurn,
   layOut,
   linkTarget,
+  isContextCommand,
   looksLikePath,
   type MessageEntry,
   type NoticeEntry,
@@ -106,6 +108,7 @@ import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { composerCue } from "./attention.ts";
 import { emptyCompletionText, placeholderOf } from "./composer.ts";
+import { contextPanel } from "./context-panel.ts";
 import { DrawnRows } from "./drawn-rows.ts";
 import { Follower, type ScrollAmount } from "./follow.ts";
 import { numberInput } from "./form.ts";
@@ -254,6 +257,7 @@ export class AdroitChat extends LitElement {
     _resolving: { state: true },
     _unsent: { state: true },
     _openPick: { state: true },
+    _contextFrom: { state: true },
     _sheet: { state: true },
     completionProviders: { attribute: false },
     hostCommands: { attribute: false },
@@ -342,6 +346,8 @@ export class AdroitChat extends LitElement {
   declare _composeInstead: boolean;
   /** The setting whose choices the composer's pick shows open. */
   declare _openPick: string | null;
+  /** What opened the panel of what fills the context window, for focus to go back to; none while it is closed. */
+  declare _contextFrom: "ring" | "input" | null;
   /** The subagent whose transcript lies over the conversation, and the entry that started it. */
   declare _sheet: Sheet | null;
   /**
@@ -511,6 +517,7 @@ export class AdroitChat extends LitElement {
     this._resolving = false;
     this._unsent = [];
     this._openPick = null;
+    this._contextFrom = null;
     this._sheet = null;
     this.completionProviders = [];
     this.hostCommands = [];
@@ -604,9 +611,10 @@ export class AdroitChat extends LitElement {
 
   #commandProvider = commandProvider(() => this.#commands);
 
-  /** The agent's commands, with the host's. */
+  /** The agent's commands, with the Chat's own and the host's, the host's standing over both. */
   get #commands(): AvailableCommand[] {
-    return withHostCommands(this._state?.commands ?? [], this.hostCommands);
+    const own = this.#controller?.canReadContext ? [CONTEXT_COMMAND] : [];
+    return withHostCommands(withHostCommands(this._state?.commands ?? [], own), this.hostCommands);
   }
 
   /**
@@ -1046,6 +1054,7 @@ export class AdroitChat extends LitElement {
       else this.#rows.hold(this.#rowCount);
     }
     if (changed.has("connection")) {
+      this._contextFrom = null;
       this.#composer.resetRecall();
       this.#cancelDraftResolution();
       this.#unsubscribe?.();
@@ -3227,7 +3236,7 @@ ${terminal?.output ?? ""}</pre>
       e.preventDefault();
       void this.#submit();
     }}>
-      ${completion ? this.#completionList(completion) : nothing}
+      ${this.#contextPanel(state)}${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
       ${this.#input.element}${this.#attachmentStrip()}
       <div class="composer-foot">
@@ -3452,13 +3461,9 @@ ${terminal?.output ?? ""}</pre>
     const fill = context ? contextFill(context) : null;
     if (!context || fill === null) return nothing;
     const count = (n: number) => n.toLocaleString("en-US");
-    return html`<span
-      class="composer-context"
-      role="img"
-      title="${count(context.used)} of ${count(context.size)} tokens of context used"
-      aria-label="${contextShare(context)} of the context window used"
-    >
-      <svg class="ring" viewBox="0 0 16 16" aria-hidden="true">
+    const title = `${count(context.used)} of ${count(context.size)} tokens of context used`;
+    const label = `${contextShare(context)} of the context window used`;
+    const ring = html`<svg class="ring" viewBox="0 0 16 16" aria-hidden="true">
         <circle class="ring-track" cx="8" cy="8" r="6"></circle>
         <circle
           class="ring-fill"
@@ -3470,8 +3475,56 @@ ${terminal?.output ?? ""}</pre>
           transform="rotate(-90 8 8)"
         ></circle>
       </svg>
-      <span class="share">${contextShare(context)}</span>
-    </span>`;
+      <span class="share">${contextShare(context)}</span>`;
+    if (!this.#controller?.canReadContext) {
+      return html`<span class="composer-context" role="img" title=${title} aria-label=${label}
+        >${ring}</span
+      >`;
+    }
+    const open = this._contextFrom !== null;
+    return html`<button
+      type="button"
+      class="composer-context"
+      title="${title}; show what fills it"
+      aria-label="${label}; show what fills it"
+      aria-haspopup="dialog"
+      aria-expanded=${open ? "true" : "false"}
+      @mousedown=${
+        // Pressing it would take focus from the open panel, which closes it before the click.
+        (e: Event) => e.preventDefault()
+      }
+      @click=${() => (open ? this.#hideContext(true) : this.#showContext("ring"))}
+    >
+      ${ring}
+    </button>`;
+  }
+
+  /** Opens the panel of what fills the context window, read anew. */
+  #showContext(from: "ring" | "input"): void {
+    this._contextFrom = from;
+    this.#controller?.readContext();
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(".context-panel")?.focus(),
+    );
+  }
+
+  #hideContext(refocus: boolean): void {
+    const from = this._contextFrom;
+    this._contextFrom = null;
+    if (!refocus) return;
+    const ring = this.renderRoot.querySelector<HTMLElement>("button.composer-context");
+    if (from === "ring" && ring) ring.focus();
+    else this.#input.focus();
+  }
+
+  /** What fills the context window, over the composer while it is open. */
+  #contextPanel(state: ChatState | null): TemplateResult | typeof nothing {
+    if (this._contextFrom === null || !state?.breakdown) return nothing;
+    return contextPanel({
+      reading: state.breakdown,
+      retry: () => this.#controller?.readContext(),
+      hide: (refocus) => this.#hideContext(refocus),
+    });
   }
 
   /** Whether there is something to send. */
@@ -3543,6 +3596,11 @@ ${terminal?.output ?? ""}</pre>
           composed: true,
         }),
       );
+      return;
+    }
+    if (this.#controller?.canReadContext && isContextCommand(text)) {
+      this.#composer.sent();
+      this.#showContext("input");
       return;
     }
     const mentions = this.#composer.mentions;

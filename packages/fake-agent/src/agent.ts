@@ -9,6 +9,7 @@ import type {
   ChatClient,
   ChatConnection,
   ContentBlock,
+  ContextBreakdown,
   CreateElicitationRequest,
   DeliveryOutcome,
   PromptDelivery,
@@ -129,6 +130,8 @@ export interface FakeAgentOptions {
   delivery?: Delivering;
   /** It is given a prompt's context, as acp-adapter says of Claude Code and Codex. */
   context?: boolean;
+  /** What it says fills its context window, or why it cannot; unset, it has no such request. */
+  breakdown?: ContextBreakdown | { refused: string };
 }
 
 /** A change to a setting the fake agent refuses. */
@@ -163,6 +166,7 @@ export class FakeAgent implements ChatConnection {
   readonly #delivering: Delivering | undefined;
   readonly abilities: Abilities;
   readonly deliver?: (idempotencyKey: string, delivery: PromptDelivery) => Promise<DeliveryOutcome>;
+  readonly readContext?: () => Promise<ContextBreakdown>;
   readonly signInRequired: boolean;
   readonly configOptions?: SessionConfigOption[];
   readonly auth?: AuthHandle;
@@ -191,6 +195,14 @@ export class FakeAgent implements ChatConnection {
     };
     this.#delivering = options.delivery;
     if (options.delivery) this.deliver = (key, delivery) => this.#deliver(key, delivery);
+    const { breakdown } = options;
+    if (breakdown) {
+      this.readContext = async () => {
+        if (this.pace === "live") await new Promise((resolve) => setTimeout(resolve, 400));
+        if ("refused" in breakdown) throw { code: -32603, message: breakdown.refused };
+        return breakdown;
+      };
+    }
     this.#signedOut = this.signInRequired;
     if (options.signIn) {
       this.auth = {

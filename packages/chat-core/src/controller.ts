@@ -243,6 +243,25 @@ export class ChatController {
     this.#apply({ type: "config-error-dismissed" });
   }
 
+  /** The connection can tell what fills the context window. */
+  get canReadContext(): boolean {
+    return this.#connection.readContext !== undefined;
+  }
+
+  /**
+   * Reads what fills the context window into the state, running or not. One
+   * reading goes at a time; one that failed says why.
+   */
+  readContext(): void {
+    const read = this.#connection.readContext;
+    if (!read || this.#state.breakdown?.reading) return;
+    this.#apply({ type: "context-asked" });
+    read.call(this.#connection).then(
+      (breakdown) => this.#apply({ type: "context-told", breakdown }),
+      (error: unknown) => this.#apply({ type: "context-failed", error: chatError(error) }),
+    );
+  }
+
   /**
    * Signs in with a method the agent handles; a failure stays asked for, with
    * why. `apiKey`, for a method that {@link takesApiKey}, goes with the request

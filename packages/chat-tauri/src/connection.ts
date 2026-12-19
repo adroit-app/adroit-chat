@@ -52,6 +52,8 @@ export interface SessionInfo {
   delivery?: Delivering | null;
   /** The agent is given a prompt's context, as acp-adapter's `initialize` said. */
   context?: boolean;
+  /** The agent tells what fills its context window, as acp-adapter's `initialize` said. */
+  contextBreakdown?: boolean;
 }
 
 /** A message from the Rust side, as `adroit_chat::bridge::ToUi` writes it. */

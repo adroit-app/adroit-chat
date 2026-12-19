@@ -270,6 +270,150 @@ export const Context: Story = {
   },
 };
 
+const panel = (canvas: HTMLElement) => root(canvas).querySelector<HTMLElement>(".context-panel");
+
+/** The panel's parts: each name, tokens and share as they read. */
+const parts = (canvas: HTMLElement) =>
+  [...root(canvas).querySelectorAll(".context-part")].map((row) =>
+    [".part-name", ".part-tokens", ".part-share"]
+      .map((c) => row.querySelector(c)?.textContent?.trim() ?? "")
+      .filter(Boolean)
+      .join(" "),
+  );
+
+/** Opens the panel from the ring. */
+async function openContext(canvas: HTMLElement): Promise<HTMLElement> {
+  const ring = () => root(canvas).querySelector<HTMLElement>("button.composer-context");
+  await waitFor(() => expect(ring()?.textContent?.trim()).toBe("39%"));
+  await userEvent.click(ring() as HTMLElement);
+  return ring() as HTMLElement;
+}
+
+/** The ring opens what fills the window: a picture of it and its parts. */
+export const ContextBreakdown: Story = {
+  ...story("context-breakdown"),
+  name: "What fills the context",
+  play: async ({ canvasElement }) => {
+    const ring = await openContext(canvasElement);
+    await waitFor(() => expect(parts(canvasElement).length).toBeGreaterThan(0));
+    expect(parts(canvasElement)).toEqual([
+      "System prompt 3.2k 2%",
+      "System tools 12.4k 6%",
+      "MCP tools 8.6k 4%",
+      "Memory files 6.3k 3%",
+      "Skills 400 <1%",
+      "Messages 48.0k 24%",
+      "Free 88.1k 44%",
+      "Autocompact buffer 33.0k 17%",
+      "MCP tools (deferred) 21.7k",
+    ]);
+    expect(panel(canvasElement)?.querySelectorAll(".cell")).toHaveLength(100);
+    expect(ring.getAttribute("aria-expanded")).toBe("true");
+    expect(root(canvasElement).activeElement).toBe(panel(canvasElement));
+  },
+};
+
+/** A part the agent itemizes opens to what it is made of. */
+export const ContextItems: Story = {
+  ...story("context-breakdown"),
+  name: "What fills the context, a part opened",
+  play: async ({ canvasElement }) => {
+    await openContext(canvasElement);
+    const memory = () =>
+      [...root(canvasElement).querySelectorAll<HTMLElement>("summary.context-part")].find((s) =>
+        s.textContent?.includes("Memory files"),
+      );
+    await waitFor(() => expect(memory()).toBeTruthy());
+    await userEvent.click(memory() as HTMLElement);
+    const items = [...(memory()?.parentElement?.querySelectorAll(".context-item") ?? [])];
+    expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "/work/app/AGENTS.md Project 4.1k",
+      "~/.claude/CLAUDE.md User 2.2k",
+    ]);
+    expect(panel(canvasElement)).toBeTruthy();
+  },
+};
+
+/** Escape closes it, focus back on the ring; so does the ring, and focus moving on. */
+export const ContextClosed: Story = {
+  ...story("context-breakdown"),
+  name: "What fills the context, closed",
+  play: async ({ canvasElement }) => {
+    const ring = await openContext(canvasElement);
+    const opened = () => waitFor(() => expect(panel(canvasElement)).toBeTruthy());
+    const closed = () => waitFor(() => expect(panel(canvasElement)).toBeNull());
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(panel(canvasElement)));
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    expect(root(canvasElement).activeElement).toBe(ring);
+
+    await userEvent.click(ring);
+    await opened();
+    await userEvent.click(ring);
+    await closed();
+
+    await userEvent.click(ring);
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(panel(canvasElement)));
+    await userEvent.click(root(canvasElement).querySelector("textarea") as HTMLElement);
+    await closed();
+  },
+};
+
+/** `/context` opens it and is not sent; Escape goes back to the input. */
+export const ContextCommand: Story = {
+  ...story("context-breakdown"),
+  name: "What fills the context, by command",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const area = root(canvasElement).querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(area.disabled).toBe(false));
+    await waitFor(() =>
+      expect(root(canvasElement).querySelector(".composer-context")).toBeTruthy(),
+    );
+    expect((await chat.complete("/", "con")).map((i) => i.label)).toEqual(["/context"]);
+    const said = chat.controller?.state.entries.length;
+    await userEvent.type(area, "/context");
+    await userEvent.click(
+      root(canvasElement).querySelector(".composer-button.send") as HTMLElement,
+    );
+    await waitFor(() => expect(parts(canvasElement).length).toBeGreaterThan(0));
+    expect(area.value).toBe("");
+    expect(chat.controller?.state.entries.length).toBe(said);
+    expect(chat.controller?.state.pending).toEqual([]);
+    await waitFor(() => expect(root(canvasElement).activeElement).toBe(panel(canvasElement)));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(panel(canvasElement)).toBeNull());
+    expect(root(canvasElement).activeElement).toBe(area);
+  },
+};
+
+/** An agent that could not tell: why, and another try. */
+export const ContextUnread: Story = {
+  render: (args, { globals }) =>
+    frame(
+      mount(
+        {
+          ...scenario("context-breakdown"),
+          breakdown: { refused: "Claude Code 2.0 does not tell what fills its context" },
+        },
+        args,
+        theme(globals),
+      ),
+    ),
+  name: "What fills the context, not read",
+  play: async ({ canvasElement }) => {
+    await openContext(canvasElement);
+    const error = () => panel(canvasElement)?.querySelector("[role=alert]");
+    await waitFor(() =>
+      expect(error()?.textContent).toContain(
+        "Could not read what fills the context window: Claude Code 2.0 does not tell",
+      ),
+    );
+    await userEvent.click(error()?.querySelector("button") as HTMLElement);
+    await waitFor(() => expect(error()).toBeTruthy());
+  },
+};
+
 /** Before the agent reports its context window, nothing stands for it. */
 export const NoContext: Story = {
   ...story("reply"),
