@@ -23,9 +23,14 @@ use acp_adapter::opencode::{self, OpenCodeConfig};
 use acp_adapter::pi::{self, PiConfig};
 use acp_adapter::qwen;
 use acp_adapter::wrap::{self, WrapConfig};
+use agent_client_protocol::UntypedMessage;
+use agent_client_protocol::v2::InitializeOutcome;
 use serde::Serialize;
+use serde_json::{Value, json};
 
+use crate::bridge::{self, ToUi};
 use crate::chat::Chat;
+use crate::chat_v2;
 use crate::terminal::Invocation;
 use program::Program;
 
@@ -154,6 +159,55 @@ async fn listed_over_acp(
     })?
 }
 
+/// The config options a session `agent` opens in `cwd`, or `resume`
+/// continued there, would start with, without opening one
+/// (`session/options`); none when the agent does not tell them.
+async fn options_over_acp(
+    agent: impl ConnectTo<Client> + 'static,
+    cwd: PathBuf,
+    resume: Option<String>,
+) -> Result<Option<Value>, acp_adapter::acp::Error> {
+    let reading = Client.v2().connect_with(agent, async move |cx| {
+        let InitializeOutcome::Initialized(init) = cx
+            .send_initialize(chat_v2::initialize())
+            .block_task()
+            .await?
+        else {
+            return Ok(None);
+        };
+        if ToUi::json(&init.capabilities)["session"]["options"].is_null() {
+            return Ok(None);
+        }
+        let mut params = json!({ "cwd": cwd });
+        if let Some(resume) = resume {
+            params["sessionId"] = json!(resume);
+        }
+        let read = UntypedMessage::new("session/options", params)?;
+        let mut told = cx.send_request(read).block_task().await?;
+        Ok(Some(told["configOptions"].take()))
+    });
+    tokio::time::timeout(LISTING, reading).await.map_err(|_| {
+        acp_adapter::acp::Error::internal_error().data("the agent did not tell its options in time")
+    })?
+}
+
+/// The id acp-adapter gives the config option that picks the model.
+const MODEL: &str = "model";
+
+/// The model Claude Code lists for its own choice, which its command line
+/// takes no name for.
+const NO_MODEL: &str = "default";
+
+/// The model a session set to `starting` moves to from the one `options` are
+/// for, when the agent lists it.
+fn other_model(options: &Value, starting: &BTreeMap<String, String>) -> Option<String> {
+    bridge::default_changes(options, starting)
+        .into_iter()
+        .find(|(id, _)| id == MODEL)
+        .and_then(|(_, model)| Some(model.as_str()?.to_string()))
+        .filter(|model| model != NO_MODEL)
+}
+
 /// An agent acp-adapter starts once before it serves, to learn what the
 /// agent advertises: connected once that start is done.
 struct Launching<F>(F);
@@ -262,6 +316,9 @@ pub struct AgentSpec {
     pub permission_mode: Option<String>,
     /// A session or thread to continue.
     pub resume: Option<String>,
+    /// The config options picked for this session, by option id, over the
+    /// defaults the agent is set up with.
+    pub options: BTreeMap<String, String>,
     /// The program and arguments Claude Code starts as its permission
     /// prompt tool; [`permission_helper`] for this program.
     pub permission_helper: Vec<OsString>,
@@ -275,8 +332,17 @@ impl AgentSpec {
             model: None,
             permission_mode: None,
             resume: None,
+            options: BTreeMap::new(),
             permission_helper: Vec::new(),
         }
+    }
+
+    /// The config options the session is set to once it opens: those picked
+    /// for it, over the agent's defaults.
+    pub fn starting_options(&self) -> BTreeMap<String, String> {
+        let mut options = self.agent.defaults.clone();
+        options.extend(self.options.clone());
+        options
     }
 
     /// How the window names the agent: its name, or its kind's.
@@ -542,6 +608,47 @@ impl AgentSpec {
         })
     }
 
+    /// The config options (ACP's `configOptions`) a session started in `cwd`
+    /// would open with, or the one [`AgentSpec::resume`] names continued
+    /// there, the agent's defaults applied, without opening one; none for an
+    /// agent that does not tell them before a session.
+    pub async fn session_options(
+        &self,
+        cwd: impl Into<PathBuf>,
+    ) -> Result<Option<Value>, acp_adapter::acp::Error> {
+        // acp-adapter tells them for these alone: starting another kind only
+        // to hear that it does not would cost its start for nothing.
+        if !matches!(
+            self.agent.kind,
+            Kind::Claude { .. } | Kind::Codex { .. } | Kind::Acp { .. }
+        ) {
+            return Ok(None);
+        }
+        let cwd = cwd.into();
+        let starting = self.starting_options();
+        let mut spec = self.clone();
+        if let Some(picked) = self.options.get(MODEL).filter(|model| *model != NO_MODEL) {
+            spec.model = Some(picked.clone());
+        }
+        let mut options = spec.options_in(&cwd).await?;
+        // The agent starts with its own model and is then set to the one
+        // chosen, whose other options, such as its efforts, may differ.
+        if !matches!(self.agent.kind, Kind::Acp { .. })
+            && let Some(model) = options
+                .as_ref()
+                .and_then(|options| other_model(options, &starting))
+        {
+            spec.model = Some(model);
+            options = spec.options_in(&cwd).await?;
+        }
+        Ok(options.map(|options| bridge::with_defaults(options, &starting)))
+    }
+
+    async fn options_in(&self, cwd: &Path) -> Result<Option<Value>, acp_adapter::acp::Error> {
+        let connection = self.connection_in(cwd);
+        options_over_acp(connection, cwd.to_path_buf(), self.resume.clone()).await
+    }
+
     /// The folders the agent has sessions in, most recently used first;
     /// none for an agent that does not list its sessions without a folder.
     pub async fn session_folders(&self) -> Result<Vec<SessionFolder>, acp_adapter::acp::Error> {
@@ -620,7 +727,7 @@ impl AgentSpec {
 
     fn launch(self, cwd: PathBuf, fork: bool) -> std::io::Result<Chat> {
         let invocation = self.terminal_invocation()?;
-        let defaults = self.agent.defaults.clone();
+        let defaults = self.starting_options();
         let connection = self.connection_in(&cwd);
         let make = move || connection.clone();
         let chat = match self.agent.kind {
@@ -939,7 +1046,6 @@ pub fn serve_permission_tool(args: &[OsString]) -> std::io::Result<bool> {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-    use serde_json::json;
 
     /// A shell script at `path` that runs `body`, ready to run.
     #[cfg(unix)]
@@ -1528,6 +1634,117 @@ mod tests {
         > {
             Box::pin(async { Err(acp_adapter::acp::Error::internal_error()) })
         }
+    }
+
+    /// An agent that tells the options a session would start with: its model,
+    /// named for the folder and the session it was asked about.
+    struct Offering;
+
+    impl acp_adapter::Backend for Offering {
+        fn info(&self) -> acp_adapter::adapter::AgentInfo {
+            Listing {
+                lists: false,
+                forks: false,
+            }
+            .info()
+        }
+
+        fn supports_options(&self) -> bool {
+            true
+        }
+
+        fn session_options(
+            &self,
+            request: acp_adapter::acp::v1::schema::SessionOptionsRequest,
+        ) -> acp_adapter::acp::BoxFuture<
+            'static,
+            Result<Vec<acp_adapter::acp::v1::schema::SessionConfigOption>, acp_adapter::acp::Error>,
+        > {
+            let asked = serde_json::to_value(&request).unwrap();
+            let value = format!("{} {}", asked["cwd"], asked["sessionId"]);
+            Box::pin(async move {
+                Ok(vec![
+                    serde_json::from_value(json!({
+                        "id": "model", "name": "Model", "type": "select",
+                        "currentValue": value, "options": [{ "value": value, "name": "M" }],
+                    }))
+                    .unwrap(),
+                ])
+            })
+        }
+
+        fn open(
+            &self,
+            open: acp_adapter::adapter::Open,
+        ) -> acp_adapter::acp::BoxFuture<
+            'static,
+            Result<acp_adapter::adapter::Opened, acp_adapter::acp::Error>,
+        > {
+            Listing {
+                lists: false,
+                forks: false,
+            }
+            .open(open)
+        }
+    }
+
+    #[tokio::test]
+    async fn an_agent_tells_the_options_a_session_would_start_with_where_and_for_which() {
+        for (resume, asked) in [(None, "\"/work\" null"), (Some("s1"), "\"/work\" \"s1\"")] {
+            let agent = acp_adapter::Adapter::new(Offering);
+            let options = options_over_acp(agent, "/work".into(), resume.map(Into::into))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(options[0]["configId"], "model");
+            assert_eq!(options[0]["currentValue"], asked);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_does_not_tell_its_options_before_a_session_has_none() {
+        let agent = acp_adapter::Adapter::new(Listing {
+            lists: true,
+            forks: true,
+        });
+        let options = options_over_acp(agent, "/work".into(), None).await;
+        assert_eq!(options.unwrap(), None);
+        assert_eq!(
+            by_itself("gemini").session_options("/work").await.unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn the_options_picked_for_a_session_stand_over_the_agent_s_defaults() {
+        let mut spec = set_up(json!({
+            "id": "c", "kind": "claude", "defaults": { "model": "opus", "mode": "plan" }
+        }));
+        spec.options = BTreeMap::from([("model".into(), "sonnet".into())]);
+        assert_eq!(
+            spec.starting_options(),
+            BTreeMap::from([
+                ("mode".into(), "plan".into()),
+                ("model".into(), "sonnet".into())
+            ])
+        );
+    }
+
+    #[test]
+    fn the_options_are_read_again_for_a_listed_model_the_session_is_set_to() {
+        let options = json!([{
+            "configId": "model", "type": "select", "currentValue": "opus",
+            "options": [{ "value": "default" }, { "value": "opus" }, { "value": "haiku" }]
+        }]);
+        let starting = |model: &str| BTreeMap::from([("model".to_string(), model.to_string())]);
+        assert_eq!(
+            other_model(&options, &starting("haiku")),
+            Some("haiku".into())
+        );
+        for model in ["opus", "gone", "default"] {
+            assert_eq!(other_model(&options, &starting(model)), None, "{model}");
+        }
+        assert_eq!(other_model(&options, &BTreeMap::new()), None);
     }
 
     fn past(infos: Vec<SessionInfo>) -> Vec<PastSession> {

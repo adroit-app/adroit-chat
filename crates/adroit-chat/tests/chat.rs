@@ -180,7 +180,7 @@ impl Backend for Scripted {
                             }
                         } else {
                             AgentEvent::ConfigOptions {
-                                options: models(value["value"].as_str().unwrap_or_default()),
+                                options: chosen(value["value"].as_str().unwrap_or_default()),
                                 change: Some(change),
                             }
                         };
@@ -251,6 +251,32 @@ fn models(current: &str) -> Vec<acp_adapter::acp::v1::schema::SessionConfigOptio
         ],
     }]))
     .unwrap()
+}
+
+/// What the scripted agent offers once `value` is chosen: the large model
+/// alone takes an effort, at "low" until one is chosen.
+fn chosen(value: &str) -> Vec<acp_adapter::acp::v1::schema::SessionConfigOption> {
+    let effort = match value {
+        "large" => "low",
+        "low" | "high" => value,
+        _ => return models(value),
+    };
+    let mut options = models("large");
+    options.push(
+        serde_json::from_value(json!({
+            "id": "effort",
+            "name": "Effort",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": effort,
+            "options": [
+                { "value": "low", "name": "Low" },
+                { "value": "high", "name": "High" },
+            ],
+        }))
+        .unwrap(),
+    );
+    options
 }
 
 /// The messages the webview has been sent, as JSON.
@@ -1230,6 +1256,17 @@ async fn a_new_session_opens_with_the_defaults_it_starts_with_applied() {
         .unwrap()
         .unwrap();
     assert_eq!(info.config_options[0]["currentValue"], "large");
+}
+
+#[tokio::test]
+async fn a_default_offered_only_once_another_is_set_is_applied_too() {
+    let chat = start_with(&[("effort", "high"), ("model", "large")]);
+    let info = tokio::time::timeout(TIMEOUT, chat.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.config_options[0]["currentValue"], "large");
+    assert_eq!(info.config_options[1]["currentValue"], "high");
 }
 
 #[tokio::test]

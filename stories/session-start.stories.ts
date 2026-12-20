@@ -1,4 +1,6 @@
-import "@adroit-app/session-start";
+import type { ContentBlock, SessionConfigOption } from "@adroit-app/chat-core";
+import { neovimPrompt } from "@adroit-app/chat-ui/prompt-neovim";
+import { KnownOptions } from "@adroit-app/session-start";
 import type {
   AdroitSessionStart,
   SessionChoice,
@@ -8,6 +10,7 @@ import type {
 } from "@adroit-app/session-start";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
+import { FakeNeovim } from "./fake-neovim.ts";
 
 const meta: Meta = { title: "Session start" };
 export default meta;
@@ -71,6 +74,41 @@ const listed = (): Record<string, SessionList> => ({
   },
 });
 
+const select = (
+  configId: string,
+  category: string,
+  currentValue: string,
+  names: Record<string, string>,
+): SessionConfigOption => ({
+  configId,
+  name: configId[0]?.toUpperCase() + configId.slice(1),
+  category,
+  type: "select",
+  currentValue,
+  options: Object.entries(names).map(([value, name]) => ({ value, name })),
+});
+
+/** The settings a session of each agent would start with, as the host reads them. */
+const OPTIONS: Record<string, SessionConfigOption[]> = {
+  "claude-work": [
+    select("mode", "mode", "auto", { default: "Default", auto: "Auto", plan: "Plan" }),
+    select("model", "model", "opus", { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" }),
+    select("effort", "thought_level", "medium", { low: "Low", medium: "Medium", high: "High" }),
+  ],
+  codex: [select("model", "model", "gpt", { gpt: "GPT" })],
+};
+
+/** What the agent last offered in the folder, `options`, kept in memory. */
+function remembered(options: SessionConfigOption[]): KnownOptions {
+  const kept = new Map<string, string>();
+  const known = new KnownOptions({
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+  });
+  known.put("claude-work", HERE, options);
+  return known;
+}
+
 /** The folders inside each folder, as the host completes a typed path. */
 const TREE: Record<string, string[]> = {
   "~/": ["notes", "work"],
@@ -115,8 +153,13 @@ function screen(
   page.started = [];
   page.shown = [];
   page.showSession = (agent, id) => page.shown.push([agent, id]);
+  page.readOptions = async (agent) => OPTIONS[agent] ?? null;
+  // Never resolves, as the window leaves the page once the session started.
+  page.startSession = (choice) => {
+    page.started.push(choice);
+    return new Promise(() => {});
+  };
   page.style.height = "100vh";
-  page.addEventListener("start", (e) => page.started.push((e as CustomEvent<StartChoice>).detail));
   return page;
 }
 
@@ -159,37 +202,336 @@ async function picker(root: ShadowRoot): Promise<ShadowRoot> {
   return inner;
 }
 
+/** The Chat the prompt is written in. */
+const within = (page: Page) => page.chat.shadowRoot as ShadowRoot;
+
+/** Writes `prompt` in the Chat's composer and sends it with its key. */
+async function send(page: Page, prompt: string): Promise<void> {
+  page.focusPrompt();
+  await waitFor(() => expect(within(page).activeElement?.tagName).toBe("TEXTAREA"));
+  await userEvent.keyboard(prompt);
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+}
+
+const written = (prompt: string): ContentBlock[] => [{ type: "text", text: prompt }];
+
+const picks = (page: Page) => text(within(page), ".composer-pick .pick-value");
+
+/** Picks `value` for `configId` from the composer. */
+async function pick(page: Page, configId: string, value: string): Promise<void> {
+  const at = `.composer-pick[data-config-id="${configId}"]`;
+  await waitFor(() => expect(within(page).querySelector(at)).not.toBeNull());
+  await userEvent.click(within(page).querySelector(`${at} button`) as HTMLElement);
+  await waitFor(() => expect(within(page).querySelector(`${at} .pick-menu`)).not.toBeNull());
+  await userEvent.click(within(page).querySelector(`[data-value="${value}"]`) as HTMLElement);
+}
+
 /**
  * As a window opens without a folder: the session starts in the scratch
- * folder, and sending the first prompt starts it.
+ * folder, with the settings its agent offers under the prompt, and sending
+ * the first prompt starts it.
  */
 export const Scratch: Story = {
   render: (_, { globals }) => screen(theme(globals)),
   play: async ({ canvasElement }) => {
     const { page, root } = await drawn(canvasElement);
     expect(root.querySelector("h1")?.textContent).toBe("New session");
-    expect(root.querySelector(".path")?.textContent).toBe("~/.local/share/adroit-chat/scratch");
-    expect((root.querySelector("#folder") as HTMLInputElement).value).toBe("Scratch");
+    expect(root.querySelector(".path")?.textContent).toBe("Scratch");
+    expect((root.querySelector("#folder") as HTMLInputElement).placeholder).toBe("Scratch");
     expect((root.querySelector("#agent") as HTMLSelectElement).value).toBe("claude-work");
-    expect(root.activeElement?.id).toBe("prompt");
-    await userEvent.keyboard("Sketch a parser for TOML");
-    expect(root.querySelector(".target")?.textContent).toContain("Claude (work) · Scratch");
+    expect(text(root, ".card > label")).toEqual(["Starts in", "Agent setup", "Continues"]);
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Opus", "Medium"]));
+    await waitFor(() => expect(within(page).activeElement?.tagName).toBe("TEXTAREA"));
+  },
+};
+
+/** The prompt sent starts the session once, and stays in sight while it starts. */
+export const Starting: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await waitFor(() => expect(picks(page)).toHaveLength(3));
+    await send(page, "Sketch a parser for TOML");
+    const choice: StartChoice = {
+      agent: "claude-work",
+      cwd: HERE,
+      prompt: written("Sketch a parser for TOML"),
+      resume: null,
+      fork: false,
+      options: { mode: "auto", model: "opus", effort: "medium" },
+    };
+    await waitFor(() => expect(page.started).toEqual([choice]));
+    await waitFor(() =>
+      expect((root.querySelector("#agent") as HTMLSelectElement).disabled).toBe(true),
+    );
+    await waitFor(() =>
+      expect(within(page).querySelector(".prompt.sending")?.textContent).toContain(
+        "Sketch a parser for TOML",
+      ),
+    );
+    // Nothing more can be written, which would be lost as the window leaves the page.
+    await userEvent.keyboard("and more");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    expect(page.started).toEqual([
-      {
-        agent: "claude-work",
-        cwd: null,
-        prompt: "Sketch a parser for TOML",
-        resume: null,
-        fork: false,
-        images: [],
-      },
-    ]);
-    page.started = [];
-    (root.querySelector("#prompt") as HTMLTextAreaElement).value = "";
-    (root.querySelector("#prompt") as HTMLTextAreaElement).dispatchEvent(new Event("input"));
+    expect(page.chat.inert).toBe(true);
+    expect(page.chat.draft).toBe("");
+    expect(page.started).toEqual([choice]);
+  },
+};
+
+/**
+ * The mode, model and effort are picked under the prompt as in a session;
+ * what is picked goes with the start, and goes back when the agent changes.
+ */
+export const PickingSettings: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await pick(page, "model", "sonnet");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Sonnet", "Medium"]));
+    await userEvent.selectOptions(root.querySelector("#agent") as HTMLSelectElement, "codex");
+    await waitFor(() => expect(picks(page)).toEqual(["GPT"]));
+    await userEvent.selectOptions(root.querySelector("#agent") as HTMLSelectElement, "claude-work");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Opus", "Medium"]));
+    await pick(page, "effort", "high");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Opus", "High"]));
+    const { startSession } = page;
+    page.startSession = async (choice) => {
+      page.started.push(choice);
+      throw new Error("not yet");
+    };
+    await send(page, "Plan it");
+    await waitFor(() =>
+      expect(page.started.at(-1)?.options).toEqual({ mode: "auto", model: "opus", effort: "high" }),
+    );
+    page.startSession = startSession;
+  },
+};
+
+/** The efforts offered are those of the model picked, which are read once it is. */
+export const PickingAModel: Story = {
+  render: (_, { globals }) => {
+    const page = inFolder(theme(globals));
+    const [mode, model, effort] = OPTIONS["claude-work"] ?? [];
+    page.readOptions = async (_agent, _cwd, _resume, picked) => {
+      // Read by the host, it comes after the answer to the pick itself.
+      await new Promise((resolve) => setTimeout(resolve));
+      return [
+        mode,
+        model,
+        picked.model === "sonnet"
+          ? select("effort", "thought_level", "high", { high: "High", max: "Max" })
+          : effort,
+      ].filter((one) => one !== undefined);
+    };
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { page } = await drawn(canvasElement);
+    await pick(page, "model", "sonnet");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Sonnet", "High"]));
+    await pick(page, "effort", "max");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Sonnet", "Max"]));
+    page.startSession = async (choice) => {
+      page.started.push(choice);
+      throw new Error("not yet");
+    };
+    await send(page, "Think hard");
+    await waitFor(() =>
+      expect(page.started.map((s) => s.options)).toEqual([
+        { mode: "auto", model: "sonnet", effort: "max" },
+      ]),
+    );
+  },
+};
+
+/** A prompt sent while the settings are still read waits for them, and is refused when a pick is gone. */
+export const OptionsStillRead: Story = {
+  render: (_, { globals }) => {
+    const page = inFolder(theme(globals));
+    page.knownOptions = remembered(OPTIONS["claude-work"] ?? []);
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    let answer: (options: SessionConfigOption[]) => void = () => {};
+    page.readOptions = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
     await page.updateComplete;
-    (root.querySelector("#prompt") as HTMLTextAreaElement).focus();
+    await pick(page, "model", "haiku");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Haiku", "Medium"]));
+    await send(page, "Quick question");
+    await waitFor(() => expect(page.chat.inert).toBe(true));
+    const { pickFolder } = page;
+    page.pickFolder = async () => "/srv/other";
+    await userEvent.keyboard("{Control>}o{/Control}");
+    await page.updateComplete;
+    page.pickFolder = pickFolder;
+    expect(root.querySelector(".path")?.textContent).toBe("~/work/adroit-chat");
+    expect(page.started).toEqual([]);
+    answer([select("model", "model", "opus", { opus: "Opus" })]);
+    await waitFor(() =>
+      expect(within(page).querySelector(".queued-msg.failed")?.textContent).toContain(
+        "What was picked for Model is no longer offered",
+      ),
+    );
+    expect(page.started).toEqual([]);
+    await waitFor(() => expect(within(page).activeElement?.tagName).toBe("TEXTAREA"));
+  },
+};
+
+/**
+ * A setting picked is gone once the settings are read: the form says so, and
+ * refuses the prompt once, which goes without it when sent again.
+ */
+export const PickLost: Story = {
+  render: (_, { globals }) => {
+    const page = inFolder(theme(globals));
+    page.knownOptions = remembered(OPTIONS["claude-work"] ?? []);
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    let answer: (options: SessionConfigOption[]) => void = () => {};
+    page.readOptions = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await page.updateComplete;
+    await pick(page, "effort", "high");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Opus", "High"]));
+    answer([select("model", "model", "opus", { opus: "Opus", sonnet: "Sonnet" })]);
+    await waitFor(() =>
+      expect(root.querySelector(".options")?.textContent).toContain(
+        "What was picked for Effort is no longer offered",
+      ),
+    );
+    await send(page, "Quick question");
+    const failed = () => within(page).querySelector(".queued-msg.failed");
+    await waitFor(() => expect(failed()?.textContent).toContain("send again to start without it"));
+    expect(page.started).toEqual([]);
+    const { startSession } = page;
+    page.startSession = async (choice) => {
+      page.started.push(choice);
+      throw new Error("not yet");
+    };
+    expect(page.chat.draft).toBe("");
+    expect(within(page).querySelector("textarea")?.value).toBe("");
+    await userEvent.click(within(page).querySelector(`[data-action="retry"]`) as HTMLElement);
+    await waitFor(() =>
+      expect(page.started.map((s) => [s.prompt, s.options])).toEqual([
+        [written("Quick question"), { model: "opus" }],
+      ]),
+    );
+    page.startSession = startSession;
+  },
+};
+
+/** The agent's settings could not be read: the form says why, and reads them again when asked. */
+export const OptionsUnread: Story = {
+  render: (_, { globals }) => {
+    const page = inFolder(theme(globals));
+    page.readOptions = async () => {
+      throw { code: -32603, message: "Internal error", data: "claude: command not found" };
+    };
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await waitFor(() =>
+      expect(root.querySelector(".reason")?.textContent).toBe("claude: command not found"),
+    );
+    const { readOptions } = page;
+    let asked = 0;
+    page.readOptions = async (...args) => {
+      asked += 1;
+      return (await readOptions?.(...args)) ?? null;
+    };
+    await waitFor(() => expect(asked).toBe(1));
+    await waitFor(() => expect(root.querySelector(".retry")).not.toBeNull());
+    await userEvent.click(root.querySelector(".retry") as HTMLElement);
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() => expect(root.querySelector(".retry")).not.toBeNull());
+  },
+};
+
+/**
+ * Continues offers the agent's sessions in the folder: one that may still
+ * run elsewhere is continued as a copy, and one open in another window is
+ * shown there.
+ */
+export const Continuing: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    const asked: (string | null)[] = [];
+    page.readOptions = async (agent, _cwd, resume) => {
+      asked.push(resume);
+      return OPTIONS[agent] ?? null;
+    };
+    const continues = root.querySelector("#continues") as HTMLSelectElement;
+    await waitFor(() =>
+      expect(text(continues, "option")).toEqual([
+        "A new conversation",
+        "Stack the completion work · 2 hours ago",
+        "Resolve bare file names in the Chat · 3 minutes ago",
+        "Mermaid flicker while streaming · open in another window",
+        "Untitled (c2a1f0e9) · 5 hours ago",
+      ]),
+    );
+    await userEvent.selectOptions(continues, "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57");
+    await waitFor(() => expect(root.querySelector(".show")).not.toBeNull());
+    await userEvent.click(root.querySelector(".show") as HTMLElement);
+    expect(page.shown).toEqual([["claude-work", "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57"]]);
+    await userEvent.selectOptions(continues, "0b6f3c1e-8d2a-4c57-9a41-5e2f7d90c3ab");
+    const copy = () => root.querySelector(".copy input") as HTMLInputElement;
+    await waitFor(() => expect(copy()?.checked).toBe(false));
+    await waitFor(() => expect(asked.at(-1)).toBe("0b6f3c1e-8d2a-4c57-9a41-5e2f7d90c3ab"));
+    await userEvent.selectOptions(continues, "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d");
+    await waitFor(() => expect(copy()?.checked).toBe(true));
+    expect(root.querySelector(".warning")?.textContent).toContain("may still be running elsewhere");
+    await waitFor(() => expect(picks(page)).toEqual(["Auto", "Opus", "Medium"]));
+    page.startSession = async (choice) => {
+      page.started.push(choice);
+      throw new Error("not yet");
+    };
+    await send(page, "Go on");
+    await waitFor(() =>
+      expect(page.started).toEqual([
+        {
+          agent: "claude-work",
+          cwd: HERE,
+          prompt: written("Go on"),
+          resume: "4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d",
+          fork: true,
+          options: { mode: "auto", model: "opus", effort: "medium" },
+        },
+      ]),
+    );
+  },
+};
+
+/** The prompt is written in Neovim where the settings say so, whose keys the screen leaves to it. */
+export const InNeovim: Story = {
+  render: (_, { globals }) => {
+    const page = inFolder(theme(globals));
+    void page.updateComplete.then(async () => {
+      page.chat.promptInput = await neovimPrompt(new FakeNeovim(), { background: theme(globals) });
+    });
+    return page;
+  },
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await waitFor(() => expect(within(page).querySelector(".neovim-input")).not.toBeNull());
+    (within(page).querySelector(".neovim-input") as HTMLElement).focus();
+    await userEvent.keyboard("Tidy up");
+    await waitFor(() => expect(page.chat.draft).toBe("Tidy up"));
+    await userEvent.keyboard("{Control>}r{/Control}");
+    await page.updateComplete;
+    expect(root.querySelector("adroit-session-picker")).toBeNull();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(page.started[0]?.prompt).toEqual(written("Tidy up")));
   },
 };
 
@@ -234,19 +576,14 @@ export const CompletingAFolder: Story = {
     expect(field.value).toBe("~/work/archive/2026/");
     await userEvent.keyboard("{Enter}");
     expect(root.querySelector(".path")?.textContent).toBe("~/work/archive/2026");
-    await userEvent.click(root.querySelector("#prompt") as HTMLElement);
-    await userEvent.keyboard("Tidy the archive");
-    await userEvent.click(root.querySelector(".send") as HTMLElement);
-    expect(page.started).toEqual([
-      {
-        agent: "claude-work",
-        cwd: "~/work/archive/2026/",
-        prompt: "Tidy the archive",
-        resume: null,
-        fork: false,
-        images: [],
-      },
-    ]);
+    expect(page.folder).toBe("/Users/me/work/archive/2026/");
+    page.startSession = async (choice) => {
+      page.started.push(choice);
+      throw new Error("not yet");
+    };
+    await send(page, "Tidy the archive");
+    await waitFor(() => expect(page.started.at(-1)?.cwd).toBe("~/work/archive/2026/"));
+    await waitFor(() => expect(field.disabled).toBe(false));
     await retype(field, "~/work/ar");
     await waitFor(() => expect(text(root, ".folder.completion .name")).toEqual(["archive"]));
   },
@@ -260,21 +597,12 @@ export const InAFolder: Story = {
     expect(root.querySelector(".path")?.textContent).toBe("~/work/adroit-chat");
     expect((root.querySelector("#folder") as HTMLInputElement).value).toBe("~/work/adroit-chat");
     await userEvent.selectOptions(root.querySelector("#agent") as HTMLSelectElement, "codex");
-    expect(root.querySelector(".target")?.textContent).toContain("Codex · adroit-chat");
-    await userEvent.click(root.querySelector(".send") as HTMLElement);
-    expect(page.started).toEqual([
-      { agent: "codex", cwd: HERE, prompt: null, resume: null, fork: false, images: [] },
-    ]);
-    // A path typed and not chosen is taken as the field is left, or as the prompt is sent from it.
+    // A path typed and not chosen is taken as the field is left.
     const field = root.querySelector("#folder") as HTMLInputElement;
     await userEvent.click(field);
     await userEvent.keyboard("/srv/site");
-    await userEvent.click(root.querySelector("#prompt") as HTMLElement);
-    expect(root.querySelector(".path")?.textContent).toBe("/srv/site");
-    await retype(field, "/srv/docs");
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    expect(page.started.at(-1)?.cwd).toBe("/srv/docs");
-    expect(root.querySelector(".path")?.textContent).toBe("/srv/docs");
+    page.focusPrompt();
+    await waitFor(() => expect(root.querySelector(".path")?.textContent).toBe("/srv/site"));
     await retype(field, "/srv/blog");
     await userEvent.keyboard("{Control>}r{/Control}");
     const list = await picker(root);
@@ -303,62 +631,61 @@ function transfer(files: File[]): DataTransfer {
 }
 
 /**
- * Images pasted in the prompt, dropped on the screen or chosen with the
- * attach button go with the first prompt; one can be taken off again, and a
- * file that is no image is refused.
+ * Images are attached at the composer, as in a session: pasted in the
+ * prompt, dropped on the screen or chosen with the attach button, they go
+ * with the first prompt.
  */
 export const AttachingImages: Story = {
   render: (_, { globals }) => inFolder(theme(globals)),
   play: async ({ canvasElement }) => {
     const { page, root } = await drawn(canvasElement);
+    await waitFor(() => expect(picks(page)).toHaveLength(3));
     const chosen = await pngFile("chosen.png", "#3a7");
-    page.pickImages = async () => [chosen];
-    const prompt = root.querySelector("#prompt") as HTMLTextAreaElement;
-    prompt.dispatchEvent(
-      new ClipboardEvent("paste", {
-        clipboardData: transfer([await pngFile("pasted.png", "#c53")]),
-        bubbles: true,
-        composed: true,
-        cancelable: true,
-      }),
-    );
-    await waitFor(() => expect(text(root, ".image .name")).toEqual(["pasted.png"]));
-    root.querySelector(".screen")?.dispatchEvent(
+    page.chat.pickImages = async () => [chosen];
+    const names = () => text(within(page), ".thumb-name");
+    within(page)
+      .querySelector("textarea")
+      ?.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: transfer([await pngFile("pasted.png", "#c53")]),
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+    await waitFor(() => expect(names()).toEqual(["pasted.png"]));
+    root.querySelector(".card")?.dispatchEvent(
       new DragEvent("drop", {
-        dataTransfer: transfer([
-          new File(["notes"], "notes.txt", { type: "text/plain" }),
-          await pngFile("dropped.png", "#36c"),
-        ]),
+        dataTransfer: transfer([await pngFile("dropped.png", "#36c")]),
         bubbles: true,
         composed: true,
         cancelable: true,
       }),
     );
-    await waitFor(() => expect(text(root, ".image .name")).toEqual(["pasted.png", "dropped.png"]));
-    expect(text(root, ".refused")).toEqual([
-      "notes.txt is not an image the agent can take: PNG, JPEG, GIF or WebP",
-    ]);
-    await userEvent.click(root.querySelector(".attach") as HTMLElement);
-    await waitFor(() =>
-      expect(text(root, ".image .name")).toEqual(["pasted.png", "dropped.png", "chosen.png"]),
-    );
-    await userEvent.click(root.querySelector('[aria-label="Remove dropped.png"]') as HTMLElement);
-    expect(text(root, ".image .name")).toEqual(["pasted.png", "chosen.png"]);
-    await userEvent.click(prompt);
+    await waitFor(() => expect(names()).toEqual(["pasted.png", "dropped.png"]));
+    await userEvent.click(within(page).querySelector(".attach") as HTMLElement);
+    await waitFor(() => expect(names()).toEqual(["pasted.png", "dropped.png", "chosen.png"]));
+    page.focusPrompt();
+    await waitFor(() => expect(within(page).activeElement?.tagName).toBe("TEXTAREA"));
     await userEvent.keyboard("What is wrong in these?");
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    const started = page.started.at(-1);
-    expect(started?.prompt).toBe("What is wrong in these?");
-    expect(started?.images.map((image) => image.mimeType)).toEqual(["image/png", "image/png"]);
-    expect(started?.images[1]?.data).toBe(
-      btoa(String.fromCharCode(...new Uint8Array(await chosen.arrayBuffer()))),
+  },
+};
+
+/** The images attached start the session with the prompt, each as ACP's image content. */
+export const SendingImages: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page } = await drawn(canvasElement);
+    const image = await pngFile("chosen.png", "#3a7");
+    await page.chat.attach([image]);
+    await send(page, "What is this?");
+    const data = btoa(String.fromCharCode(...new Uint8Array(await image.arrayBuffer())));
+    await waitFor(() =>
+      expect(page.started[0]?.prompt).toEqual([
+        { type: "text", text: "What is this?" },
+        { type: "image", data, mimeType: "image/png" },
+      ]),
     );
-    // Sent while an image is still being read, the prompt waits for it.
-    page.started = [];
-    void page.attach([await pngFile("late.png", "#999")]);
-    page.submit();
-    await waitFor(() => expect(page.started).toHaveLength(1));
-    expect(page.started[0]?.images).toHaveLength(3);
   },
 };
 
@@ -372,7 +699,8 @@ export const KeysWithNothingFocused: Story = {
       chosen.push(from);
       return null;
     };
-    const blur = () => (root.activeElement as HTMLElement | null)?.blur();
+    const blur = () => (within(page).activeElement as HTMLElement | null)?.blur();
+    await waitFor(() => expect(within(page).activeElement).not.toBeNull());
     blur();
     await userEvent.keyboard("{Control>}o{/Control}");
     await waitFor(() => expect(chosen).toEqual([HERE]));
@@ -381,11 +709,6 @@ export const KeysWithNothingFocused: Story = {
     await picker(root);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(root.querySelector("adroit-session-picker")).toBeNull());
-    blur();
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    expect(page.started).toEqual([
-      { agent: "claude-work", cwd: HERE, prompt: null, resume: null, fork: false, images: [] },
-    ]);
   },
 };
 
@@ -398,8 +721,11 @@ export const ResumingASession: Story = {
   render: (_, { globals }) => inFolder(theme(globals)),
   play: async ({ canvasElement }) => {
     const { page, root } = await drawn(canvasElement);
+    page.startSession = async (choice) => {
+      page.started.push(choice);
+    };
     await userEvent.keyboard("{Control>}r{/Control}");
-    let list = await picker(root);
+    const list = await picker(root);
     expect(text(list, ".row .title")).toEqual([
       "Resolve bare file names in the Chat",
       "Stack the completion work",
@@ -424,37 +750,50 @@ export const ResumingASession: Story = {
         prompt: null,
         resume: "0b6f3c1e-8d2a-4c57-9a41-5e2f7d90c3ab",
         fork: false,
-        images: [],
+        options: {},
       },
     ]);
-    expect(root.querySelector("adroit-session-picker")).toBeNull();
-    agent.value = "claude-work";
-    agent.dispatchEvent(new Event("change"));
-    page.started = [];
-    await userEvent.click(root.querySelector(".link") as HTMLElement);
-    list = await picker(root);
+    await waitFor(() => expect(root.querySelector("adroit-session-picker")).toBeNull());
+  },
+};
+
+/** Mod+Enter in the picker continues a copy, and a start refused is said on the form, to pick again. */
+export const ResumingRefused: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    page.startSession = async (choice) => {
+      page.started.push(choice);
+      throw {
+        code: -32602,
+        message: "Invalid params",
+        data: "Codex has no thread t1: thread t1 already has an active writer",
+      };
+    };
+    page.openPicker();
+    await picker(root);
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() =>
+      expect(root.querySelector(".problem")?.textContent).toContain("continue a copy of it"),
+    );
     expect(page.started.map((s) => [s.resume, s.fork])).toEqual([
       ["4e5f9a8b-7c6d-4c3d-8e2f-c2a1f0e91b3d", true],
     ]);
-    await userEvent.click(root.querySelector(".link") as HTMLElement);
-    list = await picker(root);
-    await userEvent.keyboard("mermaid{Enter}");
-    expect(page.shown).toEqual([["claude-work", "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57"]]);
-    await userEvent.keyboard("{Escape}");
-    expect(root.querySelector("adroit-session-picker")).toBeNull();
-    await userEvent.keyboard("{Control>}r{/Control}");
-    await picker(root);
-    // `/resume` sent as the first prompt lists the sessions too, and starts nothing.
-    await userEvent.keyboard("{Escape}");
-    page.started = [];
-    const prompt = root.querySelector("#prompt") as HTMLTextAreaElement;
-    await userEvent.click(prompt);
-    await userEvent.keyboard("/resume");
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(within(page).activeElement?.tagName).toBe("TEXTAREA"));
+  },
+};
+
+/** `/resume` sent as the first prompt lists the sessions too, and starts nothing. */
+export const ResumingByCommand: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page, root } = await drawn(canvasElement);
+    await send(page, "/resume ");
     await picker(root);
     expect(page.started).toEqual([]);
-    expect(prompt.value).toBe("");
+    expect(page.chat.draft).toBe("");
+    await userEvent.keyboard("mermaid{Enter}");
+    expect(page.shown).toEqual([["claude-work", "7d90c3ab-5e2f-4a41-8d2a-0b6f3c1e4c57"]]);
   },
 };
 
@@ -495,7 +834,28 @@ export const NoSessionsToResume: Story = {
   },
 };
 
-/** The host could not start the session: the screen says why and can be sent again. */
+/** A prompt the host refused stays under the form, with why and a way forward, to be sent again. */
+export const Refused: Story = {
+  render: (_, { globals }) => inFolder(theme(globals)),
+  play: async ({ canvasElement }) => {
+    const { page } = await drawn(canvasElement);
+    const { startSession } = page;
+    page.startSession = async () => {
+      throw {
+        code: -32602,
+        message: "Invalid params",
+        data: "Codex has no thread t1: thread t1 already has an active writer",
+      };
+    };
+    await send(page, "Go on");
+    const failed = () => within(page).querySelector(".queued-msg.failed");
+    await waitFor(() => expect(failed()?.textContent).toContain("continue a copy of it"));
+    page.startSession = startSession;
+    expect(page.started).toEqual([]);
+  },
+};
+
+/** What the window was opened for did not start: the screen says why. */
 export const Failed: Story = {
   render: (_, { globals }) => {
     const page = inFolder(theme(globals));
@@ -531,9 +891,11 @@ export const NoAgent: Story = {
   play: async ({ canvasElement }) => {
     const { page, root } = await drawn(canvasElement);
     expect(root.querySelector(".no-agent")?.textContent).toContain("set one up in Settings");
-    await userEvent.click(root.querySelector(".send") as HTMLElement);
+    await send(page, "Hello");
     await waitFor(() =>
-      expect(root.querySelector(".problem")?.textContent).toBe("Choose an agent"),
+      expect(within(page).querySelector(".queued-msg.failed")?.textContent).toContain(
+        "Choose an agent",
+      ),
     );
     expect(page.started).toEqual([]);
   },
@@ -547,9 +909,9 @@ export const NarrowWindow: Story = {
     return page;
   },
   play: async ({ canvasElement }) => {
-    const { root } = await drawn(canvasElement);
+    const { page, root } = await drawn(canvasElement);
     const card = root.querySelector(".card")?.getBoundingClientRect();
-    const composer = root.querySelector(".composer")?.getBoundingClientRect();
+    const composer = within(page).querySelector(".composer")?.getBoundingClientRect();
     expect(card?.right).toBeLessThanOrEqual(420);
     expect(composer?.right).toBeLessThanOrEqual(420);
   },

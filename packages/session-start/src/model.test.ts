@@ -1,8 +1,9 @@
+import type { ContentBlock } from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import {
   agentKind,
   ago,
-  asksToResume,
+  continuesLabel,
   type FolderChoice,
   folderHeading,
   folderName,
@@ -28,92 +29,74 @@ const AGENTS: StartAgent[] = [
   { id: "codex", kind: "codex", label: "Codex" },
 ];
 
-describe("asksToResume", () => {
-  test("is the prompt /resume, as a session's window takes it, whatever is written after", () => {
-    expect(asksToResume("/resume")).toBe(true);
-    expect(asksToResume("  /resume  fix login \n")).toBe(true);
-  });
-
-  test("is no other prompt, nor /resume within one", () => {
-    expect(asksToResume("/resumed")).toBe(false);
-    expect(asksToResume("/init")).toBe(false);
-    expect(asksToResume("please /resume")).toBe(false);
-    expect(asksToResume("")).toBe(false);
-  });
-});
-
 describe("startChoice", () => {
-  test("starts the chosen agent in the folder, with the first prompt written", () => {
+  const prompt: ContentBlock[] = [
+    { type: "text", text: "what is this?" },
+    { type: "image", data: "aGk=", mimeType: "image/png" },
+  ];
+
+  test("starts the chosen agent in the folder, with the prompt sent and the settings picked", () => {
     expect(
-      startChoice(AGENTS, { agent: "codex", cwd: " /work/app ", prompt: "  fix the login \n" }),
+      startChoice(
+        AGENTS,
+        { agent: "codex", cwd: " /work/app " },
+        { prompt, options: { model: "large" } },
+      ),
     ).toEqual({
       choice: {
         agent: "codex",
         cwd: "/work/app",
-        prompt: "fix the login",
+        prompt,
         resume: null,
         fork: false,
-        images: [],
+        options: { model: "large" },
       },
       problem: null,
     });
   });
 
-  test("starts in the scratch folder when no folder is chosen, and with no prompt when none is written", () => {
-    expect(startChoice(AGENTS, { agent: "claude", cwd: "  ", prompt: " " })).toEqual({
-      choice: { agent: "claude", cwd: null, prompt: null, resume: null, fork: false, images: [] },
-      problem: null,
+  test("starts in the scratch folder when no folder is chosen", () => {
+    expect(startChoice(AGENTS, { agent: "claude", cwd: "  " }).choice).toEqual({
+      agent: "claude",
+      cwd: null,
+      prompt: null,
+      resume: null,
+      fork: false,
+      options: {},
     });
   });
 
-  test("continues a session picked, with no prompt", () => {
+  test("continues a session picked, or a copy of it, with the prompt sent if any", () => {
+    const fields = { agent: "claude", cwd: "/work/app" };
     expect(
-      startChoice(
-        AGENTS,
-        { agent: "claude", cwd: "/work/app", prompt: "draft" },
-        { id: "s1", fork: true },
-      ),
-    ).toEqual({
-      choice: {
-        agent: "claude",
-        cwd: "/work/app",
-        prompt: null,
-        resume: "s1",
-        fork: true,
-        images: [],
-      },
-      problem: null,
-    });
-  });
-
-  test("sends the images attached with the first prompt, or alone", () => {
-    const image = { data: "aGk=", mimeType: "image/png" };
+      startChoice(AGENTS, fields, { session: { id: "s1", fork: true }, prompt }).choice,
+    ).toMatchObject({ resume: "s1", fork: true, prompt });
     expect(
-      startChoice(AGENTS, { agent: "claude", cwd: "", prompt: "what is this?", images: [image] })
-        .choice?.images,
-    ).toEqual([image]);
-    expect(
-      startChoice(AGENTS, { agent: "claude", cwd: "", prompt: " ", images: [image] }).choice,
-    ).toMatchObject({ prompt: null, images: [image] });
-  });
-
-  test("continues a session picked with none of the images attached", () => {
-    const image = { data: "aGk=", mimeType: "image/png" };
-    expect(
-      startChoice(
-        AGENTS,
-        { agent: "claude", cwd: "/work/app", prompt: "draft", images: [image] },
-        { id: "s1", fork: false },
-      ).choice?.images,
-    ).toEqual([]);
+      startChoice(AGENTS, fields, { session: { id: "s1", fork: false } }).choice,
+    ).toMatchObject({ resume: "s1", fork: false, prompt: null });
   });
 
   test("says an agent is missing when none offered is chosen", () => {
-    expect(startChoice(AGENTS, { agent: "gone", cwd: "", prompt: "" })).toEqual({
+    expect(startChoice(AGENTS, { agent: "gone", cwd: "" }, { prompt })).toEqual({
       choice: null,
       problem: "Choose an agent",
     });
-    expect(startChoice([], { agent: null, cwd: "", prompt: "" }).problem).toBe("Choose an agent");
+    expect(startChoice([], { agent: null, cwd: "" }).problem).toBe("Choose an agent");
+  });
+});
+
+describe("continuesLabel", () => {
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  const updatedAt = "2026-12-06T10:00:00Z";
+
+  test("names a session by its title and when it last changed, or that it is open", () => {
+    expect(continuesLabel({ id: "s1", title: "Fix it", updatedAt }, now)).toBe(
+      "Fix it · 2 hours ago",
+    );
+    expect(continuesLabel({ id: "s1", title: "Fix it", updatedAt, open: true }, now)).toBe(
+      "Fix it · open in another window",
+    );
+    expect(continuesLabel({ id: "0b6f3c1e-8d2a", title: null }, now)).toBe("Untitled (0b6f3c1e)");
   });
 });
 

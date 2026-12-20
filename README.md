@@ -78,12 +78,12 @@ The repository is <https://github.com/adroit-app/adroit-chat>.
 </tr>
 </table>
 
-The window, started without an agent, opens a form to choose the folder,
-then the agent for a new session or one of the sessions already there:
+The window, started without an agent, opens on the first prompt, over the
+folder to work in, the agent, and the session there to continue, if any:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-dark.png">
-  <img alt="The start form: the folders by source, and for the chosen one the agents and the sessions there" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-light.png" width="480">
+  <img alt="The start screen: the folder, the agent and the session to continue, over the Chat's composer" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-light.png" width="480">
 </picture>
 
 ## The window

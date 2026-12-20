@@ -2,7 +2,7 @@
 //! one in it.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindo
 
 use crate::cli::{self, Defaults};
 use crate::held::{Held, Key};
-use crate::start::{self, Choice, FirstPrompt};
+use crate::start::{self, Choice};
 use crate::{elsewhere, folders, link, menu, scratch, shared};
 
 /// The scheme the window's pages — the Chat's, the start form's, the
@@ -100,8 +100,8 @@ pub struct Windows {
     focused: Mutex<Option<String>>,
     /// What a window's form says first, why what it was opened for did not start.
     problems: Mutex<HashMap<String, String>>,
-    /// The prompt a window's session is to be sent first, once its page connects.
-    prompts: Mutex<HashMap<String, FirstPrompt>>,
+    /// The prompt a window's session is to be sent first, as ACP content, once its page connects.
+    prompts: Mutex<HashMap<String, Vec<Value>>>,
 }
 
 impl Windows {
@@ -245,9 +245,15 @@ impl Session {
         let name = agent.label();
         // Until the agent reports its own: the command line's, else what the
         // session starts with.
-        let default = |id: &str| agent.agent.defaults.get(id).cloned();
-        let model = agent.model().or_else(|| default("model"));
-        let mode = agent.permission_mode.clone().or_else(|| default("mode"));
+        let options = agent.starting_options();
+        let picked = |id: &str| agent.options.get(id).cloned();
+        let default = |id: &str| options.get(id).cloned();
+        let model = picked("model")
+            .or_else(|| agent.model())
+            .or_else(|| default("model"));
+        let mode = picked("mode")
+            .or_else(|| agent.permission_mode.clone())
+            .or_else(|| default("mode"));
         let chosen = chosen_folder(cwd);
         // The page lists and continues sessions by the id: one that names
         // another agent, or none, would reach the wrong one.
@@ -618,8 +624,8 @@ pub async fn list_sessions<R: Runtime>(
         cwd,
         resume: None,
         fork: false,
+        options: BTreeMap::new(),
         prompt: None,
-        images: Vec::new(),
     };
     let (agent, cwd) = start::chosen(choice, &shared::start(), Vec::new(), scratch::ready)
         .map_err(UiError::invalid)?;
@@ -648,6 +654,34 @@ pub async fn list_sessions<R: Runtime>(
         sessions,
         forks: list.forks,
     })
+}
+
+/// The config options a session of the agent chosen would start with in the
+/// chosen folder, none for the scratch folder, or `resume` continued there,
+/// with `picked` chosen among them, as ACP's `configOptions`; none when the
+/// agent does not tell them before a session, and why not when they could
+/// not be read.
+#[tauri::command]
+pub async fn session_options(
+    agent: String,
+    cwd: Option<PathBuf>,
+    resume: Option<String>,
+    picked: BTreeMap<String, String>,
+) -> Result<Option<Value>, UiError> {
+    let choice = Choice {
+        agent,
+        cwd,
+        resume,
+        fork: false,
+        options: picked,
+        prompt: None,
+    };
+    let (agent, cwd) = start::chosen(choice, &shared::start(), Vec::new(), scratch::ready)
+        .map_err(UiError::invalid)?;
+    agent
+        .session_options(cwd)
+        .await
+        .map_err(|error| UiError::from_acp(&error))
 }
 
 /// The sessions the start form offers, and whether the agent forks them.
@@ -689,7 +723,7 @@ pub async fn start_session<R: Runtime>(
 ) -> Result<(), UiError> {
     let helper = app.state::<Windows>().helper.clone();
     let fork = choice.fork;
-    let prompt = choice.first_prompt();
+    let prompt = choice.prompt.clone().filter(|prompt| !prompt.is_empty());
     let (agent, cwd) = start::chosen(choice, &shared::start(), helper, scratch::ready)
         .map_err(UiError::invalid)?;
     let label = window.label().to_string();
@@ -751,10 +785,7 @@ pub async fn start_session<R: Runtime>(
 /// The prompt the session in `window` is to be sent first, once: none after
 /// it was taken, or when none was chosen.
 #[tauri::command]
-pub fn first_prompt<R: Runtime>(
-    app: AppHandle<R>,
-    window: tauri::Window<R>,
-) -> Option<FirstPrompt> {
+pub fn first_prompt<R: Runtime>(app: AppHandle<R>, window: tauri::Window<R>) -> Option<Vec<Value>> {
     app.state::<Windows>()
         .prompts
         .lock()

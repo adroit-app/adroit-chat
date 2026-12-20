@@ -1,11 +1,13 @@
 //! What the start form asks for, and the agent it starts.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::set_up::Start;
 use adroit_chat::AgentSpec;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::{cli, folders};
 
@@ -24,42 +26,12 @@ pub struct Choice {
     /// Continue a copy of the session `resume` names, leaving it as it is.
     #[serde(default)]
     pub fork: bool,
-    /// The first prompt, sent once the session opens.
+    /// The config options picked for the session, by option id.
     #[serde(default)]
-    pub prompt: Option<String>,
-    /// The images sent with the first prompt.
+    pub options: BTreeMap<String, String>,
+    /// The first prompt, as ACP content, sent once the session opens.
     #[serde(default)]
-    pub images: Vec<Image>,
-}
-
-/// An image attached to the first prompt, as ACP's image content carries it.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Image {
-    /// The image's bytes, in base64.
-    pub data: String,
-    pub mime_type: String,
-}
-
-/// What the session is sent first, once its page connects.
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct FirstPrompt {
-    pub text: String,
-    pub images: Vec<Image>,
-}
-
-impl Choice {
-    /// The prompt chosen to be sent first: none when neither text nor an image was.
-    pub fn first_prompt(&self) -> Option<FirstPrompt> {
-        let text = self.prompt.as_deref().unwrap_or_default().trim();
-        if text.is_empty() && self.images.is_empty() {
-            return None;
-        }
-        Some(FirstPrompt {
-            text: text.to_string(),
-            images: self.images.clone(),
-        })
-    }
+    pub prompt: Option<Vec<Value>>,
 }
 
 /// The agent `choice` starts, as `start` sets it up, and where: the folder
@@ -81,8 +53,9 @@ pub fn chosen(
         None => scratch().map_err(|error| format!("the scratch folder is not ready: {error}"))?,
     };
     let resume = choice.resume.filter(|resume| !resume.trim().is_empty());
-    let agent = cli::spec_of(start, &choice.agent, resume, helper)
+    let mut agent = cli::spec_of(start, &choice.agent, resume, helper)
         .ok_or(format!("no agent {}", choice.agent))?;
+    agent.options = choice.options;
     Ok((agent, cwd))
 }
 
@@ -99,8 +72,8 @@ mod tests {
             cwd: Some(cwd),
             resume: None,
             fork: false,
+            options: BTreeMap::new(),
             prompt: None,
-            images: Vec::new(),
         }
     }
 
@@ -120,9 +93,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut chose = choice("work", dir.path().into());
         chose.resume = Some("s1".into());
+        chose.options = BTreeMap::from([("model".into(), "sonnet".into())]);
         let (agent, cwd) = chosen(chose, &start(), vec!["helper".into()], no_scratch).unwrap();
         assert_eq!(agent.agent, start().agents[0]);
         assert_eq!(agent.resume.as_deref(), Some("s1"));
+        assert_eq!(agent.options["model"], "sonnet");
         assert_eq!(agent.permission_helper, ["helper"]);
         assert_eq!(cwd, dir.path());
     }
@@ -206,43 +181,19 @@ mod tests {
 
     #[test]
     fn the_form_s_choice_is_read_as_the_page_sends_it() {
-        let choice: Choice = serde_json::from_value(
-            json!({ "agent": "work", "cwd": null, "resume": null, "fork": true, "prompt": "hi" }),
-        )
+        let choice: Choice = serde_json::from_value(json!({
+            "agent": "work", "cwd": null, "resume": null, "fork": true,
+            "options": { "effort": "high" },
+            "prompt": [{ "type": "text", "text": "hi" }],
+        }))
         .unwrap();
         assert_eq!(choice.agent, "work");
         assert!(choice.fork);
         assert_eq!(choice.cwd, None);
-        assert_eq!(choice.prompt.as_deref(), Some("hi"));
-        assert_eq!(choice.images, []);
-    }
-
-    #[test]
-    fn the_first_prompt_is_the_text_and_the_images_attached_or_none() {
-        let read = |value| {
-            serde_json::from_value::<Choice>(value)
-                .unwrap()
-                .first_prompt()
-        };
-        let image = json!({ "data": "aGk=", "mimeType": "image/png" });
+        assert_eq!(choice.options["effort"], "high");
         assert_eq!(
-            serde_json::to_value(read(
-                json!({ "agent": "work", "prompt": "what is this?", "images": [image] })
-            ))
-            .unwrap(),
-            json!({ "text": "what is this?", "images": [image] })
+            choice.prompt,
+            Some(vec![json!({ "type": "text", "text": "hi" })])
         );
-        assert_eq!(
-            serde_json::to_value(read(
-                json!({ "agent": "work", "prompt": null, "images": [image] })
-            ))
-            .unwrap(),
-            json!({ "text": "", "images": [image] })
-        );
-        assert_eq!(
-            read(json!({ "agent": "work", "prompt": " \n", "images": [] })),
-            None
-        );
-        assert_eq!(read(json!({ "agent": "work" })), None);
     }
 }

@@ -1,19 +1,4 @@
-import {
-  type AvailableCommand,
-  type ChatError,
-  chatError,
-  hostCommandOf,
-} from "@adroit-app/chat-core";
-
-const RESUME: AvailableCommand[] = [{ type: "command", name: "resume", description: "" }];
-
-/**
- * Whether `prompt` asks for the sessions to continue, as `/resume` does in
- * a session's window: the agent would take it as a prompt.
- */
-export function asksToResume(prompt: string): boolean {
-  return hostCommandOf(prompt, RESUME) !== null;
-}
+import { type ChatError, type ContentBlock, chatError } from "@adroit-app/chat-core";
 
 /** Why starting failed, with a way forward when Codex holds the session elsewhere. */
 export function startError(raw: unknown): ChatError {
@@ -93,17 +78,6 @@ export interface StartFields {
   agent: string | null;
   /** The folder it works in; empty for the scratch folder. */
   cwd: string;
-  /** The first prompt, sent once the session opens. */
-  prompt: string;
-  /** The images attached to the first prompt, in the order attached. */
-  images?: readonly StartImage[];
-}
-
-/** An image attached to the first prompt, as ACP's image content carries it. */
-export interface StartImage {
-  /** The image's bytes, in base64. */
-  data: string;
-  mimeType: string;
 }
 
 /** A session picked to continue. */
@@ -113,48 +87,56 @@ export interface SessionPick {
   fork: boolean;
 }
 
-/** What the user chose: the `start` event's detail. */
+/** What the session is started with besides where and with which agent. */
+export interface StartWith {
+  /** A session to continue; none starts a new one. */
+  session?: SessionPick | null;
+  /** The first prompt, as ACP content; none to start with none. */
+  prompt?: ContentBlock[] | null;
+  /** The settings to start with, as the screen shows them, by option id. */
+  options?: Record<string, string>;
+}
+
+/** What the user chose, for the host to start the session as. */
 export interface StartChoice {
   agent: string;
   /** The folder; none for the scratch folder. */
   cwd: string | null;
-  /** The first prompt; none to start with none. */
-  prompt: string | null;
+  /** The first prompt, as ACP content; none to start with none. */
+  prompt: ContentBlock[] | null;
   /** A session to continue; none starts a new one. */
   resume: string | null;
   /** Continue a copy of the session `resume` names, leaving it as it is (ACP's `session/fork`). */
   fork: boolean;
-  /** The images sent with the first prompt. */
-  images: StartImage[];
+  /** The settings to start with, as the screen shows them, by option id. */
+  options: Record<string, string>;
 }
 
-/**
- * The choice that starts a new session as `fields` say, or continues
- * `session` in their folder with their agent; or what is missing for one.
- */
+/** The choice that starts a session as `fields` and `start` say, or what is missing for one. */
 export function startChoice(
   agents: readonly StartAgent[],
   fields: StartFields,
-  session: SessionPick | null = null,
+  { session = null, prompt = null, options = {} }: StartWith = {},
 ): { choice: StartChoice; problem: null } | { choice: null; problem: string } {
   const agent = agents.find((a) => a.id === fields.agent);
   if (!agent) return { choice: null, problem: "Choose an agent" };
-  const cwd = fields.cwd.trim() || null;
-  const prompt = session ? null : fields.prompt.trim() || null;
   const resume = session?.id.trim() || null;
   return {
     choice: {
       agent: agent.id,
-      cwd,
-      prompt,
+      cwd: fields.cwd.trim() || null,
+      prompt: prompt?.length ? prompt : null,
       resume,
       fork: Boolean(resume && session?.fork),
-      images: session
-        ? []
-        : (fields.images ?? []).map(({ data, mimeType }) => ({ data, mimeType })),
+      options,
     },
     problem: null,
   };
+}
+
+/** Why a prompt does not start the session once `names` can no longer be as picked. */
+export function picksLost(names: readonly string[]): string {
+  return `What was picked for ${names.join(", ")} is no longer offered.`;
 }
 
 /** A session an agent has in the chosen folder, offered to continue. */
@@ -243,6 +225,12 @@ export function pickerRows(
     return row ? [row, ...rows] : rows;
   }
   return wanted ? rows : [{ id: named }, ...rows];
+}
+
+/** How the Continues field names `session`: its title, where it runs or when it last changed. */
+export function continuesLabel(session: SessionChoice, now: number): string {
+  const when = session.open ? "open in another window" : ago(session.updatedAt, now);
+  return [session.title || `Untitled (${shortId(session.id)})`, when].filter(Boolean).join(" · ");
 }
 
 /** A folder offered to work in, as a session started there. */

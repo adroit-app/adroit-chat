@@ -359,6 +359,20 @@ pub fn default_changes(
         .collect()
 }
 
+/// `options` as a session set up with `defaults` starts with them: each at
+/// its default, where [`default_changes`] would set it.
+pub fn with_defaults(mut options: Value, defaults: &BTreeMap<String, String>) -> Value {
+    let changes: BTreeMap<String, Value> =
+        default_changes(&options, defaults).into_iter().collect();
+    for option in options.as_array_mut().into_iter().flatten() {
+        let changed = option["configId"].as_str().and_then(|id| changes.get(id));
+        if let Some(value) = changed.cloned() {
+            option["currentValue"] = value;
+        }
+    }
+    options
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +411,23 @@ mod tests {
         let already: BTreeMap<String, String> = [("model".to_string(), "small".to_string())].into();
         assert_eq!(default_changes(&options, &already), []);
         assert_eq!(default_changes(&Value::Null, &defaults), []);
+    }
+
+    #[test]
+    fn options_with_defaults_stand_at_those_the_agent_lists() {
+        let model = |current: &str| {
+            json!([{ "configId": "model", "type": "select", "currentValue": current,
+                     "options": [{ "value": "small" }, { "value": "large" }] }])
+        };
+        let defaults = |value: &str| BTreeMap::from([("model".to_string(), value.to_string())]);
+        assert_eq!(
+            with_defaults(model("small"), &defaults("large")),
+            model("large")
+        );
+        assert_eq!(
+            with_defaults(model("small"), &defaults("gone")),
+            model("small")
+        );
     }
 
     fn session() -> SessionId {

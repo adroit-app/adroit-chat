@@ -78,12 +78,11 @@ impl Hosted {
 /// plugin's `page` tells every page. The session ends when the window closes.
 pub fn bind<R: Runtime>(app: &AppHandle<R>, label: impl Into<String>, chat: Chat, page: Value) {
     let label = label.into();
-    if let Some(hosted) = app.try_state::<Hosted>()
-        && let Some(replaced) = hosted.sessions.bind(label.clone(), Bound { chat, page })
-    {
-        // The page that wrote prompts in them goes with the session it showed.
+    if let Some(hosted) = app.try_state::<Hosted>() {
+        let replaced = hosted.sessions.bind(label.clone(), Bound { chat, page });
+        // The page that wrote prompts in them goes, the start form's too.
         close_editors(app.clone(), label);
-        close(vec![replaced.chat]);
+        close(replaced.map(|bound| bound.chat).into_iter().collect());
     }
 }
 
