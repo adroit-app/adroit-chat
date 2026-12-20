@@ -39,6 +39,38 @@ function normalize(path: string): string {
   return root ? `${root.name}\\${parts.join("\\")}` : `/${parts.join("/")}`;
 }
 
+/** `path`, with no line after it, resolved against `folder` when it is relative; undefined when it cannot be. */
+export function resolvePath(path: string, folder: string | null): string | undefined {
+  if (isAbsolute(path)) return normalize(path);
+  return folder ? normalize(`${folder}/${path}`) : undefined;
+}
+
+/** `path` with its percent-encoding undone; as written when it is not percent-encoded. */
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/** The location `text` names, its path read by `read` once its line and column are off it. */
+function locate(
+  text: string,
+  cwd: string | null,
+  read: (path: string) => string = (path) => path,
+): Location | null {
+  const match = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text);
+  const path = read(match?.[1] ?? text);
+  if (path === "") return null;
+  const location: Location = { path };
+  const absolutePath = resolvePath(path, cwd);
+  if (absolutePath) location.absolutePath = absolutePath;
+  if (match?.[2]) location.line = Number(match[2]);
+  if (match?.[3]) location.column = Number(match[3]);
+  return location;
+}
+
 /**
  * The location `written` names: a path, optionally `:line` and `:column`
  * after it, or a `file://` URL; resolved against `cwd` when it is relative.
@@ -59,15 +91,7 @@ export function parseLocation(written: string, cwd: string | null): Location | n
       return null;
     }
   }
-  const match = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text);
-  const path = match?.[1] ?? text;
-  if (path === "") return null;
-  const location: Location = { path };
-  if (isAbsolute(path)) location.absolutePath = normalize(path);
-  else if (cwd) location.absolutePath = normalize(`${cwd}/${path}`);
-  if (match?.[2]) location.line = Number(match[2]);
-  if (match?.[3]) location.column = Number(match[3]);
-  return location;
+  return locate(text, cwd);
 }
 
 /** Extensions of files an agent names, for telling a file name from other code. */
@@ -107,7 +131,7 @@ export function looksLikePath(code: string, cwd: string | null): boolean {
 /**
  * What a link in the Chat's Markdown points at: a file to open, a web or
  * mail link to open elsewhere, or neither (a link within the page, or any
- * other scheme).
+ * other scheme). A path in a link is a URL's, so it is percent-decoded.
  */
 export function linkTarget(
   href: string,
@@ -118,6 +142,8 @@ export function linkTarget(
   // A drive letter is not a scheme.
   const scheme = /^[a-z][a-z0-9+.-]*:/i.test(href) && windowsRoot(href) === null;
   if (scheme && !href.startsWith("file:")) return null;
-  const location = parseLocation(href, cwd);
+  const location = href.startsWith("file:")
+    ? parseLocation(href, cwd)
+    : locate(href.trim(), cwd, decoded);
   return location ? { type: "location", location } : null;
 }

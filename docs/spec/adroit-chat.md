@@ -442,7 +442,8 @@ Enter on, goes to the host:
   wrote, a link in Markdown whose target is a file (relative, absolute or
   `file://`), and, unless `linkifyPaths` is false, inline code in a reply
   that names a file under the session's folder: an `open-location` event,
-  or `openLocation(location)`, with the path as written, `absolutePath`
+  or `openLocation(location)`, with the path as written (a Markdown link's
+  percent-decoded: `My%20Notes.md` is `My Notes.md`), `absolutePath`
   resolved against `cwd` when it can be, `line` and `column` when known,
   `source` (`tool`, `diff`, `mention`, `link` or `code`) and `toolCallId`;
 - a web or mail link: an `open-link` event, or `openLink(url)`.

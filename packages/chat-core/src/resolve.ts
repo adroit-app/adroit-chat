@@ -1,4 +1,4 @@
-import { type Location, parseLocation } from "./locations.ts";
+import { type Location, parseLocation, resolvePath } from "./locations.ts";
 import type { ChatState, Transcript } from "./state.ts";
 import { toolDiffs } from "./text.ts";
 
@@ -90,12 +90,12 @@ export async function resolveLocation(
   session: SessionFiles,
   finder: FileFinder,
 ): Promise<string[]> {
-  if (location.absolutePath && parseLocation(location.path, null)?.absolutePath) {
+  if (location.absolutePath && resolvePath(location.path, null)) {
     return [location.absolutePath];
   }
   const touched = matchingFiles(location.path, session.touched);
   const under = [...session.workingFolders.filter((f) => f !== cwd), ...(cwd ? [cwd] : [])]
-    .map((folder) => parseLocation(location.path, folder)?.absolutePath)
+    .map((folder) => resolvePath(location.path, folder))
     .filter((p): p is string => p !== undefined);
   const there = new Set(await finder.existing([...new Set([...touched, ...under])]));
   const found = touched.filter((p) => there.has(p));

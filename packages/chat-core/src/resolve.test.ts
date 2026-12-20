@@ -155,6 +155,14 @@ describe("matchingFiles", () => {
 });
 
 describe("resolveLocation", () => {
+  test("a name that ends like a line number is the file it names, not the one before the colon", async () => {
+    const finder = disk([`${CWD}/log`, `${CWD}/log:12`]);
+    const session = { touched: [], workingFolders: [] };
+    expect(await resolveLocation({ path: "log:12" }, CWD, session, finder)).toEqual([
+      `${CWD}/log:12`,
+    ]);
+  });
+
   const none = { touched: [], workingFolders: [] };
 
   test("an absolute path is the file it names, without asking the disk", async () => {
