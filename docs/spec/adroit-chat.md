@@ -564,6 +564,15 @@ turn that failed for want of sign-in is recorded as such, and once signed
 in the prompt it failed on is offered again, sent under its own
 idempotency key.
 
+The ways to sign in also go when the sign-in came about without the Chat:
+when the host calls the controller's `signedIn()`, as once the terminal it
+opened has ended with the user signed in, and when the agent speaks, thinks
+or uses a tool in a turn after the one that failed. A turn that only begins
+does not count, since it may fail the same way. The same failure told again
+does not ask again; another turn that fails for want of sign-in does. When
+the agent goes on by itself, a prompt it had taken in is not offered again,
+and one it had refused still is.
+
 A way the agent marks with `api-key` in its `_meta` asks for an API key in
 a password field, and the key goes to the agent with that one sign-in, as
 `_meta["api-key"]`. The Chat never shows the key back, keeps it in no

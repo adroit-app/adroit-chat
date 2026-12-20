@@ -98,12 +98,45 @@ export type ChatEvent =
  * agent did not report, so replaying a session rebuilds it.
  */
 export function reduce(state: ChatState, event: ChatEvent): ChatState {
-  const next = apply(state, event);
+  const next = letSignInGo(apply(state, event));
   const awaiting = awaitingAfter(state, event, next);
   const suggestion = suggestionAfter(state, event);
   return next.awaiting === awaiting && next.suggestion === suggestion
     ? next
     : { ...next, awaiting, suggestion };
+}
+
+/**
+ * `state` without the sign-in asked for once the agent worked in a turn after
+ * what asked for it, since it then has the sign-in. A prompt the agent refused
+ * is offered to send again; one it took in is not, having come before that work.
+ */
+function letSignInGo(state: ChatState): ChatState {
+  const { signIn, entries } = state;
+  if (!signIn?.turnSince) return state;
+  const turn = entries.findLastIndex((e) => e.kind === "turn");
+  const worked = entries
+    .slice(turn + 1)
+    .some((e) => e.kind === "agent" || e.kind === "thought" || e.kind === "tool");
+  if (!worked) return state;
+  return signIn.refused
+    ? signedIn(state, signIn.retry)
+    : { ...signedIn(state, null), lastSubmission: without(state.lastSubmission, signIn.retry) };
+}
+
+/** `state` signed in, with `retry` offered to send again, or else what was offered already. */
+function signedIn(state: ChatState, retry: Resend | null): ChatState {
+  return {
+    ...state,
+    signIn: null,
+    retry: retry ?? state.retry,
+    account: state.account ? { ...state.account, signedIn: true } : null,
+  };
+}
+
+/** `submission`, or none when it is the one `settled` sends. */
+function without(submission: Resend | null, settled: Resend | null): Resend | null {
+  return submission?.idempotencyKey === settled?.idempotencyKey ? null : submission;
 }
 
 /**
@@ -239,6 +272,7 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
             reason: state.signIn?.reason ?? "signed_out",
             retry: resendOf(failed),
             error: null,
+            refused: true,
           },
         };
       }
@@ -254,12 +288,7 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
     case "sign-in-failed":
       return state.signIn ? { ...state, signIn: { ...state.signIn, error: event.error } } : state;
     case "signed-in":
-      return {
-        ...state,
-        signIn: null,
-        retry: state.signIn?.retry ?? null,
-        account: state.account ? { ...state.account, signedIn: true } : null,
-      };
+      return signedIn(state, state.signIn?.retry ?? null);
     case "config-change-sent":
       return {
         ...state,
@@ -296,7 +325,11 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
     case "mcp-change-failed":
       return { ...state, mcp: reduceMcp(state.mcp, event) };
     case "retry-done":
-      return { ...state, retry: null };
+      return {
+        ...state,
+        retry: null,
+        lastSubmission: without(state.lastSubmission, state.retry),
+      };
     case "auth-status": {
       const accounts = event.accounts ?? [];
       const active = accounts.find((a) => a.active) ?? accounts[0];
@@ -426,8 +459,29 @@ function applyNotification(
   at?: number,
 ): ChatState {
   const next = settled(applyUpdate(state, notification, at), notification.update);
-  if (notification.sessionId !== state.sessionId || !authRequired(notification.update)) return next;
-  return { ...next, signIn: { reason: "signed_out", retry: state.lastSubmission, error: null } };
+  const { sessionId, update } = notification;
+  if (sessionId !== state.sessionId || update.sessionUpdate !== "state_update") return next;
+  if (authRequired(update)) {
+    // The agent tells its state again, the failure with it, as its background work changes.
+    if (state.signedOut) return next;
+    return {
+      ...next,
+      signedOut: true,
+      signIn: state.signIn?.refused
+        ? { reason: "signed_out", retry: state.signIn.retry, error: null, refused: true }
+        : { reason: "signed_out", retry: state.lastSubmission, error: null },
+    };
+  }
+  if (isWorking(next)) {
+    const begun = lastTurn(state)?.outcome !== "running";
+    return {
+      ...next,
+      signedOut: false,
+      signIn: begun && state.signIn ? { ...state.signIn, turnSince: true } : state.signIn,
+    };
+  }
+  const ended = isWorking(state) && next.activity === "idle";
+  return ended ? { ...next, lastSubmission: null } : next;
 }
 
 /** A turn that ended because the agent needs the user to sign in. */
