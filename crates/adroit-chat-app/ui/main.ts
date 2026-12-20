@@ -1,5 +1,6 @@
 // The adroit-chat window's page: the Chat, connected to the session the
 // Rust side runs, through the `adroit-chat` Tauri plugin.
+import { type ContentBlock, textOf } from "@adroit-app/chat-core";
 import {
   fileFinder,
   type HiddenFiles,
@@ -12,7 +13,6 @@ import {
 import {
   applySettings,
   listenSettings,
-  neovimLink,
   pluginTransport,
   promptEditor,
   tauriChat,
@@ -20,12 +20,12 @@ import {
 } from "@adroit-app/chat-tauri";
 import "@adroit-app/chat-ui";
 import type { HostCommand } from "@adroit-app/chat-ui";
-import { type NeovimPrompt, neovimPrompt } from "@adroit-app/chat-ui/prompt-neovim";
 import "./head.ts";
 import "@adroit-app/session-start";
 import type { SessionList, SessionPicked } from "@adroit-app/session-start";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { promptWriter } from "./prompt-writer.ts";
 
 async function main(): Promise<void> {
   const host = pluginTransport();
@@ -107,34 +107,29 @@ async function main(): Promise<void> {
 
 type ChatElement = HTMLElementTagNameMap["adroit-chat"];
 
-/** The prompt the session was started with, and the images attached to it. */
-interface FirstPrompt {
-  text: string;
-  images: { data: string; mimeType: string }[];
-}
-
 /**
- * Sends the prompt the session was started with, once. Its images are
- * attached as the composer attaches them; an agent that takes none of them
- * leaves the prompt written in the composer, which says why, unsent.
+ * Sends the prompt the session was started with, once, as the start form's
+ * composer made it. An agent that takes no images leaves a prompt with some
+ * unsent: its text is written in the composer, which says why.
  */
 async function sendFirstPrompt(chat: ChatElement): Promise<void> {
-  const prompt = await invoke<FirstPrompt | null>("first_prompt").catch(() => null);
+  const prompt = await invoke<ContentBlock[] | null>("first_prompt").catch(() => null);
   if (!prompt) return;
-  if (prompt.images.length > 0) {
+  const images = prompt.flatMap((block) => (block.type === "image" ? [block as ImageBlock] : []));
+  if (images.length > 0 && !chat.imagesAllowed) {
+    chat.draft = textOf(prompt);
     await chat.attach(
-      prompt.images.map(
+      images.map(
         ({ data, mimeType }) =>
           new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: mimeType }),
       ),
     );
-    if (chat.attachments.length < prompt.images.length) {
-      chat.draft = prompt.text;
-      return;
-    }
+    return;
   }
-  chat.send(prompt.text);
+  chat.controller?.send(prompt);
 }
+
+type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 
 /**
  * The window is switching to a session picked: one at a time, as a second
@@ -185,56 +180,6 @@ function resumeIn(chat: ChatElement, session: { agent: string; label: string; cw
     });
   });
   document.body.append(picker);
-}
-
-/**
- * Writes the prompt in the input the settings name: Neovim, which the plugin
- * runs, or the Chat's own. The Chat goes back to its own when Neovim cannot
- * start or ends on its own.
- */
-function promptWriter(chat: ChatElement): (editor: "builtin" | "neovim") => Promise<void> {
-  const dark = matchMedia("(prefers-color-scheme: dark)");
-  const background = () => chat.theme ?? (dark.matches ? "dark" : "light");
-  let neovim: NeovimPrompt | null = null;
-  let wanted: "builtin" | "neovim" = "builtin";
-  let opening: Promise<void> | null = null;
-  const link = neovimLink();
-  link.catch(() => undefined);
-  dark.addEventListener("change", () => neovim?.background(background()));
-  chat.addEventListener("prompt-input-closed", () => {
-    neovim = null;
-  });
-  const settle = async (): Promise<void> => {
-    if (wanted === "neovim" && !neovim) {
-      try {
-        const input = await neovimPrompt(await link, { background: background() });
-        if (wanted !== "neovim") {
-          await input.close();
-          return;
-        }
-        neovim = input;
-        chat.promptInput = input;
-      } catch (error) {
-        console.warn("adroit-chat: Neovim did not start; the prompt stays in the Chat", error);
-      }
-    } else if (wanted === "builtin" && neovim) {
-      const closing = neovim;
-      neovim = null;
-      chat.promptInput = null;
-      await closing.close().catch(() => undefined);
-    }
-  };
-  return (editor) => {
-    // Settings are sent whole on every change; only a change of input is acted on, so
-    // Neovim the user quit is not started again by an unrelated setting.
-    if (editor === wanted) {
-      neovim?.background(background());
-      return opening ?? Promise.resolve();
-    }
-    wanted = editor;
-    opening = (opening ?? Promise.resolve()).then(settle);
-    return opening;
-  };
 }
 
 main().catch((error: unknown) => {

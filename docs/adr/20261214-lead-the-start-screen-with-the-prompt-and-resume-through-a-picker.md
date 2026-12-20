@@ -1,7 +1,8 @@
 # Lead the start screen with the prompt and resume through a picker
 
 Status: Accepted. Supersedes in part
-20261206-choose-the-agent-in-a-start-form-the-host-places.md.
+20261206-choose-the-agent-in-a-start-form-the-host-places.md. Superseded in
+part by 20261220-start-a-session-from-the-chat-itself.md.
 
 ## Context
 

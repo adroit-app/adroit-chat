@@ -105,11 +105,21 @@ links on macOS, Windows and Linux.
 
 Started from the Dock or Finder with no agent named, or from a terminal
 with none named and none found, it opens a window with the start screen
-instead of a session: the agent, one of those set up in `agents.toml`, the
-folder it works in, and the first prompt. Images are attached to the first
-prompt as in the Chat's composer, and go with it. Sending the prompt starts
-the session in that window and sends it; an agent that takes no images
-leaves it unsent in the composer. The screen works from the keyboard alone.
+instead of a session: the folder it works in, the agent, one of those set up
+in `agents.toml`, the session it continues, if any, and the first prompt.
+The prompt is written in the Chat's own composer, as in a session: with its
+keys, images, `@` completion and, where the settings say so, Neovim. Sending
+the prompt starts the session in that window and sends it; an agent that
+takes no images leaves it unsent in the composer. The screen works from the
+keyboard alone.
+
+The mode, model and effort the session would start with are picked in the
+composer before it starts, for an agent that tells them then (Claude Code,
+Codex, and an ACP agent that does); the session starts with them as they
+are shown, over the agent's defaults. Those the agent last offered are shown while it is
+asked again. A prompt sent meanwhile waits for the answer. When something
+picked is no longer offered, the prompt is refused once with that, and starts
+the session without it when sent again.
 
 A session with no folder chosen works in the scratch folder: one folder of
 the app's own, shared by every such session, made readable by the user
@@ -126,6 +136,12 @@ offered once a dot is typed. A folder can still be chosen in the system's
 dialog. The folder is `--cwd`, or else the scratch folder; the agent is the
 one the last session started with, or the settings' `defaultAgent`.
 
+The screen offers the chosen agent's sessions in the chosen folder to
+continue with the prompt, in place of a new conversation; for an agent that
+forks its sessions, a copy can be continued instead, which is what is
+offered first of one that may still be running elsewhere. One another window
+holds is shown there instead.
+
 Asked for, or sent `/resume` as the first prompt, which starts nothing, the
 screen lists the chosen agent's sessions in the chosen folder, newest first, each with its title and how long ago it was used;
 typing narrows them. One picked is continued in the window, or a copy of
@@ -137,8 +153,8 @@ session lists the sessions at once, that session first. An agent that
 cannot list its sessions says why.
 
 Starting runs the agent in that window, as it is set up, and records the
-folder as used lately; one that cannot start says why on the screen, which
-can be sent again.
+folder as used lately; one that cannot start says why on the screen, and the
+prompt can be sent again.
 
 In a session's window, `/resume` in the composer lists the agent's
 sessions in the session's folder the same way; the one picked replaces the
@@ -167,9 +183,10 @@ always named by its `id`, a kind by itself by its kind's name.
 | `complete_folder` | `{ typed }` | The folders that complete the typed path, as strings |
 | `pick_folder` | `{ from }` | The folder chosen in the system's dialog, in front of the window, or `null`; refused with why, as a string, when the system could not open the dialog |
 | `list_sessions` | `{ agent, cwd }`, `cwd` `null` for the scratch folder | `{ sessions: [{ id, title, updatedAt, open, live }], forks }`; refused with why, as a string |
+| `session_options` | `{ agent, cwd, resume }`, `cwd` `null` for the scratch folder, `resume` a session to continue or `null` | The settings the session would start with, the agent's defaults applied, as ACP v2's `configOptions`, without starting one; `null` when the agent does not tell them before a session; refused with the agent's error |
 | `show_session` | `{ agent, session }` | Whether a window held the session and was brought to the front |
-| `start_session` | `{ choice: { agent, cwd, resume, fork, prompt } }`, `cwd` `null` for the scratch folder, other keys of the choice ignored | Starts the session in the calling window in place of what it shows, which then shows the Chat and sends `prompt`; refused with why, as a string, the window left as it was |
-| `first_prompt` | — | The prompt the window's session was started with, once; `null` after |
+| `start_session` | `{ choice: { agent, cwd, resume, fork, options, prompt } }`, `cwd` `null` for the scratch folder, `options` the settings picked, their values as strings by option id, `prompt` ACP content blocks or `null`, other keys of the choice ignored | Starts the session in the calling window in place of what it shows, which then shows the Chat and sends `prompt`; refused with why, as a string, the window left as it was |
+| `first_prompt` | — | The prompt the window's session was started with, as ACP content blocks, once; `null` after |
 | `agents_load` | — | `agents.toml` for Preferences: `{ path, file, problems, readable }`, `file` as JSON |
 | `agents_save` | `{ agents }` | Sets `agents` in `agents.toml`, on the file as it is then, keeping the rest as it was written; resolves as `agents_load`, or is refused with the problems and writes nothing |
 | `find_programs` | `{ agents }`, each `{ kind, program?, command? }` as `agents.toml` sets it, a draft too | For each, the program it runs and where it is on the `PATH`: `[{ program, path }]`, `path` `null` when it is not found, both when it names no program |
@@ -180,7 +197,8 @@ always named by its `id`, a kind by itself by its kind's name.
 A session is `open` when
 another window holds it, and `live` when it may still be running
 elsewhere; `forks` says the agent can continue a copy of one, which
-`fork: true` in the choice asks for. A problem is `{ path, message }`, the
+`fork: true` in the choice asks for. A setting picked that the agent does not
+offer once the session opens is left as the agent has it. A problem is `{ path, message }`, the
 place in the file as a JSON Pointer.
 
 ## Signing in
@@ -331,8 +349,8 @@ services with the page's window, shows an image moved to a window of its
 own in an `image-*` window, and lets files dropped on a window reach its
 page.
 
-With `prompt.editor = "neovim"` in the settings, the window's prompt is
-written in Neovim, run by the plugin as [prompt.md](prompt.md) lays out
+With `prompt.editor = "neovim"` in the settings, the window's prompt, the
+start screen's too, is written in Neovim, run by the plugin as [prompt.md](prompt.md) lays out
 through its `neovim` command and `adroit-chat:neovim` event. A page reaches
 only the editors it opened, and they close with its window. Neovim starts as
 `prompt.neovim` names it then; when it cannot start, or quits, the window

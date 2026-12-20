@@ -201,6 +201,7 @@ fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
             windows::start_defaults,
             windows::pick_folder,
             windows::list_sessions,
+            windows::session_options,
             windows::start_session,
             windows::first_prompt,
             windows::complete_folder,

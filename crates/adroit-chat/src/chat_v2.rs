@@ -3,6 +3,7 @@
 //! An agent that answers `initialize` with a lower version is left to the v1
 //! client.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +31,7 @@ pub(crate) enum Ran {
 }
 
 /// What the Chat can show, which the agent is told when the session starts.
-fn initialize() -> v2::InitializeRequest {
+pub(crate) fn initialize() -> v2::InitializeRequest {
     serde_json::from_value(json!({
         "protocolVersion": 2,
         "info": {
@@ -250,9 +251,15 @@ where
                     };
                     match opening {
                         Ok((id, mut given)) => {
-                            let changes =
-                                bridge::default_changes(&given["configOptions"], defaults);
-                            for (config_id, value) in changes {
+                            let mut tried = HashSet::new();
+                            // What a change offers may differ from before it, as
+                            // the efforts each model takes do.
+                            while let Some((config_id, value)) =
+                                bridge::default_changes(&given["configOptions"], defaults)
+                                    .into_iter()
+                                    .find(|(id, _)| !tried.contains(id))
+                            {
+                                tried.insert(config_id.clone());
                                 let change = request::<v2::SetSessionConfigOptionRequest>(
                                     bridge::config_change(&id.0, &config_id, value, true),
                                 )
