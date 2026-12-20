@@ -59,7 +59,7 @@ export const neovimStyles = css`
   .neovim:not(:focus-within) .neovim-cursor {
     background: none;
     color: inherit;
-    box-shadow: inset 0 0 0 1px var(--text-3);
+    box-shadow: none;
   }
   .neovim-placeholder {
     position: absolute;

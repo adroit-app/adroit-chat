@@ -77,6 +77,27 @@ export const NeovimCompletes: Story = {
   },
 };
 
+/** The cursor shows where the keys go, so a prompt without the focus draws none. */
+export const NeovimUnfocused: Story = {
+  name: "Neovim input: unfocused",
+  render: (args, { globals }) =>
+    withNeovim(args, globals.theme === "light" ? "light" : "dark", "Look at this"),
+  play: async ({ canvasElement }) => {
+    const { root, field, lines } = await neovim(canvasElement);
+    await waitFor(() => expect(lines()).toEqual(["Look at this "]));
+    const drawn = () => {
+      const { backgroundColor, boxShadow } = getComputedStyle(
+        root().querySelector(".neovim-cursor") as HTMLElement,
+      );
+      return backgroundColor !== "rgba(0, 0, 0, 0)" || boxShadow !== "none";
+    };
+    field.focus();
+    await waitFor(() => expect(drawn()).toBe(true));
+    field.blur();
+    await waitFor(() => expect(drawn()).toBe(false));
+  },
+};
+
 /** A command's argument hint is drawn faintly after it, in Neovim's lines. */
 export const NeovimHint: Story = {
   name: "Neovim input: hint",
