@@ -161,6 +161,10 @@ export const Subagent: Story = {
     await waitFor(() => expect(row()?.querySelectorAll(".subagent-steps .tool")).toHaveLength(3));
     expect(row().classList.contains("running")).toBe(true);
     const head = row().querySelector(".subagent-head") as HTMLElement;
+    const shown = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const [started] = Object.keys(shown.controller?.state.subagents ?? {});
+    expect(await shown.showEntry(started as string)).toBe(true);
+    (root().activeElement as HTMLElement).blur();
     expect(head.querySelector(".name")?.textContent).toBe("Explore");
     expect(head.querySelector(".description")?.textContent).toBe("Find hand-written date parsing");
     expect(head.querySelector(".count")?.textContent).toBe("5 steps");
@@ -854,8 +858,20 @@ export const CompactedTwice: Story = {
     expect(prompts().join()).not.toContain("What does the parser do?");
     expect(root().querySelectorAll(".turn.failed")).toHaveLength(1);
 
+    // A host goes to a prompt that is folded, and is told of each as it is read.
+    // Drawn low: a conversation that fits the view whole is always read at its end.
+    const height = chat.style.height;
+    chat.style.height = "240px";
+    const asked = chat.controller?.state.entries.filter((entry) => entry.kind === "user") ?? [];
+    for (const { id } of asked.slice(0, 2)) {
+      expect(await chat.showEntry(id)).toBe(true);
+      expect(chat.promptInView).toBe(id);
+    }
+    chat.style.height = height;
+    await userEvent.click(lines()[0] as HTMLElement);
     await userEvent.click(second);
     await waitFor(() => expect(prompts()).toHaveLength(0));
+    chat.scrollToEnd();
     second.blur();
     await userEvent.unhover(second);
   },

@@ -287,6 +287,15 @@ and `scrollToEnd()` take it to either end. They move it as the reader's own
 scrolling does: away from the end the newest output is no longer kept in
 view, and back at the end it is again.
 
+A host that lists what a conversation holds shows where one of it is:
+`showEntry(id)` takes the transcript to a message, a tool call or a subagent
+by its id, opening a compaction that folds it, and resolves `false` when the
+history told so far does not hold it. `showSubagent(sessionId)` opens a
+subagent's transcript and `showTerminal(terminalId)` a shell's output, as a
+click on their rows does. `promptInView` is the prompt whose part of the
+conversation is being read, and a `prompt-in-view-change` event tells that it
+is another.
+
 ### The transcript's keys
 
 The focused transcript takes Vim's keys. A cursor, shown only while the

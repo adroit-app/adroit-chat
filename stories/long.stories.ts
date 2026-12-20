@@ -1,3 +1,4 @@
+import { textOf } from "@adroit-app/chat-core";
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import type { FakeAgent, Scenario, Step } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
@@ -130,6 +131,50 @@ export const LongConversation: Story = {
     await chat.updateComplete;
     await painted();
     expect(scroller.scrollTop).toBe(0);
+  },
+};
+
+/**
+ * A host that lists the prompts goes to one whose row is not drawn yet, and
+ * is told which prompt is being read as the view moves.
+ */
+export const ShowEntry: Story = {
+  name: "Show an entry from the host",
+  render: (args, { globals }) =>
+    frame(mount(LONG, args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const scroller = scrollerOf(canvasElement);
+    await waitFor(() => expect(drawn(canvasElement, `Answer ${EXCHANGES}.`)).toBe(true));
+    const prompts = () =>
+      (chat.controller?.state.entries ?? []).flatMap((entry) =>
+        entry.kind === "user" ? [entry] : [],
+      );
+    const asked = (text: string) =>
+      prompts().find((entry) => textOf(entry.content) === text)?.id as string;
+    await waitFor(() => expect(chat.promptInView).toBe(prompts().at(-1)?.id));
+    const told: (string | null)[] = [];
+    chat.addEventListener("prompt-in-view-change", (event) =>
+      told.push((event as CustomEvent<{ id: string | null }>).detail.id),
+    );
+
+    expect(drawn(canvasElement, "Question 3.")).toBe(false);
+    expect(await chat.showEntry(asked("Question 3."))).toBe(true);
+    const row = () =>
+      rows(canvasElement).find((r) => r.textContent?.includes("Question 3.")) as HTMLElement;
+    await painted();
+    const offset = row().getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    expect(Math.abs(offset)).toBeLessThan(24);
+    expect(chat.transcript.item).toBe(row());
+    expect(chat.promptInView).toBe(asked("Question 3."));
+    expect(told.at(-1)).toBe(asked("Question 3."));
+
+    expect(await chat.showEntry("no such entry")).toBe(false);
+    expect(chat.showSubagent("no such subagent")).toBe(false);
+    expect(chat.showTerminal("no such shell")).toBe(false);
+
+    chat.scrollToEnd();
+    await waitFor(() => expect(chat.promptInView).toBe(prompts().at(-1)?.id));
   },
 };
 

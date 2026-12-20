@@ -185,6 +185,17 @@ export class TranscriptNavigator {
     this.#draw();
   }
 
+  /** Puts the cursor on the item `element` is in or is, and `element` at the top of the view. */
+  showElement(element: HTMLElement): void {
+    const items = this.#items();
+    const at = items.findIndex((item) => item.contains(element));
+    if (at < 0) return;
+    this.#cursor.unselect();
+    this.#cursor.to(at, items.length);
+    this.#draw();
+    element.scrollIntoView({ block: "start" });
+  }
+
   /** Puts the cursor item at the top, the center or the bottom of the view. */
   place(at: "top" | "center" | "bottom"): void {
     this.#sync();

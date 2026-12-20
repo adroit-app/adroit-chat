@@ -120,6 +120,16 @@ export const BackgroundWork: Story = {
     expect(root.querySelector(".bg-item.current")).toBeNull();
     // Back where it was opened from: its line.
     expect(root.activeElement).toBe(lines(canvasElement)[0]);
+    // A host opens either as their lines do.
+    const work = chat.controller?.state;
+    expect(chat.showSubagent(Object.keys(work?.subagents ?? {})[0] as string)).toBe(true);
+    await waitFor(() =>
+      expect(root.querySelector(".agent-view .view-name")?.textContent).toBe("Rust"),
+    );
+    expect(chat.showTerminal(Object.keys(work?.terminals ?? {})[0] as string)).toBe(true);
+    await waitFor(() => expect(lines(canvasElement)[2]?.classList.contains("current")).toBe(true));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(root.querySelector(".agent-view")).toBeNull());
     (root.activeElement as HTMLElement).blur();
     // The times count on by themselves: the Chat is not drawn again for them.
     expect(counting()).toBe(true);

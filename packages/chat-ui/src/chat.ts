@@ -908,6 +908,103 @@ export class AdroitChat extends LitElement {
     line?.focus();
   }
 
+  /**
+   * Shows the entry `id` of the conversation at the top of the view, the
+   * transcript focused and its cursor on it, whatever was over it taken away
+   * and whatever it is folded in opened. Resolves whether the conversation
+   * told so far holds it.
+   */
+  async showEntry(id: string): Promise<boolean> {
+    const entries = this._state?.entries ?? [];
+    const starter = entries.findIndex(
+      (entry) => entry.kind === "tool" && startedSubagent(entry) === id,
+    );
+    const index = starter < 0 ? entries.findIndex((entry) => entry.id === id) : starter;
+    const entry = entries[index];
+    if (!entry) return false;
+    this._sheet = null;
+    this.#sheetFromList = false;
+    const fold = compacted(entries).find((f) => f.start <= index && index < f.end);
+    if (fold) this.#unfolded.add(fold.compactionId);
+    this.#rows.all();
+    this.requestUpdate();
+    await this.updateComplete;
+    const named = CSS.escape(entry.id);
+    const shown = this.renderRoot
+      .querySelector<HTMLElement>(
+        `.parts-inner [data-entry="${named}"], .parts-inner [data-at="${named}"]`,
+      )
+      ?.closest<HTMLElement>(".part");
+    if (!shown) return false;
+    this.#follower?.settle();
+    this.renderRoot.querySelector<HTMLElement>(".parts")?.focus({ preventScroll: true });
+    this.#nav.showElement(shown);
+    this.#follower?.settle();
+    this.#tellPromptInView();
+    return true;
+  }
+
+  /** Lays the transcript of subagent `sessionId` over the conversation; false when there is none. */
+  showSubagent(sessionId: string): boolean {
+    const state = this._state;
+    if (!state?.subagents[sessionId]) return false;
+    this.#openSheet(sessionId, this.#announcedAt(state, sessionId));
+    return true;
+  }
+
+  /** Lays the output of shell `terminalId` over the conversation; false when there is none. */
+  showTerminal(terminalId: string): boolean {
+    if (!this._state?.terminals[terminalId]) return false;
+    this.#openShell(terminalId);
+    return true;
+  }
+
+  #promptInView: string | null = null;
+
+  /**
+   * The id of the user's prompt the top of the view belongs to, or the last
+   * one while the newest output is followed; none before the first prompt.
+   */
+  get promptInView(): string | null {
+    return this.#promptInView;
+  }
+
+  /** Tells the host once the prompt in view is another. */
+  #tellPromptInView(): void {
+    const now = this.#readPromptInView();
+    if (now === this.#promptInView) return;
+    this.#promptInView = now;
+    this.dispatchEvent(
+      new CustomEvent<{ id: string | null }>("prompt-in-view-change", {
+        detail: { id: now },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  #readPromptInView(): string | null {
+    const entries = this._state?.entries ?? [];
+    let at = entries.length - 1;
+    const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
+    if (scroller && this.#follower?.following === false) {
+      const top = scroller.getBoundingClientRect().top;
+      // Half a line down, so that a prompt put at the top counts, its box off by a fraction or not.
+      // An unfolded compaction is read by what it holds, not as one row.
+      const part = [
+        ...scroller.querySelectorAll<HTMLElement>(
+          ".parts-inner > .part:not(:has(.history)), .history > .part, .folded-body > .summary",
+        ),
+      ].find((one) => one.getBoundingClientRect().bottom > top + 8);
+      const named =
+        part?.querySelector<HTMLElement>(":scope > [data-at]")?.dataset.at ??
+        part?.closest<HTMLElement>("[data-entry]")?.dataset.entry;
+      const found = entries.findIndex((entry) => entry.id === named);
+      if (found >= 0) at = found;
+    }
+    return entries.slice(0, at + 1).findLast((entry) => entry.kind === "user")?.id ?? null;
+  }
+
   /** Scrolls the transcript to its start, as a reader going back up does, every row drawn. */
   scrollToStart(): void {
     this.#rows.all();
@@ -1126,6 +1223,7 @@ export class AdroitChat extends LitElement {
       );
     }
     this.#nav.redraw();
+    if (changed.has("_state")) this.#tellPromptInView();
     if (changed.has("_searching") && this._searching !== null) {
       this.renderRoot.querySelector<HTMLInputElement>(".transcript-search input")?.focus();
     }
@@ -1520,6 +1618,7 @@ export class AdroitChat extends LitElement {
           @scroll=${() => {
             if (this._pick || this._unfound) this.requestUpdate();
             this.#drawEarlierIfNear();
+            this.#tellPromptInView();
           }}
         >
           ${
