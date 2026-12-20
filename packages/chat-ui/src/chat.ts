@@ -458,6 +458,8 @@ export class AdroitChat extends LitElement {
   #unfolded = new Set<string>();
   #inputState: InputState = inputStateOf(null);
   #asking = false;
+  /** Counts the sign-ins asked for, so that a terminal told of late is not taken for the next one's. */
+  #signInAsked = 0;
   #askFocused = false;
   /** The thinking tokens of each turn, by the turn's last reply. */
   #replyTokens = new Map<string, number>();
@@ -1181,10 +1183,12 @@ export class AdroitChat extends LitElement {
         this.#controller.promptContext = (prompt) => this.promptContext?.(prompt) ?? [];
       }
       this._state = this.#controller?.state ?? null;
+      this.#endSignInStep();
       this.#inputChanged();
       this.#unsubscribe =
         this.#controller?.subscribe((state) => {
           this._state = state;
+          if (!state.signIn) this.#endSignInStep();
           this.#inputChanged();
         }) ?? null;
       this.dispatchEvent(new CustomEvent("controller-change", { bubbles: true, composed: true }));
@@ -2603,6 +2607,12 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
+  /** Lets go of the step of a sign-in no longer asked for, so that the next one starts from its ways. */
+  #endSignInStep(): void {
+    this._signInStep = null;
+    this.#signInAsked++;
+  }
+
   /** Sign-in, in the composer's place, while the agent waits for it. */
   #signIn(state: ChatState): unknown {
     const signIn = state.signIn;
@@ -2618,8 +2628,9 @@ export class AdroitChat extends LitElement {
         await this.#controller?.signIn(method.id);
         return;
       }
+      const asked = this.#signInAsked;
       const command = this.terminalSignIn ? await this.terminalSignIn(method) : null;
-      this._signInStep = { method, command };
+      if (asked === this.#signInAsked) this._signInStep = { method, command };
     };
     return html`<section class="part ask open asking signin" tabindex="-1" aria-label="Sign in">
       <div class="ask-head">
@@ -2631,7 +2642,9 @@ export class AdroitChat extends LitElement {
       <div class="description">
         ${
           signIn.reason === "signed_out"
-            ? "Sign in again to go on; the prompt that failed can be sent again after."
+            ? signIn.retry
+              ? "Sign in again to go on; the prompt that failed can be sent again after."
+              : "Sign in again to go on."
             : "Sign in to start the session."
         }
       </div>
@@ -2695,7 +2708,6 @@ export class AdroitChat extends LitElement {
       const apiKey = field.value;
       field.value = "";
       await this.#controller?.signIn(method.id, { apiKey });
-      if (!this.#controller?.state.signIn) this._signInStep = null;
     };
     return html`<form class="signin-key" @submit=${submit}>
       <label class="description" for="signin-api-key">API key for ${method.name}</label>
