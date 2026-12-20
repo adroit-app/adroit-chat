@@ -84,6 +84,43 @@ describe("linkTarget", () => {
     }
   });
 
+  test("a percent-encoded path is the file it spells", () => {
+    expect(linkTarget("docs/My%20Notes.md:12:4", CWD)).toEqual({
+      type: "location",
+      location: {
+        path: "docs/My Notes.md",
+        absolutePath: "/work/app/docs/My Notes.md",
+        line: 12,
+        column: 4,
+      },
+    });
+    expect(linkTarget("/work/app/%E8%A8%AD%E8%A8%88.md", CWD)).toEqual({
+      type: "location",
+      location: { path: "/work/app/設計.md", absolutePath: "/work/app/設計.md" },
+    });
+  });
+
+  test("an encoded colon is part of the name, not the start of a line", () => {
+    expect(linkTarget("log%3A12", CWD)).toEqual({
+      type: "location",
+      location: { path: "log:12", absolutePath: "/work/app/log:12" },
+    });
+  });
+
+  test("an encoded percent sign is decoded once, in a path and in a file URL", () => {
+    for (const href of ["a%2520b.md", "file:///work/app/a%2520b.md"]) {
+      expect(linkTarget(href, CWD)).toMatchObject({
+        location: { absolutePath: "/work/app/a%20b.md" },
+      });
+    }
+  });
+
+  test("a path that is not percent-encoding is taken as written", () => {
+    expect(linkTarget("100%.md", CWD)).toMatchObject({
+      location: { path: "100%.md", absolutePath: "/work/app/100%.md" },
+    });
+  });
+
   test("a link within the page, or of any other scheme, is neither", () => {
     expect(linkTarget("#heading", CWD)).toBeNull();
     expect(linkTarget("javascript:alert(1)", CWD)).toBeNull();
