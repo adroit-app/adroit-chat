@@ -94,6 +94,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
   #columns = UNMEASURED_COLUMNS;
   #resizing: ResizeObserver | null = null;
   #editable: PromptEditable = "editable";
+  #listening: AbortController | null = null;
 
   constructor(link: NeovimLink, options: NeovimPromptOptions) {
     super();
@@ -107,6 +108,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
       draw: (frame) => this.#draw(frame),
       closed: () => {
         this.#resizing?.disconnect();
+        this.#listening?.abort();
         this.dispatchEvent(new Event("prompt-closed"));
       },
     });
@@ -194,6 +196,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     this.#resizing.observe(this.element);
     // The font, and with it the cell, can change while the input keeps its size.
     this.#resizing.observe(this.#probe);
+    this.#watchFocus();
   }
 
   set(text: string, caret?: number): void {
@@ -236,6 +239,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
 
   close(): Promise<string> {
     this.#resizing?.disconnect();
+    this.#listening?.abort();
     return this.#editor.close();
   }
 
@@ -271,6 +275,30 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
     );
     this.#drawPlaceholder();
     this.#follow();
+  }
+
+  /**
+   * Marks the input while its field has the focus, for the cursor to show.
+   * Not `:focus-within`: WebKit leaves the cursor's style as it was when the
+   * window comes back, until the cursor is drawn again.
+   */
+  #watchFocus(): void {
+    this.#listening = new AbortController();
+    const { signal } = this.#listening;
+    const mark = () =>
+      this.element.toggleAttribute(
+        "data-focused",
+        this.field.matches(":focus") && document.hasFocus(),
+      );
+    for (const type of ["focus", "blur"]) {
+      window.addEventListener(type, mark, { signal });
+      // The page's focus events stop at the shadow root the focus moves within.
+      this.field.addEventListener(type, mark, { signal });
+    }
+    // The field can lose the focus without a blur, as when it is taken out of
+    // the page: the next focus change anywhere in it marks the input again.
+    for (const type of ["focusin", "focusout"]) document.addEventListener(type, mark, { signal });
+    mark();
   }
 
   #drawPopup(frame: NeovimFrame): void {
