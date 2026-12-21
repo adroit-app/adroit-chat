@@ -95,6 +95,33 @@ export const NeovimUnfocused: Story = {
     await waitFor(() => expect(drawn()).toBe(true));
     field.blur();
     await waitFor(() => expect(drawn()).toBe(false));
+
+    // The focus moving between the transcript and the prompt, within the Chat.
+    const transcript = root().querySelector(".parts") as HTMLElement;
+    field.focus();
+    await waitFor(() => expect(drawn()).toBe(true));
+    transcript.focus();
+    await waitFor(() => expect(drawn()).toBe(false));
+    field.focus();
+    await waitFor(() => expect(drawn()).toBe(true));
+    transcript.focus();
+    await waitFor(() => expect(drawn()).toBe(false));
+
+    // The window going away takes the focus while the field stays the active element.
+    field.focus();
+    await waitFor(() => expect(drawn()).toBe(true));
+    document.hasFocus = () => false;
+    try {
+      window.dispatchEvent(new FocusEvent("blur"));
+      await waitFor(() => expect(drawn()).toBe(false));
+    } finally {
+      Reflect.deleteProperty(document, "hasFocus");
+    }
+    window.dispatchEvent(new FocusEvent("focus"));
+    await waitFor(() => expect(drawn()).toBe(true));
+
+    field.blur();
+    await waitFor(() => expect(drawn()).toBe(false));
   },
 };
 
