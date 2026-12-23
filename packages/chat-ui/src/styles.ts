@@ -339,6 +339,7 @@ export const chatStyles = css`
   .parts {
     flex: 1;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     /* The Chat keeps the part read in place itself, the same in every engine. */
     overflow-anchor: none;
@@ -847,6 +848,8 @@ export const chatStyles = css`
     margin: calc(6 * var(--px)) 0;
   }
   .attachments .link {
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 0 calc(6 * var(--px));
     border: 1px solid var(--line-strong);
     border-radius: calc(4 * var(--px));
@@ -1257,6 +1260,7 @@ export const chatStyles = css`
     color: var(--fail);
   }
   .tool-box .path {
+    overflow-wrap: anywhere;
     font-family: var(--mono);
     font-size: calc(11 * var(--px));
     color: var(--text-2);
@@ -2394,6 +2398,7 @@ export const chatStyles = css`
   }
   .view-body {
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: calc(12 * var(--px)) calc(20 * var(--px)) calc(16 * var(--px));
     scrollbar-width: thin;

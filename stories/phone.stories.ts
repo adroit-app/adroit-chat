@@ -1,0 +1,121 @@
+import type { SessionUpdate } from "@adroit-app/chat-core";
+import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import type { Scenario } from "@adroit-app/fake-agent";
+import type { Meta, StoryObj } from "@storybook/web-components-vite";
+import { expect, waitFor } from "storybook/test";
+import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
+
+const meta: Meta<ChatArgs> = {
+  title: "Chat/Phone",
+  args: { pace: "end", openTools: true, ...SAFE_MARKDOWN },
+  argTypes: CHAT_ARG_TYPES,
+};
+export default meta;
+
+type Story = StoryObj<ChatArgs>;
+
+const PATH = "/Users/me/src/github.com/example/dotfiles/home/claude/CLAUDE.md";
+const ATTACHED = `${"0123456789abcdef".repeat(4)}.png`;
+
+const wide: Scenario = {
+  id: "phone-wide",
+  title: "Content wider than a phone",
+  description:
+    "A long attachment name, a long edited path, a wide table and a long line of output.",
+  steps: [
+    {
+      type: "update",
+      update: {
+        sessionUpdate: "user_message",
+        messageId: "u1",
+        content: [
+          { type: "text", text: "Match the notes to this." },
+          { type: "resource_link", name: ATTACHED, uri: `file:///tmp/${ATTACHED}` },
+        ],
+      } as SessionUpdate,
+    },
+    { type: "start" },
+    {
+      type: "tool",
+      title: "Edit CLAUDE.md",
+      kind: "edit",
+      input: { file_path: PATH },
+      content: [
+        {
+          type: "diff",
+          changes: [{ operation: "modify", path: PATH }],
+          patch: { format: "git_patch", text: "@@ -1 +1 @@\n-# Notes\n+# Working notes" },
+        },
+      ],
+    },
+    {
+      type: "tool",
+      title: "`cat build.log`",
+      kind: "execute",
+      input: { command: "cat build.log" },
+      output: `\`\`\`\n${"compiled ".repeat(20)}in 12s\n\`\`\``,
+    },
+    {
+      type: "say",
+      text: [
+        "| Package | Version | Released | Maintainer | Repository |",
+        "| --- | --- | --- | --- | --- |",
+        "| `chat-core` | `0.22.3` | `2026-12-21` | `example-maintainer` | `example/chat-core` |",
+      ].join("\n"),
+    },
+    { type: "stop" },
+  ],
+};
+
+/**
+ * On a phone the conversation never moves sideways: a long path and a long
+ * attachment name wrap, whole, and a table and unwrapped tool output each
+ * scroll in their own box.
+ */
+export const WideContent: Story = {
+  name: "Phone: wide content",
+  render: (args, { globals }) => {
+    const chat = mount(wide, args, globals.theme === "light" ? "light" : "dark");
+    chat.fontScale = 1.2;
+    const box = frame(chat);
+    box.style.gridTemplateColumns = "390px";
+    return box;
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const find = (selector: string) =>
+      chat.shadowRoot?.querySelector<HTMLElement>(selector) as HTMLElement;
+    const overhang = (el: HTMLElement) => el.scrollWidth - el.clientWidth;
+    await waitFor(
+      () => {
+        for (const part of [
+          ".attachments .link",
+          ".section.diff-0 .path",
+          ".message.agent table",
+          ".section.output pre > code",
+        ])
+          expect(find(part)).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+    find(".section.output .wrap-toggle").click();
+    await waitFor(() => expect(find(".section.output.scroll")).toBeTruthy());
+
+    const parts = find(".parts");
+    expect(overhang(parts)).toBe(0);
+    const edge = parts.getBoundingClientRect().right;
+    expect(find(".attachments .link").getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+
+    // What does overflow, whatever it is, gives a finger nothing to drag.
+    expect(getComputedStyle(parts).overflowX).toBe("hidden");
+
+    const scrolls = (from: HTMLElement) => {
+      for (let el = from; el !== parts; el = el.parentElement as HTMLElement) {
+        if (overhang(el) > 0 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+      }
+      return false;
+    };
+    expect(scrolls(find(".message.agent table"))).toBe(true);
+    expect(scrolls(find(".section.output pre > code"))).toBe(true);
+  },
+};
