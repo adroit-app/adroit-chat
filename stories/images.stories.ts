@@ -424,6 +424,53 @@ export const LightboxToWindow: Story = {
   },
 };
 
+/** Zooms and pans the image of `viewer` with two fingers, then fits it again. */
+async function pinch(viewer: AdroitImageViewer): Promise<void> {
+  const inside = viewer.shadowRoot as ShadowRoot;
+  const canvas = inside.querySelector(".canvas") as HTMLElement;
+  const image = () => (inside.querySelector(".canvas img") as HTMLElement).getBoundingClientRect();
+  // The browser captures only the pointers it made itself.
+  canvas.setPointerCapture = () => {};
+  const finger = async (type: string, pointerId: number, x: number, y: number) => {
+    const at = { pointerId, pointerType: "touch", clientX: x, clientY: y };
+    canvas.dispatchEvent(new PointerEvent(type, { ...at, bubbles: true }));
+    await viewer.updateComplete;
+  };
+  const fit = [...inside.querySelectorAll("button")].find((b) => b.textContent === "Fit");
+  const fitted = image();
+  await finger("pointerdown", 1, 400, 300);
+  await finger("pointerdown", 2, 500, 300);
+  expect(image()).toEqual(fitted);
+  await finger("pointermove", 1, 350, 340);
+  await finger("pointermove", 2, 550, 340);
+  // Twice as large, the point between the fingers moved with them from 300 to 340.
+  expect(image().width).toBeCloseTo(fitted.width * 2, 1);
+  expect(image().left).toBeCloseTo(450 - (450 - fitted.left) * 2, 1);
+  expect(image().top).toBeCloseTo(340 - (300 - fitted.top) * 2, 1);
+  expect(fit?.classList.contains("on")).toBe(false);
+
+  // A third finger changes nothing, and the one left after a lift pans on from where it is.
+  const zoomed = image();
+  await finger("pointerdown", 3, 100, 200);
+  await finger("pointermove", 3, 300, 400);
+  await finger("pointerup", 3, 300, 400);
+  await finger("pointerup", 1, 350, 340);
+  expect(image()).toEqual(zoomed);
+  await finger("pointermove", 2, 560, 345);
+  expect(image().width).toBeCloseTo(zoomed.width, 1);
+  expect(image().left).toBeCloseTo(zoomed.left + 10, 1);
+  expect(image().top).toBeCloseTo(zoomed.top + 5, 1);
+
+  // A finger the system takes away is no longer on the canvas.
+  const left = image();
+  await finger("pointercancel", 2, 560, 345);
+  await finger("pointermove", 2, 700, 500);
+  expect(image()).toEqual(left);
+  viewer.fit();
+  await viewer.updateComplete;
+  expect(image()).toEqual(fitted);
+}
+
 /**
  * An image on its own, as the window shows one: fitted, with zoom, fit,
  * actual size, copy, and the share menu of an image that has a file.
@@ -461,6 +508,7 @@ export const Viewer: Story = {
     await waitFor(() => expect(item("share")).not.toBeNull());
     await userEvent.click(inside.querySelector(".canvas") as HTMLElement);
     await waitFor(() => expect(item("share")).toBeNull());
+    await pinch(viewer);
     // Left open, for its picture.
     await userEvent.click(more());
     await waitFor(() => expect(item("share")).not.toBeNull());
