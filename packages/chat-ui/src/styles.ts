@@ -1095,7 +1095,8 @@ export const chatStyles = css`
     transform: rotate(90deg);
   }
   .tool .title {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 60%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1154,6 +1155,10 @@ export const chatStyles = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* With nothing to say it takes no gap either, which a narrow row needs for its title. */
+  .tool .note:empty {
+    margin-left: calc(-6 * var(--px));
   }
   .tool-box {
     margin: calc(4 * var(--px)) 0 calc(8 * var(--px)) calc(19 * var(--px));
@@ -1890,8 +1895,11 @@ export const chatStyles = css`
     font-size: calc(11.5 * var(--px));
     color: var(--text-3);
   }
+  .ask-foot {
+    flex-wrap: wrap;
+  }
   .ask-foot .hint {
-    flex: 1;
+    flex: 1 1 auto;
   }
   .ask-foot kbd {
     font-family: var(--mono);
@@ -2035,7 +2043,9 @@ export const chatStyles = css`
   /* An ask's trace in the transcript: where it waits, then how it was answered. */
   /* How an ask stands, at the right of its row where a tool's row says how long it took. */
   :is(.row, .tool > summary) > :is(.waiting, .ask-state) {
-    flex: none;
+    flex: 0 1 auto;
+    text-align: right;
+    line-height: 1.2;
     font-size: calc(11.5 * var(--px));
     color: var(--text-4);
   }
@@ -2043,7 +2053,8 @@ export const chatStyles = css`
     color: var(--wait);
   }
   .ask-record .title {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 60%;
     color: var(--text-2);
   }

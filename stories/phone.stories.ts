@@ -17,10 +17,10 @@ type Story = StoryObj<ChatArgs>;
 const theme = (globals: Record<string, unknown>) => (globals.theme === "light" ? "light" : "dark");
 
 /** `chat` as wide as a phone, its text as large as Adroit draws it there. */
-function phone(chat: AdroitChat): HTMLElement {
+function phone(chat: AdroitChat, width = 390): HTMLElement {
   chat.fontScale = 1.2;
   const box = frame(chat);
-  box.style.gridTemplateColumns = "390px";
+  box.style.gridTemplateColumns = `${width}px`;
   return box;
 }
 
@@ -233,5 +233,65 @@ export const WideBlocks: Story = {
       expect(text.getBoundingClientRect().right, what).toBeLessThanOrEqual(edge);
       box.scrollLeft = 0;
     }
+  },
+};
+
+const COMMAND = "rm -rf dist target node_modules/.cache";
+
+const asks: Scenario = {
+  id: "phone-asks",
+  title: "A permission asked on a phone",
+  description: "A tool with a long title waits for permission.",
+  steps: [
+    { type: "user", text: "Clean the build." },
+    { type: "start" },
+    {
+      type: "update",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "rm",
+        title: `\`${COMMAND}\``,
+        kind: "delete",
+        status: "pending",
+        rawInput: { command: COMMAND },
+      } as SessionUpdate,
+    },
+    {
+      type: "permission",
+      request: {
+        title: `Run \`${COMMAND}\`?`,
+        subject: { type: "command", command: COMMAND, cwd: "/work/app", toolCallId: "rm" },
+        options: [
+          { optionId: "once", name: "Allow once", kind: "allow_once" },
+          { optionId: "reject", name: "Reject", kind: "reject_once" },
+        ],
+      },
+    },
+  ],
+};
+
+/**
+ * On the narrowest phone, a waiting tool's row holds both its title and
+ * the words that call for the user, and the card's key hint has a line to itself.
+ */
+export const NarrowPermission: Story = {
+  name: "Phone: a permission on a narrow phone",
+  args: { openTools: false },
+  render: (args, { globals }) => phone(mount(asks, args, theme(globals)), 320),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const find = (selector: string) => chat.shadowRoot?.querySelector(selector) as Element;
+    const box = (selector: string) => find(selector).getBoundingClientRect();
+    await waitFor(() => {
+      expect(find(".tool .waiting")).toBeTruthy();
+      expect(find(".ask-foot .hint")).toBeTruthy();
+    });
+    const row = box(".tool > summary");
+    expect(box(".tool .waiting").right).toBeLessThanOrEqual(row.right);
+    expect(box(".tool > summary > .chevron").right).toBeLessThanOrEqual(row.right);
+    expect(box(".tool .title").width).toBeGreaterThan(row.width / 4);
+    expect(overhang(find(".parts"))).toBe(0);
+
+    expect(box(".ask-foot .link").top).toBeGreaterThanOrEqual(box(".ask-foot .hint").bottom);
   },
 };
