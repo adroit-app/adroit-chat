@@ -120,6 +120,10 @@ ci-vm-baselines image="linux":
 shots *stories: storybook-build
     bun scripts/shots.mjs {{ stories }}
 
+# Draw the app icon files anew, after changing scripts/icon.mjs. macOS only.
+icons: playwright-pin
+    bun scripts/icon.mjs
+
 # Build the pages the app embeds: the Chat's, the start form, Preferences and
 # the image viewer.
 ui:
