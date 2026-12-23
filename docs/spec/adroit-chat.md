@@ -506,7 +506,8 @@ as `open-location` can; unhandled, the Chat shows the image over itself, in the 
 until Escape, its close button or a click beside it.
 
 `<adroit-image-viewer>` shows one image on its own. It starts fitted, never
-enlarged; the wheel or a pinch zooms about the pointer, a drag pans, a
+enlarged; the wheel or a pinch zooms about the pointer, a drag pans, two
+fingers on a touch screen zoom about the point between them and pan with it, a
 double click switches between fitted and its own size, and its buttons and
 keys (+, -, 0, 1, with or without Cmd) do the same. It copies the image, as
 the host's `actions.copyImage` does or else as PNG through the page's

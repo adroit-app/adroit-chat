@@ -4,7 +4,7 @@ import { centredScroll, stepped } from "./gallery.ts";
 import { icon } from "./icons.ts";
 import { type ImageActions, type ShareItem, shareItems } from "./image-actions.ts";
 import { tokens } from "./styles.ts";
-import { centred, fitScale, panned, type View, wheelFactor, zoomedAt } from "./view.ts";
+import { centred, fitScale, panned, pinched, type View, wheelFactor, zoomedAt } from "./view.ts";
 
 /** How much one step of the zoom keys or buttons zooms. */
 const STEP = 1.25;
@@ -15,14 +15,15 @@ const MARGIN = 40;
 /**
  * One image on its own, as a window shows it: fitted to the window at
  * first, zoomed about the pointer with the wheel or a pinch, with the
- * buttons or + and -, panned by dragging, shown at its own size with 1 and
- * fitted again with 0 or a double click, copied, and shared as far as the
- * host's `actions` go. A `closable` viewer, laid over a page, has a close
- * button and closes on Escape, saying so with `close`. Given the `images`
- * the shown one came with, it steps through them with its buttons, the
- * arrow keys and a strip of them all under the image. Where it is narrow
- * itself, however wide the page, its header takes two rows of larger
- * buttons, and copying and the move to a window go into the More menu.
+ * buttons or + and -, panned by dragging, zoomed and panned at once with
+ * two fingers, shown at its own size with 1 and fitted again with 0 or a
+ * double click, copied, and shared as far as the host's `actions` go. A
+ * `closable` viewer, laid over a page, has a close button and closes on
+ * Escape, saying so with `close`. Given the `images` the shown one came
+ * with, it steps through them with its buttons, the arrow keys and a strip
+ * of them all under the image. Where it is narrow itself, however wide the
+ * page, its header takes two rows of larger buttons, and copying and
+ * the move to a window go into the More menu.
  */
 export class AdroitImageViewer extends LitElement {
   static override properties = {
@@ -53,7 +54,8 @@ export class AdroitImageViewer extends LitElement {
   declare _note: string | null;
 
   #natural = { width: 0, height: 0 };
-  #drag: { x: number; y: number } | null = null;
+  /** The pointers held on the canvas, by id: one drags the image, two pinch it. */
+  #held = new Map<number, { x: number; y: number }>();
   #resize = new ResizeObserver(() => {
     if (this._fit) this.fit();
   });
@@ -192,6 +194,8 @@ export class AdroitImageViewer extends LitElement {
     this.removeEventListener("keydown", this.#onKey);
     document.removeEventListener("pointerdown", this.#onOutside, true);
     this.#resize.disconnect();
+    // Out of the page, the canvas hears no finger lift.
+    this.#held.clear();
   }
 
   protected override firstUpdated(): void {
@@ -276,13 +280,15 @@ export class AdroitImageViewer extends LitElement {
     this.fit();
   };
 
+  /** Where on the canvas that hears `e` it happened. */
+  #at(e: MouseEvent): { x: number; y: number } {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
   #onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    this.zoom(wheelFactor(e.deltaY, e.deltaMode), {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    });
+    this.zoom(wheelFactor(e.deltaY, e.deltaMode), this.#at(e));
   };
 
   #onDoubleClick = (): void => {
@@ -307,21 +313,25 @@ export class AdroitImageViewer extends LitElement {
   }
 
   #onDown = (e: PointerEvent): void => {
-    if (e.button !== 0) return;
-    this.#drag = { x: e.clientX, y: e.clientY };
+    if (e.button !== 0 || this.#held.size >= 2) return;
+    this.#held.set(e.pointerId, this.#at(e));
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
 
   #onMove = (e: PointerEvent): void => {
-    const from = this.#drag;
+    const from = this.#held.get(e.pointerId);
     if (!from) return;
+    const to = this.#at(e);
+    const other = [...this.#held].find(([id]) => id !== e.pointerId)?.[1];
+    this.#held.set(e.pointerId, to);
     this._fit = false;
-    this._view = panned(this._view, { x: e.clientX - from.x, y: e.clientY - from.y });
-    this.#drag = { x: e.clientX, y: e.clientY };
+    this._view = other
+      ? pinched(this._view, [from, other], [to, other])
+      : panned(this._view, { x: to.x - from.x, y: to.y - from.y });
   };
 
-  #onUp = (): void => {
-    this.#drag = null;
+  #onUp = (e: PointerEvent): void => {
+    this.#held.delete(e.pointerId);
   };
 
   protected override render(): TemplateResult {
