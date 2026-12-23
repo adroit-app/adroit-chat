@@ -249,6 +249,7 @@ export const SubagentSheet: Story = {
       "spin",
     );
     const body = sheet.querySelector(".view-body") as HTMLElement;
+    expect(getComputedStyle(body).overflowX).toBe("hidden");
     expect(body.firstElementChild?.classList.contains("from-parent")).toBe(true);
     // The task reads as a prompt does: the same quiet card, no colour of its own, said so over it.
     const task = body.firstElementChild as Element;
