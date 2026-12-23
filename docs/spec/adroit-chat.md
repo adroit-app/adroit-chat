@@ -206,6 +206,10 @@ it only when there is something to send. Otherwise the
 send button stands alone, disabled with nothing to send. An ask or a
 sign-in that takes the composer's place takes the same card.
 
+However narrow the Chat and however large its text, as on a phone, every
+control of the toolbar stays inside the card and within reach, on further
+rows where one has no room, and a list it opens stays on the screen.
+
 Beside the attach button, the toolbar shows the session's mode, model and
 effort, the value each has now: picked where the agent offers it as a config
 option, and otherwise, where the host started the agent with one
@@ -220,8 +224,8 @@ change is made. Without `setConfigOption` the picks show their values and
 cannot be opened.
 
 Beside the send button, a ring and a percentage say how full the context
-window is, as the agent last reported it (`usage_update`); nothing shows
-until it has.
+window is, as the agent last reported it (`usage_update`), the ring alone
+where there is little room; nothing shows until it has.
 
 Where the connection offers `readContext`, pressing the ring opens what
 fills the window over the composer: a picture of the window, and each part
