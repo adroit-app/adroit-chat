@@ -295,3 +295,38 @@ export const NarrowPermission: Story = {
     expect(box(".ask-foot .link").top).toBeGreaterThanOrEqual(box(".ask-foot .hint").bottom);
   },
 };
+
+/** What `make` returns, made where the page answers as a device with a touch screen and no pointer. */
+function onTouch<T>(make: () => T): T {
+  const real = window.matchMedia;
+  window.matchMedia = (query) =>
+    real.call(window, query.includes("pointer: coarse") ? "all" : query);
+  try {
+    return make();
+  } finally {
+    window.matchMedia = real;
+  }
+}
+
+/** With no keyboard to press them on, no key is named: not in the card, nor in the composer behind it. */
+export const TouchPermission: Story = {
+  name: "Phone: a permission on a touch screen",
+  args: { openTools: false },
+  render: (args, { globals }) => phone(onTouch(() => mount(asks, args, theme(globals)))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const all = (selector: string) => [...(chat.shadowRoot?.querySelectorAll(selector) ?? [])];
+    const texts = (selector: string) => all(selector).map((el) => el.textContent?.trim());
+    await waitFor(() => expect(texts(".ask-answer")).toEqual(["Allow once", "Reject"]));
+    expect(all("kbd")).toHaveLength(0);
+    expect(texts(".ask-foot")).toEqual(["Write a message instead"]);
+
+    chat.composeInstead(true);
+    await waitFor(() => expect(all("textarea")).toHaveLength(1));
+    const { placeholder } = all("textarea")[0] as HTMLTextAreaElement;
+    expect(placeholder).not.toBe("");
+    expect(placeholder).not.toContain("Enter");
+    chat.composeInstead(false);
+    await waitFor(() => expect(all(".ask-foot")).toHaveLength(1));
+  },
+};

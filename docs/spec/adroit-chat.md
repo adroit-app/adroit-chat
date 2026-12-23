@@ -146,6 +146,8 @@ and leaves: a completion list, an ask's text field. `keymap` changes any of thes
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
 elsewhere); `effectiveKeymap` is the keymap in effect, and the composer's empty
 text names the send key, and each button its own key in its tooltip.
+On a device worked by touch alone the Chat names no keys, though they work
+with a keyboard attached.
 
 Ctrl+P recalls an earlier recorded user prompt and Ctrl+N a later one, in
 conversation order. Going forward

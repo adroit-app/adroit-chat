@@ -464,6 +464,8 @@ export class AdroitChat extends LitElement {
   /** The thinking tokens of each turn, by the turn's last reply. */
   #replyTokens = new Map<string, number>();
   #dark = matchMedia("(prefers-color-scheme: dark)");
+  /** Matches a device worked by touch alone, where no key is named: there is none to press. */
+  #touch = matchMedia("(hover: none) and (pointer: coarse)");
   readonly #keys = new TranscriptKeys();
   // Highlights are named in the document, not the shadow root, so each Chat takes names of its own.
   readonly #highlights = {
@@ -1111,6 +1113,7 @@ export class AdroitChat extends LitElement {
     super.connectedCallback();
     registerAnimatedProperties();
     this.#dark.addEventListener("change", this.#retheme);
+    this.#touch.addEventListener("change", this.#retheme);
     this.addEventListener("keydown", this.#onKey);
   }
 
@@ -1118,6 +1121,7 @@ export class AdroitChat extends LitElement {
     super.disconnectedCallback();
     this.#composer.mentions.abort();
     this.#dark.removeEventListener("change", this.#retheme);
+    this.#touch.removeEventListener("change", this.#retheme);
     this.removeEventListener("keydown", this.#onKey);
     this.#nav.clearSearch();
     this.#follower?.dispose();
@@ -2789,7 +2793,7 @@ export class AdroitChat extends LitElement {
     return html`<section class="part ask open asking" tabindex="-1" aria-label="The agent asks">
       ${body}
       <div class="ask-foot">
-        <span class="hint">${this.#askHint(entry)}</span>
+        ${this.#touch.matches ? nothing : html`<span class="hint">${this.#askHint(entry)}</span>`}
         <button class="link" @click=${() => this.composeInstead(true)}>
           Write a message instead
         </button>
@@ -2839,7 +2843,7 @@ export class AdroitChat extends LitElement {
             class="ask-answer ${option.kind.startsWith("reject") ? "reject" : ""} ${n === 0 ? "default" : ""}"
             @click=${() => choose(option)}
           >
-            <kbd>${n + 1}</kbd>${option.name}
+            ${this.#touch.matches ? nothing : html`<kbd>${n + 1}</kbd>`}${option.name}
           </button>`,
         )}
       </div>
@@ -3326,7 +3330,7 @@ ${terminal?.output ?? ""}</pre>
       placeholder: placeholderOf(
         working,
         this.#providers.map((p) => p.trigger),
-        this.#chord("send") || null,
+        this.#touch.matches ? null : this.#chord("send") || null,
       ),
       editable: !state ? "disabled" : this._resolving ? "readonly" : "editable",
       suggestion: suggestionText(state?.suggestion ?? null),
