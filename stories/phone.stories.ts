@@ -14,6 +14,18 @@ export default meta;
 
 type Story = StoryObj<ChatArgs>;
 
+const theme = (globals: Record<string, unknown>) => (globals.theme === "light" ? "light" : "dark");
+
+/** `chat` as wide as a phone, its text as large as Adroit draws it there. */
+function phone(chat: AdroitChat): HTMLElement {
+  chat.fontScale = 1.2;
+  const box = frame(chat);
+  box.style.gridTemplateColumns = "390px";
+  return box;
+}
+
+const overhang = (el: Element) => el.scrollWidth - el.clientWidth;
+
 const PATH = "/Users/me/src/github.com/example/dotfiles/home/claude/CLAUDE.md";
 const ATTACHED = `${"0123456789abcdef".repeat(4)}.png`;
 
@@ -74,18 +86,11 @@ const wide: Scenario = {
  */
 export const WideContent: Story = {
   name: "Phone: wide content",
-  render: (args, { globals }) => {
-    const chat = mount(wide, args, globals.theme === "light" ? "light" : "dark");
-    chat.fontScale = 1.2;
-    const box = frame(chat);
-    box.style.gridTemplateColumns = "390px";
-    return box;
-  },
+  render: (args, { globals }) => phone(mount(wide, args, theme(globals))),
   play: async ({ canvasElement }) => {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const find = (selector: string) =>
       chat.shadowRoot?.querySelector<HTMLElement>(selector) as HTMLElement;
-    const overhang = (el: HTMLElement) => el.scrollWidth - el.clientWidth;
     await waitFor(
       () => {
         for (const part of [
@@ -117,5 +122,45 @@ export const WideContent: Story = {
     };
     expect(scrolls(find(".message.agent table"))).toBe(true);
     expect(scrolls(find(".section.output pre > code"))).toBe(true);
+  },
+};
+
+const formula: Scenario = {
+  id: "phone-formula",
+  title: "A formula wider than a phone",
+  description: "A display formula, wide and tall.",
+  steps: [
+    { type: "user", text: "Write the sum out." },
+    { type: "start" },
+    {
+      type: "say",
+      text: [
+        "Written out:",
+        "",
+        "$$",
+        "\\sum_{k=0}^{n} \\frac{a_k}{k!} x^k = a_0 + a_1 x + \\frac{a_2}{2} x^2 + \\frac{a_3}{6} x^3 + \\frac{a_4}{24} x^4 + \\cdots + \\frac{a_n}{n!} x^n",
+        "$$",
+        "",
+        "and it converges.",
+      ].join("\n"),
+    },
+    { type: "stop" },
+  ],
+};
+
+/** A display formula wider than a phone scrolls in its place, its height whole. */
+export const WideFormula: Story = {
+  name: "Phone: a wide formula",
+  args: { math: true },
+  render: (args, { globals }) => phone(mount(formula, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const shown = () => chat.shadowRoot?.querySelector(".katex-display") as Element;
+    await waitFor(() => expect(shown()).toBeTruthy(), { timeout: 5000 });
+    await document.fonts.ready;
+    expect(overhang(chat.shadowRoot?.querySelector(".parts") as Element)).toBe(0);
+    expect(overhang(shown())).toBeGreaterThan(0);
+    expect(getComputedStyle(shown()).overflowX).toBe("auto");
+    expect(shown().scrollHeight).toBeLessThanOrEqual(shown().clientHeight);
   },
 };

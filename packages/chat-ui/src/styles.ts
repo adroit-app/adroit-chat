@@ -223,6 +223,13 @@ export const documentTokens = css`
     margin-left: 0;
     margin-right: 0;
   }
+  /* Glyphs reach past the box KaTeX gives a formula, and a box that scrolls cuts them: its padding, taken from its margin, holds them. */
+  .chat .markdown-body .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin: 0.6em 0;
+    padding: 0.4em 0;
+  }
   .chat .markdown-body table {
     border-collapse: collapse;
     border-spacing: 0;
