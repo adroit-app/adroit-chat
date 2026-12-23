@@ -672,7 +672,10 @@ call is drawn by its kind and what its input carries:
   them all. Rows not drawn are not in the page, for its find to reach.
 - Where the host holds the session's earlier history, it is asked for
   once the view is scrolled up to the first row, or when what is shown
-  does not fill the view, and drawn above without moving what is read. A
+  does not fill the view, and drawn above without moving what is read.
+  Where what came folds away and adds nothing to the view, more is asked
+  for until something does or the start is reached. A Chat that is not
+  shown asks for none. A
   line at the top says while it loads, when the conversation's start is
   reached, and why it could not be loaded, with a way to try again.
 - A prompt is sent when it is written, even while the agent works. One

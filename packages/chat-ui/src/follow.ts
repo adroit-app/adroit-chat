@@ -90,6 +90,15 @@ export class Follower {
     return this.#following;
   }
 
+  /**
+   * Whether the view is shown with too little in it to be scrolled back from
+   * its end: all of it is in view, or all but what still counts as the end.
+   */
+  get short(): boolean {
+    const { scrollHeight, clientHeight } = this.#scroller;
+    return clientHeight > 0 && scrollHeight - clientHeight <= NEAR;
+  }
+
   /** Goes to the newest output. */
   toEnd(smooth = false): void {
     this.#scroller.scrollTo({
