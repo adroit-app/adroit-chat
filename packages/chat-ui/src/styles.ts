@@ -223,12 +223,45 @@ export const documentTokens = css`
     margin-left: 0;
     margin-right: 0;
   }
-  /* Glyphs reach past the box KaTeX gives a formula, and a box that scrolls cuts them: its padding, taken from its margin, holds them. */
-  .chat .markdown-body .katex-display {
+  /*
+   * What is too wide scrolls in its place: a formula, HTML with a width of its
+   * own, and a list or quote nested deep.
+   */
+  .chat .markdown-body .katex-display,
+  .chat .markdown-body > .wide-html,
+  .chat .markdown-body :is(p, h1, h2, h3, h4, h5, h6):has(.preprocessed-math-inline, [style], [width]),
+  .chat .markdown-body > :is(ul, ol, blockquote, div, section, details):has(
+    :is(li, blockquote, div, section, details) > :is(.preprocessed-math-inline, [style], [width])
+  ),
+  .chat .markdown-body > :is(ul, ol, blockquote):has(
+    :is(li, blockquote) :is(li, blockquote) :is(li, blockquote) :is(li, blockquote)
+  ) {
     overflow-x: auto;
     overflow-y: hidden;
-    margin: 0.6em 0;
-    padding: 0.4em 0;
+  }
+  /* Nested past the message's width, text keeps room to be read instead of breaking at each letter. */
+  .chat .markdown-body > :is(ul, ol, blockquote) :is(li, blockquote) :is(li, blockquote) :is(li, blockquote) :is(li, blockquote) {
+    min-width: 8em;
+  }
+  /*
+   * Glyphs reach past the box KaTeX gives a formula, and a box that scrolls
+   * cuts them: its padding holds them, and takes no room from around it.
+   */
+  .chat .markdown-body .katex-display,
+  .chat .markdown-body p:has(.preprocessed-math-inline) {
+    position: relative;
+    top: calc(-8 * var(--px));
+    padding: calc(8 * var(--px)) 0;
+  }
+  .chat .markdown-body p:has(.preprocessed-math-inline) {
+    margin-bottom: calc(var(--base-size-16) - 16 * var(--px));
+  }
+  /* A margin collapses into the one below it, so where that is as large, or this one was none, only a negative margin takes the padding back. */
+  .chat .markdown-body .preprocessed-math-display,
+  .chat :is(.markdown-body, blockquote, .markdown-alert) > p:has(.preprocessed-math-inline):last-child,
+  .chat .markdown-body li > p:has(.preprocessed-math-inline):is(:last-child, :has(+ p)),
+  .chat .markdown-body p:has(.preprocessed-math-inline):has(+ :is(h1, h2, h3, h4, h5, h6)) {
+    margin-bottom: calc(-16 * var(--px)) !important;
   }
   .chat .markdown-body table {
     border-collapse: collapse;

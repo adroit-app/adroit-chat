@@ -164,3 +164,74 @@ export const WideFormula: Story = {
     expect(shown().scrollHeight).toBeLessThanOrEqual(shown().clientHeight);
   },
 };
+
+const LEVELS = Array.from({ length: 18 }, (_, i) => i);
+
+const blocks: Scenario = {
+  id: "phone-blocks",
+  title: "Blocks wider than a phone",
+  description: "A long inline formula, HTML of a fixed width, and a list and a quote nested deep.",
+  steps: [
+    { type: "user", text: "Show me what does not fit." },
+    { type: "start" },
+    {
+      type: "say",
+      text: [
+        "The mean $\\frac{x_1 + x_2 + x_3 + x_4 + x_5 + x_6 + x_7 + x_8 + x_9 + x_{10} + x_{11} + x_{12} + x_{13} + x_{14} + x_{15} + x_{16}}{16}$ of them all.",
+        "",
+        '<div style="width:700px;display:flex;justify-content:space-between;background:#4a6fa5;color:#fff"><b>Start</b><b class="end">End</b></div>',
+        "",
+        ...LEVELS.map((i) => `${"  ".repeat(i)}- item ${i + 1}`),
+        "",
+        `${"> ".repeat(LEVELS.length)}quoted`,
+        "",
+        "A plain paragraph after them.",
+      ].join("\n"),
+    },
+    { type: "stop" },
+  ],
+};
+
+/**
+ * What is wider than a phone in a message scrolls in its place, to its very
+ * end and with its height whole; the text around it stays still.
+ */
+export const WideBlocks: Story = {
+  name: "Phone: wide blocks in a message",
+  args: { math: true, rawHtml: "allow" },
+  render: (args, { globals }) => phone(mount(blocks, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const all = (selector: string) => [
+      ...(chat.shadowRoot?.querySelectorAll<HTMLElement>(`.message.agent ${selector}`) ?? []),
+    ];
+    await waitFor(() => expect(all("blockquote p")).toHaveLength(1));
+    // A formula is drawn once it is in view.
+    chat.scrollToStart();
+    await waitFor(() => expect(all(".katex")).toHaveLength(1), { timeout: 5000 });
+    await document.fonts.ready;
+    const parts = chat.shadowRoot?.querySelector(".parts") as Element;
+    expect(overhang(parts)).toBe(0);
+
+    const edge = parts.getBoundingClientRect().right;
+    for (const [what, end] of [
+      ["formula", all(".katex-html").at(-1)],
+      ["HTML", all(".end").at(-1)],
+      ["list", all("li").at(-1)],
+      ["quote", all("blockquote p").at(-1)],
+    ] as const) {
+      let box = end?.parentElement as Element;
+      while (box !== parts && !/auto|scroll/.test(getComputedStyle(box).overflowX)) {
+        box = box.parentElement as Element;
+      }
+      expect(box, what).not.toBe(parts);
+      expect(overhang(box), what).toBeGreaterThan(0);
+      expect(box.scrollHeight, what).toBeLessThanOrEqual(box.clientHeight);
+      box.scrollLeft = box.scrollWidth;
+      const text = document.createRange();
+      text.selectNodeContents(end as Element);
+      expect(text.getBoundingClientRect().right, what).toBeLessThanOrEqual(edge);
+      box.scrollLeft = 0;
+    }
+  },
+};
