@@ -1,8 +1,8 @@
 import type { SessionUpdate } from "@adroit-app/chat-core";
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
-import type { Scenario } from "@adroit-app/fake-agent";
+import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -328,5 +328,102 @@ export const TouchPermission: Story = {
     expect(placeholder).not.toContain("Enter");
     chat.composeInstead(false);
     await waitFor(() => expect(all(".ask-foot")).toHaveLength(1));
+  },
+};
+
+const MODELS = ["Opus 5.5 with a million tokens of context", "Sonnet 5.5 for everyday work"];
+
+/** An agent at work whose settings have long names, and which says how full its context is. */
+const settingsAtWork: Scenario = {
+  id: "phone-settings",
+  title: "Settings with long names on a phone",
+  description: "The agent works, its settings named at length and its context window filling.",
+  configOptions: [
+    ["mode", "Permission mode", "mode", ["Bypass permissions", "Accept edits automatically"]],
+    ["model", "Model", "model", MODELS],
+    ["effort", "Effort", "thought_level", ["Extra high (slowest)", "Medium"]],
+  ].map(([configId, name, category, names]) => ({
+    type: "select",
+    configId,
+    name,
+    category,
+    currentValue: (names as string[])[0],
+    options: (names as string[]).map((n) => ({ value: n, name: n })),
+  })) as Scenario["configOptions"],
+  breakdown: SCENARIOS.find((s) => s.id === "context-breakdown")?.breakdown,
+  steps: [
+    { type: "user", text: "Move the session store to IndexedDB." },
+    { type: "start" },
+    { type: "say", text: "Opening the database first." },
+    {
+      type: "update",
+      update: { sessionUpdate: "usage_update", used: 200_000, size: 200_000 } as SessionUpdate,
+    },
+  ],
+};
+
+/** Why a finger on the middle of `target` would not reach it in `chat`, or null when it would. */
+function outOfReach(chat: AdroitChat, target: Element): string | null {
+  const box = chat.getBoundingClientRect();
+  const { left, right, top, bottom, width, height } = target.getBoundingClientRect();
+  if (left < box.left || right > box.right || top < box.top || bottom > box.bottom) {
+    return `at ${[left, right, top, bottom].map(Math.round)}, outside ${box.width} x ${box.height}`;
+  }
+  if (width < 28 || height < 28) return `only ${Math.round(width)} x ${Math.round(height)}`;
+  const hit = chat.shadowRoot?.elementFromPoint(left + width / 2, top + height / 2);
+  return hit && target.contains(hit) ? null : `covered by ${hit?.className || hit?.tagName}`;
+}
+
+/**
+ * However large its text, on a phone every control under the composer's text
+ * is inside it and takes a press, Send with Stop, and a setting's choices
+ * open within the screen.
+ */
+export const LargeComposer: Story = {
+  name: "Phone: the composer in large text",
+  render: (args, { globals }) => phone(mount(settingsAtWork, args, theme(globals))),
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const box = chat.parentElement as HTMLElement;
+    const all = (selector: string) => [
+      ...(chat.shadowRoot?.querySelectorAll<HTMLElement>(selector) ?? []),
+    ];
+    chat.draft = "Then the reads.";
+    await waitFor(() => {
+      expect(all(".composer-pick")).toHaveLength(3);
+      expect(all("button.composer-context")).toHaveLength(1);
+      expect(all(".composer-button")).toHaveLength(2);
+    });
+
+    const show = async (width: number, scale: number) => {
+      box.style.gridTemplateColumns = `${width}px`;
+      chat.fontScale = scale;
+      await chat.updateComplete;
+    };
+    const problems: string[] = [];
+    for (const width of [320, 390]) {
+      for (const scale of [1.2, 1.5, 1.8, 2.4]) {
+        await show(width, scale);
+        const check = (what: string, target: Element) => {
+          const why = outOfReach(chat, target);
+          if (why) problems.push(`${width}px at ${scale}: ${what} ${why}`);
+        };
+        for (const button of all(".composer-foot button")) {
+          check(button.getAttribute("aria-label") ?? "", button);
+        }
+        for (const pick of all(".composer-pick > button")) {
+          await userEvent.click(pick);
+          await waitFor(() => expect(all(".pick-choice")).toHaveLength(2));
+          for (const choice of all(".pick-choice")) {
+            choice.scrollIntoView({ block: "nearest" });
+            check(`the choice ${choice.textContent?.trim()}`, choice);
+          }
+          await userEvent.keyboard("{Escape}");
+          await waitFor(() => expect(all(".pick-choice")).toHaveLength(0));
+        }
+      }
+    }
+    expect(problems.join("\n")).toBe("");
+    await show(390, 1.5);
   },
 };

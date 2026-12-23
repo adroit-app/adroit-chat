@@ -3376,36 +3376,37 @@ ${terminal?.output ?? ""}</pre>
       ${this.#input.element}${this.#attachmentStrip()}
       <div class="composer-foot">
         <span class="tools">${this.#composerTools(state)}</span>
-        <span class="spacer"></span>
-        ${this.#contextUse(state)}
-        ${
-          working || this._resolving
-            ? html`<button
-                type="button"
-                class="composer-button stop"
-                title="Stop${this.#chordHint("stop")}"
-                aria-label="Stop"
-                @click=${() => this.stop()}
-              >
-                ${icon("playerStop", 14)}
-              </button>`
-            : nothing
-        }
-        ${
-          // Beside Stop, a Send with nothing to send would only be a disabled twin; with a
-          // draft it is how a touch user, who has no keys, sends into the work.
-          (working && this.#canSend(empty) && !this._resolving) || !(working || this._resolving)
-            ? html`<button
-                type="submit"
-                class="composer-button send"
-                title="Send${this.#chordHint("send")}"
-                aria-label="Send"
-                ?disabled=${!this.#canSend(empty) || !state}
-              >
-                ${icon("arrowUp", 14)}
-              </button>`
-            : nothing
-        }
+        <span class="end">
+          ${this.#contextUse(state)}
+          ${
+            working || this._resolving
+              ? html`<button
+                  type="button"
+                  class="composer-button stop"
+                  title="Stop${this.#chordHint("stop")}"
+                  aria-label="Stop"
+                  @click=${() => this.stop()}
+                >
+                  ${icon("playerStop", 14)}
+                </button>`
+              : nothing
+          }
+          ${
+            // Beside Stop, a Send with nothing to send would only be a disabled twin; with a
+            // draft it is how a touch user, who has no keys, sends into the work.
+            (working && this.#canSend(empty) && !this._resolving) || !(working || this._resolving)
+              ? html`<button
+                  type="submit"
+                  class="composer-button send"
+                  title="Send${this.#chordHint("send")}"
+                  aria-label="Send"
+                  ?disabled=${!this.#canSend(empty) || !state}
+                >
+                  ${icon("arrowUp", 14)}
+                </button>`
+              : nothing
+          }
+        </span>
       </div>
     </form>`;
   }
