@@ -458,10 +458,14 @@ export class AdroitChat extends LitElement {
   #unfolded = new Set<string>();
   #inputState: InputState = inputStateOf(null);
   #asking = false;
+  /** Counts the sign-ins asked for, so that a terminal told of late is not taken for the next one's. */
+  #signInAsked = 0;
   #askFocused = false;
   /** The thinking tokens of each turn, by the turn's last reply. */
   #replyTokens = new Map<string, number>();
   #dark = matchMedia("(prefers-color-scheme: dark)");
+  /** Matches a device worked by touch alone, where no key is named: there is none to press. */
+  #touch = matchMedia("(hover: none) and (pointer: coarse)");
   readonly #keys = new TranscriptKeys();
   // Highlights are named in the document, not the shadow root, so each Chat takes names of its own.
   readonly #highlights = {
@@ -1018,12 +1022,15 @@ export class AdroitChat extends LitElement {
    * first one drawn. Asked only on a scroll, not after a draw: until the
    * Follower has moved the view down past the rows drawn above, it still
    * reads as near them, and every row would be drawn at once. Its move is a
-   * scroll, which asks again from where the view has settled.
+   * scroll, which asks again from where the view has settled. A page of
+   * earlier history may move nothing, and is followed up by
+   * `#readOnOncePlaced`.
    */
   #drawEarlierIfNear(): void {
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
+    if (!scroller?.clientHeight) return;
     this.#follower?.settle();
-    if (!scroller || this.#follower?.following !== false) return;
+    if (this.#follower?.following !== false) return;
     if (scroller.scrollTop > scroller.clientHeight) return;
     if (this.#rows.earlier(this.#rowCount)) this.requestUpdate();
     else this.#loadEarlier();
@@ -1032,6 +1039,22 @@ export class AdroitChat extends LitElement {
   /** Asks the connection for the history before the first row, when it may hold more of it. */
   #loadEarlier(): void {
     if (this._state?.earlier?.status === "more") void this.#controller?.loadEarlier();
+  }
+
+  /**
+   * Asks for more, if the view still needs it, once a page of earlier history
+   * that was told has been drawn and the view has settled. The page may have
+   * folded into a row already shown, and then neither a scroll nor a resize
+   * comes to ask.
+   */
+  #readOnOncePlaced(before: ChatState | null | undefined): void {
+    const earlier = this._state?.earlier;
+    // Compared by identity: a page told at once is never seen loading. One that failed is not asked again.
+    if (!before?.earlier || before.earlier === earlier || earlier?.status !== "more") return;
+    requestAnimationFrame(() => {
+      this.#drawEarlierIfNear();
+      this.#fillIfShort();
+    });
   }
 
   /** Whether history before what is shown may still come, so that nothing shown is not yet the conversation's start. */
@@ -1109,6 +1132,7 @@ export class AdroitChat extends LitElement {
     super.connectedCallback();
     registerAnimatedProperties();
     this.#dark.addEventListener("change", this.#retheme);
+    this.#touch.addEventListener("change", this.#retheme);
     this.addEventListener("keydown", this.#onKey);
   }
 
@@ -1116,6 +1140,7 @@ export class AdroitChat extends LitElement {
     super.disconnectedCallback();
     this.#composer.mentions.abort();
     this.#dark.removeEventListener("change", this.#retheme);
+    this.#touch.removeEventListener("change", this.#retheme);
     this.removeEventListener("keydown", this.#onKey);
     this.#nav.clearSearch();
     this.#follower?.dispose();
@@ -1181,10 +1206,12 @@ export class AdroitChat extends LitElement {
         this.#controller.promptContext = (prompt) => this.promptContext?.(prompt) ?? [];
       }
       this._state = this.#controller?.state ?? null;
+      this.#endSignInStep();
       this.#inputChanged();
       this.#unsubscribe =
         this.#controller?.subscribe((state) => {
           this._state = state;
+          if (!state.signIn) this.#endSignInStep();
           this.#inputChanged();
         }) ?? null;
       this.dispatchEvent(new CustomEvent("controller-change", { bubbles: true, composed: true }));
@@ -1219,28 +1246,24 @@ export class AdroitChat extends LitElement {
         scroller,
         inner,
         this.renderRoot.querySelector(".jump-latest"),
-        () => this.#fillIfShort(scroller),
+        () => this.#fillIfShort(),
       );
     }
     this.#nav.redraw();
-    if (changed.has("_state")) this.#tellPromptInView();
+    if (changed.has("_state")) {
+      this.#tellPromptInView();
+      this.#readOnOncePlaced(changed.get("_state") as ChatState | null | undefined);
+    }
     if (changed.has("_searching") && this._searching !== null) {
       this.renderRoot.querySelector<HTMLInputElement>(".transcript-search input")?.focus();
     }
   }
 
   /** Draws more rows at the end while those drawn do not fill the view, which then could not be scrolled back. */
-  #fillIfShort(scroller: HTMLElement): void {
-    if (this.#rows.hidden(this.#rowCount) === 0 && scroller.scrollHeight <= scroller.clientHeight) {
-      this.#loadEarlier();
-    }
-    if (
-      this.#rows.hidden(this.#rowCount) > 0 &&
-      scroller.scrollHeight <= scroller.clientHeight &&
-      this.#rows.widen(this.#rowCount)
-    ) {
-      this.requestUpdate();
-    }
+  #fillIfShort(): void {
+    if (!this.#follower?.short) return;
+    if (this.#rows.widen(this.#rowCount)) this.requestUpdate();
+    else this.#loadEarlier();
   }
 
   #searchKey = (e: KeyboardEvent): void => {
@@ -2603,6 +2626,12 @@ export class AdroitChat extends LitElement {
     </div>`;
   }
 
+  /** Lets go of the step of a sign-in no longer asked for, so that the next one starts from its ways. */
+  #endSignInStep(): void {
+    this._signInStep = null;
+    this.#signInAsked++;
+  }
+
   /** Sign-in, in the composer's place, while the agent waits for it. */
   #signIn(state: ChatState): unknown {
     const signIn = state.signIn;
@@ -2618,8 +2647,9 @@ export class AdroitChat extends LitElement {
         await this.#controller?.signIn(method.id);
         return;
       }
+      const asked = this.#signInAsked;
       const command = this.terminalSignIn ? await this.terminalSignIn(method) : null;
-      this._signInStep = { method, command };
+      if (asked === this.#signInAsked) this._signInStep = { method, command };
     };
     return html`<section class="part ask open asking signin" tabindex="-1" aria-label="Sign in">
       <div class="ask-head">
@@ -2631,7 +2661,9 @@ export class AdroitChat extends LitElement {
       <div class="description">
         ${
           signIn.reason === "signed_out"
-            ? "Sign in again to go on; the prompt that failed can be sent again after."
+            ? signIn.retry
+              ? "Sign in again to go on; the prompt that failed can be sent again after."
+              : "Sign in again to go on."
             : "Sign in to start the session."
         }
       </div>
@@ -2695,7 +2727,6 @@ export class AdroitChat extends LitElement {
       const apiKey = field.value;
       field.value = "";
       await this.#controller?.signIn(method.id, { apiKey });
-      if (!this.#controller?.state.signIn) this._signInStep = null;
     };
     return html`<form class="signin-key" @submit=${submit}>
       <label class="description" for="signin-api-key">API key for ${method.name}</label>
@@ -2777,7 +2808,7 @@ export class AdroitChat extends LitElement {
     return html`<section class="part ask open asking" tabindex="-1" aria-label="The agent asks">
       ${body}
       <div class="ask-foot">
-        <span class="hint">${this.#askHint(entry)}</span>
+        ${this.#touch.matches ? nothing : html`<span class="hint">${this.#askHint(entry)}</span>`}
         <button class="link" @click=${() => this.composeInstead(true)}>
           Write a message instead
         </button>
@@ -2798,7 +2829,7 @@ export class AdroitChat extends LitElement {
     const request = (entry.ask as { request: RequestPermissionRequest }).request;
     const subject = request.subject as { type: string; cwd?: string } | null | undefined;
     const line = askSubject(entry, state);
-    const rejects = request.options.some((o) => o.kind.startsWith("reject"));
+    const reject = request.options.find((o) => o.kind.startsWith("reject"));
     const reason = () =>
       this.renderRoot.querySelector<HTMLInputElement>(".ask-reason")?.value ?? "";
     const choose = (option: PermissionOption) =>
@@ -2827,16 +2858,21 @@ export class AdroitChat extends LitElement {
             class="ask-answer ${option.kind.startsWith("reject") ? "reject" : ""} ${n === 0 ? "default" : ""}"
             @click=${() => choose(option)}
           >
-            <kbd>${n + 1}</kbd>${option.name}
+            ${this.#touch.matches ? nothing : html`<kbd>${n + 1}</kbd>`}${option.name}
           </button>`,
         )}
       </div>
       ${
-        rejects
+        reject
           ? html`<input
               class="ask-reason"
               type="text"
-              placeholder="Or tell the agent what to do instead, and Enter to reject"
+              enterkeyhint="send"
+              placeholder=${
+                this.#touch.matches
+                  ? `What to do instead, then tap ${reject.name}`
+                  : "Or tell the agent what to do instead, and Enter to reject"
+              }
               @keydown=${(e: KeyboardEvent) => {
                 if (e.key === "Escape") {
                   // Escape leaves the field for the options, whose keys answer.
@@ -2845,8 +2881,7 @@ export class AdroitChat extends LitElement {
                 }
                 if (e.key !== "Enter" || e.isComposing || !reason().trim()) return;
                 e.preventDefault();
-                const reject = request.options.find((o) => o.kind.startsWith("reject"));
-                if (reject) choose(reject);
+                choose(reject);
               }}
             />`
           : nothing
@@ -3314,7 +3349,7 @@ ${terminal?.output ?? ""}</pre>
       placeholder: placeholderOf(
         working,
         this.#providers.map((p) => p.trigger),
-        this.#chord("send") || null,
+        this.#touch.matches ? null : this.#chord("send") || null,
       ),
       editable: !state ? "disabled" : this._resolving ? "readonly" : "editable",
       suggestion: suggestionText(state?.suggestion ?? null),
@@ -3360,36 +3395,37 @@ ${terminal?.output ?? ""}</pre>
       ${this.#input.element}${this.#attachmentStrip()}
       <div class="composer-foot">
         <span class="tools">${this.#composerTools(state)}</span>
-        <span class="spacer"></span>
-        ${this.#contextUse(state)}
-        ${
-          working || this._resolving
-            ? html`<button
-                type="button"
-                class="composer-button stop"
-                title="Stop${this.#chordHint("stop")}"
-                aria-label="Stop"
-                @click=${() => this.stop()}
-              >
-                ${icon("playerStop", 14)}
-              </button>`
-            : nothing
-        }
-        ${
-          // Beside Stop, a Send with nothing to send would only be a disabled twin; with a
-          // draft it is how a touch user, who has no keys, sends into the work.
-          (working && this.#canSend(empty) && !this._resolving) || !(working || this._resolving)
-            ? html`<button
-                type="submit"
-                class="composer-button send"
-                title="Send${this.#chordHint("send")}"
-                aria-label="Send"
-                ?disabled=${!this.#canSend(empty) || !state}
-              >
-                ${icon("arrowUp", 14)}
-              </button>`
-            : nothing
-        }
+        <span class="end">
+          ${this.#contextUse(state)}
+          ${
+            working || this._resolving
+              ? html`<button
+                  type="button"
+                  class="composer-button stop"
+                  title="Stop${this.#chordHint("stop")}"
+                  aria-label="Stop"
+                  @click=${() => this.stop()}
+                >
+                  ${icon("playerStop", 14)}
+                </button>`
+              : nothing
+          }
+          ${
+            // Beside Stop, a Send with nothing to send would only be a disabled twin; with a
+            // draft it is how a touch user, who has no keys, sends into the work.
+            (working && this.#canSend(empty) && !this._resolving) || !(working || this._resolving)
+              ? html`<button
+                  type="submit"
+                  class="composer-button send"
+                  title="Send${this.#chordHint("send")}"
+                  aria-label="Send"
+                  ?disabled=${!this.#canSend(empty) || !state}
+                >
+                  ${icon("arrowUp", 14)}
+                </button>`
+              : nothing
+          }
+        </span>
       </div>
     </form>`;
   }

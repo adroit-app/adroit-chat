@@ -16,6 +16,7 @@ import {
   frame,
   labelled,
   mount,
+  pause,
   tokenColour,
 } from "./play.ts";
 
@@ -248,6 +249,7 @@ export const SubagentSheet: Story = {
       "spin",
     );
     const body = sheet.querySelector(".view-body") as HTMLElement;
+    expect(getComputedStyle(body).overflowX).toBe("hidden");
     expect(body.firstElementChild?.classList.contains("from-parent")).toBe(true);
     // The task reads as a prompt does: the same quiet card, no colour of its own, said so over it.
     const task = body.firstElementChild as Element;
@@ -1471,6 +1473,52 @@ export const RetrySent: Story = {
       ).toContain("Now add a test for it."),
     );
     await waitFor(() => expect(chat.working).toBe(false));
+  },
+};
+
+/**
+ * Signed in without the Chat's own Continue, as a host does when its terminal
+ * ends: the next sign-in asked for starts from its ways again, even when the
+ * terminal of the last one is told of only then.
+ */
+export const SignInAskedAnew: Story = {
+  name: "Signed in elsewhere, asked anew",
+  render: signedOut,
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const card = () => chat.shadowRoot?.querySelector(".signin") ?? null;
+    const asksForWays = () =>
+      waitFor(() => {
+        expect(card()?.textContent).toContain("Anthropic Console");
+        expect(card()?.textContent).not.toContain("then continue");
+      });
+    const press = () => card()?.querySelector<HTMLButtonElement>(".ask-answer")?.click();
+    const signInElsewhere = async () => {
+      chat.controller?.signedIn();
+      await waitFor(() => expect(card()).toBeNull());
+    };
+    await asksForWays();
+
+    chat.terminalSignIn = async () => null;
+    press();
+    await waitFor(() => expect(card()?.textContent).toContain("then continue"));
+    await signInElsewhere();
+    chat.send("Go on.");
+    await asksForWays();
+
+    let opened = () => {};
+    chat.terminalSignIn = () =>
+      new Promise((resolve) => {
+        opened = () => resolve(null);
+      });
+    press();
+    await signInElsewhere();
+    chat.send("Go on.");
+    await asksForWays();
+    opened();
+    await pause(0);
+    await chat.updateComplete;
+    await asksForWays();
   },
 };
 

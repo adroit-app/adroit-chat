@@ -56,7 +56,7 @@ export const neovimStyles = css`
     color: inherit;
     box-shadow: inset 2px 0 0 var(--text);
   }
-  .neovim:not(:focus-within) .neovim-cursor {
+  .neovim:not([data-focused]) .neovim-cursor {
     background: none;
     color: inherit;
     box-shadow: none;

@@ -296,6 +296,10 @@ export interface SignIn {
   retry: Resend | null;
   /** Why the last attempt to sign in failed. */
   error: ChatError | null;
+  /** The agent refused `retry`, rather than failing in a turn after it took it in. */
+  refused?: true;
+  /** A turn began since, in which any work of the agent's shows that it has the sign-in. */
+  turnSince?: true;
 }
 
 /** Who the agent is signed in as, as it last reported. */
@@ -360,10 +364,15 @@ export interface ChatState extends Transcript {
   cancelling: boolean;
   /** The agent waits for the user to sign in; none while it does not. */
   signIn: SignIn | null;
+  /** The agent last told its state as a turn failed for want of sign-in. */
+  signedOut: boolean;
   /** A prompt offered to send again now that the user signed in. */
   retry: Resend | null;
   account: Account | null;
-  /** The last prompt the agent took in, which a sign-in may need to send again. */
+  /**
+   * The last prompt the agent took in, which a sign-in may need to send
+   * again; none once a turn ended on it otherwise, or the user was done with it.
+   */
   lastSubmission: Resend | null;
   /**
    * The prompt the agent predicts the user sends next, its most likely, as
@@ -413,6 +422,7 @@ export function initialState(sessionId: string): ChatState {
     awaiting: null,
     cancelling: false,
     signIn: null,
+    signedOut: false,
     retry: null,
     account: null,
     lastSubmission: null,

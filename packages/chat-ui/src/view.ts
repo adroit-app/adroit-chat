@@ -49,6 +49,30 @@ export function panned(view: View, by: Point): View {
   return { ...view, x: view.x + by.x, y: view.y + by.y };
 }
 
+/** Where two fingers are. */
+type Fingers = readonly [Point, Point];
+
+/**
+ * `view` as two fingers moving `from` one place `to` another leave it: the
+ * image point between them stays between them, zoomed by how far they spread.
+ */
+export function pinched(view: View, from: Fingers, to: Fingers): View {
+  const before = midpoint(from);
+  const after = midpoint(to);
+  const spread = distance(from);
+  // Fingers at one point spread by no ratio.
+  const factor = spread > 0 && distance(to) > 0 ? distance(to) / spread : 1;
+  return zoomedAt(panned(view, { x: after.x - before.x, y: after.y - before.y }), factor, after);
+}
+
+function midpoint([a, b]: Fingers): Point {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function distance([a, b]: Fingers): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
 /** `view` with `image` at `scale`, centred in `box`. */
 export function centred(image: Size, box: Size, scale: number): View {
   return {

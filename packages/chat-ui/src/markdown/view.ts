@@ -8,6 +8,21 @@ import { type MarkdownHost, type MarkdownPolicy, sameFields } from "./render.ts"
 const DRAWN_BLOCKS = "pre, .svg-block, .diagram-drawing";
 
 /**
+ * Puts each block of `article` that sets a width of its own, as raw HTML may,
+ * in a box that scrolls it. A width limit on the block would squeeze its
+ * layout instead.
+ */
+function boxWideHtml(article: HTMLElement): void {
+  for (const block of [...article.children]) {
+    if (!block.matches(":is([style], [width]):not(p, table, img)")) continue;
+    const box = document.createElement("div");
+    box.className = "wide-html";
+    block.replaceWith(box);
+    box.append(block);
+  }
+}
+
+/**
  * Markdown rendered by arto-markdown, drawn into the Chat's own shadow root
  * so the Chat's stylesheets reach it.
  */
@@ -68,6 +83,7 @@ export class MarkdownView extends LitElement {
       article.className = "markdown-body";
       article.innerHTML = rendered.html;
       this.#keepDrawn(article, theme);
+      boxWideHtml(article);
       this.#viewer.replaceChildren(article);
     }
     void draw(this.#viewer, this.#libraries, theme, this.policy.highlight !== "off");

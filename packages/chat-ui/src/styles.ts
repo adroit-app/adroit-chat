@@ -223,6 +223,46 @@ export const documentTokens = css`
     margin-left: 0;
     margin-right: 0;
   }
+  /*
+   * What is too wide scrolls in its place: a formula, HTML with a width of its
+   * own, and a list or quote nested deep.
+   */
+  .chat .markdown-body .katex-display,
+  .chat .markdown-body > .wide-html,
+  .chat .markdown-body :is(p, h1, h2, h3, h4, h5, h6):has(.preprocessed-math-inline, [style], [width]),
+  .chat .markdown-body > :is(ul, ol, blockquote, div, section, details):has(
+    :is(li, blockquote, div, section, details) > :is(.preprocessed-math-inline, [style], [width])
+  ),
+  .chat .markdown-body > :is(ul, ol, blockquote):has(
+    :is(li, blockquote) :is(li, blockquote) :is(li, blockquote) :is(li, blockquote)
+  ) {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  /* Nested past the message's width, text keeps room to be read instead of breaking at each letter. */
+  .chat .markdown-body > :is(ul, ol, blockquote) :is(li, blockquote) :is(li, blockquote) :is(li, blockquote) :is(li, blockquote) {
+    min-width: 8em;
+  }
+  /*
+   * Glyphs reach past the box KaTeX gives a formula, and a box that scrolls
+   * cuts them: its padding holds them, and takes no room from around it.
+   */
+  .chat .markdown-body .katex-display,
+  .chat .markdown-body p:has(.preprocessed-math-inline) {
+    position: relative;
+    top: calc(-8 * var(--px));
+    padding: calc(8 * var(--px)) 0;
+  }
+  .chat .markdown-body p:has(.preprocessed-math-inline) {
+    margin-bottom: calc(var(--base-size-16) - 16 * var(--px));
+  }
+  /* A margin collapses into the one below it, so where that is as large, or this one was none, only a negative margin takes the padding back. */
+  .chat .markdown-body .preprocessed-math-display,
+  .chat :is(.markdown-body, blockquote, .markdown-alert) > p:has(.preprocessed-math-inline):last-child,
+  .chat .markdown-body li > p:has(.preprocessed-math-inline):is(:last-child, :has(+ p)),
+  .chat .markdown-body p:has(.preprocessed-math-inline):has(+ :is(h1, h2, h3, h4, h5, h6)) {
+    margin-bottom: calc(-16 * var(--px)) !important;
+  }
   .chat .markdown-body table {
     border-collapse: collapse;
     border-spacing: 0;
@@ -339,6 +379,7 @@ export const chatStyles = css`
   .parts {
     flex: 1;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     /* The Chat keeps the part read in place itself, the same in every engine. */
     overflow-anchor: none;
@@ -847,6 +888,8 @@ export const chatStyles = css`
     margin: calc(6 * var(--px)) 0;
   }
   .attachments .link {
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 0 calc(6 * var(--px));
     border: 1px solid var(--line-strong);
     border-radius: calc(4 * var(--px));
@@ -1052,7 +1095,8 @@ export const chatStyles = css`
     transform: rotate(90deg);
   }
   .tool .title {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 60%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1111,6 +1155,10 @@ export const chatStyles = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* With nothing to say it takes no gap either, which a narrow row needs for its title. */
+  .tool .note:empty {
+    margin-left: calc(-6 * var(--px));
   }
   .tool-box {
     margin: calc(4 * var(--px)) 0 calc(8 * var(--px)) calc(19 * var(--px));
@@ -1257,6 +1305,7 @@ export const chatStyles = css`
     color: var(--fail);
   }
   .tool-box .path {
+    overflow-wrap: anywhere;
     font-family: var(--mono);
     font-size: calc(11 * var(--px));
     color: var(--text-2);
@@ -1846,8 +1895,11 @@ export const chatStyles = css`
     font-size: calc(11.5 * var(--px));
     color: var(--text-3);
   }
+  .ask-foot {
+    flex-wrap: wrap;
+  }
   .ask-foot .hint {
-    flex: 1;
+    flex: 1 1 auto;
   }
   .ask-foot kbd {
     font-family: var(--mono);
@@ -1991,7 +2043,9 @@ export const chatStyles = css`
   /* An ask's trace in the transcript: where it waits, then how it was answered. */
   /* How an ask stands, at the right of its row where a tool's row says how long it took. */
   :is(.row, .tool > summary) > :is(.waiting, .ask-state) {
-    flex: none;
+    flex: 0 1 auto;
+    text-align: right;
+    line-height: 1.2;
     font-size: calc(11.5 * var(--px));
     color: var(--text-4);
   }
@@ -1999,7 +2053,8 @@ export const chatStyles = css`
     color: var(--wait);
   }
   .ask-record .title {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 60%;
     color: var(--text-2);
   }
@@ -2394,6 +2449,7 @@ export const chatStyles = css`
   }
   .view-body {
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: calc(12 * var(--px)) calc(20 * var(--px)) calc(16 * var(--px));
     scrollbar-width: thin;
@@ -3219,9 +3275,16 @@ export const chatStyles = css`
   .ghost .hint {
     color: var(--text-4);
   }
-  /* The toolbar: its tools, and the picks on the left; the context use, stop and send on the right. */
+  /*
+   * The toolbar: its tools, and the picks on the left; the context use, stop and send on the
+   * right. With no room for both in a row, as on a phone in large text, the right goes under
+   * the left, and either wraps within itself, so that nothing is ever pushed out.
+   */
   .composer-foot {
+    position: relative;
+    container-type: inline-size;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: calc(8 * var(--px));
     padding: calc(4 * var(--px)) calc(8 * var(--px)) calc(8 * var(--px));
@@ -3231,7 +3294,10 @@ export const chatStyles = css`
   }
   .composer-foot .tools {
     display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: calc(2 * var(--px));
+    min-width: 0;
   }
   .composer-foot .tools:empty {
     display: none;
@@ -3242,10 +3308,14 @@ export const chatStyles = css`
     margin-left: calc(6 * var(--px));
     font-size: calc(11 * var(--px));
     color: var(--text-4);
-    white-space: nowrap;
   }
-  .composer-foot .spacer {
-    flex: 1;
+  .composer-foot .end {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: inherit;
+    margin-left: auto;
   }
   .composer-tool {
     display: inline-flex;
@@ -3301,15 +3371,15 @@ export const chatStyles = css`
   }
   /* The settings the agent offers, each its value and a chevron, beside the attach button. */
   .composer-picks {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(2 * var(--px));
-    min-width: 0;
+    display: contents;
   }
+  /* A row takes as many as keep a readable part of their value, and shares its room among them. */
   .composer-pick {
     position: relative;
     display: inline-flex;
+    flex: 1 1 min(calc(88 * var(--px)), 45cqi);
     min-width: 0;
+    max-width: max-content;
   }
   .composer-pick > button {
     display: inline-flex;
@@ -3337,6 +3407,7 @@ export const chatStyles = css`
   }
   /* What the host started the agent with, which the agent offers no choice of: read, never opened. */
   .composer-pick.fixed {
+    flex: 0 1 auto;
     align-items: center;
     max-width: calc(14 * var(--font-size-base));
     height: calc(28 * var(--px));
@@ -3440,6 +3511,28 @@ export const chatStyles = css`
   }
   button.composer-context:is(:hover, [aria-expanded="true"]) .ring-track {
     stroke: var(--line-strong);
+  }
+  /* In em, which a container query reads at the font scale, as the image viewer's does. */
+  @container (max-width: 36em) {
+    /* Opened from the toolbar's edge rather than its pick's, a list has the whole width. */
+    .composer-pick {
+      position: static;
+    }
+    .pick-menu {
+      left: calc(8 * var(--px));
+      max-width: calc(100% - 16 * var(--px));
+      box-sizing: border-box;
+    }
+    .pick-choice {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+  /* The ring still shows how full it is, and its label says the number. */
+  @container (max-width: 12em) {
+    .composer-context .share {
+      display: none;
+    }
   }
   /* What fills the context window, opened over the composer as a pick's choices are. The
      composer holds its place only while it is open: placed, its shadow would be drawn over

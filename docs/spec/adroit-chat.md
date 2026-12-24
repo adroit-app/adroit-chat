@@ -146,6 +146,8 @@ and leaves: a completion list, an ask's text field. `keymap` changes any of thes
 chords such as `Enter` or `Mod+Shift+Enter` (`Mod` is Cmd on macOS and Ctrl
 elsewhere); `effectiveKeymap` is the keymap in effect, and the composer's empty
 text names the send key, and each button its own key in its tooltip.
+On a device worked by touch alone the Chat names no keys, though they work
+with a keyboard attached.
 
 Ctrl+P recalls an earlier recorded user prompt and Ctrl+N a later one, in
 conversation order. Going forward
@@ -204,6 +206,10 @@ it only when there is something to send. Otherwise the
 send button stands alone, disabled with nothing to send. An ask or a
 sign-in that takes the composer's place takes the same card.
 
+However narrow the Chat and however large its text, as on a phone, every
+control of the toolbar stays inside the card and within reach, on further
+rows where one has no room, and a list it opens stays on the screen.
+
 Beside the attach button, the toolbar shows the session's mode, model and
 effort, the value each has now: picked where the agent offers it as a config
 option, and otherwise, where the host started the agent with one
@@ -218,8 +224,8 @@ change is made. Without `setConfigOption` the picks show their values and
 cannot be opened.
 
 Beside the send button, a ring and a percentage say how full the context
-window is, as the agent last reported it (`usage_update`); nothing shows
-until it has.
+window is, as the agent last reported it (`usage_update`), the ring alone
+where there is little room; nothing shows until it has.
 
 Where the connection offers `readContext`, pressing the ring opens what
 fills the window over the composer: a picture of the window, and each part
@@ -506,7 +512,8 @@ as `open-location` can; unhandled, the Chat shows the image over itself, in the 
 until Escape, its close button or a click beside it.
 
 `<adroit-image-viewer>` shows one image on its own. It starts fitted, never
-enlarged; the wheel or a pinch zooms about the pointer, a drag pans, a
+enlarged; the wheel or a pinch zooms about the pointer, a drag pans, two
+fingers on a touch screen zoom about the point between them and pan with it, a
 double click switches between fitted and its own size, and its buttons and
 keys (+, -, 0, 1, with or without Cmd) do the same. It copies the image, as
 the host's `actions.copyImage` does or else as PNG through the page's
@@ -563,6 +570,15 @@ a command for the user to run, and the user continues once it is done. A
 turn that failed for want of sign-in is recorded as such, and once signed
 in the prompt it failed on is offered again, sent under its own
 idempotency key.
+
+The ways to sign in also go when the sign-in came about without the Chat:
+when the host calls the controller's `signedIn()`, as once the terminal it
+opened has ended with the user signed in, and when the agent speaks, thinks
+or uses a tool in a turn after the one that failed. A turn that only begins
+does not count, since it may fail the same way. The same failure told again
+does not ask again; another turn that fails for want of sign-in does. When
+the agent goes on by itself, a prompt it had taken in is not offered again,
+and one it had refused still is.
 
 A way the agent marks with `api-key` in its `_meta` asks for an API key in
 a password field, and the key goes to the agent with that one sign-in, as
@@ -656,7 +672,10 @@ call is drawn by its kind and what its input carries:
   them all. Rows not drawn are not in the page, for its find to reach.
 - Where the host holds the session's earlier history, it is asked for
   once the view is scrolled up to the first row, or when what is shown
-  does not fill the view, and drawn above without moving what is read. A
+  does not fill the view, and drawn above without moving what is read.
+  Where what came folds away and adds nothing to the view, more is asked
+  for until something does or the start is reached. A Chat that is not
+  shown asks for none. A
   line at the top says while it loads, when the conversation's start is
   reached, and why it could not be loaded, with a way to try again.
 - A prompt is sent when it is written, even while the agent works. One
