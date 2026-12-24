@@ -320,6 +320,9 @@ export const TouchPermission: Story = {
     await waitFor(() => expect(texts(".ask-answer")).toEqual(["Allow once", "Reject"]));
     expect(all("kbd")).toHaveLength(0);
     expect(texts(".ask-foot")).toEqual(["Write a message instead"]);
+    const reason = all(".ask-reason")[0] as HTMLInputElement;
+    expect(reason.placeholder).not.toContain("Enter");
+    expect(reason.placeholder).toContain("Reject");
 
     chat.composeInstead(true);
     await waitFor(() => expect(all("textarea")).toHaveLength(1));
@@ -328,6 +331,27 @@ export const TouchPermission: Story = {
     expect(placeholder).not.toContain("Enter");
     chat.composeInstead(false);
     await waitFor(() => expect(all(".ask-foot")).toHaveLength(1));
+  },
+};
+
+/** What the user wrote in the card goes to the agent with a tap on the option that rejects. */
+export const TouchRejectWithReason: Story = {
+  name: "Phone: a permission rejected with a reason by touch",
+  args: { openTools: false },
+  render: TouchPermission.render,
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const all = (selector: string) => [
+      ...(chat.shadowRoot?.querySelectorAll<HTMLElement>(selector) ?? []),
+    ];
+    await waitFor(() => expect(all(".ask-reason")).toHaveLength(1));
+    await userEvent.type(all(".ask-reason")[0] as HTMLElement, "Only remove dist.");
+    const reject = all(".ask-answer").find((el) => el.textContent?.trim() === "Reject");
+    await userEvent.click(reject as HTMLElement);
+    await waitFor(() => {
+      expect(all(".ask.open")).toHaveLength(0);
+      expect(chat.shadowRoot?.querySelector(".chat")?.textContent).toContain("Only remove dist.");
+    });
   },
 };
 

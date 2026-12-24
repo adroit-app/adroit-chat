@@ -2814,7 +2814,7 @@ export class AdroitChat extends LitElement {
     const request = (entry.ask as { request: RequestPermissionRequest }).request;
     const subject = request.subject as { type: string; cwd?: string } | null | undefined;
     const line = askSubject(entry, state);
-    const rejects = request.options.some((o) => o.kind.startsWith("reject"));
+    const reject = request.options.find((o) => o.kind.startsWith("reject"));
     const reason = () =>
       this.renderRoot.querySelector<HTMLInputElement>(".ask-reason")?.value ?? "";
     const choose = (option: PermissionOption) =>
@@ -2848,11 +2848,16 @@ export class AdroitChat extends LitElement {
         )}
       </div>
       ${
-        rejects
+        reject
           ? html`<input
               class="ask-reason"
               type="text"
-              placeholder="Or tell the agent what to do instead, and Enter to reject"
+              enterkeyhint="send"
+              placeholder=${
+                this.#touch.matches
+                  ? `What to do instead, then tap ${reject.name}`
+                  : "Or tell the agent what to do instead, and Enter to reject"
+              }
               @keydown=${(e: KeyboardEvent) => {
                 if (e.key === "Escape") {
                   // Escape leaves the field for the options, whose keys answer.
@@ -2861,8 +2866,7 @@ export class AdroitChat extends LitElement {
                 }
                 if (e.key !== "Enter" || e.isComposing || !reason().trim()) return;
                 e.preventDefault();
-                const reject = request.options.find((o) => o.kind.startsWith("reject"));
-                if (reject) choose(reject);
+                choose(reject);
               }}
             />`
           : nothing
