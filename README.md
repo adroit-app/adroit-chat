@@ -32,16 +32,30 @@ The repository is <https://github.com/adroit-app/adroit-chat>.
 
 ## What it does
 
-- Draws the agent's replies as Markdown: code coloured, tables, and Mermaid
-  diagrams. Raw HTML, images and math follow a policy the host sets.
-- Shows each tool call as a row by its kind, opened to what it did: an
-  edit as a diff, a command with its output, a subagent as a card of its
-  latest steps.
-- Puts what the agent asks in the composer's place, a permission or a form,
-  answered by its buttons or their numbers; a rejection can say why.
-- Keeps the plan and the prompts sent while the agent works below the
-  transcript, and sends a prompt into the work running when the agent can.
-- Attaches images to a prompt, and comes in light and dark.
+- **Reads well.** The agent's replies are Markdown: code coloured, tables,
+  and Mermaid diagrams. Raw HTML, images and math follow a policy the host
+  sets. Thinking and tools stay quieter, folded to a row each.
+- **Shows the work.** Each tool call opens to what it did: an edit as a diff,
+  a command with its output, a file read as its code or its image. A subagent
+  opens its own transcript, and what runs in the background is listed.
+- **Asks where you write.** A permission or a form takes the composer's
+  place, answered by its buttons or their numbers; a rejection can say why.
+- **Keeps up while the agent works.** The plan and the prompts you sent
+  meanwhile wait below the transcript, and a prompt goes into the work
+  running when the agent can take it.
+- **Tells what the session runs with.** The mode, the model and the effort
+  are picked in the composer, beside how full the context window is. `/context`
+  opens what fills it, and `/mcp` the agent's MCP servers.
+- **Helps you write.** `/` completes the agent's commands and skills, and a
+  host adds its own completions, such as `@` for files. Images are attached,
+  dropped or pasted. Ctrl+P recalls an earlier prompt.
+- **Works from the keyboard.** The transcript moves, searches, folds and
+  copies with Vim's keys, and the keys that send, start a new line, stop the
+  agent and recall a prompt can be changed.
+- **Comes in light and dark**, at any text size, down to a phone's width.
+
+What an agent offers decides what shows: a feature the agent does not have
+is left out.
 
 <table>
 <tr>
@@ -76,40 +90,68 @@ The repository is <https://github.com/adroit-app/adroit-chat>.
     The plan, kept up to date
   </td>
 </tr>
+<tr>
+  <td width="50%">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/context-dark.png">
+      <img alt="What fills the context window, as a picture and by its parts" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/context-light.png">
+    </picture><br>
+    What fills the context window
+  </td>
+  <td width="50%">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/mcp-dark.png">
+      <img alt="The agent's MCP servers, each with its state and what can be done about it" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/mcp-light.png">
+    </picture><br>
+    The agent's MCP servers
+  </td>
+</tr>
 </table>
 
-The window, started without an agent, opens on the first prompt, over the
-folder to work in, the agent, and the session there to continue, if any:
+## The window
+
+Adroit Chat is the Chat as a desktop app. Started as `adroit-chat`, it opens
+a window on one agent's session, in the current folder (or `--cwd <dir>`):
+
+```sh
+adroit-chat claude [--model <model>] [--continue | --resume [<session>]] [--fork]
+adroit-chat codex [--model <model>] [--continue | --resume [<thread>]] [--fork]
+adroit-chat gemini|qwen|pi [--model <model>] [--continue | --resume [<session>]] [--fork]
+adroit-chat opencode|goose|antigravity [--continue | --resume [<session>]] [--fork]
+adroit-chat --acp -- <agent that speaks ACP>…
+```
+
+It runs your own Claude Code, Codex, Gemini CLI, Qwen Code, Pi, OpenCode,
+Goose or Antigravity CLI, installed and set up as you use it, through
+[acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;
+`--acp` runs any agent that speaks ACP. `--continue` goes on with the session
+last active in the folder, and `--resume` with the one named, or picked from a
+list when none is. `--fork`, with `--continue` or `--resume <session>`, goes on
+with a copy of it.
+
+With no agent named, a terminal starts your default agent. Opened from Finder
+or a launcher, or by File › New Window, it opens on the first prompt, over the
+folder to work in, the agent, and the session there to continue, if any. With
+no folder chosen the session works in a scratch folder. Each window has its
+own session.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-dark.png">
   <img alt="The start screen: the folder, the agent and the session to continue, over the Chat's composer" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/session-start-light.png" width="480">
 </picture>
 
-## The window
+Settings… opens the Preferences window, where each change is saved at once:
+the agents, each with its account and what it starts with, and the theme, the
+composer's keys, the rendering policy, and Neovim to write prompts in.
 
-```sh
-adroit-chat claude [--model <model>] [--resume <session>]
-adroit-chat codex [--model <model>] [--resume <thread>]
-adroit-chat gemini|qwen|pi [--model <model>] [--resume <session>]
-adroit-chat opencode|goose|antigravity [--resume <session>]
-adroit-chat --acp -- <agent that speaks ACP>…
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/preferences-dark.png">
+  <img alt="The Preferences window on its Agents section, editing an agent" src="https://raw.githubusercontent.com/adroit-app/adroit-chat/main/docs/images/preferences-light.png" width="480">
+</picture>
 
-Adroit Chat, started as `adroit-chat`, opens a window with the Chat on one agent's session, in the
-current folder (or `--cwd <dir>`). `claude` runs your own Claude Code,
-`codex` your own Codex, and `gemini`, `opencode`, `goose`, `qwen`, `antigravity` and `pi`
-your own Gemini CLI, OpenCode, Goose, Qwen Code, Antigravity CLI and Pi, installed and set
-up as you use them, through
-[acp-adapter](https://github.com/adroit-app/acp-adapter) inside the program;
-`--acp` runs any agent that speaks ACP. Started with no agent, as from Finder,
-it opens a start form to choose the agent and the folder; File › New Window
-opens another window, each with its own session. The composer's keys can be set in a
-settings file, `settings.toml`; where it lives and what it holds is in
-[docs/spec/app.md](docs/spec/app.md). The agents you set up are kept in
-`agents.toml`, which Adroit shares
+It edits two files that can be edited by hand as well: `settings.toml`
+([docs/spec/app.md](docs/spec/app.md)), and `agents.toml`, which Adroit shares
 ([docs/spec/agents-and-folders.md](docs/spec/agents-and-folders.md)).
-Settings… opens a Preferences window over both files.
 
 ## Install
 
