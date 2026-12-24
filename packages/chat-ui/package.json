@@ -31,9 +31,9 @@
   },
   "dependencies": {
     "@adroit-app/chat-core": "workspace:*",
-    "@agentclientprotocol/sdk": "^2.12.1",
+    "@agentclientprotocol/sdk": "^2.15.0",
     "@arto-app/markdown": "^0.50.2",
-    "@tabler/icons": "^3.55.0",
+    "@tabler/icons": "^3.58.0",
     "lit": "^3.3.3"
   }
 }

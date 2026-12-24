@@ -124,8 +124,7 @@ export function unfenced(text: string): string | null {
 
 /** A block of a read's raw output the Chat draws. */
 export type ReadBlock =
-  | { type: "text"; text: string }
-  | { type: "image"; data: string; mimeType: string };
+  { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 /**
  * A read's raw output as blocks, in order: its text, and its images as ACP's

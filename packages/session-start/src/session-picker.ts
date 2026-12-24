@@ -21,9 +21,7 @@ export interface SessionPicked {
 }
 
 type Listed =
-  | { state: "asking" }
-  | ({ state: "listed" } & SessionList)
-  | { state: "refused"; why: unknown };
+  { state: "asking" } | ({ state: "listed" } & SessionList) | { state: "refused"; why: unknown };
 
 /**
  * The sessions one agent has in one folder, to continue one: searched as

@@ -73,6 +73,8 @@ describe("short forms", () => {
   test("the share of the context window used is a whole percentage", () => {
     expect(contextShare({ used: 45_000, size: 200_000, cost: null })).toBe("23%");
     expect(contextShare({ used: 1, size: 0, cost: null })).toBe("");
+    expect(contextShare({ used: null, size: 200_000, cost: null })).toBe("");
+    expect(contextShare({ used: 1, size: null, cost: null })).toBe("");
   });
 
   test("how full the context window is, as a fraction from empty to full", () => {
@@ -83,6 +85,8 @@ describe("short forms", () => {
   test("a window reported past full is full, and one of unknown size is not known", () => {
     expect(contextFill({ used: 210_000, size: 200_000, cost: null })).toBe(1);
     expect(contextFill({ used: 1, size: 0, cost: null })).toBeNull();
+    expect(contextFill({ used: null, size: 200_000, cost: null })).toBeNull();
+    expect(contextFill({ used: 1, size: null, cost: null })).toBeNull();
   });
 });
 

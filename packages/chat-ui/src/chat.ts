@@ -3614,7 +3614,7 @@ ${terminal?.output ?? ""}</pre>
   #contextUse(state: ChatState | null): unknown {
     const context = state?.context;
     const fill = context ? contextFill(context) : null;
-    if (!context || fill === null) return nothing;
+    if (!context || context.used === null || context.size === null || fill === null) return nothing;
     const count = (n: number) => n.toLocaleString("en-US");
     const title = `${count(context.used)} of ${count(context.size)} tokens of context used`;
     const label = `${contextShare(context)} of the context window used`;

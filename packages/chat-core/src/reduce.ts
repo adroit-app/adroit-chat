@@ -545,8 +545,12 @@ function applyUpdate(
     }
     case "usage_update": {
       const u = update as UpdateOf<"usage_update">;
-      const cost = u.cost === undefined ? (state.context?.cost ?? null) : u.cost;
-      const context = { used: u.used, size: u.size, cost };
+      const last = state.context;
+      const context = {
+        used: u.used === undefined ? (last?.used ?? null) : u.used,
+        size: u.size === undefined ? (last?.size ?? null) : u.size,
+        cost: u.cost === undefined ? (last?.cost ?? null) : u.cost,
+      };
       // acp-adapter counts the turn's thinking with its usage; the count is the turn's.
       const thought = thinkingTokens(u._meta);
       const turn = lastTurn(state);

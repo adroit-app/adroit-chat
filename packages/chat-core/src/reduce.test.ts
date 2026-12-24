@@ -841,6 +841,21 @@ describe("session facts", () => {
     });
   });
 
+  test("a usage value an update omits stays as last reported, and null clears it", () => {
+    const usage = (values: object) => update({ sessionUpdate: "usage_update", ...values });
+    const cost = { amount: 0.12, currency: "USD" };
+
+    expect(play(usage({ cost })).context).toEqual({ used: null, size: null, cost });
+    expect(play(usage({ used: 5000, size: 200000, cost }), usage({ used: 6000 })).context).toEqual({
+      used: 6000,
+      size: 200000,
+      cost,
+    });
+    expect(
+      play(usage({ used: 5000, size: 200000, cost }), usage({ used: null, cost: null })).context,
+    ).toEqual({ used: null, size: 200000, cost: null });
+  });
+
   test("a notice is recorded where it came", () => {
     const state = play(
       update({ sessionUpdate: "notice", severity: "warning", title: "Rate limited" }),

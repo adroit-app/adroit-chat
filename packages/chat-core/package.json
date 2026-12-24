@@ -30,6 +30,6 @@
     }
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^2.12.1"
+    "@agentclientprotocol/sdk": "^2.15.0"
   }
 }
