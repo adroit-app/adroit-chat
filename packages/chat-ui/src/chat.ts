@@ -1022,12 +1022,15 @@ export class AdroitChat extends LitElement {
    * first one drawn. Asked only on a scroll, not after a draw: until the
    * Follower has moved the view down past the rows drawn above, it still
    * reads as near them, and every row would be drawn at once. Its move is a
-   * scroll, which asks again from where the view has settled.
+   * scroll, which asks again from where the view has settled. A page of
+   * earlier history may move nothing, and is followed up by
+   * `#readOnOncePlaced`.
    */
   #drawEarlierIfNear(): void {
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
+    if (!scroller?.clientHeight) return;
     this.#follower?.settle();
-    if (!scroller || this.#follower?.following !== false) return;
+    if (this.#follower?.following !== false) return;
     if (scroller.scrollTop > scroller.clientHeight) return;
     if (this.#rows.earlier(this.#rowCount)) this.requestUpdate();
     else this.#loadEarlier();
@@ -1036,6 +1039,22 @@ export class AdroitChat extends LitElement {
   /** Asks the connection for the history before the first row, when it may hold more of it. */
   #loadEarlier(): void {
     if (this._state?.earlier?.status === "more") void this.#controller?.loadEarlier();
+  }
+
+  /**
+   * Asks for more, if the view still needs it, once a page of earlier history
+   * that was told has been drawn and the view has settled. The page may have
+   * folded into a row already shown, and then neither a scroll nor a resize
+   * comes to ask.
+   */
+  #readOnOncePlaced(before: ChatState | null | undefined): void {
+    const earlier = this._state?.earlier;
+    // Compared by identity: a page told at once is never seen loading. One that failed is not asked again.
+    if (!before?.earlier || before.earlier === earlier || earlier?.status !== "more") return;
+    requestAnimationFrame(() => {
+      this.#drawEarlierIfNear();
+      this.#fillIfShort();
+    });
   }
 
   /** Whether history before what is shown may still come, so that nothing shown is not yet the conversation's start. */
@@ -1227,28 +1246,24 @@ export class AdroitChat extends LitElement {
         scroller,
         inner,
         this.renderRoot.querySelector(".jump-latest"),
-        () => this.#fillIfShort(scroller),
+        () => this.#fillIfShort(),
       );
     }
     this.#nav.redraw();
-    if (changed.has("_state")) this.#tellPromptInView();
+    if (changed.has("_state")) {
+      this.#tellPromptInView();
+      this.#readOnOncePlaced(changed.get("_state") as ChatState | null | undefined);
+    }
     if (changed.has("_searching") && this._searching !== null) {
       this.renderRoot.querySelector<HTMLInputElement>(".transcript-search input")?.focus();
     }
   }
 
   /** Draws more rows at the end while those drawn do not fill the view, which then could not be scrolled back. */
-  #fillIfShort(scroller: HTMLElement): void {
-    if (this.#rows.hidden(this.#rowCount) === 0 && scroller.scrollHeight <= scroller.clientHeight) {
-      this.#loadEarlier();
-    }
-    if (
-      this.#rows.hidden(this.#rowCount) > 0 &&
-      scroller.scrollHeight <= scroller.clientHeight &&
-      this.#rows.widen(this.#rowCount)
-    ) {
-      this.requestUpdate();
-    }
+  #fillIfShort(): void {
+    if (!this.#follower?.short) return;
+    if (this.#rows.widen(this.#rowCount)) this.requestUpdate();
+    else this.#loadEarlier();
   }
 
   #searchKey = (e: KeyboardEvent): void => {
