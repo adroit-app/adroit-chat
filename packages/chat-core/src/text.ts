@@ -112,15 +112,15 @@ export function money(cost: Cost): string {
     : `${cost.amount.toFixed(2)} ${cost.currency}`;
 }
 
-/** How much of the context window is used, as a percentage; nothing when its size is unknown. */
+/** How much of the context window is used, as a percentage; nothing when either is unknown. */
 export function contextShare(context: ContextUsage): string {
-  if (context.size <= 0) return "";
+  if (context.used === null || context.size === null || context.size <= 0) return "";
   return `${Math.round((context.used / context.size) * 100)}%`;
 }
 
-/** How full the context window is, from 0 to 1; none when its size is unknown. */
+/** How full the context window is, from 0 to 1; none when either is unknown. */
 export function contextFill(context: ContextUsage): number | null {
-  if (context.size <= 0) return null;
+  if (context.used === null || context.size === null || context.size <= 0) return null;
   return Math.min(1, Math.max(0, context.used / context.size));
 }
 

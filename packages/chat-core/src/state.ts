@@ -308,9 +308,10 @@ export interface Account {
   label: string | null;
 }
 
+/** The context window and the cost as last reported; null for a value the agent has not reported or has cleared. */
 export interface ContextUsage {
-  used: number;
-  size: number;
+  used: number | null;
+  size: number | null;
   cost: Cost | null;
 }
 
@@ -396,8 +397,7 @@ export interface ChatState extends Transcript {
  * is being asked for, `start` was reached, and `failed` could not be told, with why.
  */
 export type Earlier =
-  | { status: "more" | "loading" | "start" }
-  | { status: "failed"; error: ChatError };
+  { status: "more" | "loading" | "start" } | { status: "failed"; error: ChatError };
 
 export function initialState(sessionId: string): ChatState {
   return {
