@@ -136,6 +136,43 @@ export const NeovimHint: Story = {
   },
 };
 
+/** The placeholder stays in the box on one line, cut with an ellipsis where the pane is too narrow for it. */
+export const NeovimPlaceholder: Story = {
+  name: "Neovim input: placeholder, narrow",
+  render: (args, { globals }) => withNeovim(args, globals.theme === "light" ? "light" : "dark"),
+  play: async ({ canvasElement }) => {
+    const { chat, root } = await neovim(canvasElement);
+    const pane = chat.parentElement as HTMLElement;
+    const part = (selector: string) => root().querySelector(selector) as HTMLElement;
+    const rect = (selector: string) => part(selector).getBoundingClientRect();
+    await waitFor(() => expect(part(".neovim-placeholder").textContent).toMatch(/^Ask anything/));
+
+    for (const { width, scale, cut } of [
+      { width: 900, scale: 1, cut: false },
+      { width: 600, scale: 2, cut: true },
+      { width: 400, scale: 1, cut: true },
+      { width: 240, scale: 0.8, cut: true },
+      { width: 240, scale: 1, cut: true },
+    ]) {
+      pane.style.gridTemplateColumns = `${width}px`;
+      chat.fontScale = scale;
+      await waitFor(() => {
+        const placeholder = part(".neovim-placeholder");
+        const drawn = rect(".neovim-placeholder");
+        const cursor = rect(".neovim-line .neovim-cursor");
+        expect(rect(".chat").width).toBeCloseTo(width, 0);
+        expect(drawn.right).toBeLessThanOrEqual(rect(".neovim-lines").right + 0.5);
+        expect(drawn.left).toBeCloseTo(cursor.right, 0);
+        expect(drawn.top).toBeCloseTo(cursor.top, 0);
+        expect(drawn.height).toBeCloseTo(rect(".neovim-line").height, 0);
+        expect(placeholder.scrollWidth > placeholder.clientWidth).toBe(cut);
+        const { overflowX, textOverflow } = getComputedStyle(placeholder);
+        expect([overflowX, textOverflow]).toEqual(["hidden", "ellipsis"]);
+      });
+    }
+  },
+};
+
 /** `:q` in Neovim gives the prompt back to the built-in input, with what was written. */
 export const NeovimCloses: Story = {
   name: "Neovim input: closes",

@@ -65,9 +65,12 @@ export const neovimStyles = css`
     position: absolute;
     top: calc(8 * var(--px, 1px));
     left: calc(14 * var(--px, 1px) + 1ch);
+    right: calc(8 * var(--px, 1px));
     color: var(--text-4);
     pointer-events: none;
     white-space: pre;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .neovim-placeholder[hidden],
   .neovim-composing[hidden],
