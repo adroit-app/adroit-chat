@@ -29,14 +29,16 @@ const NAMED: Record<string, string> = {
 const MODIFIERS = new Set(["Control", "Alt", "Meta", "Shift", "CapsLock", "Dead", "Process"]);
 
 /**
- * The press in Neovim's key notation, or `undefined` for a character typed
- * with no modifier but Shift, which arrives as text.
+ * The press in Neovim's key notation, or `undefined` for one it is not sent: a
+ * character typed with no modifier but Shift, which arrives as text, or one
+ * pressed with Command, which is the host's.
  */
 export function keyNotation(press: Press): string | undefined {
   if (MODIFIERS.has(press.key)) return undefined;
-  // The platform's paste reads the clipboard in the page; Neovim cannot.
-  if (press.metaKey && !press.ctrlKey && !press.altKey && press.key.toLowerCase() === "v")
-    return undefined;
+  // Command and a character is the menu's or the system's key, Command and V
+  // among them: a key taken here never reaches either, and Neovim writes one
+  // that nothing maps into the text by its name, `<D-=>`.
+  if (press.metaKey && [...press.key].length === 1) return undefined;
   const chord = press.ctrlKey || press.altKey || press.metaKey;
   const named = NAMED[press.key] ?? (/^F\d{1,2}$/.test(press.key) ? press.key : undefined);
   if (chord) {
