@@ -234,15 +234,7 @@ pub fn about_line(agent: &str, protocol: u8, acp: &Value) -> String {
 
 /// Zooms in on Cmd++ (Ctrl++), the shifted key no menu item can share
 /// with Cmd+=, before the Chat's own keys see it.
-pub const ZOOM_IN_SCRIPT: &str = r#"
-addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === "+") {
-    e.preventDefault();
-    e.stopPropagation();
-    window.__TAURI_INTERNALS__.invoke("zoom_in");
-  }
-}, true);
-"#;
+pub const ZOOM_IN_SCRIPT: &str = include_str!("../ui/zoom-in.js");
 
 #[cfg(test)]
 mod tests {
