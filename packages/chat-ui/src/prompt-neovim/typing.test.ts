@@ -134,6 +134,21 @@ describe("a composition", () => {
 });
 
 describe("without a composition", () => {
+  test.each(["historyUndo", "historyRedo"])(
+    "text the field's own history brings back is dropped, not sent again: %s",
+    (inputType) => {
+      const t = typing();
+      composeInWebKit(t);
+      t.typing.input(false, "insertFromComposition");
+      t.typing.compositionend(0);
+      t.field.value = "あ";
+      t.typing.input(false, inputType);
+      expect(t.field.value).toBe("");
+      t.typing.input(false, "insertText");
+      expect(t.sent).toEqual(["あ"]);
+    },
+  );
+
   test("Enter is sent as <CR>", () => {
     const t = typing();
     expect(t.typing.keydown(key("Enter"))).toBe(true);
