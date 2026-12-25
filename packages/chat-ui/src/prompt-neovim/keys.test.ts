@@ -45,9 +45,23 @@ describe("the keys Neovim is typed", () => {
     expect(keyNotation(press("Shift", { shift: true }))).toBeUndefined();
   });
 
-  test("leaves Command and V to the paste it is, which arrives as text", () => {
-    expect(keyNotation(press("v", { meta: true }))).toBeUndefined();
-    expect(keyNotation(press("V", { meta: true, shift: true }))).toBeUndefined();
+  test.each([
+    press("=", { meta: true }),
+    press("+", { meta: true, shift: true }),
+    press("-", { meta: true }),
+    press("0", { meta: true }),
+    press("q", { meta: true }),
+    press("v", { meta: true }),
+    press("V", { meta: true, shift: true }),
+    press("<", { meta: true, shift: true }),
+    press("f", { meta: true, ctrl: true }),
+    press("h", { meta: true, alt: true }),
+    press(" ", { meta: true, ctrl: true }),
+  ])("leaves the character of %o, pressed with Command, to the host", (event) => {
+    expect(keyNotation(event)).toBeUndefined();
+  });
+
+  test("sends the paste key of a terminal, with no Command", () => {
     expect(keyNotation(press("v", { ctrl: true }))).toBe("<C-v>");
   });
 

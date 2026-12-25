@@ -32,7 +32,11 @@ export default defineConfig({
       {
         test: {
           name: "unit",
-          include: ["packages/*/src/**/*.test.ts", "stories/**/*.test.ts"],
+          include: [
+            "crates/*/ui/**/*.test.ts",
+            "packages/*/src/**/*.test.ts",
+            "stories/**/*.test.ts",
+          ],
           environment: "node",
         },
       },
