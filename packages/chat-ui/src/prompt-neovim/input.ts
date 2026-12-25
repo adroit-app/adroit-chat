@@ -151,9 +151,10 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
       if (typing.beforeinput(event)) event.preventDefault();
     });
     this.field.addEventListener("input", (event) => {
-      const composing = event instanceof InputEvent && event.isComposing;
+      const input = event instanceof InputEvent ? event : undefined;
+      const composing = input?.isComposing ?? false;
       if (composing) this.#drawComposing();
-      typing.input(composing);
+      typing.input(composing, input?.inputType);
     });
     this.field.addEventListener("compositionstart", () => {
       this.field.classList.add("composing");

@@ -52,7 +52,8 @@ compose or confirm it, and grows with the text up to `options.rows` lines. Its c
 shows only while it has the focus, as a text area's does. A character
 pressed with Command is not sent: it stays the key of the host's menu or the
 system, such as zoom or paste, so a mapping of one in the configuration
-never runs. `link`, a `NeovimLink`, is how the host carries the page's requests and relays the
+never runs. The host's Undo and Redo do nothing to the text; undoing is
+Neovim's. `link`, a `NeovimLink`, is how the host carries the page's requests and relays the
 notices below: `ask(request)` answers a request, and `listen(handler)`
 hears every notice for the page until the function it returns is called.
 Besides an input's members it has `close()`, which closes Neovim and

@@ -87,8 +87,11 @@ export class Typing {
     return true;
   }
 
-  input(isComposing: boolean): void {
-    if (!isComposing) this.#flush();
+  input(isComposing: boolean, inputType?: string): void {
+    if (isComposing) return;
+    // The field's history brings back text that was sent already.
+    if (inputType === "historyUndo" || inputType === "historyRedo") this.#field.value = "";
+    else this.#flush();
   }
 
   compositionstart(): void {
