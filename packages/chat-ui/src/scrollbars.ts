@@ -28,6 +28,13 @@ export const scrollbarStyles = css`
     }
   }
   @supports selector(::-webkit-scrollbar) {
+    /*
+     * Draws nothing: WebKit paints a changed ::-webkit-scrollbar only once
+     * the scroller's own style changes too.
+     */
+    [data-scrolling] {
+      column-rule-color: transparent;
+    }
     ::-webkit-scrollbar {
       width: 8px;
       height: 8px;

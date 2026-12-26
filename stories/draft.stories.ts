@@ -70,6 +70,15 @@ export const LongDraft: Story = {
     // The scrollbar hides until the reader moves the draft.
     const thumb = () => getComputedStyle(area, "::-webkit-scrollbar-thumb").backgroundColor;
     expect(thumb()).toBe("rgba(0, 0, 0, 0)");
+    // WebKit paints a changed ::-webkit-scrollbar only once the scroller's own style changes too.
+    const own = () => {
+      const style = getComputedStyle(area);
+      return [...style].map((name) => `${name}: ${style.getPropertyValue(name)}`);
+    };
+    const atRest = own();
+    area.toggleAttribute("data-scrolling", true);
+    expect(own()).not.toEqual(atRest);
+    area.toggleAttribute("data-scrolling", false);
 
     area.scrollTop = area.scrollHeight;
     await waitFor(() => expect(draft.classList.contains("below")).toBe(false));
