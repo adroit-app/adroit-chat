@@ -84,7 +84,6 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
   #width = -1;
   /** The text the field's height was last taken for at its present width. */
   #sized = "";
-  #scrolling: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
@@ -117,10 +116,6 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
     this.#area.addEventListener("scroll", () => {
       this.#tokens.scrollTop = this.#area.scrollTop;
       this.#edges();
-      // The scrollbar shows while the draft moves, and a moment after.
-      this.element.classList.add("scrolling");
-      clearTimeout(this.#scrolling);
-      this.#scrolling = setTimeout(() => this.element.classList.remove("scrolling"), 800);
     });
     // Wrapping changes with the width, and the height with it; the first layout sizes it too.
     new ResizeObserver(() => {

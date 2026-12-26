@@ -1,5 +1,8 @@
-/** How many rows at the end of the conversation are drawn, and how many more each time the view nears the first drawn. */
+/** How many rows at the end of the conversation are drawn. */
 export const DRAWN_ROWS = 60;
+
+/** How many more are drawn each time the view nears the first drawn: few enough to be drawn between two frames. */
+export const EARLIER_ROWS = 12;
 
 /**
  * Which rows of the conversation are drawn: those at its end while the view
@@ -12,6 +15,28 @@ export class DrawnRows {
   #end = DRAWN_ROWS;
   /** The first row drawn, once the view left the end; none while only the end is. */
   #from: number | null = null;
+  /** What the rows last placed go by. */
+  #keys: readonly string[] = [];
+
+  /**
+   * Takes the rows as they are now, each by its key. History that came in
+   * before them moves the first row drawn along with them: what came is drawn
+   * as the view nears it, not all at once.
+   */
+  place(keys: readonly string[]): void {
+    const was = this.#keys;
+    this.#keys = keys;
+    const from = this.#from;
+    if (from === null || keys[from] === was[from]) return;
+    const at = new Map(keys.map((key, index) => [key, index]));
+    // The first drawn may go on from what came, and have another key for it.
+    for (let i = from; i < was.length; i++) {
+      const now = at.get(was[i] as string);
+      if (now === undefined) continue;
+      this.#from = Math.max(0, now - (i - from));
+      return;
+    }
+  }
 
   /** The rows of `rows` to draw. */
   slice<T>(rows: readonly T[]): readonly T[] {
@@ -26,11 +51,11 @@ export class DrawnRows {
     return this.#from === null ? end : Math.min(this.#from, end);
   }
 
-  /** Draws `DRAWN_ROWS` more of `total` rows before the first drawn; whether there were any. */
+  /** Draws `EARLIER_ROWS` more of `total` rows before the first drawn; whether there were any. */
   earlier(total: number): boolean {
     const first = this.hidden(total);
     if (first === 0) return false;
-    this.#from = Math.max(0, first - DRAWN_ROWS);
+    this.#from = Math.max(0, first - EARLIER_ROWS);
     return true;
   }
 

@@ -3,6 +3,7 @@ import { css, html, LitElement, nothing, type PropertyValues, type TemplateResul
 import { centredScroll, stepped } from "./gallery.ts";
 import { icon } from "./icons.ts";
 import { type ImageActions, type ShareItem, shareItems } from "./image-actions.ts";
+import { RevealedScrollbars, scrollbarStyles } from "./scrollbars.ts";
 import { tokens } from "./styles.ts";
 import { centred, fitScale, panned, pinched, type View, wheelFactor, zoomedAt } from "./view.ts";
 
@@ -26,6 +27,10 @@ const MARGIN = 40;
  * the move to a window go into the More menu.
  */
 export class AdroitImageViewer extends LitElement {
+  static {
+    AdroitImageViewer.addInitializer((element) => new RevealedScrollbars(element));
+  }
+
   static override properties = {
     image: { attribute: false },
     images: { attribute: false },
@@ -513,6 +518,7 @@ export class AdroitImageViewer extends LitElement {
 
   static override styles = [
     tokens,
+    scrollbarStyles,
     css`
       :host {
         display: block;

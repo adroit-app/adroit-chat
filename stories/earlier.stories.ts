@@ -150,22 +150,21 @@ export const EarlierHistoryStory: Story = {
     const before = first.getBoundingClientRect().top;
 
     agent.release();
-    await waitFor(() =>
-      expect(drawn(canvasElement, `Question ${(RUNS - 1) * RUN + 1}.`)).toBe(true),
-    );
+    await waitFor(() => expect(drawn(canvasElement, `Answer ${RUNS * RUN}.`)).toBe(true));
     await chat.updateComplete;
     await painted();
     expect(first.isConnected).toBe(true);
     expect(Math.abs(first.getBoundingClientRect().top - before)).toBeLessThan(1);
-    expect(root.querySelector(".earlier.loading")).toBeNull();
     nothingNew(root);
-    // The view was moved past what came in above: no more is asked for until it is read back to.
-    await settled();
-    expect(agent.asked).toBe(1);
-
-    await readBackToStart(canvasElement, agent, 2);
+    // What came is less than is kept ahead of the reader: the run before it is asked for already.
+    await waitFor(() => expect(agent.asked).toBe(2));
+    expect(Math.abs(first.getBoundingClientRect().top - before)).toBeLessThan(1);
     agent.release();
-    await waitFor(() => expect(drawn(canvasElement, "Question 1.")).toBe(true));
+    await waitFor(async () => {
+      scrolled(scrollerOf(canvasElement), 0);
+      await painted();
+      expect(drawn(canvasElement, "Question 1.")).toBe(true);
+    });
     await waitFor(() => expect(root.querySelector(".earlier.start")).not.toBeNull());
     scrolled(scrollerOf(canvasElement), 0);
     await painted();
@@ -351,5 +350,153 @@ export const BarelyFilled: Story = {
     release();
     await waitFor(() => expect(root.querySelector(".earlier.start")).not.toBeNull());
     expect(agent.asked).toBe(FOLDED);
+  },
+};
+
+/** Runs of history the host holds in the conversation read back with the keys. */
+const LONG_RUNS = 36;
+/** Exchanges in each of those runs: long ones, so a run holds few. */
+const LONG_RUN = 4;
+
+/** What an agent's work leaves in the log: a thought, a few tools, and an answer longer than the view now and then. */
+const worked = (sessionId: string, n: number): UpdateSessionNotification[] => {
+  const paragraph = `Exchange ${n} looked at **how the view is kept**, in \`follow.ts\` and in [the spec](docs/spec.md), and what it costs. `;
+  const answer = [
+    `## Answer ${n}`,
+    paragraph.repeat(3),
+    `- ${paragraph}\n- ${paragraph}\n- ${paragraph}`,
+    `\`\`\`ts\n${`export const kept${n} = (top: number): number => top + ${n};\n`.repeat(8)}\`\`\``,
+    "| Part | Height |\n| --- | --- |\n| first | 12 |\n| second | 24 |",
+    ...(n % 5 === 0 ? Array.from({ length: 12 }, () => paragraph.repeat(4)) : []),
+    `The end of answer ${n}.`,
+  ].join("\n\n");
+  return [
+    {
+      sessionUpdate: "user_message_chunk",
+      messageId: `u${n}`,
+      content: { type: "text", text: `Question ${n}.` },
+    },
+    { sessionUpdate: "state_update", state: "running" },
+    ...Array.from({ length: 3 }, (_, i) => ({
+      sessionUpdate: "tool_call_update",
+      toolCallId: `t${n}.${i}`,
+      title: `rg kept${n}.${i}`,
+      kind: "execute",
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text: `kept${n}.${i}\n`.repeat(20) } }],
+    })),
+    {
+      sessionUpdate: "agent_message_chunk",
+      messageId: `a${n}`,
+      content: { type: "text", text: answer },
+    },
+    { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" },
+  ].map((update) => ({ sessionId, update }) as unknown as UpdateSessionNotification);
+};
+
+/** A fake agent whose host tells runs of worked exchanges, each a moment after it is asked for. */
+class WorkedAgent extends FakeAgent {
+  #runs = LONG_RUNS;
+  asked = 0;
+
+  async earlier(): Promise<EarlierHistory> {
+    this.asked++;
+    const run = this.#runs--;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const updates = Array.from({ length: LONG_RUN }, (_, i) =>
+      worked(this.sessionId, (run - 1) * LONG_RUN + i + 1),
+    ).flat();
+    return { updates, more: run > 1 };
+  }
+}
+
+/**
+ * A long conversation of worked exchanges, read back with the transcript's
+ * keys: each press moves what is read by a few lines at most, through an
+ * answer longer than the view as from row to row, also while rows are drawn
+ * above it, and what the host holds is there before the reader is.
+ */
+export const ReadBackWithKeys: Story = {
+  name: "Earlier history read back with the keys",
+  render: (args, { globals }) => {
+    const { pace: _, openTools, ...markdown } = args;
+    const chat = document.createElement("adroit-chat");
+    chat.theme = themeOf(globals);
+    chat.markdown = markdown;
+    chat.openTools = openTools;
+    chat.style.height = "100%";
+    const agent = new WorkedAgent({ pace: "instant" });
+    chat.connection = agent;
+    const live = Array.from({ length: RUN }, (_, i) =>
+      worked(agent.sessionId, LONG_RUNS * LONG_RUN + i + 1),
+    )
+      .flat()
+      .map(({ update }): Step => ({ type: "update", update }) as Step);
+    void chat.updateComplete.then(() => agent.play(live));
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const agent = chat.connection as WorkedAgent;
+    const scroller = scrollerOf(canvasElement);
+    const last = LONG_RUNS * LONG_RUN + RUN;
+    await waitFor(() => expect(drawn(canvasElement, `The end of answer ${last}.`)).toBe(true));
+    await settled();
+    expect(agent.asked).toBe(0);
+    // Followed to its end, the transcript scrolled by itself: only a reader's scrolling shows its bar.
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(scroller.hasAttribute("data-scrolling")).toBe(false);
+    chat.focusTranscript();
+    const back = () =>
+      scroller.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "k", bubbles: true, composed: true, cancelable: true }),
+      );
+    const topOf = (row: HTMLElement) =>
+      row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const inView = () =>
+      rows(canvasElement).find((row) => topOf(row) + row.offsetHeight > 40) as HTMLElement;
+    const FEW_LINES = 100;
+
+    // A key pressed as soon as rows are drawn above, before the view is made up for them.
+    let raced = 0;
+    let read = inView();
+    let readTop = topOf(read);
+    const watcher = new MutationObserver((changes) => {
+      if (!changes.some((change) => change.addedNodes.length > 0) || !read.isConnected) return;
+      back();
+      raced++;
+    });
+    watcher.observe(rootOf(canvasElement).querySelector(".parts-inner") as HTMLElement, {
+      childList: true,
+    });
+    back();
+    await painted();
+    for (let press = 0; press < 150; press++) {
+      read = inView();
+      readTop = topOf(read);
+      const was = raced;
+      back();
+      await painted();
+      const moved = topOf(read) - readTop;
+      expect(moved).toBeGreaterThan(0);
+      expect(moved).toBeLessThan(FEW_LINES * (1 + raced - was));
+    }
+    watcher.disconnect();
+    expect(scroller.hasAttribute("data-scrolling")).toBe(true);
+    expect(raced).toBeGreaterThan(0);
+    // Read ahead, but only so far.
+    expect(agent.asked).toBeGreaterThan(0);
+    await settled();
+    const asked = agent.asked;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(agent.asked).toBe(asked);
+    expect(asked).toBeLessThan(LONG_RUNS / 2);
+    nothingNew(rootOf(canvasElement));
+
+    // Back at the end, the same for every screenshot.
+    chat.transcript.last();
+    await waitFor(() => expect(scroller.hasAttribute("data-scrolling")).toBe(false), {
+      timeout: 2000,
+    });
   },
 };

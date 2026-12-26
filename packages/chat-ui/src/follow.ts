@@ -25,6 +25,21 @@ export function scrollStep(amount: ScrollAmount, view: number, line: number): nu
   return Math.max(step, line);
 }
 
+/** Where something is, up and down. */
+interface Span {
+  top: number;
+  bottom: number;
+}
+
+/**
+ * How far to scroll for more of `item`, reading down for 1 and up for -1: up
+ * to `step` pixels of what `view` cuts off that way, 0 once none is left.
+ */
+export function readOn(item: Span, view: Span, direction: 1 | -1, step: number): number {
+  const rest = direction > 0 ? item.bottom - view.bottom : view.top - item.top;
+  return rest < 1 ? 0 : direction * Math.min(rest, step);
+}
+
 /**
  * Keeps a transcript at its newest output while it is read there; marks
  * where output came in while it is read further up, and shows the way back

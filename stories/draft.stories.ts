@@ -49,7 +49,7 @@ export const LongDraft: Story = {
     // At its start, more lies below only.
     expect(draft.classList.contains("above")).toBe(false);
     expect(draft.classList.contains("below")).toBe(true);
-    // The scrollbar hides until the draft moves; engines spell transparent differently.
+    // The scrollbar hides until the reader moves the draft; engines spell transparent differently.
     const hidden = document.createElement("div");
     hidden.style.scrollbarColor = "transparent transparent";
     document.body.append(hidden);
@@ -60,12 +60,14 @@ export const LongDraft: Story = {
     await waitFor(() => expect(draft.classList.contains("below")).toBe(false));
     expect(draft.classList.contains("above")).toBe(true);
 
+    expect(area.hasAttribute("data-scrolling")).toBe(false);
+    area.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, composed: true }));
     area.scrollTop = (area.scrollHeight - area.clientHeight) / 2;
     await waitFor(() => expect(draft.classList.contains("below")).toBe(true));
     expect(draft.classList.contains("above")).toBe(true);
-    // The scrollbar shows while the draft moves, and leaves soon after.
-    expect(draft.classList.contains("scrolling")).toBe(true);
-    await waitFor(() => expect(draft.classList.contains("scrolling")).toBe(false), {
+    // The scrollbar shows while the reader moves the draft, and leaves soon after.
+    await waitFor(() => expect(area.hasAttribute("data-scrolling")).toBe(true));
+    await waitFor(() => expect(area.hasAttribute("data-scrolling")).toBe(false), {
       timeout: 2000,
     });
   },

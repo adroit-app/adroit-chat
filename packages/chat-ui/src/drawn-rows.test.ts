@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DRAWN_ROWS, DrawnRows } from "./drawn-rows.ts";
+import { DRAWN_ROWS, DrawnRows, EARLIER_ROWS } from "./drawn-rows.ts";
 
 const rows = (n: number) => Array.from({ length: n }, (_, i) => i);
 
@@ -19,7 +19,7 @@ describe("DrawnRows", () => {
 
   test("draws earlier rows a batch at a time, until none are left", () => {
     const drawn = new DrawnRows();
-    const total = DRAWN_ROWS * 2 + 5;
+    const total = DRAWN_ROWS + EARLIER_ROWS + 5;
     expect(drawn.earlier(total)).toBe(true);
     expect(drawn.hidden(total)).toBe(5);
     expect(drawn.earlier(total)).toBe(true);
@@ -31,7 +31,35 @@ describe("DrawnRows", () => {
     const drawn = new DrawnRows();
     drawn.earlier(DRAWN_ROWS * 3);
     // The rows read back stay drawn: the window is counted from the end, and grows with it.
-    expect(drawn.hidden(DRAWN_ROWS * 3 + 1)).toBe(DRAWN_ROWS);
+    expect(drawn.hidden(DRAWN_ROWS * 3 + 1)).toBe(DRAWN_ROWS * 2 - EARLIER_ROWS);
+  });
+
+  describe("as history comes in before the rows", () => {
+    const keys = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => `row ${from + i}`);
+
+    test("keeps the row first drawn the first, drawing none of what came", () => {
+      const drawn = new DrawnRows();
+      drawn.place(keys(100, 300));
+      drawn.all();
+      drawn.place(keys(40, 301));
+      expect(drawn.hidden(261)).toBe(60);
+    });
+
+    test("goes by the next row still there once the first drawn went on from what came", () => {
+      const drawn = new DrawnRows();
+      drawn.place(keys(100, 300));
+      drawn.all();
+      drawn.place([...keys(40, 99), "row 99 and 100", ...keys(101, 300)]);
+      expect(drawn.hidden(260)).toBe(59);
+    });
+
+    test("draws no more of the end than before while only that is drawn", () => {
+      const drawn = new DrawnRows();
+      drawn.place(keys(100, 300));
+      drawn.place(keys(0, 300));
+      expect(drawn.hidden(300)).toBe(300 - DRAWN_ROWS);
+    });
   });
 
   test("holds the first row drawn once the view leaves the end, before any earlier row is asked for", () => {
