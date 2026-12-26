@@ -3,6 +3,7 @@ import type {
   ContentBlock,
   CreateElicitationRequest,
   CreateElicitationResponse,
+  PlanUpdateContent,
   RequestPermissionOutcome,
   RequestPermissionRequest,
   SessionConfigOption,
@@ -70,8 +71,8 @@ export type ChatEvent =
   | { type: "prompt-withdraw-asked"; id: string }
   | { type: "prompt-withdraw-refused"; id: string }
   | { type: "cancel-requested" }
-  /** The connection to the agent closed: nothing more comes from it. */
-  | { type: "connection-closed" }
+  /** The connection to the agent closed, with why when it is known: nothing more comes from it. */
+  | { type: "connection-closed"; error: string | null }
   /** The agent asked for a permission, and when it did (ms since the epoch). */
   | { type: "permission-asked"; id: string; request: RequestPermissionRequest; at?: number }
   | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
@@ -360,7 +361,7 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
     case "cancel-requested":
       return isWorking(state) ? { ...state, cancelling: true } : state;
     case "connection-closed":
-      return state;
+      return cutOff(state, event.error);
     case "permission-asked": {
       const subject = event.request.subject;
       const withSubject =
@@ -401,6 +402,82 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
     case "earlier-failed":
       return { ...state, earlier: { status: "failed", error: event.error } };
   }
+}
+
+/**
+ * `state` with nothing left running, since no word of how it goes can come
+ * any more: the turns running failed with `error`, and other work is cut off,
+ * which says neither that it finished nor when it stopped.
+ */
+function cutOff(state: ChatState, error: string | null): ChatState {
+  const background = state.background ?? [];
+  const working = [state, ...Object.values(state.subagents)].filter(isWorking);
+  const stopped = working.reduce<ChatState>(
+    (s, { sessionId }) =>
+      applyNotification(s, {
+        sessionId,
+        update: {
+          sessionUpdate: "state_update",
+          state: "idle",
+          stopReason: "error",
+          error: { code: -32603, message: error ?? "The agent has stopped" },
+        } as SessionUpdate,
+      }),
+    state,
+  );
+  const cut = new Set([
+    ...working.map((t) => t.sessionId),
+    ...background.map(workOf).flatMap((w) => (w?.type === "subagent" ? [w.id] : [])),
+  ]);
+  const subagents = Object.fromEntries(
+    Object.entries(stopped.subagents).map(([id, s]): [string, Subagent] => [
+      id,
+      { ...withoutRunning(s), ...(cut.has(id) ? { cutOff: true } : {}) },
+    ]),
+  );
+  const rest = withoutRunning(stopped);
+  const ends = endsOf(background, [], mintedId(stopped), undefined);
+  return withResults({
+    ...rest,
+    entries: [...rest.entries, ...ends],
+    subagents,
+    plans: Object.fromEntries(
+      Object.entries(stopped.plans).map(([id, plan]) => [id, withoutDoing(plan)]),
+    ),
+    background: null,
+    backgroundSince: {},
+    serial: stopped.serial + 1,
+  });
+}
+
+/** `transcript` with its tool calls, compactions and terminals not over cut off. */
+function withoutRunning<T extends Transcript>(transcript: T): T {
+  return {
+    ...transcript,
+    entries: transcript.entries.map((e): Entry => {
+      if (e.kind === "tool" && (e.status === "pending" || e.status === "in_progress")) {
+        return { ...e, status: "cancelled" };
+      }
+      if (e.kind === "compaction" && e.status === "in_progress") return { ...e, status: "failed" };
+      return e;
+    }),
+    terminals: Object.fromEntries(
+      Object.entries(transcript.terminals).map(([id, t]): [string, TerminalView] => [
+        id,
+        t.exitStatus === null ? { ...flushed(t), cutOff: true } : t,
+      ]),
+    ),
+  };
+}
+
+/** `plan` with the items it was on back to be done. */
+function withoutDoing(plan: PlanUpdateContent): PlanUpdateContent {
+  const { entries } = plan as { entries?: Array<{ status: string }> };
+  if (!entries) return plan;
+  return {
+    ...plan,
+    entries: entries.map((e) => (e.status === "in_progress" ? { ...e, status: "pending" } : e)),
+  } as PlanUpdateContent;
 }
 
 /** The id `state` hands out next for an entry of its own. */
@@ -1067,6 +1144,11 @@ function upsertTool(
 
 const FINISHED = ["completed", "failed", "cancelled"];
 
+/** Whether `tool` is over, however it went. */
+export function isOver(tool: ToolEntry): boolean {
+  return FINISHED.includes(tool.status);
+}
+
 /**
  * `tool` with its times: the agent's `_meta.acpAdapter.startedAt`/`endedAt`
  * when it sends them, otherwise when it came (`at`) first and finished.
@@ -1087,7 +1169,7 @@ function timed(
     return { ...tool, times: { startedAt: meta.startedAt, endedAt, agent: true } };
   }
   if (known.times?.agent || at === undefined) return tool;
-  const finished = FINISHED.includes(tool.status);
+  const finished = isOver(tool);
   if (fresh) {
     return finished ? tool : { ...tool, times: { startedAt: at, endedAt: null, agent: false } };
   }
@@ -1279,7 +1361,8 @@ function withSubagentTimes(
 ): Subagent {
   const start = !known || (isWorking(next) && !isWorking(known));
   const end = known !== null && isWorking(known) && next.activity === "idle";
-  return withSpan(next, span(next.times, meta, live, start, end));
+  const { cutOff: _, ...again } = next;
+  return withSpan(isWorking(next) ? again : next, span(next.times, meta, live, start, end));
 }
 
 /**
@@ -1422,7 +1505,10 @@ const ENDING = new Set(["state_update", "subagent_update", "terminal_update"]);
  * that run ended, until the work runs again: the line keeps the run it saw.
  */
 function settled(state: ChatState, update: SessionUpdate): ChatState {
-  if (!ENDING.has(update.sessionUpdate)) return state;
+  return ENDING.has(update.sessionUpdate) ? withResults(state) : state;
+}
+
+function withResults(state: ChatState): ChatState {
   const latest = new Map<string, number>();
   state.entries.forEach((e, i) => {
     if (e.kind === "background-end") latest.set(`${e.work.type}:${e.work.id}`, i);
@@ -1464,17 +1550,30 @@ function workResult(
     const subagent = state.subagents[work.id];
     if (!subagent || isWorking(subagent)) return null;
     return {
-      state: lastTurn(subagent)?.outcome === "failed" ? "failed" : "done",
+      state: subagentResult(subagent),
       ...(subagent.times ? { times: subagent.times } : {}),
     };
   }
   const terminal = state.terminals[work.id];
-  if (!terminal || terminal.exitStatus === null) return null;
+  const result = terminal ? terminalResult(terminal) : null;
+  if (!terminal || result === null) return null;
   return {
-    state: terminalFailed(terminal) ? "failed" : "done",
+    state: result,
     ...(terminal.times ? { times: terminal.times } : {}),
     ...(terminal.durationMs !== undefined ? { durationMs: terminal.durationMs } : {}),
   };
+}
+
+/** How a subagent no longer at work ended. */
+export function subagentResult(subagent: Subagent): BackgroundResult["state"] {
+  if (subagent.cutOff) return "ended";
+  return lastTurn(subagent)?.outcome === "failed" ? "failed" : "done";
+}
+
+/** How a shell ended; none while it runs. */
+export function terminalResult(terminal: TerminalView): BackgroundResult["state"] | null {
+  if (terminal.exitStatus !== null) return terminalFailed(terminal) ? "failed" : "done";
+  return terminal.cutOff ? "ended" : null;
 }
 
 /** A shell failed when the agent says so, or its exit code is not zero. */

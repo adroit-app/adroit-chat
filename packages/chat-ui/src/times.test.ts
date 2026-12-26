@@ -87,7 +87,7 @@ describe("a subagent's times", () => {
   const startedAt = now - 250_000;
 
   test("count on from when it started while it runs", () => {
-    expect(subagentTimes({ startedAt, endedAt: null, agent: true }, now)).toEqual({
+    expect(subagentTimes({ startedAt, endedAt: null, agent: true }, now, true)).toEqual({
       elapsed: "4m 10s",
       started: formatClock(startedAt),
     });
@@ -95,12 +95,19 @@ describe("a subagent's times", () => {
 
   test("are how long it ran once it is done", () => {
     const endedAt = startedAt + 362_000;
-    expect(subagentTimes({ startedAt, endedAt, agent: false }, now).elapsed).toBe("6m 02s");
+    expect(subagentTimes({ startedAt, endedAt, agent: false }, now, false).elapsed).toBe("6m 02s");
+  });
+
+  test("tell no length once it is over with no known end, only when it started", () => {
+    expect(subagentTimes({ startedAt, endedAt: null, agent: true }, now, false)).toEqual({
+      elapsed: null,
+      started: formatClock(startedAt),
+    });
   });
 
   test("are none when it was not timed, or its start is not known", () => {
-    expect(subagentTimes(undefined, now)).toEqual({ elapsed: null, started: null });
-    expect(subagentTimes({ startedAt: null, endedAt: now, agent: true }, now)).toEqual({
+    expect(subagentTimes(undefined, now, true)).toEqual({ elapsed: null, started: null });
+    expect(subagentTimes({ startedAt: null, endedAt: now, agent: true }, now, false)).toEqual({
       elapsed: null,
       started: null,
     });
@@ -120,5 +127,11 @@ describe("the line where background work finished", () => {
     expect(
       backgroundEndLine({ name: "just ci", state: "failed", elapsed: null, endedAt: null }),
     ).toEqual(["failed in the background"]);
+  });
+
+  test("says it was cut off, not that it finished", () => {
+    expect(
+      backgroundEndLine({ name: "just ci", state: "ended", elapsed: null, endedAt: null }),
+    ).toEqual(["cut off when the session closed"]);
   });
 });

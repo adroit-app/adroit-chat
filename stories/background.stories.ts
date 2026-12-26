@@ -295,6 +295,51 @@ export const BackgroundFinished: Story = {
 };
 
 /**
+ * The session closed while work ran in the background: nothing is listed as
+ * running, spins or counts on. The conversation keeps a quiet line for each
+ * that says it was cut off, marked as neither done nor failed, which opens
+ * what it did.
+ */
+export const BackgroundCutOff: Story = {
+  ...story("background-closed"),
+  play: async ({ canvasElement }) => {
+    const root = rootOf(canvasElement);
+    await waitFor(() => expect(root.querySelectorAll(".parts .bg-done")).toHaveLength(3));
+    expect(root.querySelector(".foot")).toBeNull();
+    expect(
+      [...root.querySelectorAll(".bg-done")].map((line) =>
+        [...line.querySelectorAll(":scope > span:not(.status, .kind, .chevron, .sep)")].map(
+          (s) => s.textContent,
+        ),
+      ),
+    ).toEqual([
+      ["Rust", "cut off when the session closed"],
+      ["chat-ui", "cut off when the session closed"],
+      ["just ci-vm", "cut off when the session closed"],
+    ]);
+    const spinning = () =>
+      [...root.querySelectorAll("svg")].filter((s) => getComputedStyle(s).animationName === "spin");
+    expect(spinning()).toEqual([]);
+    expect(root.querySelector("adroit-elapsed")).toBeNull();
+    for (const [at, name] of [
+      [0, "Rust"],
+      [2, "just ci-vm"],
+    ] as const) {
+      await userEvent.click(root.querySelectorAll<HTMLElement>(".bg-done")[at] as HTMLElement);
+      await waitFor(() =>
+        expect(root.querySelector(".agent-view .view-name")?.textContent).toBe(name),
+      );
+      expect(root.querySelector(".agent-view .view-state")?.textContent).toBe("Cut off");
+      expect(spinning()).toEqual([]);
+      expect(root.querySelector("adroit-elapsed")).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(root.querySelector(".agent-view")).toBeNull());
+    }
+    (root.activeElement as HTMLElement | null)?.blur();
+  },
+};
+
+/**
  * The agent works with four more at work in the background, and two prompts
  * wait last in the conversation: the list keeps over the composer, the
  * queue in the conversation where the prompts will land.

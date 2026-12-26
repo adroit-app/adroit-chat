@@ -1,11 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-  earlierSteps,
-  type SubagentState,
-  standing,
-  stepsShown,
-  subagentState,
-} from "./subagent-row.ts";
+import { earlierSteps, standing, stepsShown, subagentState } from "./subagent-row.ts";
 
 const steps = ["read", "edit", "build", "test", "lint"];
 
@@ -46,33 +40,52 @@ describe("the count of earlier steps", () => {
 
 describe("how a subagent stands", () => {
   test("runs while its session works", () => {
-    expect(subagentState({ working: true, starter: "completed", outcome: "failed" })).toBe(
-      "running",
-    );
+    expect(
+      subagentState({ working: true, starter: "completed", outcome: "failed", cutOff: false }),
+    ).toBe("running");
   });
 
   test("runs, before its session is known, while the call that started it runs", () => {
-    expect(subagentState({ working: null, starter: "in_progress", outcome: null })).toBe("running");
+    expect(
+      subagentState({ working: null, starter: "in_progress", outcome: null, cutOff: false }),
+    ).toBe("running");
   });
 
   test("failed when its last turn failed or the call that started it did", () => {
-    expect(subagentState({ working: false, starter: "completed", outcome: "failed" })).toBe(
+    expect(
+      subagentState({ working: false, starter: "completed", outcome: "failed", cutOff: false }),
+    ).toBe("failed");
+    expect(subagentState({ working: false, starter: "failed", outcome: null, cutOff: false })).toBe(
       "failed",
     );
-    expect(subagentState({ working: false, starter: "failed", outcome: null })).toBe("failed");
+  });
+
+  test("was cut off when the connection closed on it, whatever its last turn says", () => {
+    const at = { working: false, starter: "completed", cutOff: true };
+    expect(subagentState({ ...at, outcome: "failed" })).toBe("ended");
+    expect(subagentState({ ...at, outcome: null })).toBe("ended");
+  });
+
+  test("was cut off when its session never came to be known and its call was cancelled", () => {
+    expect(
+      subagentState({ working: null, starter: "cancelled", outcome: null, cutOff: false }),
+    ).toBe("ended");
   });
 
   test("is done otherwise", () => {
-    expect(subagentState({ working: false, starter: null, outcome: "ended" })).toBe("done");
+    expect(subagentState({ working: false, starter: null, outcome: "ended", cutOff: false })).toBe(
+      "done",
+    );
   });
 });
 
 describe("the word the sheet's header says of a subagent", () => {
   test("names each way it can stand", () => {
-    expect(["running", "done", "failed"].map((s) => standing(s as SubagentState))).toEqual([
+    expect((["running", "done", "failed", "ended"] as const).map(standing)).toEqual([
       "Running",
       "Finished",
       "Failed",
+      "Cut off",
     ]);
   });
 });

@@ -817,6 +817,13 @@ export const SCENARIOS: Scenario[] = [
     steps: backgroundWork,
   },
   {
+    id: "background-closed",
+    title: "Background work, cut off",
+    description:
+      "The session closes while two subagents and the VM checks go on: none is shown running any more, and a quiet line each says that it was cut off, not that it finished.",
+    steps: [...backgroundWork, { type: "close" }],
+  },
+  {
     id: "background-other",
     title: "Background work of other kinds",
     description:

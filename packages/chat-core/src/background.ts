@@ -1,5 +1,5 @@
 import type { BackgroundWork } from "./acp.ts";
-import { backgroundKeys, isWorking, lastTurn, terminalFailed, workOf } from "./reduce.ts";
+import { backgroundKeys, isWorking, subagentResult, terminalResult, workOf } from "./reduce.ts";
 import type {
   BackgroundEndEntry,
   BackgroundResult,
@@ -12,8 +12,8 @@ import type {
 /** How long a finished line stays in the background list after its work left it, in ms. */
 export const BACKGROUND_LINGER = 5_000;
 
-/** How a piece of background work stands. */
-export type BackgroundState = "running" | "done" | "failed";
+/** How a piece of background work stands; `ended` when the connection closed before it was over. */
+export type BackgroundState = "running" | "done" | "failed" | "ended";
 
 /** One line of the work running in the background. */
 export interface BackgroundLine {
@@ -230,21 +230,22 @@ function subagentLine(subagent: Subagent, now: number): BackgroundLine {
     id: subagent.sessionId,
     name: subagent.title,
     doing: running ? (steps[steps.length - 1]?.title ?? subagent.description) : null,
-    state: running ? "running" : lastTurn(subagent)?.outcome === "failed" ? "failed" : "done",
-    elapsed: spanned(subagent.times, now),
+    state: running ? "running" : subagentResult(subagent),
+    elapsed: spanned(subagent.times, running ? now : null),
   };
 }
 
 function terminalLine(terminal: TerminalView, now: number): BackgroundLine {
-  const running = terminal.exitStatus === null;
+  const result = terminalResult(terminal);
+  const running = result === null;
   const lines = terminal.output.split("\n").filter((l) => l.trim() !== "");
   return {
     type: "terminal",
     id: terminal.id,
     name: terminal.command,
     doing: running ? (lines[lines.length - 1]?.trim() ?? null) : null,
-    state: running ? "running" : terminalFailed(terminal) ? "failed" : "done",
-    elapsed: terminal.durationMs ?? spanned(terminal.times, now),
+    state: result ?? "running",
+    elapsed: terminal.durationMs ?? spanned(terminal.times, running ? now : null),
   };
 }
 
@@ -257,7 +258,9 @@ function elapsedOf(result: BackgroundResult): number | null {
     : null;
 }
 
-function spanned(times: Span | undefined, now: number): number | null {
-  if (!times || times.startedAt === null) return null;
-  return (times.endedAt ?? now) - times.startedAt;
+/** How long `times` span, up to `now` while the work runs; none once it is over with no known end. */
+function spanned(times: Span | undefined, now: number | null): number | null {
+  const until = times?.endedAt ?? now;
+  if (!times || times.startedAt === null || until === null) return null;
+  return until - times.startedAt;
 }

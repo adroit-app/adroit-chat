@@ -15,7 +15,7 @@ import type {
 import { toldAfter } from "./earlier.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import type { McpEvent } from "./mcp.ts";
-import { type ChatEvent, isWorking, reduce } from "./reduce.ts";
+import { type ChatEvent, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
 
 export type Listener = (state: ChatState) => void;
@@ -402,27 +402,12 @@ export class ChatController {
 
   /**
    * Nothing more will come from the agent: what it asked is let go, as if
-   * cancelled, and the work it was running ends as failed with why.
+   * cancelled, and the work it was running ends with why.
    */
   #closed(error: string | null): void {
     this.#closing.abort();
     this.#letGoOfAsks();
-    const working = [this.#state, ...Object.values(this.#state.subagents)].filter(isWorking);
-    for (const { sessionId } of working) {
-      this.#apply({
-        type: "update",
-        notification: {
-          sessionId,
-          update: {
-            sessionUpdate: "state_update",
-            state: "idle",
-            stopReason: "error",
-            error: { code: -32603, message: error ?? "The agent has stopped" },
-          } as never,
-        },
-      });
-    }
-    this.#apply({ type: "connection-closed" });
+    this.#apply({ type: "connection-closed", error });
   }
 
   /**
@@ -491,7 +476,7 @@ export class ChatController {
       (response) => {
         this.#apply({ type: "prompt-inserted", id, messageId: response.messageId, at: Date.now() });
         // Taken in by an agent now gone, it will never be answered.
-        if (this.#closing.signal.aborted) this.#apply({ type: "connection-closed" });
+        if (this.#closing.signal.aborted) this.#apply({ type: "connection-closed", error: null });
       },
       (error: unknown) => this.#apply({ type: "prompt-failed", id, error: chatError(error) }),
     );

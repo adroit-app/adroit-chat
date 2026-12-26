@@ -1,4 +1,5 @@
 import { isQuiet } from "./layout.ts";
+import { isOver } from "./reduce.ts";
 import type { Entry, ToolEntry, TurnEntry } from "./state.ts";
 import { toolLine, toolNote } from "./text.ts";
 
@@ -62,12 +63,14 @@ export function turnSummary(
 /**
  * How long `tool` took, or has run so far at `now` (ms since the epoch):
  * by the agent's own times when it gave them, otherwise as measured here.
- * Unknown for a call this Chat first saw already finished.
+ * Unknown for a call this Chat first saw already finished, and for one over
+ * with no time it ended at.
  */
 export function toolDuration(tool: ToolEntry, now: number): number | null {
   const times = tool.times;
   if (!times) return null;
   if (times.startedAt === null) return null;
+  if (times.endedAt === null && isOver(tool)) return null;
   return (times.endedAt ?? now) - times.startedAt;
 }
 
