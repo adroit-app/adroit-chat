@@ -87,6 +87,33 @@ export const ShortDraft: Story = {
   },
 };
 
+/** The field is as tall as its text: it grows as lines are written, and shrinks as they go. */
+export const DraftHeight: Story = {
+  name: "A draft's height follows its text",
+  render: LongDraft.render,
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    await chat.updateComplete;
+    const area = chat.shadowRoot?.querySelector(".draft textarea") as HTMLTextAreaElement;
+    const heightOf = (text: string) => {
+      area.value = text;
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      return area.clientHeight;
+    };
+    const one = heightOf("a");
+    const two = heightOf("a\nb");
+    expect(two).toBeGreaterThan(one);
+    expect(heightOf("a\nb\nc")).toBeGreaterThan(two);
+    expect(heightOf("a\nb")).toBe(two);
+    // Longer text in fewer lines takes fewer lines.
+    expect(heightOf("a longer line")).toBe(one);
+    // Past the cap it stays at it, and comes back down from it.
+    const cap = heightOf(LONG);
+    expect(heightOf(`${LONG}\nOne more.`)).toBe(cap);
+    expect(heightOf("a")).toBe(one);
+  },
+};
+
 const SUGGESTED = "Set SameSite=Lax on the cookie and add a test";
 
 /**
