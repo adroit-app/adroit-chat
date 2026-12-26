@@ -1,6 +1,8 @@
 import type { ContentBlock } from "./acp.ts";
 import { type CompletionItem, type CompletionProvider, labelled, linkOf } from "./completion.ts";
 import { formatBytes } from "./images.ts";
+import { looksLikePath } from "./locations.ts";
+import { attachmentsOf, textOf } from "./text.ts";
 import { formatDuration } from "./timing.ts";
 
 /** How long a mention's resolve may take before the prompt is refused. */
@@ -58,6 +60,28 @@ export function tokenEdit(
   );
   if (!token) return null;
   return { text: text.slice(0, token.start) + text.slice(token.end), caret: token.start };
+}
+
+/**
+ * The text of the prompt `content`, its `@path` mentions as Markdown links
+ * to the files they name. One that climbs out of a folder with `..` links to
+ * the file it was sent with, when it was: taken off the path as written, `..`
+ * may lead to another file than the one the host listed past a link.
+ */
+export function linkMentions(content: readonly ContentBlock[], cwd: string | null): string {
+  const sent = new Map(
+    attachmentsOf(content).flatMap((a) => (a.type === "link" ? [[a.label, a.uri] as const] : [])),
+  );
+  return textOf(content).replace(
+    /(^|\s)@([\w.\/-]*[\w\/])(?=\s|$)/g,
+    (whole, space: string, path: string) => {
+      const file = path.split("/").includes("..") ? sent.get(`@${path}`) : undefined;
+      // Read without the folder too: a relative path may lead out of it.
+      const names = looksLikePath(path, cwd) || looksLikePath(path, null) || path.endsWith("/");
+      if (!file && !names) return whole;
+      return `${space}[@${path}](<${(file ?? path).replace(/[<>]/g, encodeURIComponent)}>)`;
+    },
+  );
 }
 
 interface Mention {

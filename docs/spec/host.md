@@ -37,7 +37,7 @@ served without code of the host's.
 
 | Request | Arguments | Answer |
 | --- | --- | --- |
-| `complete_path` | `root`, `query`, `hidden` (`typed` or `always`, optional) | the Chat's completion items: the entries of `root` that complete `query`, leaving out what Git ignores |
+| `complete_path` | `root`, `query`, `hidden` (`typed` or `always`, optional) | the Chat's completion items: the entries that complete `query`, a path relative to `root` that may lead above it with `..`, leaving out what Git ignores; nothing for an absolute path |
 | `existing_files` | `paths`, absolute | those of them that are there |
 | `find_files` | `root`, `path` | the absolute paths under `root` that end with `path` |
 | `open_location` | `path`, absolute | nothing, once the system opened it |

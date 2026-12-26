@@ -62,6 +62,7 @@ import {
   isMcpCommand,
   MCP_COMMAND,
   mcpSettles,
+  linkMentions,
   looksLikePath,
   type MessageEntry,
   type NoticeEntry,
@@ -2021,7 +2022,7 @@ export class AdroitChat extends LitElement {
       sending: "Sending…",
       failed: "Not taken in",
     };
-    const text = this.#mentions(textOf(p.prompt));
+    const text = this.#mentions(p.prompt);
     return html`<div
       class="part message user queued-msg ${ghost.state}"
       role="group"
@@ -2185,7 +2186,7 @@ export class AdroitChat extends LitElement {
   #user(content: ContentBlock[], sending = false, id?: string, at?: Instant): TemplateResult {
     const clock = promptClock(at);
     const folded = id !== undefined && this.#prompts.has(id);
-    const text = this.#mentions(textOf(content));
+    const text = this.#mentions(content);
     const images = content.filter((c) => c.type === "image").length;
     // Folded, the whole card opens it; open, only its corner folds it, so the text stays to select.
     return html`<div
@@ -2221,11 +2222,8 @@ export class AdroitChat extends LitElement {
   }
 
   /** The user's `@path` mentions as links, when the host opens files. */
-  #mentions(text: string): string {
-    if (!this.#canOpen) return text;
-    return text.replace(/(^|\s)@([\w./-]*[\w/])(?=\s|$)/g, (whole, space: string, path: string) =>
-      looksLikePath(path, this.cwd) || path.endsWith("/") ? `${space}[@${path}](<${path}>)` : whole,
-    );
+  #mentions(content: ContentBlock[]): string {
+    return this.#canOpen ? linkMentions(content, this.cwd) : textOf(content);
   }
 
   /** A subagent's task, with when it was given, by when the subagent started, if that is known. */

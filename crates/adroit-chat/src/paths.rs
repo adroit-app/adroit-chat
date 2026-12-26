@@ -34,20 +34,32 @@ pub struct PathItem {
 /// The entries completing `query` under `root`: in the folder `query` names
 /// up to its last `/`, those whose names start with the rest, ignoring
 /// case; folders first, then by name, at most `cap`. Files Git ignores are
-/// left out, names starting with a dot as `hidden` says, and a query that
-/// leaves `root` completes nothing.
+/// left out, and names starting with a dot as `hidden` says. The folder may be
+/// above `root`, written with `..`, and a query ending in `..` offers that
+/// folder first, to go on in. An absolute path completes nothing.
 pub fn complete(root: &Path, query: &str, cap: usize, hidden: Hidden) -> Vec<PathItem> {
     let (folder, typed) = match query.rfind('/') {
         Some(at) => (&query[..=at], &query[at + 1..]),
         None => ("", query),
     };
-    let leaves = Path::new(folder)
-        .components()
-        .any(|c| !matches!(c, Component::Normal(_)));
-    if leaves {
-        return Vec::new();
+    let mut climbs = false;
+    for part in Path::new(folder).components() {
+        match part {
+            Component::Normal(_) => {}
+            Component::ParentDir => climbs = true,
+            _ => return Vec::new(),
+        }
     }
-    let dir = root.join(folder);
+    let written = root.join(folder);
+    let dir = if climbs {
+        real(&written)
+    } else {
+        Some(written)
+    };
+    let Some(dir) = dir.filter(|dir| dir.is_dir()) else {
+        return Vec::new();
+    };
+    let detail = if folder.is_empty() { "./" } else { folder };
     let typed = typed.to_lowercase();
     let dotted = hidden == Hidden::Always || typed.starts_with('.');
     let mut items: Vec<PathItem> = walker(&dir)
@@ -63,15 +75,11 @@ pub fn complete(root: &Path, query: &str, cap: usize, hidden: Hidden) -> Vec<Pat
             let directory = entry.file_type().is_some_and(|t| t.is_dir());
             let path = format!("{folder}{name}{}", if directory { "/" } else { "" });
             Some(PathItem {
+                uri: (!directory).then(|| file_uri(&dir.join(&name))),
                 label: if directory { format!("{name}/") } else { name },
                 insert_text: format!("@{path}"),
-                detail: if folder.is_empty() {
-                    "./".into()
-                } else {
-                    folder.into()
-                },
+                detail: detail.into(),
                 kind: if directory { "directory" } else { "file" },
-                uri: (!directory).then(|| file_uri(&root.join(&path))),
             })
         })
         .collect();
@@ -80,8 +88,34 @@ pub fn complete(root: &Path, query: &str, cap: usize, hidden: Hidden) -> Vec<Pat
             .cmp(&(a.kind == "directory"))
             .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
     });
+    if typed == ".." {
+        items.insert(
+            0,
+            PathItem {
+                label: "../".into(),
+                insert_text: format!("@{folder}../"),
+                detail: detail.into(),
+                kind: "directory",
+                uri: None,
+            },
+        );
+    }
     items.truncate(cap);
     items
+}
+
+/// The folder `dir` leads to, with no `..` left in it: past the links on its
+/// way, since the system follows a link before the `..` after it.
+#[cfg(not(windows))]
+fn real(dir: &Path) -> Option<PathBuf> {
+    dir.canonicalize().ok()
+}
+
+/// As above, but Windows takes `..` off the path as written, and its
+/// canonical paths (`\\?\C:\…`) are not what a file URI holds.
+#[cfg(windows)]
+fn real(dir: &Path) -> Option<PathBuf> {
+    std::path::absolute(dir).ok()
 }
 
 /// A walk over `dir` as Git sees it: what it ignores left out, with or
@@ -268,11 +302,85 @@ mod tests {
         assert!(item.uri.unwrap().ends_with("/notes%20with%20space.md"));
     }
 
+    /// A session's folder `work/app` with a folder and files beside it.
+    fn siblings() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        for file in [
+            "work/app/src/main.ts",
+            "work/lib/util.ts",
+            "work/out/built.js",
+            "work/notes.md",
+            "work/.env",
+            "top.md",
+        ] {
+            let path = dir.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        std::fs::write(dir.path().join("work/.gitignore"), "out/\n").unwrap();
+        let root = dir.path().join("work/app");
+        (dir, root)
+    }
+
     #[test]
-    fn a_query_that_leaves_the_folder_completes_nothing() {
+    fn a_folder_above_lists_its_entries_as_any_other_does() {
+        let (_dir, root) = siblings();
+        assert_eq!(labels(&root, "../"), ["app/", "lib/", "notes.md"]);
+        assert_eq!(labels(&root, "../."), [".env", ".gitignore"]);
+        assert_eq!(labels(&root, "../L"), ["lib/"]);
+        assert_eq!(labels(&root, "../lib/"), ["util.ts"]);
+        assert_eq!(labels(&root, "../../"), ["work/", "top.md"]);
+        assert_eq!(labels(&root, "src/../"), ["src/"]);
+        assert_eq!(complete(&root, "../", 2, Hidden::Always).len(), 2);
+    }
+
+    #[test]
+    fn a_path_above_is_inserted_as_written_and_links_to_a_file_without_dots() {
+        let (dir, root) = siblings();
+        let folder = complete(&root, "../li", 10, Hidden::Typed).remove(0);
+        assert_eq!(folder.insert_text, "@../lib/");
+        assert_eq!(folder.detail, "../");
+        let file = complete(&root, "../lib/ut", 10, Hidden::Typed).remove(0);
+        assert_eq!(file.insert_text, "@../lib/util.ts");
+        let real = real(&dir.path().join("work/lib/util.ts")).unwrap();
+        assert_eq!(file.uri, Some(file_uri(&real)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_above_a_linked_folder_links_to_the_file_that_was_listed() {
+        let (dir, root) = siblings();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::fs::write(elsewhere.path().join("notes.md"), "").unwrap();
+        let linked = elsewhere.path().join("linked");
+        std::os::unix::fs::symlink(&root, &linked).unwrap();
+        let item = complete(&linked, "../no", 10, Hidden::Typed).remove(0);
+        let real = dir.path().canonicalize().unwrap().join("work/notes.md");
+        assert_eq!(item.uri, Some(format!("file://{}", real.display())));
+    }
+
+    #[test]
+    fn two_dots_offer_the_folder_above_to_go_on_in() {
+        let (_dir, root) = siblings();
+        std::fs::write(root.join("..odd"), "").unwrap();
+        let items = complete(&root, "..", 10, Hidden::Typed);
+        assert_eq!(items[0].label, "../");
+        assert_eq!(items[0].insert_text, "@../");
+        assert_eq!(items[0].kind, "directory");
+        assert_eq!(items[0].uri, None);
+        assert_eq!(items[1].label, "..odd");
+        let further = complete(&root, "../..", 10, Hidden::Typed);
+        assert_eq!(further.len(), 1);
+        assert_eq!(further[0].insert_text, "@../../");
+        assert_eq!(complete(&root, "missing/..", 10, Hidden::Typed), []);
+    }
+
+    #[test]
+    fn an_absolute_path_or_one_from_home_completes_nothing() {
         let dir = tree();
-        assert!(complete(dir.path(), "../", 10, Hidden::Typed).is_empty());
         assert!(complete(dir.path(), "/etc/", 10, Hidden::Typed).is_empty());
+        assert!(complete(dir.path(), "/..", 10, Hidden::Typed).is_empty());
+        assert!(complete(dir.path(), "~/", 10, Hidden::Typed).is_empty());
     }
 
     #[test]
