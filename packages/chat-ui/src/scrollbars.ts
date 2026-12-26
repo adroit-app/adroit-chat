@@ -12,15 +12,22 @@ const MOVED_FOR = 500;
  * it belongs to. `revealScrollbars` says when.
  */
 export const scrollbarStyles = css`
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
+  /*
+   * Not the standard properties wherever they are known: in an app linked
+   * against an SDK before macOS 26, WebKit takes scrollbar-color, and says it
+   * supports it, but draws the system's own bar. Either property set would
+   * also have it ignore ::-webkit-scrollbar.
+   */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+    }
+    [data-scrolling] {
+      scrollbar-color: color-mix(in srgb, var(--text) 30%, transparent) transparent;
+    }
   }
-  [data-scrolling] {
-    scrollbar-color: color-mix(in srgb, var(--text) 30%, transparent) transparent;
-  }
-  /* A WebKit that does not know the standard properties yet. */
-  @supports not (scrollbar-color: auto) {
+  @supports selector(::-webkit-scrollbar) {
     ::-webkit-scrollbar {
       width: 8px;
       height: 8px;

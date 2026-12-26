@@ -1,4 +1,4 @@
-import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
+import { type AdroitChat, SAFE_MARKDOWN, scrollbarStyles } from "@adroit-app/chat-ui";
 import { SCENARIOS, type Scenario } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { expect, waitFor } from "storybook/test";
@@ -23,6 +23,20 @@ const LONG = [
   ),
   "Snapshot the error text so we notice when the wording changes.",
 ].join("\n");
+
+/** The `scrollbar-width` that `scrollbarStyles` gives in an engine that does not know `::-webkit-scrollbar`. */
+function standardScrollbarWidth(): string {
+  const host = document.createElement("div");
+  const root = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = scrollbarStyles.cssText.replaceAll("::-webkit-scrollbar", "::-unknown");
+  const box = document.createElement("div");
+  root.append(style, box);
+  document.body.append(host);
+  const width = getComputedStyle(box).scrollbarWidth;
+  host.remove();
+  return width;
+}
 
 /**
  * A draft past the composer's cap scrolls inside it; the edges where more of
@@ -49,12 +63,13 @@ export const LongDraft: Story = {
     // At its start, more lies below only.
     expect(draft.classList.contains("above")).toBe(false);
     expect(draft.classList.contains("below")).toBe(true);
-    // The scrollbar hides until the reader moves the draft; engines spell transparent differently.
-    const hidden = document.createElement("div");
-    hidden.style.scrollbarColor = "transparent transparent";
-    document.body.append(hidden);
-    expect(getComputedStyle(area).scrollbarColor).toBe(getComputedStyle(hidden).scrollbarColor);
-    hidden.remove();
+    // Either standard property set would have WebKit draw the system's own bar in an app linked against an SDK before macOS 26.
+    expect(getComputedStyle(area).scrollbarWidth).toBe("auto");
+    expect(getComputedStyle(area).scrollbarColor).toBe("auto");
+    expect(standardScrollbarWidth()).toBe("thin");
+    // The scrollbar hides until the reader moves the draft.
+    const thumb = () => getComputedStyle(area, "::-webkit-scrollbar-thumb").backgroundColor;
+    expect(thumb()).toBe("rgba(0, 0, 0, 0)");
 
     area.scrollTop = area.scrollHeight;
     await waitFor(() => expect(draft.classList.contains("below")).toBe(false));
@@ -67,9 +82,11 @@ export const LongDraft: Story = {
     expect(draft.classList.contains("above")).toBe(true);
     // The scrollbar shows while the reader moves the draft, and leaves soon after.
     await waitFor(() => expect(area.hasAttribute("data-scrolling")).toBe(true));
+    expect(thumb()).not.toBe("rgba(0, 0, 0, 0)");
     await waitFor(() => expect(area.hasAttribute("data-scrolling")).toBe(false), {
       timeout: 2000,
     });
+    expect(thumb()).toBe("rgba(0, 0, 0, 0)");
   },
 };
 
