@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { anchorOf, caretOf, overflowEdges, segments } from "./textarea-input.ts";
+import { anchorOf, caretOf, extendsDraft, overflowEdges, segments } from "./textarea-input.ts";
 
 describe("the built-in input's tokens", () => {
   test("cut the text into plain runs and the marked ranges", () => {
@@ -51,6 +51,26 @@ describe("the built-in input's anchor", () => {
       5,
     );
     expect(anchorOf({ selectionStart: 3, selectionEnd: 3, selectionDirection: "none" })).toBe(3);
+  });
+});
+
+describe("whether a draft can only have grown", () => {
+  test("it can when text was written at its end", () => {
+    expect(extendsDraft("see", "see it")).toBe(true);
+    expect(extendsDraft("see", "see")).toBe(true);
+  });
+
+  test("it may have shrunk when text was taken away or replaced", () => {
+    expect(extendsDraft("see it", "see")).toBe(false);
+    expect(extendsDraft("a\nb\nc", "a much longer line")).toBe(false);
+  });
+
+  test("it may have shrunk when a long word was cut by a space, and wraps in fewer lines", () => {
+    expect(extendsDraft("see somethinglong", "see something long")).toBe(false);
+  });
+
+  test("it may have shrunk from nothing written, which was as tall as its placeholder", () => {
+    expect(extendsDraft("", "s")).toBe(false);
   });
 });
 

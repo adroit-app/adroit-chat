@@ -41,6 +41,16 @@ export function anchorOf(area: {
   return area.selectionDirection === "backward" ? area.selectionEnd : area.selectionStart;
 }
 
+/**
+ * Whether `after` is `before` with text only written at its end, and so
+ * wraps in as many lines or more. Text written elsewhere can wrap in fewer:
+ * a space cuts a word too long for its line. An empty draft is as tall as its
+ * placeholder, which may be taller than the text that takes its place.
+ */
+export function extendsDraft(before: string, after: string): boolean {
+  return before !== "" && after.startsWith(before);
+}
+
 /** Which sides of a scrolled box more of its content lies beyond. */
 export function overflowEdges(box: {
   scrollTop: number;
@@ -72,6 +82,8 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
   #hintText: string | null = null;
   #told: { text: string; caret: number; anchor: number } = { text: "", caret: 0, anchor: 0 };
   #width = -1;
+  /** The text the field's height was last taken for at its present width. */
+  #sized = "";
   #scrolling: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
@@ -115,6 +127,7 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
       const width = this.#area.clientWidth;
       if (width === this.#width) return;
       this.#width = width;
+      this.#sized = "";
       this.#size();
     }).observe(this.#area);
   }
@@ -175,21 +188,33 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
     this.dispatchEvent(new PromptChangeEvent(state));
   }
 
+  // Drawn first, sized last: measuring lays the page out, and what is drawn
+  // after it would have it laid out again.
   #redraw(): void {
-    this.#size();
     this.#drawTokens();
     this.#drawHint();
+    this.#size();
   }
 
   #size(): void {
     const area = this.#area;
     // Detached, it has no height to take, and the first layout sizes it.
-    if (!area.isConnected) return;
-    area.style.height = "auto";
-    area.style.height = `${area.scrollHeight}px`;
-    // Only text taller than the field may be, at its cap, scrolls.
-    area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
-    this.#tokens.scrollTop = area.scrollTop;
+    if (!area.isConnected) {
+      this.#sized = "";
+      return;
+    }
+    const text = area.value;
+    const grew = extendsDraft(this.#sized, text);
+    this.#sized = text;
+    // The field is let go to its least height only where its text may take
+    // less than before: each key would otherwise lay the whole Chat out twice.
+    if (!grew) area.style.height = "auto";
+    if (!grew || area.scrollHeight > area.clientHeight) {
+      area.style.height = `${area.scrollHeight}px`;
+      // Only text taller than the field may be, at its cap, scrolls.
+      area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
+    }
+    if (!this.#tokens.hidden) this.#tokens.scrollTop = area.scrollTop;
     this.#edges();
   }
 
@@ -204,7 +229,10 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
 
   #drawTokens(): void {
     const parts = segments(this.#area.value, this.#ranges);
-    this.#tokens.hidden = !parts.some((p) => p.token);
+    const none = !parts.some((p) => p.token);
+    // With no token there is nothing to lay out again under the text.
+    if (none && this.#tokens.hidden) return;
+    this.#tokens.hidden = none;
     this.#tokens.replaceChildren(
       ...parts.map(({ text, token }) => {
         if (!token) return text;
