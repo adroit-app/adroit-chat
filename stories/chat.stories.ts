@@ -1646,7 +1646,9 @@ export const OpenLocations: Story = {
     };
     chat.addEventListener("open-link", (e) => opened.push((e as CustomEvent).detail));
     void chat.updateComplete.then(() =>
-      chat.send("Also look at @src/config.ts and [the docs](https://example.com/docs)."),
+      chat.send(
+        "Also look at @src/config.ts and @../lib/util.ts and [the docs](https://example.com/docs).",
+      ),
     );
     return frame(chat);
   },
@@ -1665,13 +1667,16 @@ export const OpenLocations: Story = {
     expect(opened.at(-1)).toMatchObject({ source: "code", path: "src/server/login.ts" });
 
     await waitFor(() => expect(root()?.querySelector(".message.user [data-md-link]")).toBeTruthy());
-    const mention = root()?.querySelector<HTMLElement>(".message.user [data-md-link]");
+    const [mention, above] =
+      root()?.querySelectorAll<HTMLElement>(".message.user [data-md-link]") ?? [];
     const docs = root()?.querySelector<HTMLElement>(".message.user a[href]");
     mention?.click();
     expect(opened.at(-1)).toMatchObject({
       source: "mention",
       absolutePath: "/work/app/src/config.ts",
     });
+    above?.click();
+    expect(opened.at(-1)).toMatchObject({ source: "mention", absolutePath: "/work/lib/util.ts" });
     docs?.click();
     expect(opened.at(-1)).toEqual({ url: "https://example.com/docs" });
   },

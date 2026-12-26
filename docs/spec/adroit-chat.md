@@ -450,7 +450,8 @@ Enter on, goes to the host:
   `file://`), and, unless `linkifyPaths` is false, inline code in a reply
   that names a file under the session's folder: an `open-location` event,
   or `openLocation(location)`, with the path as written (a Markdown link's
-  percent-decoded: `My%20Notes.md` is `My Notes.md`), `absolutePath`
+  percent-decoded: `My%20Notes.md` is `My Notes.md`; an `@../path` sent with
+  its file is that file's own path), `absolutePath`
   resolved against `cwd` when it can be, `line` and `column` when known,
   `source` (`tool`, `diff`, `mention`, `link` or `code`) and `toolCallId`;
 - a web or mail link: an `open-link` event, or `openLink(url)`.

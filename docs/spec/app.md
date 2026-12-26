@@ -285,7 +285,7 @@ and ignored.
 | `foldThinking` | `true` starts the agent's thinking folded to its header; it is open by default |
 | `toolWrap` | `"scroll"` starts long lines in tool boxes scrolling; they wrap by default |
 | `linkifyPaths` | `false` leaves inline code in replies that names a file as plain code |
-| `completion` | `@` completes paths in the session's folder, leaving out what Git ignores, and names starting with a dot until a dot is typed: `{ paths = false }` leaves `@` uncompleted, `{ hiddenFiles = "always" }` offers those names with the rest |
+| `completion` | `@` completes paths in the session's folder, and above it from `@../`, leaving out what Git ignores, and names starting with a dot until a dot is typed: `{ paths = false }` leaves `@` uncompleted, `{ hiddenFiles = "always" }` offers those names with the rest |
 | `markdown` | The rendering policy over the safe defaults: any of `<adroit-chat>`'s `rawHtml`, `remoteImages`, `localImages`, `highlight`, `math`, `mermaid`, `svg` and `htmlEmbed`; local images are shown unless `localImages` is `block`, served from disk by the app |
 | `images` | `{ maxDimension = 1568 }`: the longest side, in pixels, an attached image is sent at |
 | `prompt` | `{ editor = "neovim" }` writes the prompt in Neovim (see [The window's plugin](#the-windows-plugin)); `"builtin"`, the default, in the Chat's own input. `neovim = { program = "nvim", appName = "adroit-chat-prompt" }` names the program and the `NVIM_APPNAME` whose configuration prompts read |

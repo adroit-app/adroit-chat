@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vitest";
 import type { ContentBlock } from "./acp.ts";
-import type { CompletionItem, CompletionProvider } from "./completion.ts";
-import { Mentions, RESOLVE_TIMEOUT_MS, RESOLVED_MAX_BYTES, tokenEdit } from "./mentions.ts";
+import { type CompletionItem, type CompletionProvider, linkOf } from "./completion.ts";
+import {
+  linkMentions,
+  Mentions,
+  RESOLVE_TIMEOUT_MS,
+  RESOLVED_MAX_BYTES,
+  tokenEdit,
+} from "./mentions.ts";
 
 const file: CompletionItem = {
   label: "main.ts",
@@ -284,5 +290,34 @@ describe("tokenEdit", () => {
 
   test("a selection is deleted as selected", () => {
     expect(tokenEdit(text, 2, 10, "Backspace", tokens)).toBeNull();
+  });
+});
+
+describe("linkMentions", () => {
+  const CWD = "/work/app";
+  const text = (written: string): ContentBlock => ({ type: "text", text: written });
+
+  test("a path under the folder, or a folder, is a link to it as written", () => {
+    expect(linkMentions([text("See @src/a.ts and @src/ now")], CWD)).toBe(
+      "See [@src/a.ts](<src/a.ts>) and [@src/](<src/>) now",
+    );
+  });
+
+  test("a path above the folder is a link too", () => {
+    expect(linkMentions([text("See @../lib/a.ts")], CWD)).toBe("See [@../lib/a.ts](<../lib/a.ts>)");
+  });
+
+  test("a path above the folder links to the file it was sent with", () => {
+    const uri = "file:///real/<b>/lib/Makefile.in";
+    const item = { label: "Makefile.in", insertText: "@../lib/Makefile.in", kind: "file", uri };
+    expect(linkMentions([text("See @../lib/Makefile.in"), linkOf(item, uri)], CWD)).toBe(
+      "See [@../lib/Makefile.in](<file:///real/%3Cb%3E/lib/Makefile.in>)",
+    );
+  });
+
+  test("what names no file, or an absolute path outside the folder, stays text", () => {
+    for (const written of ["Ask @types/node", "Ask @someone", "See @/etc/hosts.conf"]) {
+      expect(linkMentions([text(written)], CWD)).toBe(written);
+    }
   });
 });
