@@ -937,7 +937,7 @@ export const chatStyles = css`
     color: var(--text-2);
   }
   .thinking-head .title.shimmer {
-    color: transparent;
+    color: var(--text);
   }
   .thinking-head .chevron {
     display: inline-flex;
@@ -1104,31 +1104,18 @@ export const chatStyles = css`
     color: var(--text-2);
   }
   /*
-   * A step under way has a light run over its title, from its own colour to
-   * the text's and back, softer than the shimmer of a title that is all
-   * there is to see; a step that waits on the user stays still.
+   * A step under way has its title glow and dim, softer than a title that is
+   * all there is to see; a step that waits on the user stays still. A light
+   * run through the letters would be painted again at every frame.
    */
   .tool.running > summary:not(:has(.waiting)) > .title,
-  .tool.running > summary:not(:has(.waiting)) > .title code,
   .row.quiet.running .title {
-    --flow-base: var(--text-2);
-    background: linear-gradient(
-      90deg,
-      var(--flow-base) 0%,
-      var(--text) 50%,
-      var(--flow-base) 100%
-    );
-    background-size: 200% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    animation: shimmer 1.6s linear infinite;
-  }
-  .tool.running > summary:not(:has(.waiting)) > .title code {
-    --flow-base: var(--coord);
+    --glow-from: 0.65;
+    color: var(--text);
+    animation: glow 0.8s ease-in-out infinite alternate;
   }
   .row.quiet.running .title {
-    --flow-base: var(--text-4);
+    --glow-from: 0.45;
   }
   .tool .title code,
   .ask .title code {
@@ -1478,12 +1465,8 @@ export const chatStyles = css`
     animation-delay: 0.3s;
   }
   .shimmer {
-    background: linear-gradient(90deg, var(--text-4) 0%, var(--text) 50%, var(--text-4) 100%);
-    background-size: 200% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    animation: shimmer 1.6s linear infinite;
+    color: var(--text);
+    animation: glow 0.8s ease-in-out infinite alternate;
   }
   .reply-wait {
     display: flex;
@@ -1644,7 +1627,7 @@ export const chatStyles = css`
     line-height: 1.6;
     color: var(--text-2);
   }
-  /* A compaction under way: the line it will leave, a light flowing through it. */
+  /* A compaction under way: the line it will leave, glowing and dimming. */
   .compacting {
     display: flex;
     align-items: center;
@@ -1660,8 +1643,7 @@ export const chatStyles = css`
     flex: 1;
     height: 1px;
     background: linear-gradient(90deg, var(--line) 0%, var(--run) 50%, var(--line) 100%);
-    background-size: 200% 100%;
-    animation: shimmer 1.6s linear infinite;
+    animation: glow 0.8s ease-in-out infinite alternate;
   }
   .compacting .label {
     display: inline-flex;
@@ -2294,6 +2276,10 @@ export const chatStyles = css`
     white-space: nowrap;
     color: var(--text-3);
   }
+  /* At work, both are as bright as any running title, and dim as it does. */
+  .subagent-head .shimmer {
+    color: var(--text);
+  }
   .subagent-head .count {
     flex: none;
     margin-left: auto;
@@ -2633,14 +2619,10 @@ export const chatStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Shimmers as a running step's title does in the conversation, so work going on looks one way. */
+  /* Glows as a running step's title does in the conversation, so work going on looks one way. */
   .bg-item.running .bg-now {
-    background: linear-gradient(90deg, var(--text-4) 0%, var(--text) 50%, var(--text-4) 100%);
-    background-size: 200% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    animation: shimmer 1.6s linear infinite;
+    color: var(--text);
+    animation: glow 0.8s ease-in-out infinite alternate;
   }
   .bg-item.running .bg-now code {
     color: inherit;
@@ -2754,24 +2736,19 @@ export const chatStyles = css`
   }
   /* While the agent works, a faint light runs round the border: thin and translucent,
      since nothing is asked of the user. The ring lies over the 1px border and is masked
-     down to it; the conic gradient's turning angle, --orbit, moves the light. */
+     down to it, and a square holding the light turns under the mask. Turning the
+     gradient's own angle instead would paint the composer again at every frame. */
   .composer.busy {
     position: relative;
   }
-  .composer.busy::before {
-    content: "";
+  .orbit {
     position: absolute;
     inset: calc(-1 * 1px);
     z-index: 1;
     padding: 1px;
     border-radius: inherit;
-    background: conic-gradient(
-      from var(--orbit),
-      transparent 0deg,
-      transparent 280deg,
-      color-mix(in srgb, var(--run) 55%, transparent) 345deg,
-      transparent 360deg
-    );
+    overflow: hidden;
+    container-type: size;
     -webkit-mask:
       linear-gradient(#000 0 0) content-box,
       linear-gradient(#000 0 0);
@@ -2780,18 +2757,51 @@ export const chatStyles = css`
       linear-gradient(#000 0 0) content-box exclude,
       linear-gradient(#000 0 0);
     pointer-events: none;
+  }
+  .orbit > span {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    /* No shorter than the composer's diagonal, so it covers the border however it is turned. */
+    width: calc(100cqw + 100cqh);
+    height: calc(100cqw + 100cqh);
+    translate: -50% -50%;
+    background: conic-gradient(
+      transparent 0deg,
+      transparent 280deg,
+      color-mix(in srgb, var(--run) 55%, transparent) 345deg,
+      transparent 360deg
+    );
     animation: orbit 3.2s linear infinite;
   }
-  /* Where the user is to answer now breathes, a halo swelling and fading, so the eye goes there. */
+  /* Where the user is to answer now breathes, a halo coming and going, so the eye goes there.
+     The brighter border and the halo are drawn once, over the card, and only their opacity moves. */
   .composer.awaiting {
     --breathe: var(--text-2);
   }
   .ask.asking {
     --breathe: var(--wait);
   }
-  .composer.awaiting,
-  .ask.asking {
-    animation: breathe 1.6s ease-in-out infinite alternate;
+  @media (prefers-reduced-motion: no-preference) {
+    .composer.awaiting,
+    .composer.awaiting:focus-within,
+    .ask.asking {
+      position: relative;
+      border-color: color-mix(in srgb, var(--breathe) 45%, transparent);
+      box-shadow: none;
+    }
+    .composer.awaiting::after,
+    .ask.asking::after {
+      content: "";
+      position: absolute;
+      inset: calc(-1 * 1px);
+      border: 1px solid color-mix(in srgb, var(--breathe) 73%, transparent);
+      border-radius: inherit;
+      box-shadow: 0 0 calc(8 * var(--px)) calc(1 * var(--px))
+        color-mix(in srgb, var(--breathe) 40%, transparent);
+      pointer-events: none;
+      animation: breathe 1.6s ease-in-out infinite alternate;
+    }
   }
   .composer-top:empty {
     display: none;
@@ -3949,28 +3959,19 @@ export const chatStyles = css`
       transform: translateY(calc(-3 * var(--px)));
     }
   }
-  @keyframes shimmer {
+  @keyframes glow {
     from {
-      background-position: 200% 0;
-    }
-    to {
-      background-position: 0 0;
+      opacity: var(--glow-from, 0.45);
     }
   }
   @keyframes orbit {
     to {
-      --orbit: 360deg;
+      transform: rotate(360deg);
     }
   }
   @keyframes breathe {
     from {
-      border-color: color-mix(in srgb, var(--breathe) 45%, transparent);
-      box-shadow: 0 0 0 0 transparent;
-    }
-    to {
-      border-color: color-mix(in srgb, var(--breathe) 85%, transparent);
-      box-shadow: 0 0 calc(8 * var(--px)) calc(1 * var(--px))
-        color-mix(in srgb, var(--breathe) 40%, transparent);
+      opacity: 0;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -3981,7 +3982,7 @@ export const chatStyles = css`
       transition: none !important;
     }
     /* Held still, the running light would be a stray mark on the border. */
-    .composer.busy::before {
+    .orbit {
       display: none;
     }
   }

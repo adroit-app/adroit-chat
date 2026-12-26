@@ -88,10 +88,10 @@ export const BackgroundWork: Story = {
     const title = getComputedStyle(root.querySelector(".shimmer") as Element);
     for (const line of lines(canvasElement)) {
       const now = getComputedStyle(line.querySelector(".bg-now") as Element);
-      expect([now.animationName, now.animationDuration, now.backgroundImage]).toEqual([
+      expect([now.animationName, now.animationDuration, now.color]).toEqual([
         title.animationName,
         title.animationDuration,
-        title.backgroundImage,
+        title.color,
       ]);
     }
     // A subagent's command is code, as a shell's name is.

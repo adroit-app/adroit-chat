@@ -105,7 +105,7 @@ import {
   workOf,
 } from "@adroit-app/chat-core";
 import type { Files } from "@arto-app/markdown/wasm";
-import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { html, LitElement, noChange, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
@@ -585,7 +585,7 @@ export class AdroitChat extends LitElement {
     stopKey: (e) => this.#stopKey(e),
     cancelResolution: () => this.#cancelDraftResolution(),
     draftChanged: (text) => {
-      this.requestUpdate();
+      this.#redrawComposer();
       this.dispatchEvent(
         new CustomEvent<DraftChange>("draft-change", {
           detail: { text },
@@ -594,9 +594,28 @@ export class AdroitChat extends LitElement {
         }),
       );
     },
-    changed: () => this.requestUpdate(),
+    changed: () => this.#redrawComposer(),
     inputClosed: () => this.#inputClosed(),
   });
+
+  /** What is to be drawn changed in the composer alone; the transcript stays as it was drawn. */
+  #composerOnly = false;
+
+  /**
+   * Draws the composer again without the transcript over it, which can be
+   * long and would otherwise be laid out anew at each character written.
+   */
+  #redrawComposer(): void {
+    const only = this.#composerOnly || !this.isUpdatePending;
+    this.requestUpdate();
+    this.#composerOnly = only;
+  }
+
+  override requestUpdate(...change: Parameters<LitElement["requestUpdate"]>): void {
+    // Lit asks for the first update from its constructor, before this class's fields are there.
+    if (#composerOnly in this) this.#composerOnly = false;
+    super.requestUpdate(...change);
+  }
 
   /** Goes back to the built-in input, with the draft the closed one held, and tells the host. */
   #inputClosed(): void {
@@ -1620,6 +1639,8 @@ export class AdroitChat extends LitElement {
 
   protected override render(): TemplateResult {
     const state = this._state;
+    const composerOnly = this.#composerOnly;
+    this.#composerOnly = false;
     return html`<div
       class="chat ${this._dropping ? "dropping" : ""}"
       @dragenter=${this.#onDrag}
@@ -1651,7 +1672,9 @@ export class AdroitChat extends LitElement {
                 >`
               : nothing
           }
-          <div class="parts-inner">${state ? this.#transcriptFromStart(state) : nothing}</div>
+          <div class="parts-inner">${
+            composerOnly ? noChange : state ? this.#transcriptFromStart(state) : nothing
+          }</div>
         </div>
         ${this.#search()}
         ${
@@ -3390,6 +3413,7 @@ ${terminal?.output ?? ""}</pre>
       e.preventDefault();
       void this.#submit();
     }}>
+      ${cue === "busy" ? html`<span class="orbit" aria-hidden="true"><span></span></span>` : nothing}
       ${this.#contextPanel(state)}${this.#mcpPanel(state)}${completion ? this.#completionList(completion) : nothing}
       <div class="composer-top">${this.#composerTop()}</div>
       ${this.#input.element}${this.#attachmentStrip()}

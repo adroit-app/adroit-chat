@@ -16,16 +16,16 @@ function registry() {
 }
 
 describe("registerAnimatedProperties", () => {
-  test("registers the turning angle of the working glow, so it can be animated", () => {
+  test("registers how far a long draft fades out, so it can be animated", () => {
     const css = registry();
 
     registerAnimatedProperties(css);
 
     expect(css.taken).toContainEqual({
-      name: "--orbit",
-      syntax: "<angle>",
+      name: "--fade-top",
+      syntax: "<length>",
       inherits: false,
-      initialValue: "0deg",
+      initialValue: "0px",
     });
   });
 
@@ -40,10 +40,10 @@ describe("registerAnimatedProperties", () => {
 
   test("leaves a property another page script registered first as it is", () => {
     const css = registry();
-    css.registerProperty({ name: "--orbit", syntax: "*", inherits: true });
+    css.registerProperty({ name: "--fade-top", syntax: "*", inherits: true });
 
     expect(() => registerAnimatedProperties(css)).not.toThrow();
-    expect(css.taken.find((t) => t.name === "--orbit")?.syntax).toBe("*");
+    expect(css.taken.find((t) => t.name === "--fade-top")?.syntax).toBe("*");
   });
 
   test("does nothing where the page has no registerProperty", () => {

@@ -178,7 +178,7 @@ export const Subagent: Story = {
       tokenColour(chat, "--run"),
     );
     expect(head.querySelector(".name")?.classList.contains("shimmer")).toBe(true);
-    // A light runs over the title of the step under way, and of no step done.
+    // The title of the step under way glows, and of no step done.
     expect(
       [...row().querySelectorAll(".subagent-steps .tool")].map((tool) => [
         tool.classList.contains("running"),
@@ -187,7 +187,7 @@ export const Subagent: Story = {
     ).toEqual([
       [false, "none"],
       [false, "none"],
-      [true, "shimmer"],
+      [true, "glow"],
     ]);
     // A row, not a framed card.
     expect(getComputedStyle(row()).borderTopWidth).toBe("0px");
