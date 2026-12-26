@@ -312,7 +312,7 @@ with what comes in while it is open.
 
 | Keys | What they do |
 | --- | --- |
-| `j` `k`, ↓ ↑ | The next or the previous item |
+| `j` `k`, ↓ ↑ | The next or the previous item, reading on a few lines at a time through one longer than the view shows |
 | `gg`, `G` | The first item; the last, where the newest output is followed again |
 | Ctrl+`d` Ctrl+`u`, Ctrl+`f` Ctrl+`b`, Ctrl+`e` Ctrl+`y` | Scroll half a page, a page, a line, keeping the cursor in view |
 | `zz` `zt` `zb` | Put the cursor item at the center, the top, the bottom of the view |
@@ -666,13 +666,14 @@ call is drawn by its kind and what its input carries:
   comes while they read further up is marked, with a way back down. Opening
   a part does not move the view.
 - Only the end of a long conversation is drawn, as much as fills the view
-  at least; earlier rows are drawn as
-  the view is scrolled up to them, without moving what is read, and let go
+  at least; earlier rows are drawn a few at a time, ahead of
+  the view as it is scrolled up, without moving what is read, and let go
   once the view follows the newest output again. `scrollToStart()` draws
   them all. Rows not drawn are not in the page, for its find to reach.
 - Where the host holds the session's earlier history, it is asked for
-  once the view is scrolled up to the first row, or when what is shown
-  does not fill the view, and drawn above without moving what is read.
+  as the view is scrolled up towards the first row, ahead of reaching it, or
+  when what is shown does not fill the view, and drawn above without moving
+  what is read.
   Where what came folds away and adds nothing to the view, more is asked
   for until something does or the start is reached. A Chat that is not
   shown asks for none. A

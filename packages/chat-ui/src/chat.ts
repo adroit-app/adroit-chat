@@ -220,6 +220,12 @@ const UNFOUND_NOTE_MS = 3000;
 /** The widest the menu of the files a clicked path may name is drawn, in pixels. */
 const PICK_WIDTH = 360;
 
+/** How many screens above the view earlier rows are drawn ahead of a reader going back. */
+const SCREENS_AHEAD = 3;
+
+/** With fewer rows than this left to draw, the history before them is asked for. */
+const ROWS_AHEAD = 40;
+
 /** Chats made so far, to name each one's search highlights. */
 let searchers = 0;
 
@@ -475,6 +481,7 @@ export class AdroitChat extends LitElement {
   readonly #nav = new TranscriptNavigator(
     {
       scroller: () => this.renderRoot.querySelector<HTMLElement>(".parts"),
+      settle: () => this.#follower?.settle(),
       copiedText: (item) => {
         const state = this._state;
         const id = item.dataset.entry;
@@ -1037,22 +1044,23 @@ export class AdroitChat extends LitElement {
   }
 
   /**
-   * Draws earlier rows once the view, read back, is within a screen of the
-   * first one drawn. Asked only on a scroll, not after a draw: until the
-   * Follower has moved the view down past the rows drawn above, it still
-   * reads as near them, and every row would be drawn at once. Its move is a
-   * scroll, which asks again from where the view has settled. A page of
-   * earlier history may move nothing, and is followed up by
-   * `#readOnOncePlaced`.
+   * Draws earlier rows once the view, read back, is within a few screens of
+   * the first one drawn, and asks for the history before them while there are
+   * still rows to draw, so that neither is waited for at the first row.
+   * Asked only on a scroll, not after a draw: until the Follower has moved
+   * the view down past the rows drawn above, it still reads as near them, and
+   * every row would be drawn at once. Its move is a scroll, which asks again
+   * from where the view has settled. A page of earlier history may move
+   * nothing, and is followed up by `#readOnOncePlaced`.
    */
   #drawEarlierIfNear(): void {
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
     if (!scroller?.clientHeight) return;
     this.#follower?.settle();
     if (this.#follower?.following !== false) return;
-    if (scroller.scrollTop > scroller.clientHeight) return;
+    if (scroller.scrollTop > SCREENS_AHEAD * scroller.clientHeight) return;
     if (this.#rows.earlier(this.#rowCount)) this.requestUpdate();
-    else this.#loadEarlier();
+    if (this.#rows.hidden(this.#rowCount) < ROWS_AHEAD) this.#loadEarlier();
   }
 
   /** Asks the connection for the history before the first row, when it may hold more of it. */
@@ -1969,6 +1977,7 @@ export class AdroitChat extends LitElement {
       if (p.sending) items.push({ key: `sending:${p.id}`, draw: () => this.#user(p.prompt, true) });
     }
     this.#rowCount = items.length;
+    this.#rows.place(items.map((item) => item.key));
     return html`${repeat(
       this.#rows.slice(items),
       (item) => item.key,

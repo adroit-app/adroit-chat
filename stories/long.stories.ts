@@ -70,8 +70,10 @@ export const LongConversation: Story = {
     expect(drawn(canvasElement, "Question 1.")).toBe(false);
 
     // Read further up, what comes at the end takes no row from the reader.
-    const first = rows(canvasElement)[0] as HTMLElement;
     scrolled(scroller, scroller.scrollHeight / 2);
+    // The rows drawn ahead of the reader come first.
+    for (let i = 0; i < 10; i++) await painted();
+    const first = rows(canvasElement)[0] as HTMLElement;
     await (chat.connection as FakeAgent).play(exchange(EXCHANGES + 1));
     await waitFor(() => expect(drawn(canvasElement, `Answer ${EXCHANGES + 1}.`)).toBe(true));
     await chat.updateComplete;

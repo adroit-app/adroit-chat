@@ -4,6 +4,7 @@ import { TranscriptNavigator } from "./transcript-nav.ts";
 /** A Chat with nothing drawn, for what the navigator does without a transcript. */
 const HOST = {
   scroller: () => null,
+  settle: () => {},
   copiedText: () => null,
   copy: async () => {},
   focusInput: () => {},

@@ -1,12 +1,20 @@
-import { type ScrollAmount, scrollStep } from "./follow.ts";
+import { readOn, type ScrollAmount, scrollStep } from "./follow.ts";
 import { TranscriptCursor } from "./transcript-cursor.ts";
 import { findIn } from "./transcript-find.ts";
 import type { TranscriptAction } from "./transcript-keys.ts";
+
+/** How many lines a key reads on through an item longer than what the view shows of it. */
+const READ_LINES = 4;
 
 /** What the navigator asks of the Chat it moves through. */
 export interface NavigatorHost {
   /** The element that scrolls the transcript. */
   scroller(): HTMLElement | null;
+  /**
+   * Puts what is read back in its place, where rows drawn above it moved it
+   * and the view has yet to be made up for them.
+   */
+  settle(): void;
   /** The text copying `item` takes, or null to take what it shows. */
   copiedText(item: HTMLElement): string | null;
   copy(text: string): Promise<void>;
@@ -136,15 +144,48 @@ export class TranscriptNavigator {
 
   /**
    * Moves the cursor `by` items, down for more than 0. Without a cursor it
-   * lands on the first item in view.
+   * lands on the first item in view. One item at a time, it reads on through
+   * an item longer than the view before it leaves it, unless whole items are
+   * being selected.
    */
   move(by: number): void {
+    this.#host.settle();
     this.#sync();
+    if ((by === 1 || by === -1) && this.#read(by)) return;
     const count = this.#items().length;
     const at = this.#cursor.at;
     if (at === null) this.#cursor.move(by < 0 ? -1 : 1, { count, inView: this.#firstInView() });
     else this.#cursor.to(at + Math.trunc(by), count);
     this.#show("nearest");
+  }
+
+  /**
+   * Reads on by a step from the item the cursor is on, and on to the next
+   * once nothing of it is left that way; false when there is no reading on
+   * from there, as from an item out of view.
+   */
+  #read(direction: 1 | -1): boolean {
+    const scroller = this.#host.scroller();
+    const at = this.#cursor.at;
+    const item = this.#on;
+    if (!scroller || at === null || !item || this.#cursor.selecting) return false;
+    const view = scroller.getBoundingClientRect();
+    if (!inside(item, view)) return false;
+    const step = READ_LINES * lineOf(scroller);
+    let by = readOn(item.getBoundingClientRect(), view, direction, step);
+    if (by === 0) {
+      const items = this.#items();
+      const next = items[at + direction];
+      // Past the last item either way, what the view holds beside the items is shown.
+      if (!next) by = direction * step;
+      else {
+        this.#cursor.to(at + direction, items.length);
+        by = readOn(next.getBoundingClientRect(), view, direction, step);
+      }
+    }
+    this.#draw();
+    if (by !== 0) scroller.scrollBy({ top: by });
+    return true;
   }
 
   /** Goes to the first row of the conversation, every row drawn for it. */
@@ -170,10 +211,10 @@ export class TranscriptNavigator {
   scroll(amount: ScrollAmount, direction: 1 | -1): void {
     const scroller = this.#host.scroller();
     if (!scroller) return;
+    this.#host.settle();
     this.#sync();
-    const style = getComputedStyle(scroller);
-    const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
-    scroller.scrollBy({ top: direction * scrollStep(amount, scroller.clientHeight, line) });
+    const step = scrollStep(amount, scroller.clientHeight, lineOf(scroller));
+    scroller.scrollBy({ top: direction * step });
     const item = this.#on;
     if (!item) return;
     const view = scroller.getBoundingClientRect();
@@ -198,6 +239,7 @@ export class TranscriptNavigator {
 
   /** Puts the cursor item at the top, the center or the bottom of the view. */
   place(at: "top" | "center" | "bottom"): void {
+    this.#host.settle();
     this.#sync();
     const scroller = this.#host.scroller();
     const item = this.#on;
@@ -224,6 +266,7 @@ export class TranscriptNavigator {
   }
 
   #toPrompt(direction: 1 | -1): boolean {
+    this.#host.settle();
     this.#sync();
     const items = this.#items();
     const from = this.#cursor.at ?? (direction > 0 ? -1 : items.length);
@@ -582,6 +625,12 @@ function register(name: string, ranges: Range[]): void {
 function inside(item: HTMLElement, view: DOMRect): boolean {
   const box = item.getBoundingClientRect();
   return box.bottom > view.top && box.top < view.bottom;
+}
+
+/** How high a line of the transcript's text is, in pixels. */
+function lineOf(scroller: HTMLElement): number {
+  const style = getComputedStyle(scroller);
+  return Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
 }
 
 /** The control that folds and opens `item`: a tool call's summary, a thought's or a prompt's head. */
