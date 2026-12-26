@@ -1,4 +1,11 @@
-import { chatTokens, chordLabel, chordOf, defaultKeymap } from "@adroit-app/chat-ui";
+import {
+  chatTokens,
+  chordLabel,
+  chordOf,
+  defaultKeymap,
+  RevealedScrollbars,
+  scrollbarStyles,
+} from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import {
   type Field,
@@ -49,6 +56,10 @@ const START_SECTIONS = [
  * whole settings, for the host to save and give back.
  */
 export class AdroitPreferences extends LitElement {
+  static {
+    AdroitPreferences.addInitializer((element) => new RevealedScrollbars(element));
+  }
+
   static override properties = {
     settings: { attribute: false },
     problems: { attribute: false },
@@ -432,6 +443,7 @@ export class AdroitPreferences extends LitElement {
 
   static override styles = [
     chatTokens,
+    scrollbarStyles,
     StartSections.styles,
     css`
       :host {

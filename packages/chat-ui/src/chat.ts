@@ -165,6 +165,7 @@ import "./elapsed.ts";
 import "./viewer.ts";
 import { composerSettings } from "./composer-settings.ts";
 import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
+import { RevealedScrollbars, scrollbarStyles } from "./scrollbars.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { earlierSteps, standing, stepsShown, subagentState } from "./subagent-row.ts";
@@ -240,6 +241,10 @@ const MCP_AGAIN_MS = 2000;
  * composer to prompt it. Its only input is `connection`.
  */
 export class AdroitChat extends LitElement {
+  static {
+    AdroitChat.addInitializer((element) => new RevealedScrollbars(element));
+  }
+
   static override properties = {
     connection: { attribute: false },
     theme: { reflect: true },
@@ -291,7 +296,7 @@ export class AdroitChat extends LitElement {
     _searching: { state: true },
   };
 
-  static override styles = [themeTokens, chatStyles, documentTokens];
+  static override styles = [themeTokens, chatStyles, scrollbarStyles, documentTokens];
 
   /** The session the Chat shows and prompts. */
   declare connection: ChatConnection | null;

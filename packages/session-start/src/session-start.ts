@@ -5,7 +5,14 @@ import {
   errorDetails,
   type SessionConfigOption,
 } from "@adroit-app/chat-core";
-import { type AdroitChat, chatTokens, chordLabel, isMac } from "@adroit-app/chat-ui";
+import {
+  type AdroitChat,
+  chatTokens,
+  chordLabel,
+  isMac,
+  RevealedScrollbars,
+  scrollbarStyles,
+} from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, render, type TemplateResult } from "lit";
 import { type DraftConnection, draftConnection } from "./draft-connection.ts";
 import type { KnownOptions } from "./known-options.ts";
@@ -75,6 +82,10 @@ function mod(e: KeyboardEvent): boolean {
  * with why, to be sent again.
  */
 export class AdroitSessionStart extends LitElement {
+  static {
+    AdroitSessionStart.addInitializer((element) => new RevealedScrollbars(element));
+  }
+
   static override properties = {
     agents: { attribute: false },
     defaults: { attribute: false },
@@ -841,6 +852,7 @@ export class AdroitSessionStart extends LitElement {
 
   static override styles = [
     chatTokens,
+    scrollbarStyles,
     css`
       :host {
         display: block;

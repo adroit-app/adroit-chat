@@ -1,5 +1,5 @@
 import { chatError } from "@adroit-app/chat-core";
-import { chatTokens } from "@adroit-app/chat-ui";
+import { chatTokens, RevealedScrollbars, scrollbarStyles } from "@adroit-app/chat-ui";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import {
   ago,
@@ -30,6 +30,10 @@ type Listed =
  * `pick` event, and Escape or a click beside it a `close` event.
  */
 export class AdroitSessionPicker extends LitElement {
+  static {
+    AdroitSessionPicker.addInitializer((element) => new RevealedScrollbars(element));
+  }
+
   static override properties = {
     agent: {},
     folder: {},
@@ -249,6 +253,7 @@ export class AdroitSessionPicker extends LitElement {
 
   static override styles = [
     chatTokens,
+    scrollbarStyles,
     css`
       :host {
         position: fixed;

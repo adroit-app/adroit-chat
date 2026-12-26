@@ -4,6 +4,7 @@ import { icon } from "./icons.ts";
 import { markdownSheet } from "./markdown/frontend.ts";
 import { fenced, SAFE_MARKDOWN } from "./markdown/render.ts";
 import "./markdown/view.ts";
+import { RevealedScrollbars, scrollbarStyles } from "./scrollbars.ts";
 import { chatStyles, documentTokens, tokens } from "./styles.ts";
 
 /** Error details name no files: nothing in them resolves against a folder. */
@@ -15,6 +16,10 @@ const NO_FILES = { basePath: "/.chat.md" };
  * Chat to show the rest the same way.
  */
 export class AdroitErrorDetails extends LitElement {
+  static {
+    AdroitErrorDetails.addInitializer((element) => new RevealedScrollbars(element));
+  }
+
   static override properties = {
     error: { attribute: false },
     theme: { reflect: true },
@@ -95,6 +100,7 @@ export class AdroitErrorDetails extends LitElement {
   static override styles = [
     tokens,
     chatStyles,
+    scrollbarStyles,
     documentTokens,
     css`
       :host {

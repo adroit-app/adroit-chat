@@ -443,6 +443,9 @@ export const ReadBackWithKeys: Story = {
     await waitFor(() => expect(drawn(canvasElement, `The end of answer ${last}.`)).toBe(true));
     await settled();
     expect(agent.asked).toBe(0);
+    // Followed to its end, the transcript scrolled by itself: only a reader's scrolling shows its bar.
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(scroller.hasAttribute("data-scrolling")).toBe(false);
     chat.focusTranscript();
     const back = () =>
       scroller.dispatchEvent(
@@ -479,6 +482,7 @@ export const ReadBackWithKeys: Story = {
       expect(moved).toBeLessThan(FEW_LINES * (1 + raced - was));
     }
     watcher.disconnect();
+    expect(scroller.hasAttribute("data-scrolling")).toBe(true);
     expect(raced).toBeGreaterThan(0);
     // Read ahead, but only so far.
     expect(agent.asked).toBeGreaterThan(0);
@@ -491,5 +495,8 @@ export const ReadBackWithKeys: Story = {
 
     // Back at the end, the same for every screenshot.
     chat.transcript.last();
+    await waitFor(() => expect(scroller.hasAttribute("data-scrolling")).toBe(false), {
+      timeout: 2000,
+    });
   },
 };

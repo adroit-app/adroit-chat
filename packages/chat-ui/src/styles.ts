@@ -304,24 +304,6 @@ export const chatStyles = css`
   }
   * {
     box-sizing: border-box;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
-  }
-  /* Thin, quiet scrollbars, brighter under the pointer (WebKit, as WKWebView draws them). */
-  ::-webkit-scrollbar {
-    width: calc(6 * var(--px));
-    height: calc(6 * var(--px));
-  }
-  ::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
-    border-radius: calc(3 * var(--px));
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--text-4);
   }
   .icon {
     display: inline-flex;
@@ -2438,7 +2420,6 @@ export const chatStyles = css`
     overflow-x: hidden;
     overflow-y: auto;
     padding: calc(12 * var(--px)) calc(20 * var(--px)) calc(16 * var(--px));
-    scrollbar-width: thin;
   }
 
   /* Under the transcript: the work running in the background, and the plan. */
@@ -2522,8 +2503,6 @@ export const chatStyles = css`
     max-height: calc(5 * 22 * var(--px) + 4 * var(--px));
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent;
   }
   .bg-list.many.below {
     -webkit-mask: linear-gradient(#000 calc(100% - 22 * var(--px)), transparent);
@@ -3083,8 +3062,6 @@ export const chatStyles = css`
     gap: calc(6 * var(--px));
     padding: calc(14 * var(--px));
     overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent;
   }
   .list-body.draft {
     grid-template-columns: repeat(auto-fill, calc(64 * var(--px)));
@@ -3200,9 +3177,7 @@ export const chatStyles = css`
   /*
    * A draft past its cap: the text itself fades out at an edge where more lies,
    * so the fade never parts from it, while the strip the scrollbar runs in is
-   * kept clear. The scrollbar is a slim bar with no groove, in the text's own
-   * colour so it never reads as a state, shown while the draft moves or under
-   * the pointer.
+   * kept clear.
    */
   .draft.long textarea {
     --fade-top: 0;
@@ -3214,8 +3189,6 @@ export const chatStyles = css`
       transparent
     );
     --keep: linear-gradient(#000, #000);
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
     -webkit-mask:
       var(--fade) 0 0 / 100% 100% no-repeat,
       var(--keep) right 0 / calc(12 * var(--px)) 100% no-repeat;
@@ -3231,12 +3204,6 @@ export const chatStyles = css`
   }
   .draft.long.below textarea {
     --fade-bottom: calc(28 * var(--px));
-  }
-  .draft.long:is(.scrolling, :hover) textarea {
-    scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent;
-  }
-  .draft.long textarea:hover {
-    scrollbar-color: color-mix(in srgb, var(--text) 42%, transparent) transparent;
   }
   .ghost {
     position: absolute;

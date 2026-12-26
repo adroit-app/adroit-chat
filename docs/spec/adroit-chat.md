@@ -665,6 +665,10 @@ call is drawn by its kind and what its input carries:
 - The newest output stays in view while the user reads there; output that
   comes while they read further up is marked, with a way back down. Opening
   a part does not move the view.
+- Every scrollbar of the Chat and its views looks the same, and is in sight
+  only while the reader scrolls what it belongs to, and a moment after. A
+  page around the Chat gives its own the same with `scrollbarStyles` and
+  `revealScrollbars(root)`.
 - Only the end of a long conversation is drawn, as much as fills the view
   at least; earlier rows are drawn a few at a time, ahead of
   the view as it is scrolled up, without moving what is read, and let go
