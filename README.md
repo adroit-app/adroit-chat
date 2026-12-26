@@ -251,12 +251,15 @@ run the resulting programs. The cross shell pins Zig through nixpkgs and a
 checksum-verified macOS SDK, with macOS 11 as the deployment target.
 
 Use the **Native verification** workflow on the intended branch to run the
-macOS tests and app bundle. There is no scheduled native build. Run it before releasing
+Rust lints and tests on macOS and to bundle the app there. There is no
+scheduled native build. Run it before releasing
 changes that need native execution coverage; a Linux cross-build cannot
-verify AppKit, system integration or runtime behavior.
+verify AppKit, system integration or runtime behavior. The web packages are
+checked on Linux alone.
 
-Routine bundles cover Linux. Releases still build and sign the
-macOS app and create its DMG on macOS.
+Routine bundles cover Linux, and the executable the macOS app carries, which
+is cross-built on Linux for releases too (`just darwin-program`). A Mac only
+puts the app around it, signs it and makes the DMG (`just bundle-program`).
 
 Windows installer checks are available through the manually dispatched
 **Native Windows verification** workflow. Routine CI does not acquire a
@@ -269,13 +272,14 @@ main. The release workflow stamps that version over the manifests' `0.0.0`,
 then publishes the `adroit-chat` crate to
 crates.io, and the npm packages to npm, their `workspace:` dependencies
 pinned to the same version. Both go through trusted publishing; no token is
-stored. It also bundles the window for each platform, outside Nix, signs the
+stored. It also bundles the window for each platform, with nothing in it from Nix,
+signs the
 macOS app by the identity "lambdalisue Release" (from the organization's
 secrets `MACOS_SIGNING_P12` and `MACOS_SIGNING_PASSWORD`), attaches the
 bundles and their checksums to the release, and dispatches to
 [adroit-app/homebrew-tap](https://github.com/adroit-app/homebrew-tap), which
-moves `Casks/adroit-chat.rb` to the disk image. CI bundles the same way on
-every pull request, signed ad hoc. Nothing is committed for a release: the
+moves `Casks/adroit-chat.rb` to the disk image. CI makes the Linux bundles
+and the macOS executable the same way on every pull request. Nothing is committed for a release: the
 tag is the only record of the version.
 
 Dependabot keeps the crates, the Bun packages and the actions current,

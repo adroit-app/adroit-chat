@@ -174,6 +174,11 @@ build: ui
 bundle:
     scripts/bundle.sh dist
 
+# `just bundle` around the executable already built for `target`, such as the
+# one `just darwin-program` cross-builds, without compiling anything.
+bundle-program target:
+    scripts/bundle.sh dist {{ target }}
+
 [positional-arguments]
 run *args: ui
     if [ "${1:-}" = "--" ]; then shift; fi; cargo run -p adroit-chat-app -- "$@"
@@ -181,3 +186,10 @@ run *args: ui
 # Compile and link Apple-specific Rust code on Linux, without running it.
 darwin: ui
     cargo zigbuild --locked --workspace --all-targets --target aarch64-apple-darwin
+
+# Cross-build the executable a release bundles for macOS, with the feature
+# `tauri build` turns on. Needs the pages built (`just ui`).
+darwin-program:
+    test -f crates/adroit-chat-app/ui/dist/index.html
+    cargo zigbuild --release --locked -p adroit-chat-app --bins --features tauri/custom-protocol --target aarch64-apple-darwin
+    perl scripts/check-darwin-program.pl target/aarch64-apple-darwin/release/adroit-chat
