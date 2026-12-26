@@ -106,6 +106,7 @@ jobs:
   bundle:
     uses: ./.github/workflows/bundle.yml # zizmor: ignore[self-repository] actionlint rejects `$/`
     with:
+      macos: true
       version: ${{ github.event.release.tag_name }}
       sign: true
     # The signing identity is the organization's, so it is passed by name

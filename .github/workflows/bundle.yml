@@ -9,10 +9,14 @@ name: Bundle
 on:
   workflow_call:
     inputs:
+      macos:
+        description: Bundle for macOS, which takes a Mac
+        type: boolean
+        default: false
       targets:
-        description: JSON array of bundle target names
+        description: JSON array of the other bundle target names
         type: string
-        default: '["macos-aarch64", "linux-x86_64", "linux-aarch64", "windows-x86_64"]'
+        default: '["linux-x86_64", "linux-aarch64", "windows-x86_64"]'
       version:
         description: The version to stamp and to name the bundles by, with or without a leading v
         type: string
@@ -67,16 +71,108 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The macOS executable, cross-built on Linux: Macs are short, and compiling
+  # took nearly all of the time on one. Built whether or not a Mac bundles it,
+  # so what breaks it fails a pull request rather than a release.
+  macos-program:
+    name: program (macos-aarch64)
+    needs: ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui
+          path: crates/adroit-chat-app/ui/dist
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: nicknovitski/nix-develop@v1
+        with:
+          arguments: .#cross
+      # As for the bundles below: a release's build starts without a cache.
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.version == '0.0.0-ci'
+        with:
+          key: macos-program-${{ hashFiles('flake.nix', 'flake.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Stamp the version
+        run: perl scripts/stamp-version.pl "${VERSION#v}"
+      - run: just darwin-program
+      # Not named bundle-*, which a release attaches.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-macos-aarch64
+          path: target/aarch64-apple-darwin/release/adroit-chat
+          if-no-files-found: error
+          retention-days: 3
+
+  # What only a Mac can do: the app around the executable, its signature and
+  # the disk image. Nothing is compiled here.
+  macos:
+    name: bundle (macos-aarch64)
+    needs: macos-program
+    if: inputs.macos
+    runs-on: macos-latest
+    environment: ${{ inputs.sign && 'release' || '' }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: program-macos-aarch64
+          path: target/aarch64-apple-darwin/release
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      # Runs the Tauri CLI (scripts/bundle.sh).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          no-cache: true
+      - name: Import the release signing identity
+        if: inputs.sign
+        run: |
+          scripts/import-identity.sh "$RUNNER_TEMP/signing.keychain-db"
+          echo "APPLE_SIGNING_IDENTITY=lambdalisue Release" >>"$GITHUB_ENV"
+        env:
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+      - name: Stamp the version
+        run: perl scripts/stamp-version.pl "${VERSION#v}"
+      - name: Bundle
+        run: just bundle-program aarch64-apple-darwin
+        env:
+          # The Tauri CLI only reads the manifests with Cargo: the runner's
+          # own will do, without installing the pinned toolchain.
+          RUSTUP_TOOLCHAIN: stable
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-macos-aarch64
+          path: dist/*
+          if-no-files-found: error
+          # A release attaches what it built.
+          retention-days: ${{ inputs.version == '0.0.0-ci' && 3 || 30 }}
+
   # Each job is named <os>-<arch>, as the artifact it uploads is.
   bundle:
     name: bundle (${{ matrix.target }})
     needs: ui
+    if: inputs.targets != '[]'
     strategy:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.targets) }}
-    runs-on: ${{ fromJSON('{"macos-aarch64":"macos-latest","linux-x86_64":"ubuntu-22.04","linux-aarch64":"ubuntu-22.04-arm","windows-x86_64":"windows-latest"}')[matrix.target] }}
-    environment: ${{ inputs.sign && matrix.target == 'macos-aarch64' && 'release' || '' }}
+    runs-on: ${{ fromJSON('{"linux-x86_64":"ubuntu-22.04","linux-aarch64":"ubuntu-22.04-arm","windows-x86_64":"windows-latest"}')[matrix.target] }}
     timeout-minutes: 60
     defaults:
       run:
@@ -117,14 +213,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
-      - name: Import the release signing identity
-        if: inputs.sign && runner.os == 'macOS'
-        run: |
-          scripts/import-identity.sh "$RUNNER_TEMP/signing.keychain-db"
-          echo "APPLE_SIGNING_IDENTITY=lambdalisue Release" >>"$GITHUB_ENV"
-        env:
-          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
-          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
       # The script `just check` also runs, so a placeholder it no longer finds
       # fails a pull request rather than a release.
       - name: Stamp the version

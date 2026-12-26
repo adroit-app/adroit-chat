@@ -1,6 +1,9 @@
 name: Native verification
 
-# Explicitly requested: routine CI cross-links Darwin on Linux.
+# Explicitly requested: routine CI cross-links Darwin on Linux. Macs are
+# short, so one runs only what Linux cannot tell: the Rust code's lints and
+# tests, and the bundle. The web packages are checked by ci.yml, in the same
+# Chromium.
 on:
   workflow_dispatch:
 
@@ -22,6 +25,12 @@ jobs:
       - uses: cachix/install-nix-action@v32
       - uses: nicknovitski/nix-develop@v1
       - run: just install
-      - run: just ci
-      - run: just ui
-      - run: just bundle
+      - run: just lint-rust
+      - run: just test-rust
+
+  # As a release bundles the app, but signed ad hoc.
+  bundle:
+    uses: ./.github/workflows/bundle.yml # zizmor: ignore[self-repository] actionlint rejects `$/`
+    with:
+      macos: true
+      targets: "[]"
