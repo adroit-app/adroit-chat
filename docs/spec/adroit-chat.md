@@ -128,8 +128,9 @@ user's answer, and answers as ACP answers a cancelled request: the
 already aborted is never shown.
 
 A connection calls `closed` when the agent side has gone and nothing more
-will come: the Chat cancels what the agent asked and ends the work running
-as failed, with the error when there is one. A connection may call it
+will come: the Chat cancels what the agent asked, ends the turn running as
+failed, with the error when there is one, and shows no other work as running
+any more. A connection may call it
 again, after updates it held back while signing in, so that a Chat whose
 sign-in failed is still left closed.
 
@@ -767,5 +768,10 @@ call is drawn by its kind and what its input carries:
   keeps where it finished, how long it ran and when, and opens what it did;
   other work, whose end the Chat cannot tell, leaves its line at once.
   `showBackground()` brings the list into view, for a host's count of it.
+- Once the connection to the agent has closed, nothing is shown or counted
+  as running, and no time counts on; the same holds for a closed session
+  opened to read. Work still running then is said to be cut off, never
+  finished, with no length of time made up for it; a subagent or shell that
+  ran in the background keeps a quiet line in the conversation that says so.
 - Text can be selected and copied anywhere in the transcript; code blocks
   have a copy button.

@@ -1,3 +1,6 @@
+import type { BackgroundState } from "@adroit-app/chat-core";
+import type { IconName } from "./icons.ts";
+
 /** How many of its latest steps a running subagent shows under its row. */
 const LATEST_STEPS = 3;
 
@@ -21,25 +24,30 @@ export function earlierSteps(n: number): string {
   return `${n} earlier ${n === 1 ? "step" : "steps"}`;
 }
 
-/** How a subagent stands: at work, done, or failed. */
-export type SubagentState = "running" | "done" | "failed";
-
 /**
  * How a subagent stands, from whether its session works (`null` before its
- * session is known), the status of the tool call that started it, and how
- * its last turn went.
+ * session is known), the status of the tool call that started it, how its
+ * last turn went, and whether the connection closed on it.
  */
 export function subagentState(at: {
   working: boolean | null;
   starter: string | null;
   outcome: string | null;
-}): SubagentState {
+  cutOff: boolean;
+}): BackgroundState {
   const running = at.working ?? (at.starter === "pending" || at.starter === "in_progress");
   if (running) return "running";
+  if (at.cutOff || (at.working === null && at.starter === "cancelled")) return "ended";
   return at.starter === "failed" || at.outcome === "failed" ? "failed" : "done";
 }
 
-/** The word a subagent's sheet says of how it stands. */
-export function standing(state: SubagentState): string {
-  return { running: "Running", done: "Finished", failed: "Failed" }[state];
+/** The word a sheet, or a line of the background list, says of how its work stands. */
+export function standing(state: BackgroundState): string {
+  return { running: "Running", done: "Finished", failed: "Failed", ended: "Cut off" }[state];
+}
+
+/** The mark of how work stands. */
+export function standingIcon(state: BackgroundState): IconName {
+  const icons = { running: "loader", done: "check", failed: "x", ended: "ban" } as const;
+  return icons[state];
 }

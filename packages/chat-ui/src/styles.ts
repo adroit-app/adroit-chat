@@ -1014,7 +1014,7 @@ export const chatStyles = css`
   .row.quiet.failed .status {
     color: var(--fail);
   }
-  .row.quiet.cancelled .status {
+  .row.quiet:is(.cancelled, .ended) .status {
     color: var(--text-4);
   }
   .tool .duration {
@@ -2238,6 +2238,9 @@ export const chatStyles = css`
   .subagent.failed .subagent-head .status {
     color: var(--fail);
   }
+  .subagent.ended .subagent-head .status {
+    color: var(--text-4);
+  }
   .subagent-head :is(.kind, .chevron) {
     color: var(--text-4);
   }
@@ -2381,6 +2384,9 @@ export const chatStyles = css`
   }
   .agent-view.failed .view-head > .status {
     color: var(--fail);
+  }
+  .agent-view.ended .view-head > .status {
+    color: var(--text-4);
   }
   .view-head > .kind {
     color: var(--text-4);
@@ -2565,6 +2571,9 @@ export const chatStyles = css`
   }
   .bg-item.failed .status {
     color: var(--fail);
+  }
+  .bg-item.ended .status {
+    color: var(--text-4);
   }
   .bg-item :is(.kind, .chevron) {
     display: inline-flex;

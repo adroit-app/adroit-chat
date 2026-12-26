@@ -168,7 +168,7 @@ import { FONT_SCALE_PROPERTY, fontScaleProperty } from "./scale.ts";
 import { RevealedScrollbars, scrollbarStyles } from "./scrollbars.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
-import { earlierSteps, standing, stepsShown, subagentState } from "./subagent-row.ts";
+import { earlierSteps, standing, standingIcon, stepsShown, subagentState } from "./subagent-row.ts";
 import { backgroundEndLine, promptClock, subagentTimes, turnLine } from "./times.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -2171,7 +2171,7 @@ export class AdroitChat extends LitElement {
           ? this.#openSheet(entry.work.id, this.#announcedAt(state, entry.work.id))
           : this.#openShell(entry.work.id)}
     >
-      <span class="status">${icon(end.state === "failed" ? "x" : "check", 12)}</span
+      <span class="status">${icon(standingIcon(end.state), 12)}</span
       ><span class="kind">${icon(subagent ? "robot" : "terminal", 12)}</span
       ><span class="bg-done-name">${subagent ? name : html`<code>${name}</code>`}</span
       >${parts.map((p, i) => html`${i > 0 ? html`<span class="sep">·</span>` : nothing}<span>${p}</span>`)}<span
@@ -3095,15 +3095,16 @@ export class AdroitChat extends LitElement {
       working: subagent ? isWorking(subagent) : null,
       starter: starter?.status ?? null,
       outcome: subagent ? (lastTurn(subagent)?.outcome ?? null) : null,
+      cutOff: subagent?.cutOff ?? false,
     });
     const steps = (subagent?.entries ?? []).filter((e): e is ToolEntry => e.kind === "tool");
     const task = subagent?.entries.find((e) => e.kind === "session-message");
     const description =
       subagent?.description ?? (task ? firstLine(textOf(task.content)) : (starter?.title ?? ""));
     const name = subagent?.title ?? starter?.title ?? "Subagent";
-    const head = html`<span class="status">${icon(status === "running" ? "loader" : status === "failed" ? "x" : "check", 13)}</span
+    const head = html`<span class="status">${icon(standingIcon(status), 13)}</span
       ><span class="kind">${icon("robot", 13)}</span>`;
-    const times = subagentTimes(subagent?.times, Date.now());
+    const times = subagentTimes(subagent?.times, Date.now(), status === "running");
     const since = subagent?.times?.endedAt === null ? subagent.times.startedAt : null;
     const elapsed = times.elapsed === null ? null : this.#elapsed(times.elapsed, since);
     return { subagent, status, steps, description, name, head, times, elapsed };
@@ -3284,7 +3285,7 @@ export class AdroitChat extends LitElement {
       title=${subagent ? "Show what it is doing" : "Show its output"}
       @click=${press}
     >
-      <span class="status">${icon(line.state === "running" ? "loader" : line.state === "failed" ? "x" : "check", 12)}</span
+      <span class="status">${icon(standingIcon(line.state), 12)}</span
       ><span class="kind">${icon(subagent ? "robot" : "terminal", 12)}</span
       ><span class="bg-name">${subagent ? name : html`<code>${name}</code>`}</span
       ><span class="bg-now">${finished ? standing(line.state) : subagent ? inline(line.doing ?? "") : (line.doing ?? "")}</span
@@ -3336,7 +3337,7 @@ export class AdroitChat extends LitElement {
         <button class="view-back" title="Back to the conversation (Esc)" @click=${() => this.#closeSheet()}>
           ${icon("chevronLeft", 13)}Conversation
         </button>
-        <span class="status">${icon(status === "running" ? "loader" : status === "failed" ? "x" : "check", 13)}</span
+        <span class="status">${icon(standingIcon(status), 13)}</span
         ><span class="kind">${icon("terminal", 13)}</span
         ><span class="view-name"><code>${command}</code></span
         ><span class="view-desc">Started in the background by the agent</span

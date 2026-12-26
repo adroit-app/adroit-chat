@@ -53,22 +53,33 @@ export function sessionMark(status: SessionStatus, now: number): SessionMark {
   };
 }
 
-/** How long a subagent has run, counting on at `now` while it runs, and when it started; none unknown. */
+/**
+ * How long a subagent ran, or has run at `now` while it is `running`, and
+ * when it started; none unknown.
+ */
 export function subagentTimes(
   times: Span | undefined,
   now: number,
+  running: boolean,
 ): { elapsed: string | null; started: string | null } {
   const startedAt = times?.startedAt ?? null;
   if (startedAt === null) return { elapsed: null, started: null };
+  const until = times?.endedAt ?? (running ? now : null);
   return {
-    elapsed: formatElapsed((times?.endedAt ?? now) - startedAt),
+    elapsed: until === null ? null : formatElapsed(until - startedAt),
     started: formatClock(startedAt),
   };
 }
 
-/** What the quiet line where background work finished says after its name, part by part. */
+const ENDED: Record<BackgroundEnd["state"], string> = {
+  done: "finished in the background",
+  failed: "failed in the background",
+  ended: "cut off when the session closed",
+};
+
+/** What the quiet line where background work ended says after its name, part by part. */
 export function backgroundEndLine(end: BackgroundEnd): string[] {
-  const parts = [`${end.state === "failed" ? "failed" : "finished"} in the background`];
+  const parts = [ENDED[end.state]];
   if (end.elapsed !== null) parts.push(formatElapsed(end.elapsed));
   if (end.endedAt !== null) parts.push(formatClock(end.endedAt));
   return parts;

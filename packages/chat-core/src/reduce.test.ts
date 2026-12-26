@@ -1329,7 +1329,9 @@ describe("the prompt the agent suggests next", () => {
   });
 
   test("a closed connection lets the suggestion go", () => {
-    expect(play(suggest("run the tests"), { type: "connection-closed" }).suggestion).toBeNull();
+    expect(
+      play(suggest("run the tests"), { type: "connection-closed", error: null }).suggestion,
+    ).toBeNull();
   });
 
   test("a subagent's suggestion is not the session's", () => {

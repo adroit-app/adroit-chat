@@ -87,6 +87,8 @@ export type Step =
   | { type: "next-step" }
   /** The user scrolls the transcript up to read. */
   | { type: "scroll-up" }
+  /** The agent goes away: the connection to it closes. */
+  | { type: "close" }
   /** The user is signed out: prompts fail for want of sign-in until they sign in again. */
   | { type: "sign-out" }
   /** The agent reports whether, and as whom, it is signed in (`auth/status_update`). */
@@ -604,6 +606,9 @@ export class FakeAgent implements ChatConnection {
       case "scroll-up":
         await this.driver?.scrollUp();
         await this.#wait(50, generation);
+        return;
+      case "close":
+        this.#client?.closed?.(null);
         return;
       case "sign-out":
         this.#signedOut = true;

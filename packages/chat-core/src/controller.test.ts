@@ -7,6 +7,7 @@ import type {
   UpdateSessionNotification,
 } from "./acp.ts";
 import { openAsks } from "./asks.ts";
+import { backgroundEnd, backgroundLine, backgroundLines } from "./background.ts";
 import type {
   Abilities,
   ChatClient,
@@ -18,6 +19,8 @@ import type {
   QueuedPrompt,
 } from "./connection.ts";
 import { ChatController } from "./controller.ts";
+import { sessionStatus } from "./status.ts";
+import { toolDuration } from "./timing.ts";
 
 /** A connection whose agent side the test plays by hand. */
 class Wire implements ChatConnection {
@@ -502,6 +505,166 @@ describe("when the connection closes", () => {
     expect(turn).toMatchObject({
       outcome: "failed",
       error: { summary: "exited with 1", code: -32603 },
+    });
+  });
+
+  describe("with work still running apart from the turn", () => {
+    const working = (over: object = {}) => ({
+      sessionUpdate: "state_update",
+      state: "running",
+      ...over,
+    });
+    const idle = (background: object[]) => ({
+      sessionUpdate: "state_update",
+      state: "idle",
+      stopReason: "end_turn",
+      background,
+    });
+    const shell = { sessionUpdate: "terminal_update", terminalId: "t1", command: "just ci" };
+    const listedShell = { type: "terminal", terminalId: "t1" };
+
+    /** A Chat told `updates`, whose connection then closed. */
+    function closedAfter(...updates: object[]): { chat: ChatController; wire: Wire } {
+      const wire = new Wire();
+      const chat = new ChatController(wire);
+      for (const update of updates) wire.update(update as never);
+      wire.client?.closed?.(null);
+      return { chat, wire };
+    }
+
+    test.each([
+      ["a shell", listedShell],
+      ["a task", { type: "_acp-adapter/task", taskId: "k1", description: "Watch the deploy" }],
+      ["work the agent cannot name", { type: "_acp-adapter/unreported-work" }],
+      ["a tool call", { type: "tool_call", toolCallId: "c1" }],
+      ["a subagent the Chat never heard of", { type: "subagent", sessionId: "unseen" }],
+    ])("%s listed in the background is neither shown nor counted", (_, listed) => {
+      const { chat } = closedAfter(working(), shell, idle([listed]));
+
+      expect(backgroundLines(chat.state, Date.now())).toEqual([]);
+      expect(sessionStatus(chat.state).background).toBe(0);
+    });
+
+    test.each([
+      ["after the turn", [working(), shell, idle([listedShell])]],
+      ["during the turn", [working(), shell, working({ background: [listedShell] })]],
+      [
+        "in a replay",
+        [working(), shell, idle([listedShell]), { sessionUpdate: "replay_complete" }],
+      ],
+    ])("a shell cut off %s ended, not finished, with no time made up", (_, updates) => {
+      const { chat } = closedAfter(...updates);
+
+      const work = { type: "terminal", id: "t1" } as const;
+      expect(backgroundLine(chat.state, work, Date.now() + 60_000)).toMatchObject({
+        state: "ended",
+        doing: null,
+        elapsed: null,
+      });
+      const ends = chat.state.entries.filter((e) => e.kind === "background-end");
+      expect(ends.map((e) => backgroundEnd(chat.state, e))).toEqual([
+        { name: "just ci", state: "ended", elapsed: null, endedAt: null },
+      ]);
+    });
+
+    test("a shell that had exited keeps how it ended", () => {
+      const { chat } = closedAfter(working(), shell, { ...shell, exitStatus: { exitCode: 0 } });
+
+      expect(backgroundLine(chat.state, { type: "terminal", id: "t1" }, 0)?.state).toBe("done");
+    });
+
+    test("a subagent announced at work, with no turn of its own, ended rather than finished", () => {
+      const { chat } = closedAfter(
+        working(),
+        {
+          sessionUpdate: "subagent_update",
+          sessionId: "child",
+          state: { state: "running" },
+          _meta: { acpAdapter: { startedAt: 1_000 } },
+        },
+        idle([{ type: "subagent", sessionId: "child" }]),
+      );
+
+      expect(backgroundLine(chat.state, { type: "subagent", id: "child" }, 9_000)).toMatchObject({
+        state: "ended",
+        elapsed: null,
+      });
+    });
+
+    test("a subagent that had finished stays finished", () => {
+      const wire = new Wire();
+      const chat = new ChatController(wire);
+      const child = (update: object) =>
+        wire.client?.sessionUpdate({ sessionId: "child", update } as never);
+      child(working());
+      child(idle([]));
+
+      wire.client?.closed?.(null);
+
+      expect(backgroundLine(chat.state, { type: "subagent", id: "child" }, 0)?.state).toBe("done");
+    });
+
+    test("a tool call not over is cancelled, counts no time, and one over stays as it was", () => {
+      const call = (toolCallId: string, status: string) => ({
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status,
+        _meta: { acpAdapter: { startedAt: 1_000 } },
+      });
+      const { chat } = closedAfter(
+        working(),
+        call("c1", "in_progress"),
+        call("c2", "pending"),
+        call("c3", "completed"),
+      );
+
+      const tools = chat.state.entries.filter((e) => e.kind === "tool");
+      expect(tools.map((t) => t.status)).toEqual(["cancelled", "cancelled", "completed"]);
+      expect(tools.map((t) => toolDuration(t, 9_000))).toEqual([null, null, null]);
+    });
+
+    test("a compaction under way failed", () => {
+      const { chat } = closedAfter(working(), {
+        sessionUpdate: "compaction_update",
+        compactionId: "x",
+        status: "in_progress",
+      });
+
+      expect(chat.state.entries.find((e) => e.kind === "compaction")).toMatchObject({
+        status: "failed",
+      });
+    });
+
+    test("a plan has no item under way, and keeps those done", () => {
+      const item = (status: string) => ({ content: status, priority: "medium", status });
+      const { chat } = closedAfter(working(), {
+        sessionUpdate: "plan_update",
+        plan: {
+          type: "items",
+          planId: "p",
+          entries: [item("completed"), item("in_progress"), item("pending")],
+        },
+      });
+
+      expect(chat.state.plans.p).toMatchObject({
+        entries: [{ status: "completed" }, { status: "pending" }, { status: "pending" }],
+      });
+    });
+
+    test("closing again after updates held back ends what they told, and nothing twice", () => {
+      const { chat, wire } = closedAfter(working(), shell, idle([listedShell]));
+
+      wire.client?.closed?.(null);
+      expect(chat.state.entries.filter((e) => e.kind === "background-end")).toHaveLength(1);
+
+      wire.update({ ...shell, terminalId: "t2" } as never);
+      wire.update(idle([{ type: "terminal", terminalId: "t2" }]) as never);
+      wire.client?.closed?.(null);
+
+      expect(sessionStatus(chat.state).background).toBe(0);
+      const ends = chat.state.entries.filter((e) => e.kind === "background-end");
+      expect(ends.map((e) => e.work.id)).toEqual(["t1", "t2"]);
+      expect(new Set(ends.map((e) => e.id)).size).toBe(2);
     });
   });
 });

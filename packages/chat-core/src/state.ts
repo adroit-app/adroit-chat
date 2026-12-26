@@ -158,7 +158,8 @@ export interface SubagentEntry {
 
 /** How a run of background work ended. */
 export interface BackgroundResult {
-  state: "done" | "failed";
+  /** `ended` when the connection closed before the work was over: how it went is not known. */
+  state: "done" | "failed" | "ended";
   /** When it ran, if timed. */
   times?: Span;
   /** How long it ran, in ms, as the agent told it. */
@@ -207,6 +208,8 @@ export interface TerminalView {
   undecoded?: string;
   /** How it ended, as the agent told it (`_meta.acpAdapter.status`): `completed`, `failed`, `stopped`, `killed`. */
   ended?: string;
+  /** The connection closed before it exited. */
+  cutOff?: true;
 }
 
 /** What a session does: the foreground state, and its transcript. */
@@ -224,6 +227,8 @@ export interface Subagent extends Transcript {
   description: string | null;
   /** How long it ran, from when it was announced; none when not known. */
   times?: Span;
+  /** The connection closed while it worked, or while the agent listed it in the background. */
+  cutOff?: true;
 }
 
 /** A prompt the user sent, and the key every attempt to send it carries. */
