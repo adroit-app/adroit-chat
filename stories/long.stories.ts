@@ -2,7 +2,7 @@ import { textOf } from "@adroit-app/chat-core";
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import type { FakeAgent, Scenario, Step } from "@adroit-app/fake-agent";
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 import { CHAT_ARG_TYPES, type ChatArgs, frame, mount } from "./play.ts";
 
 const meta: Meta<ChatArgs> = {
@@ -226,5 +226,57 @@ export const LongConversationKeys: Story = {
     await chat.transcript.first();
     await waitFor(() => expect(chat.transcript.item?.textContent).toContain("Question 1."));
     await waitFor(() => expect(scrollerOf(canvasElement).scrollTop).toBe(0));
+  },
+};
+
+const WRITING: Scenario = {
+  id: "writing",
+  title: "Writing",
+  description: "A step in the conversation, and a prompt being written.",
+  steps: [
+    { type: "user", text: "List the files." },
+    { type: "start" },
+    { type: "tool", title: "ls", kind: "execute", output: "a.ts" },
+    { type: "stop" },
+  ],
+};
+
+/** Writing in the composer draws the composer alone: the conversation above it is left as it is. */
+export const WritingLeavesTheConversation: Story = {
+  name: "Writing leaves the conversation",
+  render: (args, { globals }) =>
+    frame(mount(WRITING, args, globals.theme === "light" ? "light" : "dark")),
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(drawn(canvasElement, "ls")).toBe(true));
+    await chat.updateComplete;
+    let steps = 0;
+    // What a step holds is drawn only while it is open.
+    chat.openTools = true;
+    chat.toolRenderer = () => {
+      steps++;
+      return null;
+    };
+    await chat.updateComplete;
+    expect(steps).toBeGreaterThan(0);
+
+    steps = 0;
+    const area = rootOf(canvasElement).querySelector(".draft textarea") as HTMLTextAreaElement;
+    await userEvent.type(area, "hello");
+    await chat.updateComplete;
+    expect(steps).toBe(0);
+    // The composer itself follows what is written.
+    const send = rootOf(canvasElement).querySelector(".composer-button.send") as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+
+    // What else changes along with the draft is drawn, whichever changed first.
+    chat.draft = "hello again";
+    chat.openTools = false;
+    await chat.updateComplete;
+    expect(rootOf(canvasElement).querySelector("details.tool")?.hasAttribute("open")).toBe(false);
+    chat.openTools = true;
+    chat.draft = "hello once more";
+    await chat.updateComplete;
+    expect(rootOf(canvasElement).querySelector("details.tool")?.hasAttribute("open")).toBe(true);
   },
 };

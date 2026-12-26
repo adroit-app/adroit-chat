@@ -47,10 +47,16 @@ export const Working: Story = {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
     await waitFor(() => expect(root().querySelector(".composer.busy")).not.toBeNull());
-    const ring = getComputedStyle(root().querySelector(".composer") as Element, "::before");
-    expect(ring.animationName).toBe("orbit");
-    // Registered, the angle computes to an angle and can be animated; unregistered it would not.
-    expect(ring.getPropertyValue("--orbit").trim()).toBe("0deg");
+    const ring = root().querySelector(".composer > .orbit") as HTMLElement;
+    const light = ring.firstElementChild as HTMLElement;
+    expect(getComputedStyle(light).animationName).toBe("orbit");
+    // Turned, it still covers the whole border: no side is shorter than the card's diagonal.
+    const diagonal = Math.hypot(ring.offsetWidth, ring.offsetHeight);
+    expect(Math.min(light.offsetWidth, light.offsetHeight)).toBeGreaterThanOrEqual(
+      Math.floor(diagonal),
+    );
+    // It takes no press meant for the composer under it.
+    expect(getComputedStyle(ring).pointerEvents).toBe("none");
     expect(root().querySelector(".composer.awaiting")).toBeNull();
     expect(root().querySelector(".working")).toBeNull();
   },
@@ -58,7 +64,7 @@ export const Working: Story = {
 
 /**
  * The agent has finished and the next move is the user's: the composer's
- * border breathes grey, a halo swelling and fading.
+ * border breathes grey, a halo coming and going.
  */
 export const YourTurn: Story = {
   render: render(SCENARIOS.find((s) => s.id === "reply") as Scenario),
@@ -69,14 +75,14 @@ export const YourTurn: Story = {
     await waitFor(() => expect(chat.working).toBe(false));
     expect(root().querySelector(".composer.busy")).toBeNull();
     await waitFor(() => expect(root().querySelector(".composer.awaiting")).not.toBeNull());
-    const composer = getComputedStyle(root().querySelector(".composer") as Element);
+    const composer = getComputedStyle(root().querySelector(".composer") as Element, "::after");
     expect(composer.animationName).toBe("breathe");
     // Grey, the text's own colour, not the yellow of an ask.
     expect(composer.getPropertyValue("--breathe")).toBe(composer.getPropertyValue("--text-2"));
   },
 };
 
-/** A compaction under way is drawn as the line it will leave, a light flowing through it. */
+/** A compaction under way is drawn as the line it will leave, glowing and dimming. */
 export const Compacting: Story = {
   render: render({
     id: "compacting",
@@ -101,7 +107,7 @@ export const Compacting: Story = {
     await waitFor(() => expect(root().querySelector(".compacting")).not.toBeNull());
     const compacting = root().querySelector(".compacting") as Element;
     expect(compacting.textContent?.trim()).toBe("Compacting the context");
-    expect(getComputedStyle(compacting, "::before").animationName).toBe("shimmer");
+    expect(getComputedStyle(compacting, "::before").animationName).toBe("glow");
     // Nothing is folded until it is done.
     expect(root().querySelector(".message.user")).not.toBeNull();
     // The reply still streaming ends in its text, with no caret after it.
@@ -116,7 +122,7 @@ export const NeedsYou: Story = {
     const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
     const root = () => chat.shadowRoot as ShadowRoot;
     await waitFor(() => expect(root().querySelector(".ask.asking")).not.toBeNull());
-    const ask = getComputedStyle(root().querySelector(".ask.asking") as Element);
+    const ask = getComputedStyle(root().querySelector(".ask.asking") as Element, "::after");
     expect(ask.animationName).toBe("breathe");
     expect(ask.animationIterationCount).toBe("infinite");
     expect(root().querySelector(".composer.awaiting")).toBeNull();
