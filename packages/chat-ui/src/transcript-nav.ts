@@ -561,12 +561,22 @@ export class TranscriptNavigator {
   #paint(): void {
     if (typeof CSS === "undefined" || !("highlights" in CSS)) return;
     const current = this.#matches[this.#match];
-    CSS.highlights.set(
+    register(
       this.#highlights.all,
-      new Highlight(...this.#matches.filter((range) => range !== current)),
+      this.#matches.filter((range) => range !== current),
     );
-    CSS.highlights.set(this.#highlights.current, new Highlight(...(current ? [current] : [])));
+    register(this.#highlights.current, current ? [current] : []);
   }
+}
+
+/**
+ * Registers the highlight `name` for `ranges`, or none for no ranges. An
+ * empty one would draw nothing and still cost: WebKit resolves the style of
+ * every highlight registered in the page for each run of text it paints.
+ */
+function register(name: string, ranges: Range[]): void {
+  if (ranges.length > 0) CSS.highlights.set(name, new Highlight(...ranges));
+  else CSS.highlights.delete(name);
 }
 
 function inside(item: HTMLElement, view: DOMRect): boolean {

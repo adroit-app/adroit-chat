@@ -1158,8 +1158,12 @@ export const TranscriptSearch: Story = {
 
     // A capital makes the search mind case.
     const capital = await chat.transcript.search("Module");
+    // With the search over, no highlight is left registered in the page.
+    chat.transcript.clearSearch();
+    expect(CSS.highlights.size).toBe(0);
     await chat.transcript.first();
     const all = await chat.transcript.search("module");
+    expect([...CSS.highlights.values()].reduce((sum, { size }) => sum + size, 0)).toBe(all);
     expect(capital).toBeLessThan(all);
     expect(all).toBeGreaterThan(2);
     expect(chat.transcript.found?.current).toBe(1);
