@@ -106,6 +106,30 @@ export async function resolveLocation(
   return finder.find(location.path);
 }
 
+/**
+ * The first of `named` that names a file that is there, looked for as
+ * `resolveLocation` does, otherwise `location`: also when the finder fails,
+ * as the click has to open something.
+ */
+export async function namedLocation(
+  location: Location,
+  named: Location[],
+  cwd: string | null,
+  session: SessionFiles,
+  finder: FileFinder,
+): Promise<Location> {
+  try {
+    for (const one of named) {
+      const files = await resolveLocation(one, cwd, session, finder);
+      const there = resolvePath(one.path, null) ? await finder.existing(files) : files;
+      if (there.length > 0) return one;
+    }
+  } catch {
+    return location;
+  }
+  return location;
+}
+
 /** `path` named from `folder` when it is under it, otherwise as it is. */
 export function relativeTo(folder: string | null, path: string): string {
   if (!folder) return path;

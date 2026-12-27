@@ -4,6 +4,7 @@ import { type Location, parseLocation } from "./locations.ts";
 import {
   type FileFinder,
   matchingFiles,
+  namedLocation,
   relativeTo,
   resolveLocation,
   sessionFiles,
@@ -252,5 +253,41 @@ describe("relativeTo", () => {
     expect(relativeTo(CWD, "/work/apples/a.ts")).toBe("/work/apples/a.ts");
     expect(relativeTo(null, "/work/app/a.ts")).toBe("/work/app/a.ts");
     expect(relativeTo("C:\\work\\app", "C:\\work\\app\\src\\a.ts")).toBe("src\\a.ts");
+  });
+});
+
+describe("namedLocation", () => {
+  const file = at(parseLocation("/work/app/C", CWD));
+  const named = [
+    at(parseLocation("/work/app/C#.md#L10", CWD)),
+    { ...at(parseLocation("/work/app/C#.md", CWD)), line: 10 },
+  ];
+
+  const untouched = { touched: [], workingFolders: [] };
+
+  test("a bare name is looked for where the session's files are", async () => {
+    const bare = at(parseLocation("C#.md", CWD));
+    const deep = "/work/app/src/C#.md";
+    const before = at(parseLocation("C", CWD));
+    for (const session of [{ touched: [deep], workingFolders: [] }, untouched]) {
+      expect(await namedLocation(before, [bare], CWD, session, disk([deep]))).toEqual(bare);
+    }
+  });
+
+  test("the longest name that is there is the file, at its line", async () => {
+    const both = disk(["/work/app/C", "/work/app/C#.md"]);
+    expect(await namedLocation(file, named, CWD, untouched, both)).toEqual(named[1]);
+  });
+
+  test("with none of the names there, it is the file before the fragment", async () => {
+    expect(await namedLocation(file, named, CWD, untouched, disk([]))).toEqual(file);
+  });
+
+  test("a finder that fails leaves the file before the fragment", async () => {
+    const failing: FileFinder = {
+      existing: () => Promise.reject(new Error("gone")),
+      find: () => Promise.reject(new Error("gone")),
+    };
+    expect(await namedLocation(file, named, CWD, untouched, failing)).toEqual(file);
   });
 });

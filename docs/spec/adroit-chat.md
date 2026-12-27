@@ -479,6 +479,11 @@ folder, to choose from with the pointer or the keys. None is said beside
 the path for a moment. An absolute path, and every path without a finder,
 goes to the host as written.
 
+A fragment at the end of a Markdown link is not part of the file's name:
+`notes.md#part` opens `notes.md`, and `main.rs#L10` opens `main.rs` with
+`line` 10. With a finder, a file whose name does hold the `#` is opened
+instead when it is there.
+
 With a finder, an absolute path written in a reply, in text or in inline
 code, is a link when the finder says it is there, inside or outside the
 session's folder. Spaces and Japanese may be part of it: it is as long as
