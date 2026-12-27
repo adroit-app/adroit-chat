@@ -97,6 +97,12 @@ describe("linkTarget", () => {
     expect(linkTarget("/work/app/%E8%A8%AD%E8%A8%88.md", CWD)).toEqual({
       type: "location",
       location: { path: "/work/app/設計.md", absolutePath: "/work/app/設計.md" },
+      named: [
+        {
+          path: "/work/app/%E8%A8%AD%E8%A8%88.md",
+          absolutePath: "/work/app/%E8%A8%AD%E8%A8%88.md",
+        },
+      ],
     });
   });
 
@@ -118,6 +124,51 @@ describe("linkTarget", () => {
   test("a path that is not percent-encoding is taken as written", () => {
     expect(linkTarget("100%.md", CWD)).toMatchObject({
       location: { path: "100%.md", absolutePath: "/work/app/100%.md" },
+    });
+  });
+
+  test("a fragment is not part of the file's name, and a line in it is the line", () => {
+    for (const [href, place] of [
+      ["src/a.rs#part", {}],
+      ["src/a.rs#L10", { line: 10 }],
+      ["/work/app/src/a.rs#L10C4", { line: 10, column: 4 }],
+      ["/work/app/src/a.rs#L10-L20", { line: 10 }],
+      ["file:///work/app/src/a.rs#L10", { line: 10 }],
+      ["src/a.rs:12#part", { line: 12 }],
+    ] as const) {
+      const target = linkTarget(href, CWD);
+      expect(target).toMatchObject({ location: { absolutePath: "/work/app/src/a.rs", ...place } });
+      if (!("line" in place)) expect(target).not.toHaveProperty("location.line");
+    }
+  });
+
+  test("an encoded # is part of the file's name", () => {
+    for (const href of ["C%23.md", "file:///work/app/C%23.md"]) {
+      const target = linkTarget(href, CWD);
+      expect(target).toMatchObject({ location: { absolutePath: "/work/app/C#.md" } });
+      expect(target).not.toHaveProperty("named");
+    }
+  });
+
+  test("an absolute path may be decoded already, a %20 being part of the file's name", () => {
+    expect(linkTarget("/work/app/a%20b.md#L2", CWD)).toMatchObject({
+      location: { absolutePath: "/work/app/a b.md", line: 2 },
+      named: [
+        { absolutePath: "/work/app/a%20b.md#L2" },
+        { absolutePath: "/work/app/a b.md#L2" },
+        { absolutePath: "/work/app/a%20b.md", line: 2 },
+      ],
+    });
+  });
+
+  test("a # may be part of the file's name, the longest name first", () => {
+    const target = linkTarget("/work/app/C#.md#L10", CWD);
+    expect(target).toMatchObject({
+      location: { absolutePath: "/work/app/C" },
+      named: [
+        { absolutePath: "/work/app/C#.md#L10" },
+        { absolutePath: "/work/app/C#.md", line: 10 },
+      ],
     });
   });
 

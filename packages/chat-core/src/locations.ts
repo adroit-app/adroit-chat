@@ -128,22 +128,65 @@ export function looksLikePath(code: string, cwd: string | null): boolean {
   return location.absolutePath.startsWith(root);
 }
 
+/** What a link in the Chat's Markdown points at. */
+export type LinkTarget =
+  | {
+      type: "location";
+      location: Location;
+      /**
+       * The files the link names instead where they are there, a `#` or a
+       * `%20` in it being part of the name: the longest name first.
+       */
+      named?: Location[];
+    }
+  | { type: "link"; url: string };
+
+/** `location` at the line a `fragment` such as `L10`, `L10C4` or `L10-L20` names, if it names one. */
+function atFragment(location: Location, fragment: string): Location {
+  const match = /^L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/.exec(fragment);
+  if (!match) return location;
+  const place: Location = { ...location, line: Number(match[1]) };
+  if (match[2]) place.column = Number(match[2]);
+  return place;
+}
+
 /**
  * What a link in the Chat's Markdown points at: a file to open, a web or
  * mail link to open elsewhere, or neither (a link within the page, or any
- * other scheme). A path in a link is a URL's, so it is percent-decoded.
+ * other scheme). A path in a link is a URL's, so it is percent-decoded, and
+ * a fragment after it is a place in the file.
  */
-export function linkTarget(
-  href: string,
-  cwd: string | null,
-): { type: "location"; location: Location } | { type: "link"; url: string } | null {
+export function linkTarget(href: string, cwd: string | null): LinkTarget | null {
   if (/^(https?|mailto):/i.test(href)) return { type: "link", url: href };
   if (href.startsWith("#")) return null;
   // A drive letter is not a scheme.
   const scheme = /^[a-z][a-z0-9+.-]*:/i.test(href) && windowsRoot(href) === null;
   if (scheme && !href.startsWith("file:")) return null;
-  const location = href.startsWith("file:")
-    ? parseLocation(href, cwd)
-    : locate(href.trim(), cwd, decoded);
-  return location ? { type: "location", location } : null;
+  const read = (text: string): Location | null =>
+    text.startsWith("file:")
+      ? parseLocation(text.replaceAll("#", "%23"), cwd)
+      : locate(text, cwd, decoded);
+  const written = href.trim();
+  const parts = written.split("#");
+  const [file, ...longer] = parts.map((_, n) => {
+    const text = parts.slice(0, n + 1).join("#");
+    const fragment = parts.slice(n + 1).join("#");
+    const location = read(text);
+    // The renderer hands over a `file:` URL as its decoded path, which looks
+    // the same as an absolute path still encoded, so either may be meant.
+    const asIs = isAbsolute(text) && decoded(text) !== text ? locate(text, cwd) : null;
+    return {
+      location: location && atFragment(location, fragment),
+      asIs: asIs && atFragment(asIs, fragment),
+    };
+  });
+  if (!file?.location) return null;
+  const named = [...longer.reverse().flatMap((l) => [l.asIs, l.location]), file.asIs].filter(
+    (l) => l !== null,
+  );
+  return {
+    type: "location",
+    location: file.location,
+    ...(named.length > 0 ? { named } : {}),
+  };
 }

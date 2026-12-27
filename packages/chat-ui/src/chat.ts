@@ -58,6 +58,7 @@ import {
   lastTurn,
   layOut,
   linkTarget,
+  namedLocation,
   isContextCommand,
   isMcpCommand,
   MCP_COMMAND,
@@ -1591,7 +1592,20 @@ export class AdroitChat extends LitElement {
       if (target?.type === "link") this.#openUrl(target.url);
       if (target?.type === "location") {
         const mention = (anchor.textContent ?? "").startsWith("@");
-        this.#open(target.location, mention ? "mention" : "link", undefined, anchor);
+        const open = (location: Location): void =>
+          this.#open(location, mention ? "mention" : "link", undefined, anchor);
+        if (target.named && this.fileFinder && this._state) {
+          const session = sessionFiles(this._state, this.cwd);
+          void namedLocation(
+            target.location,
+            target.named,
+            this.cwd,
+            session,
+            this.fileFinder,
+          ).then(open);
+        } else {
+          open(target.location);
+        }
       }
       return;
     }
