@@ -1760,3 +1760,142 @@ export const BareNames: Story = {
     await waitFor(() => expect(items()).toHaveLength(2));
   },
 };
+
+const ABSOLUTE_FILES = [
+  "home/me/Documents/garden/garden 観察レポート- 夏の水やりを減らしてよいか.md",
+  "home/me/Documents/garden/garden plan 植え替えリストの一覧（初版）.md",
+  "tmp/scratchpad/slack.md",
+  "etc/app/My Settings.toml",
+  ...FAKE_FILES.map((file) => `work/app/${file}`),
+];
+
+/** Files a reply names by their absolute paths, each a link as far as the host's file finder says it goes. */
+export const AbsolutePaths: Story = {
+  name: "Files named by their absolute paths",
+  render: (args, { globals }) => {
+    const chat = mount(
+      scenario("absolute-paths"),
+      args,
+      globals.theme === "light" ? "light" : "dark",
+    );
+    const opened: unknown[] = [];
+    const files = [...ABSOLUTE_FILES];
+    Object.assign(window, { opened, files });
+    chat.fileFinder = {
+      existing: (paths) => fileFinder(files, "").existing(paths),
+      find: (path) => fileFinder(files, "").find(path),
+    };
+    chat.openLocation = (location) => {
+      opened.push(location);
+      return true;
+    };
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const { opened, files } = window as unknown as {
+      opened: Array<Record<string, unknown>>;
+      files: string[];
+    };
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const links = () => [...root().querySelectorAll<HTMLElement>(".message.agent a.loc")];
+    const slack = "/tmp/scratchpad/slack.md";
+    const written = [
+      `/${ABSOLUTE_FILES[0]}`,
+      `/${ABSOLUTE_FILES[1]}`,
+      slack,
+      "/etc/app/My Settings.toml:12:3",
+      "/work/app/src/main.ts",
+      slack,
+    ];
+    await waitFor(() => expect(links().map((l) => l.textContent)).toEqual(written));
+    expect(links()[2]?.closest("li")?.textContent).toBe(`${slack}（Slack の下書き）`);
+
+    links()[1]?.click();
+    expect(opened.at(-1)).toEqual({
+      path: written[1],
+      absolutePath: written[1],
+      source: "link",
+    });
+    links()[3]?.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(opened.at(-1)).toEqual({
+      path: "/etc/app/My Settings.toml",
+      absolutePath: "/etc/app/My Settings.toml",
+      line: 12,
+      column: 3,
+      source: "code",
+    });
+    expect(opened).toHaveLength(2);
+    links()[3]?.blur();
+
+    // A file written after the reply named it is a link once a turn ends.
+    files.push("tmp/scratchpad/later.md");
+    await chat.send("続けて");
+    await waitFor(() =>
+      expect(links().map((l) => l.textContent)).toContain("/tmp/scratchpad/later.md"),
+    );
+
+    // A longer path that turns up takes the place of the shorter one linked before it.
+    const remark = `${slack}（Slack の下書き）`;
+    files.push(remark.slice(1));
+    await chat.send("もう一度");
+    await waitFor(() => expect(links()[2]?.textContent).toBe(remark));
+    links()[2]?.click();
+    expect(opened.at(-1)).toMatchObject({ absolutePath: remark, source: "link" });
+    files.pop();
+
+    // A path at the end of a reply is as long as it is once the reply is complete.
+    files.push("tmp/notes/a.md", "tmp/notes old.md");
+    const reply = root().querySelector(".message.agent adroit-markdown") as HTMLElement;
+    const view = document.createElement("adroit-markdown");
+    for (const name of ["policy", "host", "theme", "paths"]) {
+      Reflect.set(view, name, Reflect.get(reply, name));
+    }
+    Object.assign(view, { source: "See /tmp/notes old.md", streaming: true });
+    reply.after(view);
+    const last = () => [...view.querySelectorAll("a.loc")].map((l) => l.textContent);
+    await waitFor(() => expect(last()).toEqual(["/tmp/notes"]));
+    Object.assign(view, { streaming: false });
+    await waitFor(() => expect(last()).toEqual(["/tmp/notes old.md"]));
+    view.remove();
+
+    chat.linkifyPaths = false;
+    await waitFor(() => expect(links()).toHaveLength(0));
+    chat.linkifyPaths = true;
+    await waitFor(() => expect(links().length).toBeGreaterThan(written.length));
+    chat.scrollToStart();
+  },
+};
+
+/** A host whose file finder fails leaves the reply as it was written. */
+export const AbsolutePathsUnanswered: Story = {
+  name: "Files named by their absolute paths, the finder failing",
+  render: (args, { globals }) => {
+    const chat = mount(
+      scenario("absolute-paths"),
+      args,
+      globals.theme === "light" ? "light" : "dark",
+    );
+    chat.openLocationEnabled = true;
+    const asked: string[][] = [];
+    Object.assign(window, { asked });
+    chat.fileFinder = {
+      existing: async (paths) => {
+        asked.push(paths);
+        throw new Error("the host went away");
+      },
+      find: async () => [],
+    };
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const { asked } = window as unknown as { asked: string[][] };
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    await pause(50);
+    const reply = chat.shadowRoot?.querySelector(".message.agent");
+    expect(reply?.textContent).toContain("/tmp/scratchpad/slack.md（Slack の下書き）");
+    expect(reply?.querySelector("a.loc")).toBeNull();
+  },
+};

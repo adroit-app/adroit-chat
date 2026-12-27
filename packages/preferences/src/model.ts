@@ -124,7 +124,7 @@ export const SECTIONS: Section[] = [
         ["linkifyPaths"],
         "Open paths in replies",
         true,
-        "Inline code naming a file in the session's folder opens it.",
+        "Absolute paths, and inline code naming a file in the session's folder, open the file.",
       ),
       toggle(["completion", "paths"], "Complete paths after @", true),
       choice(

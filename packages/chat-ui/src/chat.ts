@@ -64,6 +64,7 @@ import {
   mcpSettles,
   linkMentions,
   looksLikePath,
+  PathLookup,
   type MessageEntry,
   type NoticeEntry,
   type OpenImage,
@@ -160,6 +161,8 @@ import {
   SAFE_MARKDOWN,
   servedPath,
 } from "./markdown/render.ts";
+import { linkedPath } from "./markdown/path-links.ts";
+import type { MarkdownView } from "./markdown/view.ts";
 import "./markdown/view.ts";
 import type { ImageActions } from "./image-actions.ts";
 import "./elapsed.ts";
@@ -336,14 +339,15 @@ export class AdroitChat extends LitElement {
    * Looks at the session's files, so that a relative path the user clicks
    * that names no file as written, or not the one the agent worked on, is
    * resolved before it is opened: one file is opened, several are offered,
-   * none is said. Without one, a click is passed on as written.
+   * none is said. Without one, a click is passed on as written. It also says
+   * which absolute paths written in a reply are there, to be drawn as links.
    */
   declare fileFinder: FileFinder | null;
   /** The files a clicked path may name, offered at it for the user to choose. */
   declare _pick: { location: Location; open: (file: string) => void; files: string[] } | null;
   /** Says beside a clicked path that it names no file, for a moment. */
   declare _unfound: string | null;
-  /** Inline code in replies that names a file under the session's folder opens it. */
+  /** Paths written in replies open: inline code naming a file under the session's folder, and any absolute path `fileFinder` finds. */
   declare linkifyPaths: boolean;
   /**
    * How large the Chat draws its text, and the spacing that goes with it: 1
@@ -1286,6 +1290,8 @@ export class AdroitChat extends LitElement {
     if (changed.has("_state")) {
       this.#tellPromptInView();
       this.#readOnOncePlaced(changed.get("_state") as ChatState | null | undefined);
+      const before = changed.get("_state");
+      if (before && this._state && isWorking(before) && !isWorking(this._state)) this.#lookAgain();
     }
     if (changed.has("_searching") && this._searching !== null) {
       this.renderRoot.querySelector<HTMLInputElement>(".transcript-search input")?.focus();
@@ -1339,6 +1345,24 @@ export class AdroitChat extends LitElement {
   /** Files can be opened: the host said so, or gave `openLocation`. */
   get #canOpen(): boolean {
     return this.openLocationEnabled || this.openLocation !== null;
+  }
+
+  #lookup: PathLookup | null = null;
+
+  /** What the host's finder answered of the paths in replies, when they are to be linked. */
+  get #replyPaths(): PathLookup | null {
+    const finder = this.fileFinder;
+    if (!finder || !this.#canOpen || !this.linkifyPaths) return null;
+    if (this.#lookup?.finder !== finder) this.#lookup = new PathLookup(finder);
+    return this.#lookup;
+  }
+
+  /** Looks again, once a turn has ended, for the files its replies named before they were written. */
+  #lookAgain(): void {
+    this.#lookup?.recheck();
+    for (const view of this.renderRoot.querySelectorAll<MarkdownView>(".agent adroit-markdown")) {
+      view.lookAgain();
+    }
   }
 
   /**
@@ -1510,8 +1534,8 @@ export class AdroitChat extends LitElement {
 
   /**
    * Links in the transcript's Markdown never navigate the webview: files go
-   * to the host as `open-location`, web and mail links as `open-link`; inline
-   * code in a reply that names a file under the session's folder opens it too.
+   * to the host as `open-location`, web and mail links as `open-link`; a
+   * path written in a reply, in inline code or found by the host, opens too.
    */
   #onTranscriptClick = (e: MouseEvent): void => {
     const path = e.composedPath().filter((n): n is Element => n instanceof Element);
@@ -1548,6 +1572,13 @@ export class AdroitChat extends LitElement {
       });
       return;
     }
+    const written = path.map(linkedPath).find((l) => l !== undefined);
+    if (written) {
+      e.preventDefault();
+      const inCode = path.some((n) => n.tagName === "CODE");
+      this.#open(written, inCode ? "code" : "link");
+      return;
+    }
     // arto-markdown draws a link to a file as a span carrying its target.
     const anchor = path.find(
       (n) => (n.tagName === "A" && n.hasAttribute("href")) || n.hasAttribute("data-md-link"),
@@ -1580,7 +1611,13 @@ export class AdroitChat extends LitElement {
     const code = e
       .composedPath()
       .find((n): n is Element => n instanceof Element && n.tagName === "CODE");
-    if (!code || code.closest("pre") || !code.closest(".message.agent")) return;
+    if (
+      !code ||
+      code.closest("pre") ||
+      !code.closest(".message.agent") ||
+      code.querySelector("a.loc")
+    )
+      return;
     code.classList.toggle("loc-code", looksLikePath(code.textContent ?? "", this.cwd));
   };
 
@@ -1893,11 +1930,13 @@ export class AdroitChat extends LitElement {
     options: Partial<MarkdownPolicy> = {},
     streaming = false,
     lineBreaks = false,
+    paths: PathLookup | null = null,
   ): TemplateResult {
     return html`<adroit-markdown
       .source=${source}
       .streaming=${streaming}
       .lineBreaks=${lineBreaks}
+      .paths=${paths}
       .policy=${{ ...this.#policy, ...options }}
       .host=${this.#host}
       theme=${this.#themeName}
@@ -2237,7 +2276,7 @@ export class AdroitChat extends LitElement {
   #agent(entry: MessageEntry, streaming: boolean): TemplateResult {
     const text = textOf(entry.content);
     return html`<div class="part message agent" data-entry=${entry.id}>
-      ${text.trim() ? this.#markdown(text, {}, streaming) : nothing} ${this.#attachments(entry.content)}
+      ${text.trim() ? this.#markdown(text, {}, streaming, false, this.#replyPaths) : nothing} ${this.#attachments(entry.content)}
       ${
         this.#replyTokens.has(entry.id)
           ? html`<div class="reply-meta">${tokens(this.#replyTokens.get(entry.id) ?? 0)} thinking tokens</div>`

@@ -1930,8 +1930,13 @@ export const chatStyles = css`
     text-decoration: none;
     border-radius: calc(2 * var(--px));
   }
-  a.loc:hover,
-  a.loc:focus-visible {
+  /* In a sentence nothing but its look tells a path that opens from one that does not. */
+  .markdown-body a.loc {
+    color: inherit;
+    text-decoration: underline dotted;
+  }
+  a.loc:is(:hover, :focus-visible),
+  .markdown-body a.loc:is(:hover, :focus-visible) {
     color: var(--run);
     text-decoration: underline;
     outline: none;
