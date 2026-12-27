@@ -1858,6 +1858,32 @@ export const AbsolutePaths: Story = {
     await waitFor(() => expect(last()).toEqual(["/tmp/notes"]));
     Object.assign(view, { streaming: false });
     await waitFor(() => expect(last()).toEqual(["/tmp/notes old.md"]));
+
+    // A Markdown link to a `file:` URL opens the file the URL names.
+    files.push("work/app/C#.md", "work/app/a%20b.md");
+    for (const [url, absolutePath, line] of [
+      ["file:///work/app/My%20Notes.md", "/work/app/My Notes.md"],
+      ["file:///work/app/src/main.rs", "/work/app/src/main.rs"],
+      ["file:///work/app/Makefile", "/work/app/Makefile"],
+      ["file:///work/app/notes.md#part", "/work/app/notes.md"],
+      ["file:///work/app/src/main.rs#L10", "/work/app/src/main.rs", 10],
+      ["file:///work/app/Makefile#L3", "/work/app/Makefile", 3],
+      ["file:///work/app/C%23.md#L4", "/work/app/C#.md", 4],
+      ["file:///work/app/a%2520b.md", "/work/app/a%20b.md"],
+    ] as const) {
+      Object.assign(view, { source: `See [${url}](${url})` });
+      const link = () =>
+        [...view.querySelectorAll<HTMLElement>("a, [data-md-link]")].find(
+          (l) => l.textContent === url,
+        );
+      await waitFor(() => expect(link()).toBeTruthy());
+      const before = opened.length;
+      link()?.click();
+      await waitFor(() => expect(opened).toHaveLength(before + 1));
+      expect(opened.at(-1)).toMatchObject({ source: "link", absolutePath });
+      expect(opened.at(-1)?.line).toBe(line);
+    }
+    files.splice(-2);
     view.remove();
 
     chat.linkifyPaths = false;
