@@ -1,7 +1,9 @@
+import type { PathLookup } from "@adroit-app/chat-core";
 import type { Library } from "@arto-app/markdown/wasm";
-import { LitElement } from "lit";
+import { LitElement, type PropertyValues } from "lit";
 import { blockKey, kept, type Shown } from "./blocks.ts";
 import { draw, render } from "./frontend.ts";
+import { PathLinker } from "./path-links.ts";
 import { type MarkdownHost, type MarkdownPolicy, sameFields } from "./render.ts";
 
 /** The blocks a library draws, each kept whole: a diagram, a formula, code, an SVG image. */
@@ -42,6 +44,7 @@ export class MarkdownView extends LitElement {
     theme: {},
     streaming: { type: Boolean },
     lineBreaks: { type: Boolean, attribute: "line-breaks" },
+    paths: { attribute: false },
   };
 
   declare source: string;
@@ -52,10 +55,13 @@ export class MarkdownView extends LitElement {
   declare streaming: boolean;
   /** Whether every newline in the text breaks the line, as in what a user wrote. */
   declare lineBreaks: boolean;
+  /** Which files are there, to link the absolute paths in the text that name one; without it, none is linked. */
+  declare paths: PathLookup | null | undefined;
   #viewer: HTMLElement | null = null;
   #html = "";
   #libraries: Library[] = [];
   #blocks: Shown<Element>[] = [];
+  readonly #linker = new PathLinker();
 
   protected override createRenderRoot(): HTMLElement {
     return this;
@@ -65,7 +71,7 @@ export class MarkdownView extends LitElement {
     return null;
   }
 
-  protected override updated(): void {
+  protected override updated(changed: PropertyValues<this>): void {
     if (!this.#viewer) {
       this.#viewer = document.createElement("div");
       this.#viewer.className = "markdown-viewer";
@@ -76,7 +82,9 @@ export class MarkdownView extends LitElement {
       streaming: this.streaming ?? false,
       lineBreaks: this.lineBreaks ?? false,
     });
-    if (rendered.html !== this.#html) {
+    // A path cut off at the end of a growing text may be a longer one once it is complete.
+    const relink = changed.has("paths") || (this.paths && changed.has("streaming"));
+    if (rendered.html !== this.#html || relink) {
       this.#html = rendered.html;
       this.#libraries = rendered.libraries;
       const article = document.createElement("article");
@@ -84,9 +92,32 @@ export class MarkdownView extends LitElement {
       article.innerHTML = rendered.html;
       this.#keepDrawn(article, theme);
       boxWideHtml(article);
+      this.#linkPaths(article);
       this.#viewer.replaceChildren(article);
     }
     void draw(this.#viewer, this.#libraries, theme, this.policy.highlight !== "off");
+  }
+
+  /** Links the paths in the text that are there by now. */
+  lookAgain(): void {
+    const article = this.#viewer?.firstElementChild;
+    if (article instanceof HTMLElement) this.#linkPaths(article);
+  }
+
+  /**
+   * Links the paths known to be there, so that a message drawn again keeps
+   * its links, and asks for the others: those there are linked once answered,
+   * unless the text was drawn again by then.
+   */
+  #linkPaths(article: HTMLElement): void {
+    const paths = this.paths;
+    if (!paths) return;
+    const named = this.#linker.link(article, paths, this.streaming ?? false);
+    void paths.ask(named)?.then(() => {
+      if (this.paths === paths && this.#viewer?.firstElementChild === article) {
+        this.#linker.link(article, paths, this.streaming ?? false);
+      }
+    });
   }
 
   /**

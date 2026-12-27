@@ -38,7 +38,7 @@
       "default": "wrap"
     },
     "linkifyPaths": {
-      "description": "Inline code in a reply that names a file under the session's folder opens the file.",
+      "description": "Paths written in a reply open the files they name: absolute ones that are there, and files under the session's folder in inline code.",
       "type": "boolean",
       "default": true
     },

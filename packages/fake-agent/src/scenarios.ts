@@ -676,6 +676,32 @@ export const SCENARIOS: Scenario[] = [
     ]),
   },
   {
+    id: "absolute-paths",
+    title: "Files named by their absolute paths",
+    description:
+      "A reply that lists files by their absolute paths, in text and in inline code: outside the session's folder, with spaces, Japanese and brackets in their names, and one that is not there.",
+    steps: turn("観察の記録はどこにありますか？", [
+      {
+        type: "say",
+        text: [
+          "次のファイルにまとめました。",
+          "",
+          "- /home/me/Documents/garden/garden 観察レポート- 夏の水やりを減らしてよいか.md",
+          "- /home/me/Documents/garden/garden plan 植え替えリストの一覧（初版）.md",
+          "- /tmp/scratchpad/slack.md（Slack の下書き）",
+          "",
+          "設定は `/etc/app/My Settings.toml:12:3` で、入口は `/work/app/src/main.ts` と `src/config.ts` です。`cat /tmp/scratchpad/slack.md` でも読めます。",
+          "",
+          "/tmp/scratchpad/later.md はまだありません。 https://example.com/tmp/scratchpad/slack.md は URL です。",
+          "",
+          "```sh",
+          "cat /tmp/scratchpad/slack.md",
+          "```",
+        ].join("\n"),
+      },
+    ]),
+  },
+  {
     id: "long-output",
     title: "A long tool output",
     description: "A command whose output runs long: plain text, never Markdown.",

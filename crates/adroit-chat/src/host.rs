@@ -147,7 +147,9 @@ pub async fn serve_path(request: Request) -> Result<Value, UiError> {
             .await?;
             json(items)
         }
-        Request::ExistingFiles { paths } => json(crate::paths::existing(paths)),
+        Request::ExistingFiles { paths } => {
+            json(blocking(move || crate::paths::existing(paths)).await?)
+        }
         Request::FindFiles { root, path } => {
             let found: Vec<String> = blocking(move || {
                 crate::paths::find(&root, &path, FOUND, SEARCHING)
@@ -267,7 +269,7 @@ impl Services {
     }
 }
 
-/// Walking a folder blocks; it runs off the runtime's threads.
+/// Looking at the disk blocks; it runs off the runtime's threads.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, UiError> {

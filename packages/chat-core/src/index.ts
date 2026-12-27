@@ -16,6 +16,8 @@ export * from "./v1.ts";
 export * from "./questions.ts";
 export * from "./locations.ts";
 export * from "./resolve.ts";
+export * from "./written-paths.ts";
+export * from "./path-lookup.ts";
 export * from "./images.ts";
 export * from "./title.ts";
 export * from "./status.ts";

@@ -448,12 +448,14 @@ Enter on, goes to the host:
 - a path in a tool call's box, a changed file's name, an `@path` the user
   wrote, a link in Markdown whose target is a file (relative, absolute or
   `file://`), and, unless `linkifyPaths` is false, inline code in a reply
-  that names a file under the session's folder: an `open-location` event,
+  that names a file under the session's folder and an absolute path written
+  in a reply (see below): an `open-location` event,
   or `openLocation(location)`, with the path as written (a Markdown link's
   percent-decoded: `My%20Notes.md` is `My Notes.md`; an `@../path` sent with
   its file is that file's own path), `absolutePath`
   resolved against `cwd` when it can be, `line` and `column` when known,
-  `source` (`tool`, `diff`, `mention`, `link` or `code`) and `toolCallId`;
+  `source` (`tool`, `diff`, `mention`, `link` or `code`; an absolute path
+  written in text is a `link`) and `toolCallId`;
 - a web or mail link: an `open-link` event, or `openLink(url)`.
 
 Both events bubble out of the element and can be cancelled; a handler
@@ -476,6 +478,17 @@ are offered in a menu at the path, by their paths from the session's
 folder, to choose from with the pointer or the keys. None is said beside
 the path for a moment. An absolute path, and every path without a finder,
 goes to the host as written.
+
+With a finder, an absolute path written in a reply, in text or in inline
+code, is a link when the finder says it is there, inside or outside the
+session's folder. Spaces and Japanese may be part of it: it is as long as
+the longest path that is there, and what follows it in the sentence stays
+text. The links come in once the finder has answered, and moving nothing;
+a path not there yet is looked for again when the turn ends. What the
+finder does not find, or fails to answer, stays text. URLs, code blocks and
+the text of other links are left alone, and a Windows share
+(`\\server\share`) is never looked for, since asking would sign in to the
+server it names.
 
 ## Images
 
