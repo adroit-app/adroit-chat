@@ -633,10 +633,10 @@ function lineOf(scroller: HTMLElement): number {
   return Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
 }
 
-/** The control that folds and opens `item`: a tool call's summary, a thought's or a prompt's head. */
+/** The control that folds and opens `item`: a tool call's summary, the head of a progress row, a thought or a prompt. */
 function toggleOf(item: HTMLElement): HTMLElement | null {
   return item.querySelector<HTMLElement>(
-    ":scope > summary, :scope > .thinking-head, :scope > .who > .fold-prompt",
+    ":scope > summary, :scope > :is(.thinking-head, .progress-head), :scope > .who > .fold-prompt",
   );
 }
 

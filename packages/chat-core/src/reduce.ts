@@ -15,6 +15,7 @@ import type {
 import type { AuthStatus, ContextBreakdown, PromptDelivery, QueuedPrompt } from "./connection.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import { type McpEvent, reduceMcp } from "./mcp.ts";
+import { isProgress, progressIn } from "./progress.ts";
 import {
   type AskEntry,
   AUTH_REQUIRED,
@@ -118,7 +119,9 @@ function letSignInGo(state: ChatState): ChatState {
   const turn = entries.findLastIndex((e) => e.kind === "turn");
   const worked = entries
     .slice(turn + 1)
-    .some((e) => e.kind === "agent" || e.kind === "thought" || e.kind === "tool");
+    .some(
+      (e) => e.kind === "agent" || e.kind === "thought" || (e.kind === "tool" && !isProgress(e)),
+    );
   if (!worked) return state;
   return signIn.refused
     ? signedIn(state, signIn.retry)
@@ -204,13 +207,20 @@ function awaitingAfter(before: ChatState, event: ChatEvent, after: ChatState): s
     case "update": {
       const { sessionId, update } = event.notification;
       if (sessionId !== before.sessionId) return before.awaiting;
-      if (ANSWERS.has(update.sessionUpdate)) return null;
+      if (ANSWERS.has(update.sessionUpdate) && !tellsProgress(update, after)) return null;
       const ended = update.sessionUpdate === "state_update" && update.state === "idle";
       return ended && isWorking(before) ? null : before.awaiting;
     }
     default:
       return before.awaiting;
   }
+}
+
+/** Whether `update`, told already in `state`, is about a progress row. */
+function tellsProgress(update: SessionUpdate, state: ChatState): boolean {
+  if (!("toolCallId" in update)) return false;
+  const { toolCallId } = update;
+  return state.entries.some((e) => e.id === toolCallId && isProgress(e));
 }
 
 function apply(state: ChatState, event: ChatEvent): ChatState {
@@ -1074,10 +1084,12 @@ function historyPrompts(entries: Entry[]): Entry[] {
   );
 }
 
-/** The index of the entry before `index`, notices and compactions passed over. */
+/** The index of the entry before `index`, notices, compactions and progress rows passed over. */
 function toldBefore(entries: readonly Entry[], index: number): number {
   let i = index - 1;
-  while (i >= 0 && (entries[i]?.kind === "notice" || entries[i]?.kind === "compaction")) i--;
+  const aside = (e: Entry | undefined) =>
+    e?.kind === "notice" || e?.kind === "compaction" || isProgress(e);
+  while (i >= 0 && aside(entries[i])) i--;
   return i;
 }
 
@@ -1151,7 +1163,7 @@ export function isOver(tool: ToolEntry): boolean {
 
 /**
  * `tool` with its times: the agent's `_meta.acpAdapter.startedAt`/`endedAt`
- * when it sends them, otherwise when it came (`at`) first and finished.
+ * when it sends them; otherwise when it came (`at`) first and finished.
  */
 function timed(
   tool: ToolEntry,
@@ -1168,8 +1180,8 @@ function timed(
     const endedAt = typeof meta.endedAt === "number" ? meta.endedAt : null;
     return { ...tool, times: { startedAt: meta.startedAt, endedAt, agent: true } };
   }
-  if (known.times?.agent || at === undefined) return tool;
   const finished = isOver(tool);
+  if (known.times?.agent || at === undefined) return tool;
   if (fresh) {
     return finished ? tool : { ...tool, times: { startedAt: at, endedAt: null, agent: false } };
   }
@@ -1195,6 +1207,8 @@ function blankTool(id: string): ToolEntry {
 }
 
 function patchTool(tool: ToolEntry, update: ToolCallUpdate): ToolEntry {
+  const progress = progressIn(update);
+  const begun = tool.progress?.startedAt;
   return {
     ...tool,
     ...(update.title != null ? { title: update.title } : {}),
@@ -1205,6 +1219,9 @@ function patchTool(tool: ToolEntry, update: ToolCallUpdate): ToolEntry {
     ...(update.locations !== undefined ? { locations: update.locations ?? [] } : {}),
     ...(update.rawInput !== undefined ? { rawInput: update.rawInput } : {}),
     ...(update.rawOutput !== undefined ? { rawOutput: update.rawOutput } : {}),
+    ...(progress
+      ? { progress: begun === undefined ? progress : { startedAt: begun, ...progress } }
+      : {}),
   };
 }
 
@@ -1302,7 +1319,7 @@ function stamped(message: MessageEntry, meta: Meta, live: number | undefined): M
  */
 function closeThought(entries: Entry[], at: number): Entry[] {
   const running = lastTurnOf(entries)?.outcome === "running";
-  const last = entries.length - 1;
+  const last = entries.findLastIndex((e) => !isProgress(e));
   const open = (e: Entry, i: number) =>
     e.kind === "thought" &&
     e.times !== undefined &&

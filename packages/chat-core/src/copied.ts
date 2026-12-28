@@ -24,9 +24,13 @@ export function copiedText(entry: Entry, transcript: Transcript): string | null 
           ? [transcript.terminals[(c as ContentOf<"terminal">).terminalId]?.output ?? ""]
           : [],
       );
-      const parts = [toolInput(entry)?.text, toolOutput(entry)?.text, ...terminals].filter(
-        (part): part is string => typeof part === "string" && part !== "",
-      );
+      const failures = entry.progress?.failures ?? [];
+      const parts = [
+        ...(failures.length > 0 ? [entry.title, failures.join("\n")] : []),
+        toolInput(entry)?.text,
+        toolOutput(entry)?.text,
+        ...terminals,
+      ].filter((part): part is string => typeof part === "string" && part !== "");
       return parts.length > 0 ? parts.join("\n\n") : entry.title;
     }
     default:

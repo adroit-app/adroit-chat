@@ -1,6 +1,7 @@
 import { isQuiet } from "./layout.ts";
+import { isProgress } from "./progress.ts";
 import { isOver } from "./reduce.ts";
-import type { Entry, ToolEntry, TurnEntry } from "./state.ts";
+import type { Entry, Span, ToolEntry, TurnEntry } from "./state.ts";
 import { toolLine, toolNote } from "./text.ts";
 
 /** A duration in the fewest characters that still read: `0.4s`, `12s`, `1m 05s`, `1h 02m`. */
@@ -33,7 +34,7 @@ export function formatClock(ms: number): string {
 export interface TurnSummary {
   /** How long it took (ms); none while it runs, or when either end is not known. */
   took: number | null;
-  /** How many tool calls it ran, the agent's own machinery left out. */
+  /** How many tool calls it ran, the agent's own machinery and progress rows left out. */
   tools: number;
   /** When it ended (ms since the epoch); none while it runs, or when not known. */
   endedAt: number | null;
@@ -52,7 +53,7 @@ export function turnSummary(
   for (let i = index + 1; i < entries.length; i++) {
     const e = entries[i] as Entry;
     if (e.kind === "turn") break;
-    if (e.kind === "tool" && !isQuiet(e)) tools++;
+    if (e.kind === "tool" && !isQuiet(e) && !isProgress(e)) tools++;
   }
   const startedAt = turn.times?.startedAt ?? null;
   const endedAt = turn.times?.endedAt ?? null;
@@ -61,13 +62,25 @@ export function turnSummary(
 }
 
 /**
+ * When `tool` started and ended: by the agent's own times when it gave them;
+ * a progress row by the start it told and, once over, its last word; else as
+ * measured here.
+ */
+export function toolTimes(tool: ToolEntry): Span | undefined {
+  const { progress, times } = tool;
+  if (times?.agent || progress?.startedAt === undefined) return times;
+  const told = tool.status === "completed" || tool.status === "failed";
+  return { startedAt: progress.startedAt, endedAt: told ? progress.at : null, agent: false };
+}
+
+/**
  * How long `tool` took, or has run so far at `now` (ms since the epoch):
- * by the agent's own times when it gave them, otherwise as measured here.
+ * by its `toolTimes`.
  * Unknown for a call this Chat first saw already finished, and for one over
  * with no time it ended at.
  */
 export function toolDuration(tool: ToolEntry, now: number): number | null {
-  const times = tool.times;
+  const times = toolTimes(tool);
   if (!times) return null;
   if (times.startedAt === null) return null;
   if (times.endedAt === null && isOver(tool)) return null;

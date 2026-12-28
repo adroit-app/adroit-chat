@@ -13,6 +13,7 @@ export * from "./state.ts";
 export * from "./text.ts";
 export * from "./timing.ts";
 export * from "./v1.ts";
+export * from "./progress.ts";
 export * from "./questions.ts";
 export * from "./locations.ts";
 export * from "./resolve.ts";

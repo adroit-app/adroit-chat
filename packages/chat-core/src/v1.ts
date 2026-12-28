@@ -18,6 +18,7 @@ import type {
   PromptDelivery,
 } from "./connection.ts";
 import { unifiedDiff } from "./diff.ts";
+import { progressIn } from "./progress.ts";
 
 /** A queued prompt as acp-adapter lists it. */
 export interface HeldPrompt {
@@ -430,6 +431,8 @@ export function fromV1(connection: V1Connection): ChatConnection {
 class MessageIds {
   readonly #next: () => string;
   readonly #current = new Map<string, { kind: string; id: string }>();
+  /** The calls that told progress, each with its session. */
+  readonly #progress = new Set<string>();
 
   constructor(next: () => string) {
     this.#next = next;
@@ -444,9 +447,15 @@ class MessageIds {
     return id;
   }
 
-  /** Something other than a chunk came: the next chunk starts a new message. */
-  interrupt(sessionId: string): void {
-    this.#current.delete(sessionId);
+  /**
+   * Something other than a chunk came: the next chunk starts a new message.
+   * Told beside the agent's work, progress can come in the middle of a
+   * message, which goes on.
+   */
+  interrupt(sessionId: string, update: Record<string, unknown> = {}): void {
+    const call = `${sessionId}/${update.toolCallId}`;
+    if (progressIn(update) !== null) this.#progress.add(call);
+    if (!this.#progress.has(call)) this.#current.delete(sessionId);
   }
 }
 
@@ -465,7 +474,7 @@ function updateFromV1(
       return { ...u, messageId };
     }
     default:
-      ids.interrupt(sessionId);
+      ids.interrupt(sessionId, u);
   }
   switch (u.sessionUpdate) {
     case "tool_call":

@@ -21,6 +21,7 @@ import type { ConfigChange } from "./config.ts";
 import type { ContextBreakdown, PromptDelivery } from "./connection.ts";
 import type { McpServers } from "./mcp.ts";
 import type { ChatError } from "./errors.ts";
+import type { Progress } from "./progress.ts";
 
 /**
  * When something happened, in ms since the epoch: as the agent told it
@@ -91,6 +92,8 @@ export interface ToolEntry {
    * None for a call first seen already finished, as in a replay.
    */
   times?: Span;
+  /** How far its work is, when it tells (`_meta.adroitChat.progress`): the call is a progress row then. */
+  progress?: Progress;
 }
 
 /** How a stretch of foreground work went. */

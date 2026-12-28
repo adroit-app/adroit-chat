@@ -53,7 +53,14 @@ import {
   imageRefusal,
   imagesOf,
   inputStateOf,
+  handledCount,
+  isProgress,
   isWorking,
+  PROGRESS_SILENCE,
+  type ProgressEntry,
+  type ProgressState,
+  progressState,
+  progressUnderWay,
   type Location,
   lastTurn,
   layOut,
@@ -101,6 +108,7 @@ import {
   toolDetail,
   toolDiffs,
   toolDuration,
+  toolTimes,
   toolTerminals,
   turnSummary,
   type UnreportedReason,
@@ -174,6 +182,13 @@ import { RevealedScrollbars, scrollbarStyles } from "./scrollbars.ts";
 import { keptName, renameTo, titleToTell } from "./session-title.ts";
 import { chatStyles, documentTokens, tokens as themeTokens } from "./styles.ts";
 import { earlierSteps, standing, standingIcon, stepsShown, subagentState } from "./subagent-row.ts";
+import {
+  barShares,
+  failuresUnnamed,
+  handledText,
+  progressIcon,
+  silentFor,
+} from "./progress-row.ts";
 import { backgroundEndLine, promptClock, subagentTimes, turnLine } from "./times.ts";
 import { type Drawn, drawnParts, type ToolRenderer } from "./tools.ts";
 
@@ -283,6 +298,7 @@ export class AdroitChat extends LitElement {
     _contextFrom: { state: true },
     _mcpOpen: { state: true },
     _sheet: { state: true },
+    _progressAway: { state: true },
     completionProviders: { attribute: false },
     hostCommands: { attribute: false },
     terminalSignIn: { attribute: false },
@@ -379,6 +395,8 @@ export class AdroitChat extends LitElement {
   #mcpAgain: ReturnType<typeof setTimeout> | null = null;
   /** The subagent whose transcript lies over the conversation, and the entry that started it. */
   declare _sheet: Sheet | null;
+  /** The progress rows under way that are out of view, by id: a line over the composer stands for each. */
+  declare _progressAway: ReadonlySet<string>;
   /**
    * The host's completions, after the Chat's own for the agent's `/`
    * commands: what follows each provider's trigger is completed from what it
@@ -554,6 +572,7 @@ export class AdroitChat extends LitElement {
     this._mcpOpen = false;
     this._contextFrom = null;
     this._sheet = null;
+    this._progressAway = new Set();
     this.completionProviders = [];
     this.hostCommands = [];
     this._signInStep = null;
@@ -1182,6 +1201,9 @@ export class AdroitChat extends LitElement {
     this.removeEventListener("keydown", this.#onKey);
     this.#nav.clearSearch();
     this.#follower?.dispose();
+    this.#progressWatch?.disconnect();
+    this.#progressWatch = null;
+    this.#progressSeen.clear();
     if (this.#leaving !== null) clearTimeout(this.#leaving);
     this.#leaving = null;
     if (this.#mcpAgain !== null) clearTimeout(this.#mcpAgain);
@@ -1270,7 +1292,8 @@ export class AdroitChat extends LitElement {
         .querySelector<HTMLElement>(".commands .command.selected")
         ?.scrollIntoView({ block: "nearest" });
     }
-    this.#expireLater();
+    this.#redrawLater();
+    this.#watchProgress();
     this.#fadeBackground();
     const area = this.renderRoot.querySelector<HTMLElement>(".asking");
     // An ask that takes the composer's place takes its focus too.
@@ -1639,20 +1662,25 @@ export class AdroitChat extends LitElement {
 
   /**
    * Draws the Chat again when the first finished line of the background list
-   * is to leave it, the wait rounded up to whole seconds: lines that finished
-   * together leave in one drawing, not one each. What still runs counts on in
-   * `<adroit-elapsed>`, by itself, rather than by drawing the whole Chat once
-   * a second.
+   * is to leave it, or the first progress row falls silent, the wait rounded
+   * up to whole seconds: lines that finished together leave in one drawing,
+   * not one each. What still runs counts on in `<adroit-elapsed>`, by itself,
+   * rather than by drawing the whole Chat once a second.
    */
-  #expireLater(): void {
+  #redrawLater(): void {
     if (this.#leaving !== null) clearTimeout(this.#leaving);
     this.#leaving = null;
     const now = Date.now();
     let first = Number.POSITIVE_INFINITY;
-    for (const e of this._state?.entries ?? []) {
-      if (e.kind !== "background-end" || !e.at) continue;
-      const left = e.at.time + BACKGROUND_LINGER - now;
+    const due = (time: number) => {
+      const left = time - now;
       if (left > 0 && left < first) first = left;
+    };
+    for (const e of this._state?.entries ?? []) {
+      if (e.kind === "background-end" && e.at) due(e.at.time + BACKGROUND_LINGER);
+      if (isProgress(e) && progressState(e, now) === "running") {
+        due(e.progress.at + PROGRESS_SILENCE);
+      }
     }
     if (first === Number.POSITIVE_INFINITY) return;
     this.#leaving = setTimeout(
@@ -1662,6 +1690,57 @@ export class AdroitChat extends LitElement {
       },
       Math.ceil(first / 1000) * 1000,
     );
+  }
+
+  #progressWatch: IntersectionObserver | null = null;
+  /** Whether each progress row drawn is in view; null until the observer has told. */
+  readonly #progressSeen = new Map<Element, boolean | null>();
+
+  /**
+   * Follows which progress rows under way are out of view: scrolled away, or
+   * not drawn at all. The line that then stands for one takes its height from
+   * the view's lower end, which brings no row into view, and leaving gives it
+   * back, which takes none out, so the two never take turns.
+   */
+  #watchProgress(): void {
+    const underWay = this._state ? progressUnderWay(this._state) : [];
+    if (underWay.length === 0 && this.#progressSeen.size === 0) {
+      if (this._progressAway.size > 0) this._progressAway = new Set();
+      return;
+    }
+    this.#progressWatch ??= new IntersectionObserver(
+      (told) => {
+        for (const { target, isIntersecting } of told) {
+          if (this.#progressSeen.has(target)) this.#progressSeen.set(target, isIntersecting);
+        }
+        this.#watchProgress();
+      },
+      // A sliver of the row at the edge of the view shows nothing of it.
+      { root: this.renderRoot.querySelector(".parts"), rootMargin: "-4px 0px" },
+    );
+    const drawn = new Map<string, Element>();
+    for (const row of this.renderRoot.querySelectorAll<HTMLElement>(".parts .progress-row")) {
+      if (row.dataset.entry) drawn.set(row.dataset.entry, row);
+    }
+    const rows = new Set(underWay.flatMap((tool) => drawn.get(tool.id) ?? []));
+    for (const row of this.#progressSeen.keys()) {
+      if (rows.has(row)) continue;
+      this.#progressWatch.unobserve(row);
+      this.#progressSeen.delete(row);
+    }
+    for (const row of rows) {
+      if (this.#progressSeen.has(row)) continue;
+      this.#progressSeen.set(row, null);
+      this.#progressWatch.observe(row);
+    }
+    const away = underWay.flatMap(({ id }) => {
+      const row = drawn.get(id);
+      const seen = row ? this.#progressSeen.get(row) : false;
+      return (seen ?? !this._progressAway.has(id)) ? [] : [id];
+    });
+    const same =
+      away.length === this._progressAway.size && away.every((id) => this._progressAway.has(id));
+    if (!same) this._progressAway = new Set(away);
   }
 
   /** A length of time: counting on by itself from `since` while it runs, else `text`. */
@@ -2010,11 +2089,14 @@ export class AdroitChat extends LitElement {
         continue;
       }
       // A prompt after a finished turn starts what comes next, as does background work
-      // finishing after it: the turn's line goes before it.
+      // finishing after it, or progress that begins after it: the turn's line goes before it.
       if (
-        (entry?.kind === "user" || entry?.kind === "background-end") &&
         turn &&
-        turn.outcome !== "running"
+        turn.outcome !== "running" &&
+        (entry?.kind === "user" ||
+          entry?.kind === "background-end" ||
+          (isProgress(entry) &&
+            (toolTimes(entry)?.startedAt ?? 0) > (turn.times?.endedAt ?? Infinity)))
       ) {
         ended();
         turn = null;
@@ -2192,7 +2274,9 @@ export class AdroitChat extends LitElement {
       case "session-message":
         return this.#fromParent(entry);
       case "tool":
-        return this.#tool(entry, transcript);
+        return isProgress(entry)
+          ? this.#progress(entry, transcript)
+          : this.#tool(entry, transcript);
       case "turn":
         return nothing;
       case "ask":
@@ -2395,6 +2479,86 @@ export class AdroitChat extends LitElement {
           : nothing
       }
     </div>`;
+  }
+
+  /** A call that tells how far its work is: a row with a bar and what is being handled, one line once it is over. */
+  #progress(tool: ProgressEntry, transcript: Session): TemplateResult {
+    const { progress } = tool;
+    const now = Date.now();
+    const state = progressState(tool, now);
+    const times = toolTimes(tool);
+    const open = this.openTools !== this.#tools.has(tool.id);
+    const took = toolDuration(tool, now);
+    const since = times?.endedAt === null ? times.startedAt : null;
+    const title = tool.title || tool.name || "Progress";
+    const over = state === "done" || state === "failed";
+    const doing = {
+      running: progress.now,
+      silent: this.#elapsed("", progress.at, silentFor),
+      done: null,
+      failed: null,
+      stopped: "Stopped",
+      "cut-off": "Cut off",
+    }[state];
+    const unnamed = failuresUnnamed(progress);
+    const more = tool.content.length > 0 || tool.rawInput != null || tool.rawOutput != null;
+    return html`<div class="part tool progress-row ${state}" data-entry=${tool.id}>
+      <button
+        type="button"
+        class="progress-head"
+        aria-expanded=${open ? "true" : "false"}
+        title=${title}
+        @click=${() => this.#toggle(this.#tools, tool.id)}
+      >
+        <span class="status">${icon(progressIcon(state), 13)}</span
+        ><span class="kind">${icon("repeat", 13)}</span
+        ><span class="title">${inline(title)}</span
+        ><span class="tail"
+          >${progress.failed > 0 ? html`<span class="failed-count">${progress.failed.toLocaleString("en-US")} failed</span>` : nothing}<span
+          class="handled"
+          >${handledCount(tool)}</span
+        >${took === null ? nothing : html`<span class="duration" title="How long it took">${this.#elapsed(formatElapsed(took), since)}</span>`}<span
+          class="chevron"
+          >${icon("chevronRight", 12)}</span
+        ></span>
+      </button>
+      ${over ? nothing : this.#progressBar(tool, state, title)}
+      ${doing ? html`<div class="now" title=${state === "running" ? (progress.now ?? "") : nothing}>${doing}</div>` : nothing}
+      ${
+        open
+          ? html`<div class="tool-box failures">
+                ${progress.failures.map((name) => html`<div class="path">${name}</div>`)}
+                ${unnamed === null ? nothing : html`<div class="unnamed">${unnamed}</div>`}
+              </div>
+              ${more ? this.#toolBox(tool, transcript) : nothing}`
+          : nothing
+      }
+    </div>`;
+  }
+
+  /** The bar of a progress row; without a `label`, one beside words that say the same. */
+  #progressBar({ progress }: ProgressEntry, state: ProgressState, label: string | null): unknown {
+    const shares = barShares(progress);
+    const parts = shares
+      ? html`<span class="did" style="transform: scaleX(${shares.done})"></span
+          ><span
+            class="failed"
+            style="transform: translateX(${shares.done * 100}%) scaleX(${shares.failed})"
+          ></span>`
+      : html`<span class="unknown"></span>`;
+    if (label === null) {
+      return html`<span class="progress-bar ${state}" aria-hidden="true">${parts}</span>`;
+    }
+    const total = progress.total ?? nothing;
+    return html`<div
+      class="progress-bar ${state}"
+      role="progressbar"
+      aria-label=${label}
+      aria-valuemin=${shares ? 0 : nothing}
+      aria-valuemax=${total}
+      aria-valuenow=${progress.total === null ? nothing : Math.min(progress.done + progress.failed, progress.total)}
+      aria-valuetext=${handledText(progress)}
+    >${parts}</div>`;
   }
 
   #tool(tool: ToolEntry, transcript: Session): TemplateResult {
@@ -3278,23 +3442,51 @@ export class AdroitChat extends LitElement {
   #background(state: ChatState): unknown {
     const now = Date.now();
     const lines = backgroundLines(state, now);
-    if (lines.length === 0) return nothing;
-    const running = lines.filter((l) => l.state === "running").length;
+    const progress = progressUnderWay(state).filter((tool) => this._progressAway.has(tool.id));
+    if (lines.length + progress.length === 0) return nothing;
+    const running = lines.filter((l) => l.state === "running").length + progress.length;
     const sheet = this._sheet;
     const open = sheet ? ("terminalId" in sheet ? sheet.terminalId : sheet.sessionId) : null;
     return html`<div class="bg-head">Running in the background · ${running}</div>
       <div
-        class="bg-list ${lines.length > BACKGROUND_LINES ? "many" : ""}"
+        class="bg-list ${lines.length + progress.length > BACKGROUND_LINES ? "many" : ""}"
         role="list"
         aria-label="Running in the background"
         @scroll=${() => this.#fadeBackground()}
       >
+        ${repeat(
+          progress,
+          (tool) => tool.id,
+          (tool) => this.#progressLine(tool, now),
+        )}
         ${repeat(
           lines,
           (l) => `${l.type}:${l.id}`,
           (l) => this.#backgroundLine(state, l, l.id === open, now),
         )}
       </div>`;
+  }
+
+  /** The line that stands for a progress row out of view, and goes to it. */
+  #progressLine(tool: ProgressEntry, now: number): TemplateResult {
+    const state = progressState(tool, now);
+    const took = toolDuration(tool, now);
+    const since = toolTimes(tool)?.startedAt ?? null;
+    return html`<div class="bg-line" role="listitem"><button
+      type="button"
+      class="bg-item progress ${state}"
+      title="Show it in the conversation"
+      @click=${() => void this.showEntry(tool.id)}
+    >
+      <span class="status">${icon(progressIcon(state), 12)}</span
+      ><span class="kind">${icon("repeat", 12)}</span
+      ><span class="bg-name">${inline(tool.title || tool.name || "Progress")}</span
+      >${this.#progressBar(tool, state, null)}<span class="handled">${handledCount(tool)}</span
+      >${took === null ? nothing : html`<span class="duration">${this.#elapsed(formatElapsed(took), since)}</span>`}<span
+        class="chevron"
+        >${icon("chevronRight", 11)}</span
+      >
+    </button></div>`;
   }
 
   #backgroundLine(
@@ -4053,7 +4245,7 @@ function lastMessage(entries: Entry[]): Entry | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
     if (e?.kind === "agent" || e?.kind === "thought") return e;
-    if (e?.kind === "tool" || e?.kind === "user") return undefined;
+    if ((e?.kind === "tool" && !isProgress(e)) || e?.kind === "user") return undefined;
   }
   return undefined;
 }

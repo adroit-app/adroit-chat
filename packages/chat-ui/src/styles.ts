@@ -1039,8 +1039,140 @@ export const chatStyles = css`
     border-radius: calc(4 * var(--px));
     user-select: none;
   }
+  /*
+   * Work that tells how far it is: a tool's row, then a bar from where its
+   * title starts to the row's end, then what is being handled.
+   */
+  .progress-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 calc(6 * var(--px));
+    width: calc(100% + 8 * var(--px));
+    min-width: 0;
+    padding: 1px calc(4 * var(--px));
+    margin: 0 calc(-4 * var(--px));
+    border: 0;
+    border-radius: calc(4 * var(--px));
+    background: transparent;
+    color: var(--text-3);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+  }
+  .progress-head:hover {
+    background: var(--raised);
+  }
+  .progress-head:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+    outline-offset: calc(-2 * var(--px));
+  }
+  .tool > .progress-head > .title {
+    flex: 1 1 calc(120 * var(--px));
+    max-width: none;
+  }
+  /* Beside the title while that leaves it readable, else on a line of its own. */
+  .progress-head > .tail {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6 * var(--px));
+    margin-left: auto;
+  }
+  .progress-row.failed > .progress-head > .title {
+    color: var(--text-2);
+  }
+  .tool.progress-row.running > .progress-head > .title {
+    --glow-from: 0.65;
+    color: var(--text);
+    animation: glow 0.8s ease-in-out infinite alternate;
+  }
+  .progress-row:is(.silent, .stopped, .cut-off) > .progress-head > .status,
+  .bg-item.silent .status {
+    color: var(--text-4);
+  }
+  .progress-head > .tail > .chevron {
+    margin-left: 0;
+  }
+  .progress-head[aria-expanded="true"] > .tail > .chevron {
+    transform: rotate(90deg);
+  }
+  .handled,
+  .failed-count {
+    flex: none;
+    font-size: calc(11 * var(--px));
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .handled {
+    color: var(--text-2);
+  }
+  .failed-count {
+    color: var(--fail);
+  }
+  .progress-bar {
+    position: relative;
+    display: block;
+    height: calc(4 * var(--px));
+    border-radius: calc(2 * var(--px));
+    overflow: hidden;
+    background: var(--line-strong);
+  }
+  .progress-bar > span {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 50%;
+    transition: transform 0.3s linear;
+    background: var(--run);
+  }
+  .progress-bar > .failed {
+    background: var(--fail);
+  }
+  .progress-bar:not(.running) > :not(.failed) {
+    background: var(--text-4);
+  }
+  /* In the middle where it does not move, so that it is not read as a share. */
+  .progress-bar > .unknown {
+    inset: 0 36%;
+    border-radius: calc(2 * var(--px));
+  }
+  .progress-bar.running > .unknown {
+    animation: sweep 1.6s ease-in-out infinite alternate;
+  }
+  .progress-row > .progress-bar {
+    margin: calc(3 * var(--px)) 0 calc(2 * var(--px)) calc(44 * var(--px));
+  }
+  .progress-row > .now {
+    margin-left: calc(44 * var(--px));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: calc(11 * var(--px));
+    line-height: calc(17 * var(--px));
+    color: var(--text-4);
+  }
+  .progress-row > .tool-box {
+    margin-left: calc(44 * var(--px));
+  }
+  .failures > .path {
+    overflow-wrap: anywhere;
+  }
+  .failures > .unnamed {
+    font-size: calc(11 * var(--px));
+    color: var(--text-4);
+  }
+  .bg-item.progress > .bg-name {
+    flex: 1 1 calc(160 * var(--px));
+    max-width: none;
+  }
+  .bg-item > .progress-bar {
+    flex: 0 4 calc(130 * var(--px));
+    min-width: calc(32 * var(--px));
+  }
   /* An icon in a plain span stands on the text's baseline, below the row's centre line. */
-  :is(.tool > summary, .row, .thinking-head, .subagent-head) > :is(.status, .kind, .chevron) {
+  :is(.tool > summary, .progress-head, .progress-head > .tail, .row, .thinking-head, .subagent-head) > :is(.status, .kind, .chevron) {
     display: inline-flex;
     align-items: center;
   }
@@ -3846,7 +3978,8 @@ export const chatStyles = css`
   }
   /* Where the system draws its own colours, the cells keep theirs: they are the picture. */
   @media (forced-colors: active) {
-    .context-panel :is(.cell, .swatch) {
+    .context-panel :is(.cell, .swatch),
+    .progress-bar {
       forced-color-adjust: none;
     }
   }
@@ -3943,6 +4076,15 @@ export const chatStyles = css`
   @keyframes glow {
     from {
       opacity: var(--glow-from, 0.45);
+    }
+  }
+  /* From one end of the bar to the other, in widths of the part that moves, itself in the middle. */
+  @keyframes sweep {
+    from {
+      transform: translateX(-128.5%);
+    }
+    to {
+      transform: translateX(128.5%);
     }
   }
   @keyframes orbit {
