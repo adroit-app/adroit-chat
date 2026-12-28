@@ -139,6 +139,7 @@ import { promptTexts } from "./prompt-recall.ts";
 import { registerAnimatedProperties } from "./properties.ts";
 import { TextareaPromptInput } from "./textarea-input.ts";
 import { thinkingOpen } from "./thinking.ts";
+import { TouchScroll } from "./touch-scroll.ts";
 import { TranscriptKeys } from "./transcript-keys.ts";
 import { TranscriptNavigator } from "./transcript-nav.ts";
 
@@ -243,6 +244,9 @@ const PICK_WIDTH = 360;
 
 /** How many screens above the view earlier rows are drawn ahead of a reader going back. */
 const SCREENS_AHEAD = 3;
+
+/** `SCREENS_AHEAD` where the reader scrolls by touch: nothing is drawn until the view rests, so more is ready for it to go through. */
+const SCREENS_AHEAD_BY_TOUCH = 8;
 
 /** With fewer rows than this left to draw, the history before them is asked for. */
 const ROWS_AHEAD = 40;
@@ -473,6 +477,7 @@ export class AdroitChat extends LitElement {
   #controller: ChatController | null = null;
   #unsubscribe: (() => void) | null = null;
   #follower: Follower | null = null;
+  #touchScroll: TouchScroll | null = null;
   /** Which rows of the conversation are drawn: its end, and what was scrolled back to. */
   #rows = new DrawnRows();
   /** How many rows the conversation had when last drawn, drawn or not. */
@@ -1082,13 +1087,19 @@ export class AdroitChat extends LitElement {
    * every row would be drawn at once. Its move is a scroll, which asks again
    * from where the view has settled. A page of earlier history may move
    * nothing, and is followed up by `#readOnOncePlaced`.
+   *
+   * Nothing is drawn above while the view is scrolled by touch: the Follower
+   * could not move it past what was drawn, and the reader would be carried
+   * back by all of it, near the first row still, and by more each time. Asked
+   * again once the view rests.
    */
   #drawEarlierIfNear(): void {
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
     if (!scroller?.clientHeight) return;
     this.#follower?.settle();
-    if (this.#follower?.following !== false) return;
-    if (scroller.scrollTop > SCREENS_AHEAD * scroller.clientHeight) return;
+    if (this.#follower?.following !== false || this.#touchScroll?.moving) return;
+    const ahead = this.#touch.matches ? SCREENS_AHEAD_BY_TOUCH : SCREENS_AHEAD;
+    if (scroller.scrollTop > ahead * scroller.clientHeight) return;
     if (this.#rows.earlier(this.#rowCount)) this.requestUpdate();
     if (this.#rows.hidden(this.#rowCount) < ROWS_AHEAD) this.#loadEarlier();
   }
@@ -1204,6 +1215,8 @@ export class AdroitChat extends LitElement {
     this.#progressWatch?.disconnect();
     this.#progressWatch = null;
     this.#progressSeen.clear();
+    this.#touchScroll?.dispose();
+    this.#touchScroll = null;
     if (this.#leaving !== null) clearTimeout(this.#leaving);
     this.#leaving = null;
     if (this.#mcpAgain !== null) clearTimeout(this.#mcpAgain);
@@ -1309,6 +1322,7 @@ export class AdroitChat extends LitElement {
         this.renderRoot.querySelector(".jump-latest"),
         () => this.#fillIfShort(),
       );
+      this.#touchScroll = new TouchScroll(scroller, () => this.#drawEarlierIfNear());
     }
     this.#nav.redraw();
     if (changed.has("_state")) {
