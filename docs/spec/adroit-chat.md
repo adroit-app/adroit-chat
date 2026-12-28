@@ -742,6 +742,8 @@ last `at`, in a replay too; without it, the row is timed as any other call.
   the view as it is scrolled up, without moving what is read, and let go
   once the view follows the newest output again. `scrollToStart()` draws
   them all. Rows not drawn are not in the page, for its find to reach.
+  While the view is scrolled by touch, its momentum included, no earlier row
+  is drawn above; they are once it rests.
 - Where the host holds the session's earlier history, it is asked for
   as the view is scrolled up towards the first row, ahead of reaching it, or
   when what is shown does not fill the view, and drawn above without moving

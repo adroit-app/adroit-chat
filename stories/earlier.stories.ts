@@ -410,6 +410,25 @@ class WorkedAgent extends FakeAgent {
   }
 }
 
+/** A Chat whose host told the end of a long conversation of worked exchanges, and holds the rest. */
+const workedChat = (args: ChatArgs, theme: "light" | "dark"): HTMLElement => {
+  const { pace: _, openTools, ...markdown } = args;
+  const chat = document.createElement("adroit-chat");
+  chat.theme = theme;
+  chat.markdown = markdown;
+  chat.openTools = openTools;
+  chat.style.height = "100%";
+  const agent = new WorkedAgent({ pace: "instant" });
+  chat.connection = agent;
+  const live = Array.from({ length: RUN }, (_, i) =>
+    worked(agent.sessionId, LONG_RUNS * LONG_RUN + i + 1),
+  )
+    .flat()
+    .map(({ update }): Step => ({ type: "update", update }) as Step);
+  void chat.updateComplete.then(() => agent.play(live));
+  return frame(chat);
+};
+
 /**
  * A long conversation of worked exchanges, read back with the transcript's
  * keys: each press moves what is read by a few lines at most, through an
@@ -418,23 +437,7 @@ class WorkedAgent extends FakeAgent {
  */
 export const ReadBackWithKeys: Story = {
   name: "Earlier history read back with the keys",
-  render: (args, { globals }) => {
-    const { pace: _, openTools, ...markdown } = args;
-    const chat = document.createElement("adroit-chat");
-    chat.theme = themeOf(globals);
-    chat.markdown = markdown;
-    chat.openTools = openTools;
-    chat.style.height = "100%";
-    const agent = new WorkedAgent({ pace: "instant" });
-    chat.connection = agent;
-    const live = Array.from({ length: RUN }, (_, i) =>
-      worked(agent.sessionId, LONG_RUNS * LONG_RUN + i + 1),
-    )
-      .flat()
-      .map(({ update }): Step => ({ type: "update", update }) as Step);
-    void chat.updateComplete.then(() => agent.play(live));
-    return frame(chat);
-  },
+  render: (args, { globals }) => workedChat(args, themeOf(globals)),
   play: async ({ canvasElement }) => {
     const chat = chatOf(canvasElement);
     const agent = chat.connection as WorkedAgent;
@@ -491,6 +494,74 @@ export const ReadBackWithKeys: Story = {
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(agent.asked).toBe(asked);
     expect(asked).toBeLessThan(LONG_RUNS / 2);
+    nothingNew(rootOf(canvasElement));
+
+    // Back at the end, the same for every screenshot.
+    chat.transcript.last();
+    await waitFor(() => expect(scroller.hasAttribute("data-scrolling")).toBe(false), {
+      timeout: 2000,
+    });
+  },
+};
+
+/**
+ * The same conversation flicked back by touch. The view is moved as iOS
+ * moves it: by its own momentum, which goes on from where it was whatever
+ * `scrollTop` was written meanwhile. The reader goes as far as the flick
+ * carries them and no further, and once the view rests, earlier rows are
+ * drawn above without moving what is read.
+ */
+export const ReadBackByTouch: Story = {
+  name: "Earlier history read back by touch",
+  render: (args, { globals }) => workedChat(args, themeOf(globals)),
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    const scroller = scrollerOf(canvasElement);
+    const last = LONG_RUNS * LONG_RUN + RUN;
+    await waitFor(() => expect(drawn(canvasElement, `The end of answer ${last}.`)).toBe(true));
+    await settled();
+
+    const touch = (type: string, on: boolean) => {
+      const finger = new Touch({ identifier: 1, target: scroller });
+      scroller.dispatchEvent(
+        new TouchEvent(type, {
+          changedTouches: [finger],
+          touches: on ? [finger] : [],
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    };
+    const STEP = 40;
+    /** Flicks from `from` up to `to`, a step a frame, the finger lifted after the first few. */
+    const flick = async (from: number, to: number) => {
+      touch("touchstart", true);
+      let at = from;
+      for (let n = 0; at > to; n++) {
+        if (n === 5) touch("touchend", false);
+        at = Math.max(to, at - STEP);
+        scroller.scrollTop = at;
+        await frameDone();
+      }
+    };
+    const topOf = (row: HTMLElement) =>
+      row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+
+    // Near the first row drawn, where rows above are wanted, but far enough to go on.
+    const near = 2 * scroller.clientHeight;
+    const first = rows(canvasElement)[0] as HTMLElement;
+    const before = rows(canvasElement).length;
+    await flick(near + 10 * STEP, near - 10 * STEP);
+    expect(rows(canvasElement).length).toBe(before);
+    expect(scroller.scrollTop).toBe(near - 10 * STEP);
+
+    // At rest: rows are drawn above, and what is read stays where it was.
+    const read = rows(canvasElement).find((row) => topOf(row) + row.offsetHeight > 0);
+    const readTop = topOf(read as HTMLElement);
+    await waitFor(() => expect(rows(canvasElement)[0]).not.toBe(first));
+    await settled();
+    expect(Math.abs(topOf(read as HTMLElement) - readTop)).toBeLessThan(1);
+    expect(scroller.scrollTop).toBeGreaterThan(near);
     nothingNew(rootOf(canvasElement));
 
     // Back at the end, the same for every screenshot.
