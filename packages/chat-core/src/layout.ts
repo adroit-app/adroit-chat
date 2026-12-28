@@ -1,4 +1,5 @@
 import type { ContentOf, ToolKind } from "./acp.ts";
+import { isProgress } from "./progress.ts";
 import type { Entry, ToolEntry } from "./state.ts";
 
 /** One line of the transcript as drawn. */
@@ -17,7 +18,7 @@ export function isQuiet(tool: ToolEntry): boolean {
   const asks = Array.isArray(
     (tool.rawInput as { questions?: unknown } | null | undefined)?.questions,
   );
-  return QUIET_KINDS.includes(tool.toolKind) && !asks;
+  return QUIET_KINDS.includes(tool.toolKind) && !asks && !isProgress(tool);
 }
 
 /** The subagent session a call started, when it says it started one. */

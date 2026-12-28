@@ -678,6 +678,54 @@ call is drawn by its kind and what its input carries:
   type says so; raw output with no content as JSON when it parses and plain
   otherwise. Titles, labels and other plain-text fields are never Markdown.
 
+### Progress
+
+A tool call whose `_meta` carries `adroitChat.progress` is drawn as a
+progress row in place of the plain one, and rewritten in place as updates
+come. A host tells it with a tool call of its own, for work it follows on
+the agent's behalf, such as a script that goes through many items:
+
+```ts
+// `_meta.adroitChat.progress` of a tool call, or of an update to one.
+interface Progress {
+  done: number;           // items that succeeded, a whole number
+  failed: number;         // items that failed; done + failed are handled
+  total: number | null;   // how many there are, above 0; null when not known
+  now: string | null;     // what is being handled
+  at: number;             // when the work last told of itself, ms since the epoch
+  startedAt?: number;     // when it started, ms since the epoch
+  failures?: string[];    // the names of what failed, as many as the host tells
+  stopped?: boolean;      // it ended before all of it was handled
+}
+```
+
+Each update carries the whole object: the last one holds, and nothing is
+merged but `startedAt`, which holds once told. An object that does not read
+as this is ignored, and a call that never had a readable one stays a plain
+tool row. How the work ends is the call's own `status`: `completed`, or
+`failed`, with `stopped` when it was cut short rather than ended with
+failures. With `startedAt`, the row says how long the work took up to its
+last `at`, in a replay too; without it, the row is timed as any other call.
+
+- While it runs, the row shows how many items are handled of how many, how
+  many of them failed, how long it has run, a bar, and what is being handled.
+  Without a total it shows the count alone, and a bar that only says that
+  it goes on.
+- Where the width leaves the title too little room, the counts and the times
+  go on a line below it.
+- Once every item is handled the row is one line, with its count. One that
+  ended with failures is marked failed. Opened, a row lists what failed.
+- One that stopped, or was cut off by the connection closing, keeps its bar
+  where it was, grey.
+- When nothing new has been told for two minutes, the row stops moving and
+  says for how long, until an update comes.
+- While the row of work in progress is out of view, a line over the composer
+  stands for it, in the list of work in the background. Pressing it goes to
+  the row.
+- Progress is told beside the agent's work. It never shows an idle session
+  as working, is not one of a turn's tools, and does not count as the agent's
+  answer to a prompt.
+
 ## What the user can rely on
 
 - The transcript is what the agent reported, in the order it first reported
@@ -772,7 +820,8 @@ call is drawn by its kind and what its input carries:
   beside it (ACP's `background`), is listed over the composer, a line each
   under a title that counts what still runs: its name, what it is doing now
   and, when it has a time, how long it has run. Every piece of work listed
-  has a line, so the count is the one a host shows: work the Chat has not
+  has a line, so the count is the one a host shows, but for progress rows out
+  of view, which the list also holds: work the Chat has not
   heard of yet, or of a kind it has no view for, is a line named by what it
   carries, or by its kind, and timed from when it was first listed. A task
   acp-adapter lists is timed from when its run started, when it says so, and
