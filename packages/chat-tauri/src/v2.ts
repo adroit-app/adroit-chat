@@ -95,6 +95,9 @@ export async function tauriChat(
       case "withdrawn":
         asks.withdraw(message.id);
         return;
+      case "activityChanged":
+        if (message.sessionId === current.sessionId) to.activityChanged?.(message.activity);
+        return;
       case "authStatus":
         to.authStatus?.(message.status);
         return;

@@ -216,6 +216,19 @@ describe("tauriChat over ACP v2", () => {
     });
   });
 
+  test("what the agent is doing reaches the Chat, another session's does not", async () => {
+    const host = new Host();
+    const { connection } = await tauriChat(host);
+    const told: unknown[] = [];
+    connection.connect({ ...client([]), activityChanged: (activity) => told.push(activity) });
+    await tick();
+    const activity = { type: "thinking", startedAt: 1, tokens: 350 } as const;
+    host.send({ type: "activityChanged", sessionId: "s1", activity });
+    host.send({ type: "activityChanged", sessionId: "child", activity });
+    host.send({ type: "activityChanged", sessionId: "s1", activity: null });
+    expect(told).toEqual([activity, null]);
+  });
+
   test("the queue reaches the Chat by each prompt's key, with the delivery acp-adapter lists", async () => {
     const host = new Host();
     host.replies.set("prompt", () => new Promise(() => {}));

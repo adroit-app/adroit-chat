@@ -15,7 +15,8 @@ use acp_adapter::adapter::ext::{
     UsageLimitsChangedNotification,
 };
 use acp_adapter::adapter::{Delivery, Redelivery};
-use serde::Serialize;
+use agent_client_protocol::JsonRpcNotification;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -75,6 +76,18 @@ pub struct SessionInfo {
 /// acp-adapter's request for what fills a session's context window, which
 /// only an agent on ACP v2 is asked.
 pub(crate) const READ_CONTEXT: &str = "_acp-adapter/session/context";
+
+/// What the agent of a session does that no update tells of yet, as
+/// acp-adapter tells it. The page reads the activity itself, so a kind of it
+/// this crate does not know passes as it came.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_acp-adapter/session/activity")]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ActivityNotification {
+    pub session_id: String,
+    #[serde(default)]
+    pub activity: Value,
+}
 
 /// acp-adapter's requests for the agent's MCP servers and a change to one,
 /// which only an agent on ACP v2 is asked.
@@ -733,6 +746,7 @@ where
     let updates = shared.clone();
     let statuses = shared.clone();
     let queue = shared.clone();
+    let activities = shared.clone();
     let permissions = shared.clone();
     let elicitations = shared.clone();
     Client
@@ -750,6 +764,16 @@ where
             async move |notification: SessionNotification, _cx| {
                 updates.emit(ToUi::SessionUpdate {
                     notification: ToUi::json(&notification),
+                });
+                Ok(())
+            },
+            acp_adapter::acp::on_receive_notification!(),
+        )
+        .on_receive_notification(
+            async move |told: ActivityNotification, _cx| {
+                activities.emit(ToUi::ActivityChanged {
+                    session_id: told.session_id,
+                    activity: told.activity,
                 });
                 Ok(())
             },

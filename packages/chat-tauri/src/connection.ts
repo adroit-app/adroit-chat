@@ -1,4 +1,5 @@
 import type {
+  Activity,
   AuthStatus,
   Delivering,
   DeliveryOutcome,
@@ -65,6 +66,7 @@ export type ToUi =
   | { type: "createElicitation"; id: number; request: V1.CreateElicitationRequest }
   | { type: "withdrawn"; id: number }
   | { type: "queueChanged"; sessionId: string; prompts: HeldPrompt[] }
+  | { type: "activityChanged"; sessionId: string; activity: Activity | null }
   | { type: "authStatus"; status: AuthStatus }
   | { type: "closed"; error: string | null };
 
@@ -77,6 +79,7 @@ function sessionOf(message: ToUi): string | undefined {
     case "createElicitation":
       return (message.request as { sessionId?: string }).sessionId;
     case "queueChanged":
+    case "activityChanged":
       return message.sessionId;
     case "withdrawn":
     case "authStatus":
@@ -229,6 +232,9 @@ export async function tauriConnection(
         return;
       case "queueChanged":
         to.queueChanged(message.prompts);
+        return;
+      case "activityChanged":
+        if (message.sessionId === info.sessionId) to.activityChanged?.(message.activity);
         return;
       case "authStatus":
         to.authStatus?.(message.status);
