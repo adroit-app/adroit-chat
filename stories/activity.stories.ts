@@ -181,6 +181,30 @@ export const TheCallTakesItsPlace: Story = {
   },
 };
 
+/** One activity's end and the next are told apart: the line stands through both, at one height. */
+export const OneAfterAnother: Story = {
+  ...story("activity-thinking"),
+  name: "One after another",
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(partOf(canvasElement, ".title")).toBe("Thinking"));
+    const line = lineOf(canvasElement) as HTMLElement;
+    const before = line.getBoundingClientRect();
+    await play(canvasElement, { type: "activity", activity: null });
+    await pause(100);
+    expect(lineOf(canvasElement)).toBe(line);
+    expect(partOf(canvasElement, ".title")).toBe("Thinking");
+    await play(canvasElement, {
+      type: "activity",
+      activity: { type: "tool_input", name: "Write", kind: "edit" },
+    });
+    await waitFor(() => expect(said(canvasElement)).toEqual(["Preparing Write", "", "0s"]));
+    expect(lineOf(canvasElement)).toBe(line);
+    const after = line.getBoundingClientRect();
+    expect(after.top).toBeCloseTo(before.top, 1);
+    expect(after.height).toBeCloseTo(before.height, 1);
+  },
+};
+
 /** An agent that tells nothing: once it has been quiet a while after its last words, it works. */
 export const QuietAfterAReply: Story = {
   beforeEach: clockPutBack,

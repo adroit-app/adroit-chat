@@ -26,6 +26,7 @@ import {
   type Compacted,
   type CompactionEntry,
   currentActivity,
+  heldActivity,
   formatElapsed,
   startedSubagent,
   type CompletionItem,
@@ -1712,6 +1713,8 @@ export class AdroitChat extends LitElement {
     if (activity?.type === "working" && activity.startedAt !== null) {
       due(activity.startedAt + WORKING_AFTER);
     }
+    const held = this._state ? heldActivity(this._state) : null;
+    if (held) due(held.at + WORKING_AFTER);
     for (const e of this._state?.entries ?? []) {
       if (e.kind === "background-end" && e.at) due(e.at.time + BACKGROUND_LINGER);
       if (isProgress(e) && progressState(e, now) === "running") {
@@ -2185,7 +2188,7 @@ export class AdroitChat extends LitElement {
    * each count of it.
    */
   #activity(state: ChatState): unknown {
-    const line = activityLine(currentActivity(state), Date.now());
+    const line = activityLine(currentActivity(state), Date.now(), heldActivity(state));
     if (!line) return nothing;
     return html`<div class="row activity" role="status" title=${line.hint ?? nothing}>
       <span class="status">${icon("loader", 13)}</span

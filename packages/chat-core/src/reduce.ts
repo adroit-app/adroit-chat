@@ -118,18 +118,20 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
   const suggestion = suggestionAfter(state, event);
   const doing = doingAfter(state, event, next);
   const movedAt = movedAfter(state, event, { ...next, awaiting, doing });
+  const done = doneAfter(state, event, { ...next, awaiting, doing });
   return next.awaiting === awaiting &&
     next.suggestion === suggestion &&
     next.doing === doing &&
+    next.done === done &&
     next.movedAt === movedAt
     ? next
-    : { ...next, awaiting, suggestion, doing, movedAt };
+    : { ...next, awaiting, suggestion, doing, done, movedAt };
 }
 
 /**
  * What the agent is doing by its own word after `event`. Its turn's end ends
  * it even untold, as does what can only come after it: a reply being
- * written, the call whose input was written, an ask of its own.
+ * written, a call newly made, an ask of its own.
  */
 function doingAfter(before: ChatState, event: ChatEvent, after: ChatState): ChatState["doing"] {
   if (!isWorking(after)) return null;
@@ -137,15 +139,10 @@ function doingAfter(before: ChatState, event: ChatEvent, after: ChatState): Chat
     const type = event.activity?.type;
     return type === "thinking" || type === "tool_input" ? event.activity : null;
   }
-  return before.doing && endsDoing(before.doing, before, event, after) ? null : before.doing;
+  return before.doing && endsDoing(before, event, after) ? null : before.doing;
 }
 
-function endsDoing(
-  doing: Activity,
-  before: ChatState,
-  event: ChatEvent,
-  after: ChatState,
-): boolean {
+function endsDoing(before: ChatState, event: ChatEvent, after: ChatState): boolean {
   if (event.type === "permission-asked" || event.type === "elicitation-asked") {
     const { sessionId } = event.request as { sessionId?: string };
     return sessionId === undefined || sessionId === before.sessionId;
@@ -158,10 +155,25 @@ function endsDoing(
     const known = before.entries.some((e) => e.kind === "agent" && e.id === messageId);
     return !known && (content?.length ?? 0) > 0;
   }
-  if (doing.type !== "tool_input" || update.sessionUpdate !== "tool_call_update") return false;
+  if (update.sessionUpdate !== "tool_call_update") return false;
   const { toolCallId } = update as { toolCallId: string };
   const known = before.entries.some((e) => e.kind === "tool" && e.id === toolCallId);
   return !known && !tellsProgress(update, after);
+}
+
+/** What the agent told until just now, after `event` took `before` to `after`. */
+function doneAfter(before: ChatState, event: ChatEvent, after: ChatState): ChatState["done"] {
+  if (!isWorking(after) || after.doing) return null;
+  if (event.type === "activity-changed") {
+    if (!before.doing) return before.done;
+    return event.at === undefined ? null : { activity: before.doing, at: event.at };
+  }
+  if (event.type === "permission-asked" || event.type === "elicitation-asked") return null;
+  const moved =
+    event.type === "update" &&
+    event.notification.sessionId === before.sessionId &&
+    drawsAnswer(event.notification.update, after);
+  return moved ? null : before.done;
 }
 
 /** When the conversation last moved, after `event` took `before` to `after`. */

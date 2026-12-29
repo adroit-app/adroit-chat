@@ -380,6 +380,11 @@ export interface ChatState extends Transcript {
    */
   doing: Activity | null;
   /**
+   * What it told last, and when it told that it is over, until anything else
+   * comes; none when its turn, or what followed from it, ended it.
+   */
+  done: { activity: Activity; at: number } | null;
+  /**
    * When the conversation last moved, in ms since the epoch: a prompt went
    * out, or the agent wrote, called, asked, or told what it is doing. None
    * when not known.
@@ -447,6 +452,7 @@ export function initialState(sessionId: string): ChatState {
     pending: [],
     awaiting: null,
     doing: null,
+    done: null,
     movedAt: null,
     cancelling: false,
     stopAsked: false,

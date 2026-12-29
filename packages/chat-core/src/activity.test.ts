@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ContentBlock, SessionUpdate } from "./acp.ts";
-import { currentActivity } from "./activity.ts";
+import { currentActivity, heldActivity } from "./activity.ts";
 import type { Activity } from "./connection.ts";
 import { type ChatEvent, reduce } from "./reduce.ts";
 import { type ChatState, initialState } from "./state.ts";
@@ -243,8 +243,9 @@ describe("what the agent tells it is doing", () => {
     expect(doing(running(1000), told(2000, same), ended)).toBeNull();
   });
 
-  test("the call whose input was written ends it, before the agent says so", () => {
+  test("a call made after it ends it, before the agent says so", () => {
     expect(doing(running(1000), told(6000, WRITING), tool(9000, "pending"))).toBeNull();
+    expect(doing(running(1000), told(5000, THINKING), tool(9000, "pending"))).toBeNull();
   });
 
   test("news of a call made before, or of a host's progress, leaves it", () => {
@@ -293,6 +294,40 @@ describe("what the agent tells it is doing", () => {
       type: "working",
       startedAt: 6000,
     });
+  });
+});
+
+describe("what the agent told until just now", () => {
+  const held = (...events: ChatEvent[]) => heldActivity(play(...events));
+  const over = [running(1000), told(5000, THINKING), told(9000, null)];
+
+  test("is held from when it was over, whatever tool runs beside it", () => {
+    expect(held(...over)).toEqual({ activity: THINKING, at: 9000 });
+    expect(held(...over, told(9500, null))).toEqual({ activity: THINKING, at: 9000 });
+    expect(
+      held(running(1000), tool(2000, "in_progress"), told(5000, THINKING), told(9000, null)),
+    ).toEqual({ activity: THINKING, at: 9000 });
+  });
+
+  test("is not held while it still goes on, or once the next was told", () => {
+    expect(held(running(1000), told(5000, THINKING))).toBeNull();
+    expect(held(...over, told(9000, WRITING))).toBeNull();
+  });
+
+  test("gives way to what comes next, even at the same instant", () => {
+    expect(held(...over, said(9000))).toBeNull();
+    expect(held(...over, tool(9000, "pending"))).toBeNull();
+    expect(held(...over, asked(9000))).toBeNull();
+    expect(held(...over, idle(9000))).toBeNull();
+    const waiting = update(9000, { sessionUpdate: "state_update", state: "requires_action" });
+    expect(held(...over, waiting)).toBeNull();
+  });
+
+  test("is not held where the call or the text took its place before it was told over", () => {
+    expect(
+      held(running(1000), told(6000, WRITING), tool(9000, "pending"), told(9001, null)),
+    ).toBeNull();
+    expect(held(running(1000), told(5000, THINKING), thought(6000), told(9000, null))).toBeNull();
   });
 });
 

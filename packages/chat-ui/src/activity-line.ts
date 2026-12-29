@@ -1,4 +1,4 @@
-import { type CurrentActivity, tokens } from "@adroit-app/chat-core";
+import { type Activity, type CurrentActivity, tokens } from "@adroit-app/chat-core";
 import { type IconName, kindIcon } from "./icons.ts";
 import { fileName } from "./read.ts";
 
@@ -17,7 +17,22 @@ export interface ActivityLine {
   since: number | null;
 }
 
-export function activityLine(activity: CurrentActivity | null, now: number): ActivityLine | null {
+/**
+ * The line for `activity`. Where that has none, what was `held` keeps its
+ * line until the agent would be said to work, so that it does not blink
+ * between the end of one activity and the telling of the next.
+ */
+export function activityLine(
+  activity: CurrentActivity | null,
+  now: number,
+  held: { activity: Activity; at: number } | null = null,
+): ActivityLine | null {
+  const line = lineOf(activity, now);
+  if (line || !held || now - held.at >= WORKING_AFTER) return line;
+  return lineOf(held.activity, now);
+}
+
+function lineOf(activity: CurrentActivity | null, now: number): ActivityLine | null {
   if (!activity) return null;
   const since = activity.startedAt;
   switch (activity.type) {
