@@ -44,6 +44,23 @@ describe("the line at the conversation's end", () => {
     });
   });
 
+  test("keeps the line of what is just over for a second, then says Working", () => {
+    const over = (ago: number) => {
+      const at = NOW - ago;
+      const held = { activity: { type: "thinking" as const, startedAt: 90_000 }, at };
+      return activityLine({ type: "working", startedAt: at }, NOW, held)?.title;
+    };
+    expect(over(0)).toBe("Thinking");
+    expect(over(999)).toBe("Thinking");
+    expect(over(1000)).toBe("Working…");
+  });
+
+  test("beside a tool under way, what is just over leaves after a second", () => {
+    const held = (at: number) => ({ activity: input({ path: "/work/a.ts" }), at });
+    expect(activityLine(null, NOW, held(NOW))?.title).toBe("Writing a.ts");
+    expect(activityLine(null, NOW, held(NOW - 1000))).toBeNull();
+  });
+
   test("counts the tokens thought, when known", () => {
     expect(line({ type: "thinking", startedAt: NOW, tokens: 350 })?.detail).toBe("350 tokens");
     expect(line({ type: "thinking", startedAt: NOW, tokens: 1234 })?.detail).toBe("1.2k tokens");

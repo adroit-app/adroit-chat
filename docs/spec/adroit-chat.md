@@ -838,7 +838,8 @@ is drawn as the prompt or the tool call it is. `words` is only of a prompt.
   far, or which tool it prepares. Where the agent tells nothing of it, and
   from the moment a prompt is sent while nothing runs, the line says only
   that the agent works, once nothing has come for a moment, so that quick
-  steps do not make it flicker. There is no such line while the agent waits
+  steps do not make it flicker; what the agent told it did until then stays
+  as long, so that the line does not blink between two activities. There is no such line while the agent waits
   on the user, once its turn is over or the connection to it closed.
 - Whatever fails, a turn, a prompt, a sign-in or a change to a setting,
   says why in a line: the reason the agent gave in the error's data when

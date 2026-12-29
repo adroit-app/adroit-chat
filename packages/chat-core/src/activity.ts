@@ -16,15 +16,28 @@ export type CurrentActivity = Activity | { type: "working"; startedAt: number | 
 export function currentActivity(state: ChatState): CurrentActivity | null {
   if (state.awaiting === null && !isWorking(state)) return null;
   if (state.activity === "requires_action") return null;
-  const { doing } = state;
-  if (doing) {
-    const last = lastMessage(state.entries);
-    const ended = last?.kind === "thought" ? (last.times?.endedAt ?? null) : null;
-    const earlier = ended !== null && ended <= doing.startedAt;
-    const drawn = last?.kind === "thought" && isReadable(last) && !earlier;
-    return doing.type === "thinking" && drawn ? null : doing;
-  }
+  if (state.doing) return isDrawn(state.doing, state) ? null : state.doing;
   // An agent of ACP v1 says that it waits by its ask alone.
   if (openAsks(state).some((ask) => askSession(ask, state) === state.sessionId)) return null;
   return runsInForeground(state) ? null : { type: "working", startedAt: state.movedAt };
+}
+
+/**
+ * What the agent told it was doing until just now, and since when that is
+ * over, while nothing has come after it: the next thing is often told apart
+ * from the end of the last, and a view that shows nothing between blinks.
+ */
+export function heldActivity(state: ChatState): { activity: Activity; at: number } | null {
+  const { done } = state;
+  if (!done || state.activity === "requires_action") return null;
+  return isDrawn(done.activity, state) ? null : done;
+}
+
+/** Whether the agent's thinking is shown by its own text. */
+function isDrawn(doing: Activity, state: ChatState): boolean {
+  if (doing.type !== "thinking") return false;
+  const last = lastMessage(state.entries);
+  if (last?.kind !== "thought" || !isReadable(last)) return false;
+  const ended = last.times?.endedAt ?? null;
+  return ended === null || ended > doing.startedAt;
 }
