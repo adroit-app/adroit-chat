@@ -8,6 +8,7 @@ import type {
   V1,
 } from "./acp.ts";
 import type {
+  Activity,
   AuthHandle,
   AuthStatus,
   ChatClient,
@@ -85,6 +86,8 @@ export interface V1Client {
   ): Promise<V1.CreateElicitationResponse>;
   /** `_acp-adapter/queue/changed`: the prompts the session holds, in order. */
   queueChanged(prompts: HeldPrompt[]): void;
+  /** `_acp-adapter/session/activity`: what the agent does that no update tells of yet. */
+  activityChanged?(activity: Activity | null): void;
   /** ACP's `auth/status_update`. */
   authStatus?(status: AuthStatus): void;
   /** The connection to the agent closed, with why when it is known. */
@@ -405,6 +408,9 @@ export function fromV1(connection: V1Connection): ChatConnection {
             request as never,
             signal,
           ) as Promise<V1.CreateElicitationResponse>;
+        },
+        activityChanged(activity) {
+          next.activityChanged?.(activity);
         },
         authStatus(status) {
           next.authStatus?.(status);

@@ -60,9 +60,17 @@ interface ChatClient {
   createElicitation(request: CreateElicitationRequest, signal?: AbortSignal): Promise<CreateElicitationResponse>;
   closed?(error: string | null): void;
   queueChanged?(queue: { idempotencyKey: string; delivery: Delivery }[]): void;
+  activityChanged?(activity: Activity | null): void;
 }
 
 type Delivery = "now" | "next" | "later";
+
+// What the agent does that no message or tool call tells of yet. Times are ms
+// since the epoch; `kind` is ACP's kind of the tool, `name` the agent's own
+// name for it, and `lines` how many it has written of the tool's input.
+type Activity =
+  | { type: "thinking"; startedAt: number; tokens?: number }
+  | { type: "tool_input"; name: string; kind: ToolKind; path?: string; lines?: number; startedAt: number };
 
 // What the agent makes of each delivery, and whether it gives back a prompt
 // it was given (`now` or `next`), as acp-adapter's initialize says.
@@ -96,6 +104,15 @@ type McpChange =
 
 A connection that knows how the agent holds each queued prompt tells the
 Chat through `queueChanged`, every time it changes.
+
+A connection that knows what the agent does between the lines it writes
+tells it through `activityChanged`, as acp-adapter tells it of the session
+in `_acp-adapter/session/activity`. Each call tells the whole of it in place
+of the one before, and `null` that it is over. It belongs to the turn under
+way: it ends with that turn, told so or not, and one told while no turn runs
+is not kept. A type the Chat does not know is taken as nothing told. It is
+no part of the session's history, so a replay does not tell it; a connection
+that takes up a turn under way tells it as it stands once the replay is done.
 
 A prompt's context is what the host has the agent read with it, such as a
 reminder or the state of the host, apart from what the user wrote. The
@@ -136,7 +153,8 @@ sign-in failed is still left closed.
 
 The types are those of `@agentclientprotocol/sdk/experimental/v2/unstable`.
 For v1, `V1Connection` takes the v1 SDK's types and, when the agent side is
-acp-adapter, its `queue.remove` and the `queueChanged` notification.
+acp-adapter, its `queue.remove` and the `queueChanged` and `activityChanged`
+notifications.
 
 ## Keys
 
@@ -770,10 +788,16 @@ last `at`, in a replay too; without it, the row is timed as any other call.
   A press turns the prompt's buttons off
   until the agent side answers, so it is never sent twice. A prompt the
   agent did not take in waits there with why, to send again or take back.
-- From the moment a prompt is sent while nothing runs, or taken in from
-  those waiting, the transcript says it waits for the agent, until the
-  agent says, thinks, does or asks anything, its turn ends, or the
-  connection to it closes.
+- While the agent works, the end of the conversation always shows it: a
+  row under way moves by itself, and where none does, one line where the
+  next row will land says what the agent is doing and for how long. It says
+  that the agent thinks, with how much it has thought when that is known,
+  which file it writes or that it writes a command, with how many lines so
+  far, or which tool it prepares. Where the agent tells nothing of it, and
+  from the moment a prompt is sent while nothing runs, the line says only
+  that the agent works, once nothing has come for a moment, so that quick
+  steps do not make it flicker. There is no such line while the agent waits
+  on the user, once its turn is over or the connection to it closed.
 - Whatever fails, a turn, a prompt, a sign-in or a change to a setting,
   says why in a line: the reason the agent gave in the error's data when
   JSON-RPC's own message is only the generic one ("Internal error"),

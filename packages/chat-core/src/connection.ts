@@ -7,6 +7,7 @@ import type {
   SessionConfigOption,
   RequestPermissionRequest,
   RequestPermissionResponse,
+  ToolKind,
   UpdateSessionNotification,
 } from "./acp.ts";
 
@@ -222,6 +223,35 @@ export interface EarlierHistory {
 }
 
 /**
+ * What the agent does between the lines it writes, as acp-adapter tells it
+ * (`_acp-adapter/session/activity`).
+ */
+export type Activity = ThinkingActivity | ToolInputActivity;
+
+/** The agent thinks, whether or not it says what. */
+export interface ThinkingActivity {
+  type: "thinking";
+  /** In ms since the epoch. */
+  startedAt: number;
+  /** How many tokens it has thought so far; none when not known. */
+  tokens?: number;
+}
+
+/** The agent writes the input of a tool it is about to call. */
+export interface ToolInputActivity {
+  type: "tool_input";
+  /** The agent's own name for the tool. */
+  name: string;
+  kind: ToolKind;
+  /** The file the tool is for; none until it is known. */
+  path?: string;
+  /** How many lines it has written so far; none when not known. */
+  lines?: number;
+  /** In ms since the epoch. */
+  startedAt: number;
+}
+
+/**
  * The ACP client methods the Chat answers; a host forwards them from its
  * connection. An ask comes with a signal the host aborts once the agent no
  * longer waits on it, as when the agent cancels the request
@@ -241,6 +271,12 @@ export interface ChatClient {
   ): Promise<CreateElicitationResponse>;
   /** The prompts the agent side queues, in the order they will be taken, whenever they change. */
   queueChanged?(queue: QueuedPrompt[]): void;
+  /**
+   * What the agent does that no message or tool call tells of yet, whenever
+   * it changes: each replaces the one before, and null says it is over. It is
+   * no part of the session's history, and a replay does not tell it.
+   */
+  activityChanged?(activity: Activity | null): void;
   /** ACP's `auth/status_update`: whether, and as whom, the agent is signed in. */
   authStatus?(status: AuthStatus): void;
   /** The connection to the agent closed, with why when it is known: nothing more will come. */

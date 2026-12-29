@@ -64,7 +64,7 @@ export function askTool(entry: AskEntry): string | null {
  * The session an ask is for: the one its request names, else the Chat's own.
  * A subagent's tool call ids are its own, and may be its parent's too.
  */
-function askSession(entry: AskEntry, state: ChatState): string {
+export function askSession(entry: AskEntry, state: ChatState): string {
   const sessionId = (entry.ask.request as { sessionId?: unknown }).sessionId;
   return typeof sessionId === "string" && sessionId !== "" ? sessionId : state.sessionId;
 }

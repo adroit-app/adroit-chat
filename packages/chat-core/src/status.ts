@@ -2,7 +2,7 @@ import type { Usage } from "./acp.ts";
 import type { ChatError } from "./errors.ts";
 import { openAsks } from "./asks.ts";
 import { backgroundRunning } from "./background.ts";
-import { isWorking, lastTurn } from "./reduce.ts";
+import { isCompacting, isWorking, lastTurn } from "./reduce.ts";
 import type { ChatState, CompactionEntry, Entry, Transcript, TurnEntry } from "./state.ts";
 
 /** How the session's foreground work stands, as far as there is something to say. */
@@ -79,8 +79,7 @@ function runningCompaction(
     const e = entries[i];
     if (e === turn) return undefined;
     if (e?.kind !== "compaction") continue;
-    const running = (e.status === null || e.status === "in_progress") && e.error === null;
-    return running ? e : undefined;
+    return isCompacting(e) ? e : undefined;
   }
   return undefined;
 }

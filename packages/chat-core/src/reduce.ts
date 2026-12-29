@@ -12,9 +12,17 @@ import type {
   UpdateOf,
   UpdateSessionNotification,
 } from "./acp.ts";
-import type { AuthStatus, ContextBreakdown, PromptDelivery, QueuedPrompt } from "./connection.ts";
+import type {
+  Activity,
+  AuthStatus,
+  ContextBreakdown,
+  PromptDelivery,
+  QueuedPrompt,
+} from "./connection.ts";
+import { askSession } from "./asks.ts";
 import { type ChatError, chatError } from "./errors.ts";
 import { type McpEvent, reduceMcp } from "./mcp.ts";
+import { startedSubagent } from "./layout.ts";
 import { isProgress, progressIn } from "./progress.ts";
 import {
   type AskEntry,
@@ -22,6 +30,7 @@ import {
   type BackgroundEndEntry,
   type BackgroundResult,
   type ChatState,
+  type CompactionEntry,
   type Entry,
   type Instant,
   type MessageEntry,
@@ -36,6 +45,7 @@ import {
   type Transcript,
   type TurnEntry,
 } from "./state.ts";
+import { textOf } from "./text.ts";
 
 /** Everything the Chat is told: what the agent sent, and what became of the requests it made. */
 export type ChatEvent =
@@ -69,6 +79,8 @@ export type ChatEvent =
   | { type: "prompt-delivery-answered"; id: string; delivery: PromptDelivery | null }
   /** The prompts the agent side queues, as it last listed them. */
   | { type: "queue-changed"; queue: QueuedPrompt[] }
+  /** What the agent told it is doing, and when it did (ms since the epoch). */
+  | { type: "activity-changed"; activity: Activity | null; at?: number }
   | { type: "prompt-withdraw-asked"; id: string }
   | { type: "prompt-withdraw-refused"; id: string }
   | { type: "cancel-requested" }
@@ -76,10 +88,10 @@ export type ChatEvent =
   | { type: "connection-closed"; error: string | null }
   /** The agent asked for a permission, and when it did (ms since the epoch). */
   | { type: "permission-asked"; id: string; request: RequestPermissionRequest; at?: number }
-  | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome }
+  | { type: "permission-answered"; id: string; outcome: RequestPermissionOutcome; at?: number }
   | { type: "elicitation-asked"; id: string; request: CreateElicitationRequest; at?: number }
-  | { type: "elicitation-answered"; id: string; response: CreateElicitationResponse }
-  | { type: "ask-withdrawn"; id: string }
+  | { type: "elicitation-answered"; id: string; response: CreateElicitationResponse; at?: number }
+  | { type: "ask-withdrawn"; id: string; at?: number }
   | { type: "config-change-sent"; configId: string; value: string | boolean }
   /** The agent's answer to the change: every option as it then stands. */
   | { type: "config-changed"; configOptions: SessionConfigOption[] }
@@ -103,9 +115,151 @@ export function reduce(state: ChatState, event: ChatEvent): ChatState {
   const next = letSignInGo(apply(state, event));
   const awaiting = awaitingAfter(state, event, next);
   const suggestion = suggestionAfter(state, event);
-  return next.awaiting === awaiting && next.suggestion === suggestion
+  const doing = doingAfter(state, event, next);
+  const movedAt = movedAfter(state, event, { ...next, awaiting, doing });
+  return next.awaiting === awaiting &&
+    next.suggestion === suggestion &&
+    next.doing === doing &&
+    next.movedAt === movedAt
     ? next
-    : { ...next, awaiting, suggestion };
+    : { ...next, awaiting, suggestion, doing, movedAt };
+}
+
+/**
+ * What the agent is doing by its own word after `event`. Its turn's end ends
+ * it even untold, as does what can only come after it: a reply being
+ * written, the call whose input was written, an ask of its own.
+ */
+function doingAfter(before: ChatState, event: ChatEvent, after: ChatState): ChatState["doing"] {
+  if (!isWorking(after)) return null;
+  if (event.type === "activity-changed") {
+    const type = event.activity?.type;
+    return type === "thinking" || type === "tool_input" ? event.activity : null;
+  }
+  return before.doing && endsDoing(before.doing, before, event, after) ? null : before.doing;
+}
+
+function endsDoing(
+  doing: Activity,
+  before: ChatState,
+  event: ChatEvent,
+  after: ChatState,
+): boolean {
+  if (event.type === "permission-asked" || event.type === "elicitation-asked") {
+    const { sessionId } = event.request as { sessionId?: string };
+    return sessionId === undefined || sessionId === before.sessionId;
+  }
+  if (event.type !== "update" || event.notification.sessionId !== before.sessionId) return false;
+  const { update } = event.notification;
+  if (update.sessionUpdate === "agent_message_chunk") return true;
+  if (update.sessionUpdate === "agent_message") {
+    const { messageId, content } = update as UpdateOf<"agent_message">;
+    const known = before.entries.some((e) => e.kind === "agent" && e.id === messageId);
+    return !known && (content?.length ?? 0) > 0;
+  }
+  if (doing.type !== "tool_input" || update.sessionUpdate !== "tool_call_update") return false;
+  const { toolCallId } = update as { toolCallId: string };
+  const known = before.entries.some((e) => e.kind === "tool" && e.id === toolCallId);
+  return !known && !tellsProgress(update, after);
+}
+
+/** When the conversation last moved, after `event` took `before` to `after`. */
+function movedAfter(before: ChatState, event: ChatEvent, after: ChatState): number | null {
+  switch (event.type) {
+    case "prompt-sent":
+    case "prompt-inserted": {
+      const awaited = before.awaiting === null && after.awaiting !== null && !isWorking(after);
+      return awaited ? (event.at ?? null) : before.movedAt;
+    }
+    case "activity-changed":
+      return after.doing === before.doing ? before.movedAt : (event.at ?? null);
+    case "permission-asked":
+    case "elicitation-asked":
+    case "permission-answered":
+    case "elicitation-answered":
+    case "ask-withdrawn": {
+      const ask = after.entries.find((e) => e.kind === "ask" && e.id === event.id);
+      const own = ask?.kind === "ask" && askSession(ask, after) === after.sessionId;
+      return own ? (event.at ?? null) : before.movedAt;
+    }
+    case "update": {
+      const at = event.at ?? null;
+      const { sessionId, update } = event.notification;
+      if (sessionId !== before.sessionId) {
+        return runsInForeground(before) && !runsInForeground(after) ? at : before.movedAt;
+      }
+      if (update.sessionUpdate === "state_update") {
+        const begun = !isWorking(before) && isWorking(after);
+        if (!begun || before.awaiting !== null) return before.movedAt;
+        return lastTurn(after)?.times?.startedAt ?? at;
+      }
+      return drawsAnswer(update, after) ? at : before.movedAt;
+    }
+    default:
+      return before.movedAt;
+  }
+}
+
+/**
+ * Whether `update`, told already in `state`, moves the conversation: a
+ * terminal's output may be a background shell's, and a thought known only by
+ * its count is not drawn.
+ */
+function drawsAnswer(update: SessionUpdate, state: ChatState): boolean {
+  switch (update.sessionUpdate) {
+    case "terminal_update":
+    case "terminal_output_chunk":
+      return false;
+    case "agent_thought":
+    case "agent_thought_chunk": {
+      const { messageId } = update as { messageId: string };
+      const thought = state.entries.findLast((e) => e.kind === "thought" && e.id === messageId);
+      return thought?.kind === "thought" && isReadable(thought);
+    }
+    default:
+      return ANSWERS.has(update.sessionUpdate) && !tellsProgress(update, state);
+  }
+}
+
+/** Whether a thought has text to read, rather than only a count of its tokens. */
+export function isReadable(thought: MessageEntry): boolean {
+  return !thought.tally && textOf(thought.content).trim() !== "";
+}
+
+/**
+ * Whether a tool, a subagent or a compaction of the turn under way runs, its
+ * row then moving by itself. What the agent lists in the background, and work
+ * that tells its progress, run beside the turn.
+ */
+export function runsInForeground(state: ChatState): boolean {
+  if (!isWorking(state)) return false;
+  const listed = new Set(
+    (state.background ?? []).map(workOf).flatMap((w) => (w?.type === "subagent" ? [w.id] : [])),
+  );
+  const listedTools = new Set(
+    (state.background ?? []).flatMap((w) =>
+      w.type === "tool_call" ? [(w as { toolCallId: string }).toolCallId] : [],
+    ),
+  );
+  for (let i = state.entries.length - 1; i >= 0; i--) {
+    const e = state.entries[i];
+    if (e?.kind === "turn") return false;
+    if (e?.kind === "compaction" && isCompacting(e)) return true;
+    if (e?.kind === "tool" && listedTools.has(e.id)) continue;
+    const session = e?.kind === "subagent" ? e.id : e?.kind === "tool" ? startedSubagent(e) : null;
+    if (session !== null) {
+      if (listed.has(session)) continue;
+      const subagent = state.subagents[session];
+      if (subagent && isWorking(subagent)) return true;
+    }
+    const called = e?.kind === "tool" && !isProgress(e);
+    if (called && (e.status === "pending" || e.status === "in_progress")) return true;
+  }
+  return false;
+}
+
+export function isCompacting(entry: CompactionEntry): boolean {
+  return (entry.status === null || entry.status === "in_progress") && entry.error === null;
 }
 
 /**
@@ -364,6 +518,8 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
         }),
       };
     }
+    case "activity-changed":
+      return state;
     case "prompt-withdraw-asked":
       return withSubmission(state, event.id, { asking: true });
     case "prompt-withdraw-refused":
