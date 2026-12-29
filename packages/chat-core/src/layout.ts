@@ -1,6 +1,6 @@
 import type { ContentOf, ToolKind } from "./acp.ts";
 import { isProgress } from "./progress.ts";
-import type { Entry, ToolEntry } from "./state.ts";
+import type { Entry, MessageEntry, ToolEntry } from "./state.ts";
 
 /** One line of the transcript as drawn. */
 export type Row =
@@ -89,4 +89,22 @@ export function compacted(entries: readonly Entry[]): Compacted[] {
     start = end + 1;
   });
   return folds;
+}
+
+/** The message the agent is writing while it works, if its last line is one; none once anything of the agent's or the user's, or another turn, came after. */
+export function lastMessage(entries: readonly Entry[]): MessageEntry | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.kind === "agent" || e?.kind === "thought") return e;
+    switch (e?.kind) {
+      case "turn":
+      case "user":
+      case "subagent":
+      case "compaction":
+        return undefined;
+      case "tool":
+        if (!isProgress(e)) return undefined;
+    }
+  }
+  return undefined;
 }

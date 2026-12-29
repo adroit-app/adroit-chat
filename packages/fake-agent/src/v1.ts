@@ -115,6 +115,7 @@ export class FakeV1Agent implements V1Connection {
         }) as never;
       },
       createElicitation: (request) => client.createElicitation(request as never) as never,
+      activityChanged: (activity) => client.activityChanged?.(activity),
     });
     return () => {
       stop();

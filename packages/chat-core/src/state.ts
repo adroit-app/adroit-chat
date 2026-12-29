@@ -18,7 +18,7 @@ import type {
   Usage,
 } from "./acp.ts";
 import type { ConfigChange } from "./config.ts";
-import type { ContextBreakdown, PromptDelivery } from "./connection.ts";
+import type { Activity, ContextBreakdown, PromptDelivery } from "./connection.ts";
 import type { McpServers } from "./mcp.ts";
 import type { ChatError } from "./errors.ts";
 import type { Progress } from "./progress.ts";
@@ -369,6 +369,17 @@ export interface ChatState extends Transcript {
    * prompt waits on the agent.
    */
   awaiting: string | null;
+  /**
+   * What the agent last told it is doing (`ChatClient.activityChanged`);
+   * none once that is over, or the turn it was told in.
+   */
+  doing: Activity | null;
+  /**
+   * When the conversation last moved, in ms since the epoch: a prompt went
+   * out, or the agent wrote, called, asked, or told what it is doing. None
+   * when not known.
+   */
+  movedAt: number | null;
   /** A cancel was asked for the running work and the agent has not reported it idle. */
   cancelling: boolean;
   /** A stop was asked, between turns, of work the agent lists but cannot name, and it is listed yet. */
@@ -430,6 +441,8 @@ export function initialState(sessionId: string): ChatState {
     title: null,
     pending: [],
     awaiting: null,
+    doing: null,
+    movedAt: null,
     cancelling: false,
     stopAsked: false,
     signIn: null,

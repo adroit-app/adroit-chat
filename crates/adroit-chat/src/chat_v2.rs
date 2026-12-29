@@ -20,7 +20,9 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::bridge::{self, ToUi, UiError};
-use crate::chat::{Command, Defaults, Opening, READ_CONTEXT, SessionInfo, Shared};
+use crate::chat::{
+    ActivityNotification, Command, Defaults, Opening, READ_CONTEXT, SessionInfo, Shared,
+};
 
 /// How a v2 connection ended.
 pub(crate) enum Ran {
@@ -66,6 +68,7 @@ where
 {
     let updates = shared.clone();
     let queue = shared.clone();
+    let activities = shared.clone();
     let statuses = shared.clone();
     let permissions = shared.clone();
     let elicitations = shared.clone();
@@ -91,6 +94,16 @@ where
                     error.log("session/prompt");
                 }
                 updates.emit(ToUi::SessionUpdate { notification });
+                Ok(())
+            },
+            acp_adapter::acp::on_receive_notification!(),
+        )
+        .on_receive_notification(
+            async move |told: ActivityNotification, _cx| {
+                activities.emit(ToUi::ActivityChanged {
+                    session_id: told.session_id,
+                    activity: told.activity,
+                });
                 Ok(())
             },
             acp_adapter::acp::on_receive_notification!(),

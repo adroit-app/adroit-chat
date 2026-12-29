@@ -161,7 +161,7 @@ export const Running: Story = {
     // The turn is over, and a script that goes on does not make it look otherwise.
     await waitFor(() => expect(root.querySelector(".turn-end")).not.toBeNull());
     expect(text(root.querySelector(".parts") as Element, ".turn-end")).toContain("1 tool");
-    expect(root.querySelector(".reply-wait")).toBeNull();
+    expect(root.querySelector(".activity")).toBeNull();
     // In view, it needs no line over the composer.
     await moved();
     expect(root.querySelector(".foot")).toBeNull();

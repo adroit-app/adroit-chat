@@ -133,6 +133,29 @@ const read = (path: string, output = `// ${path}\nexport {};\n`): ToolStep => ({
   ms: 250,
 });
 
+const WRITING_FILE = {
+  type: "tool_input",
+  name: "Write",
+  kind: "edit",
+  path: "/work/app/mock.html",
+} as const;
+
+const WRITING_COMMAND = { type: "tool_input", name: "Bash", kind: "execute" } as const;
+
+const PREPARING_TOOL = {
+  type: "tool_input",
+  name: "mcp__adroit__start_session",
+  kind: "other",
+} as const;
+
+/** A turn under way that has read a file and goes on. */
+const DRAWING: Step[] = [
+  { type: "user", text: "Draw the two designs as a page and open it." },
+  { type: "start" },
+  { type: "say", text: "I will draw both and put them side by side." },
+  read("src/theme.css"),
+];
+
 /**
  * A read as acp-adapter reports Claude Code's Read: the file's lines numbered
  * as `cat -n` numbers them, fenced for clients that render text as Markdown,
@@ -783,6 +806,101 @@ export const SCENARIOS: Scenario[] = [
         text: "Put it in the **store**, with a short expiry: the component is re-created on every route change, and two other views read the same list.",
       },
     ]),
+  },
+  {
+    id: "activity",
+    title: "What the agent is doing",
+    description:
+      "Between the steps it writes, the agent tells what it is doing: it thinks, writes a file, a command, and another tool's input. Played live, each tool call lands where the line stood.",
+    steps: turn("Draw the two designs as a page and open it.", [
+      { type: "say", text: "I will draw both and put them side by side." },
+      read("src/theme.css"),
+      { type: "wait", ms: 2500 },
+      { type: "activity", activity: { type: "thinking" } },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: { type: "thinking", tokens: 120 }, ago: 1000 },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: { type: "thinking", tokens: 350 }, ago: 2000 },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: { ...WRITING_FILE, lines: 40 } },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: { ...WRITING_FILE, lines: 180 }, ago: 1000 },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: { ...WRITING_FILE, lines: 312 }, ago: 2000 },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: null },
+      {
+        type: "tool",
+        title: "Write mock.html",
+        kind: "edit",
+        input: { file_path: "/work/app/mock.html" },
+      },
+      { type: "activity", activity: { ...WRITING_COMMAND, lines: 12 } },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: { ...WRITING_COMMAND, lines: 86 }, ago: 1000 },
+      { type: "wait", ms: 1000 },
+      { type: "activity", activity: null },
+      { type: "tool", title: "Check that the page draws", kind: "execute" },
+      { type: "activity", activity: PREPARING_TOOL },
+      { type: "wait", ms: 2000 },
+      { type: "activity", activity: null },
+      { type: "tool", title: "Open the page", kind: "other" },
+      { type: "say", text: "Both designs are on the page." },
+    ]),
+  },
+  {
+    id: "activity-thinking",
+    title: "Thinking without a word",
+    description: "The agent thinks and tells only how much, so a line says so.",
+    steps: [
+      ...DRAWING,
+      { type: "activity", activity: { type: "thinking", tokens: 350 }, ago: 12_000 },
+    ],
+  },
+  {
+    id: "activity-writing-file",
+    title: "Writing a file",
+    description: "The agent writes a long file: the line names it and counts its lines.",
+    steps: [
+      ...DRAWING,
+      { type: "activity", activity: { ...WRITING_FILE, lines: 312 }, ago: 24_000 },
+    ],
+  },
+  {
+    id: "activity-writing-command",
+    title: "Writing a command",
+    description: "The agent writes a long command, which has no name before it is whole.",
+    steps: [
+      ...DRAWING,
+      { type: "activity", activity: { ...WRITING_COMMAND, lines: 86 }, ago: 18_000 },
+    ],
+  },
+  {
+    id: "activity-preparing-tool",
+    title: "Preparing a tool",
+    description: "The agent writes any other tool's input, an MCP tool's here.",
+    steps: [...DRAWING, { type: "activity", activity: PREPARING_TOOL, ago: 9_000 }],
+  },
+  {
+    id: "activity-beside-tool",
+    title: "Writing beside a tool",
+    description: "A tool runs while the agent already writes the next one's input.",
+    steps: [
+      ...DRAWING,
+      { type: "tool", title: "Run the tests", kind: "execute", open: true },
+      { type: "activity", activity: { ...WRITING_FILE, lines: 40 }, ago: 4_000 },
+    ],
+  },
+  {
+    id: "activity-queued",
+    title: "Doing, with a prompt queued",
+    description: "A queued prompt waits below the line that says what the agent is doing.",
+    delivery: CLAUDE_CODE,
+    steps: [
+      ...DRAWING,
+      { type: "activity", activity: { ...WRITING_FILE, lines: 312 }, ago: 24_000 },
+      { type: "send", text: "Add a dark version too." },
+    ],
   },
   {
     id: "plan",

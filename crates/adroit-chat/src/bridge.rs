@@ -29,6 +29,10 @@ pub enum ToUi {
     /// `_acp-adapter/queue/changed`: the prompts the session holds.
     #[serde(rename_all = "camelCase")]
     QueueChanged { session_id: String, prompts: Value },
+    /// `_acp-adapter/session/activity`: what the agent does that no update
+    /// tells of yet, null once that is over.
+    #[serde(rename_all = "camelCase")]
+    ActivityChanged { session_id: String, activity: Value },
     /// `auth/status_update`: whether, and as whom, the agent is signed in.
     AuthStatus { status: Value },
     /// The connection to the agent ended, with why when it failed.
@@ -651,6 +655,22 @@ mod tests {
         assert_eq!(
             serde_json::to_value(message).unwrap(),
             json!({ "type": "queueChanged", "sessionId": "s1", "prompts": [] })
+        );
+    }
+
+    #[test]
+    fn what_the_agent_is_doing_reaches_the_webview_with_its_session() {
+        let message = ToUi::ActivityChanged {
+            session_id: "s1".into(),
+            activity: json!({ "type": "thinking", "startedAt": 1 }),
+        };
+        assert_eq!(
+            serde_json::to_value(message).unwrap(),
+            json!({
+                "type": "activityChanged",
+                "sessionId": "s1",
+                "activity": { "type": "thinking", "startedAt": 1 },
+            })
         );
     }
 

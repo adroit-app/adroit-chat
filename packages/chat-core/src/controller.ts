@@ -82,6 +82,8 @@ export class ChatController {
           { action: "cancel" },
         ),
       queueChanged: (queue) => this.#apply({ type: "queue-changed", queue }),
+      activityChanged: (activity) =>
+        this.#apply({ type: "activity-changed", activity, at: Date.now() }),
       authStatus: (status) => this.#apply({ type: "auth-status", ...status }),
       closed: (error) => this.#closed(error),
     });
@@ -215,12 +217,12 @@ export class ChatController {
           ? { outcome: "selected", optionId, _meta: { reason: said } }
           : { outcome: "selected", optionId };
     if (!this.#asks.has(id)) return;
-    this.#answer(id, outcome, { type: "permission-answered", id, outcome });
+    this.#answer(id, outcome, { type: "permission-answered", id, outcome, at: Date.now() });
     if (optionId !== null && said) this.send(said);
   }
 
   answerElicitation(id: string, response: CreateElicitationResponse): void {
-    this.#answer(id, response, { type: "elicitation-answered", id, response });
+    this.#answer(id, response, { type: "elicitation-answered", id, response, at: Date.now() });
   }
 
   /** The connection can change the session's config options. */
@@ -430,7 +432,7 @@ export class ChatController {
       const id = this.#id("ask");
       const withdrawn = () => {
         if (!this.#asks.delete(id)) return;
-        this.#apply({ type: "ask-withdrawn", id });
+        this.#apply({ type: "ask-withdrawn", id, at: Date.now() });
         resolve(answered(cancelled));
       };
       signal?.addEventListener("abort", withdrawn, { once: true });

@@ -800,3 +800,14 @@ describe("a prompt's context over v1", () => {
     expect(wire.sent[0]?.meta?.acpAdapter).not.toHaveProperty("context");
   });
 });
+
+test("what a v1 agent is doing, told by acp-adapter, reaches the Chat", () => {
+  const wire = new V1Wire(true);
+  const chat = new ChatController(fromV1(wire));
+  chat.send("go");
+  const activity = { type: "thinking", startedAt: 1, tokens: 350 } as const;
+
+  wire.client?.activityChanged?.(activity);
+
+  expect(chat.state.doing).toEqual(activity);
+});

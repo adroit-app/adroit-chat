@@ -156,6 +156,19 @@ describe("tauriConnection", () => {
     expect(c.seen).toEqual([{ sessionId: "s1", update: {} }, []]);
   });
 
+  test("what the agent is doing reaches the client, another session's does not", async () => {
+    const host = new Host();
+    const { connection } = await tauriConnection(host);
+    const told: unknown[] = [];
+    connection.connect(client({ activityChanged: (activity) => told.push(activity) }));
+    await tick();
+    const activity = { type: "thinking", startedAt: 1, tokens: 350 } as const;
+    host.send({ type: "activityChanged", sessionId: "s1", activity });
+    host.send({ type: "activityChanged", sessionId: "child", activity });
+    host.send({ type: "activityChanged", sessionId: "s1", activity: null });
+    expect(told).toEqual([activity, null]);
+  });
+
   test("a permission request is answered with the client's response under its id", async () => {
     const host = new Host();
     const { connection } = await tauriConnection(host);

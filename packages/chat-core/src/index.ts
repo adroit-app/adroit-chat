@@ -1,4 +1,5 @@
 export * from "./acp.ts";
+export * from "./activity.ts";
 export * from "./asks.ts";
 export * from "./completion.ts";
 export * from "./config.ts";
