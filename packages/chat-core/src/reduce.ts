@@ -24,6 +24,7 @@ import { type ChatError, chatError } from "./errors.ts";
 import { type McpEvent, reduceMcp } from "./mcp.ts";
 import { startedSubagent } from "./layout.ts";
 import { isProgress, progressIn } from "./progress.ts";
+import { peerMessageIn } from "./peer.ts";
 import {
   type AskEntry,
   AUTH_REQUIRED,
@@ -976,7 +977,7 @@ function changed(
           kind,
           u.messageId,
           (c) => [...c, u.content],
-          (m) => stamped(m, null, live),
+          (m) => withPeerMessage(stamped(m, null, live), u),
         ),
       );
       return {
@@ -995,7 +996,7 @@ function changed(
           kind,
           u.messageId,
           (c) => (u.content === undefined ? c : (u.content ?? [])),
-          (m) => stamped(m, u._meta, live),
+          (m) => withPeerMessage(stamped(m, u._meta, live), u),
         ),
       );
     }
@@ -1385,6 +1386,7 @@ function blankTool(id: string): ToolEntry {
 function patchTool(tool: ToolEntry, update: ToolCallUpdate): ToolEntry {
   const progress = progressIn(update);
   const begun = tool.progress?.startedAt;
+  const message = peerMessageIn(update);
   return {
     ...tool,
     ...(update.title != null ? { title: update.title } : {}),
@@ -1398,7 +1400,14 @@ function patchTool(tool: ToolEntry, update: ToolCallUpdate): ToolEntry {
     ...(progress
       ? { progress: begun === undefined ? progress : { startedAt: begun, ...progress } }
       : {}),
+    ...(message ? { message } : {}),
   };
+}
+
+/** `message` with what `update` tells another session said in it; only a prompt can be one's. */
+function withPeerMessage(message: MessageEntry, update: object): MessageEntry {
+  const told = message.kind === "user" ? peerMessageIn(update) : null;
+  return told ? { ...message, message: told } : message;
 }
 
 /** The thought tally acp-adapter puts in a chunk's `_meta`. */

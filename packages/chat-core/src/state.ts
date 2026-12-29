@@ -21,6 +21,7 @@ import type { ConfigChange } from "./config.ts";
 import type { Activity, ContextBreakdown, PromptDelivery } from "./connection.ts";
 import type { McpServers } from "./mcp.ts";
 import type { ChatError } from "./errors.ts";
+import type { PeerMessage } from "./peer.ts";
 import type { Progress } from "./progress.ts";
 
 /**
@@ -62,6 +63,8 @@ export interface MessageEntry {
    * already running, or left after the last turn of a replayed history.
    */
   takenIn?: true;
+  /** What another session said, when it came as a user's prompt (`_meta.adroitChat.message`). */
+  message?: PeerMessage;
 }
 
 /** A message sent between sessions, as a subagent's task from its parent. */
@@ -94,6 +97,8 @@ export interface ToolEntry {
   times?: Span;
   /** How far its work is, when it tells (`_meta.adroitChat.progress`): the call is a progress row then. */
   progress?: Progress;
+  /** What the call says to another session, when it tells (`_meta.adroitChat.message`). */
+  message?: PeerMessage;
 }
 
 /** How a stretch of foreground work went. */

@@ -1,10 +1,9 @@
-import { type Entry, textOf } from "@adroit-app/chat-core";
+import { type Entry, promptBlocks, textOf } from "@adroit-app/chat-core";
 
 /** User prompt text in transcript order; attachments are not recreated. */
 export function promptTexts(entries: readonly Entry[]): string[] {
   return entries.flatMap((entry) => {
-    if (entry.kind !== "user") return [];
-    const text = textOf(entry.content);
+    const text = textOf(promptBlocks(entry) ?? []);
     return text.trim() ? [text] : [];
   });
 }

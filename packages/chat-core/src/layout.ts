@@ -1,4 +1,5 @@
 import type { ContentOf, ToolKind } from "./acp.ts";
+import { isPeerRow, promptBlocks } from "./peer.ts";
 import { isProgress } from "./progress.ts";
 import type { Entry, MessageEntry, ToolEntry } from "./state.ts";
 
@@ -18,7 +19,7 @@ export function isQuiet(tool: ToolEntry): boolean {
   const asks = Array.isArray(
     (tool.rawInput as { questions?: unknown } | null | undefined)?.questions,
   );
-  return QUIET_KINDS.includes(tool.toolKind) && !asks && !isProgress(tool);
+  return QUIET_KINDS.includes(tool.toolKind) && !asks && !isProgress(tool) && !isPeerRow(tool);
 }
 
 /** The subagent session a call started, when it says it started one. */
@@ -83,7 +84,7 @@ export function compacted(entries: readonly Entry[]): Compacted[] {
   entries.forEach((entry, end) => {
     if (entry.kind !== "compaction" || entry.status !== "completed") return;
     if (end > start) {
-      const prompts = entries.slice(start, end).filter((e) => e.kind === "user").length;
+      const prompts = entries.slice(start, end).filter((e) => promptBlocks(e) !== null).length;
       folds.push({ compactionId: entry.id, start, end, prompts });
     }
     start = end + 1;

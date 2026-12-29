@@ -55,3 +55,21 @@ test("history follows recorded messages through delayed insertion and retries", 
     }
   }
 });
+
+test("history leaves out what other sessions said, and holds the user's words they passed on", () => {
+  const from = (text: string, words?: true) => ({
+    direction: "in" as const,
+    peer: { id: "01a2", code: "btaw", name: null },
+    text,
+    ...(words ? { words } : {}),
+  });
+  const entry = (id: string, message?: ReturnType<typeof from>) => ({
+    kind: "user" as const,
+    id,
+    content: [{ type: "text" as const, text: `heading of ${id}` }],
+    ...(message ? { message } : {}),
+  });
+  expect(
+    promptTexts([entry("a"), entry("b", from("All checks pass")), entry("c", from("Ship", true))]),
+  ).toEqual(["heading of a", "Ship"]);
+});

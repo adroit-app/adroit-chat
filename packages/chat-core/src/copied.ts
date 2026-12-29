@@ -1,4 +1,5 @@
 import type { ContentOf } from "./acp.ts";
+import { isPeerRow, promptBlocks } from "./peer.ts";
 import type { Entry, Transcript } from "./state.ts";
 import { textOf, toolInput, toolOutput } from "./text.ts";
 
@@ -8,8 +9,10 @@ import { textOf, toolInput, toolOutput } from "./text.ts";
  * for an item with no words of its own.
  */
 export function copiedText(entry: Entry, transcript: Transcript): string | null {
+  if (isPeerRow(entry)) return entry.message.text;
   switch (entry.kind) {
     case "user":
+      return textOf(promptBlocks(entry) ?? []);
     case "agent":
     case "thought":
     case "session-message":
