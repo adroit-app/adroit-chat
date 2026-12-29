@@ -17,7 +17,7 @@ base64 = "0.23.1"
 # `prompt-suggestions` serves the prompt the agent predicts the user sends
 # next, which the Chat offers in its empty composer. `session-options`
 # serves `session/options`, what a session would start with before one does.
-acp-adapter = { version = "0.22.0", features = ["v2", "session-options", "session-title", "session-fork", "turn-usage", "prompt-suggestions"] }
+acp-adapter = { version = "0.24.0", features = ["v2", "session-options", "session-title", "session-fork", "turn-usage", "prompt-suggestions"] }
 # Pinned exactly, with the same pin as acp-adapter: the SDK serves ACP v2
 # behind an unstable feature that may change in any minor release. Bumping it
 # moves acp-adapter, adroit-chat and the Adroit session host together.
