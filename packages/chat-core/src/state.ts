@@ -371,6 +371,8 @@ export interface ChatState extends Transcript {
   awaiting: string | null;
   /** A cancel was asked for the running work and the agent has not reported it idle. */
   cancelling: boolean;
+  /** A stop was asked, between turns, of work the agent lists but cannot name, and it is listed yet. */
+  stopAsked: boolean;
   /** The agent waits for the user to sign in; none while it does not. */
   signIn: SignIn | null;
   /** The agent last told its state as a turn failed for want of sign-in. */
@@ -429,6 +431,7 @@ export function initialState(sessionId: string): ChatState {
     pending: [],
     awaiting: null,
     cancelling: false,
+    stopAsked: false,
     signIn: null,
     signedOut: false,
     retry: null,

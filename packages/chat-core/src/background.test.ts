@@ -332,6 +332,29 @@ describe("backgroundLines", () => {
     expect(backgroundLines(state, 0).map((l) => l.progress ?? null)).toEqual([null, null, null]);
   });
 
+  test("a stop asked of work the agent cannot name is told on its line until it leaves the list or a turn starts", () => {
+    const task = { type: "_acp-adapter/task", taskId: "k1" } as BackgroundWork;
+    const unnamed = (reason: string) =>
+      ({ type: "_acp-adapter/unreported-work", reason }) as BackgroundWork;
+    const asked = (...events: ChatEvent[]) =>
+      backgroundLines(play(...events), 0).map((l) => l.stopAsked === true);
+    const stop: ChatEvent = { type: "cancel-requested" };
+    const background = [task, unnamed("native_running")];
+    const listing = listed(background);
+    const turn = update({
+      sessionUpdate: "state_update",
+      state: "running",
+      background,
+    } as SessionUpdate);
+
+    expect(asked(listing)).toEqual([false, false]);
+    expect(asked(listing, stop)).toEqual([false, true]);
+    expect(asked(listing, stop, listed([task, unnamed("coverage_lost")]))).toEqual([false, true]);
+    expect(asked(listing, stop, listed([task]), listing)).toEqual([false, false]);
+    expect(asked(listing, stop, turn)).toEqual([false, false]);
+    expect(asked(listing, turn, stop, listing)).toEqual([false, false]);
+  });
+
   test("keeps why work is unreported, and no reason it does not know", () => {
     const unreported = (reason?: unknown) =>
       ({ type: "_acp-adapter/unreported-work", reason }) as BackgroundWork;

@@ -1,4 +1,10 @@
-import { ChatController, lastTurn, type SessionConfigOption, textOf } from "@adroit-app/chat-core";
+import {
+  type BackgroundWork,
+  ChatController,
+  lastTurn,
+  type SessionConfigOption,
+  textOf,
+} from "@adroit-app/chat-core";
 import { describe, expect, test } from "vitest";
 import { chunks, FakeAgent } from "./agent.ts";
 
@@ -130,6 +136,22 @@ describe("the fake agent", () => {
       summary: "Request cancelled",
       code: -32800,
     });
+  });
+
+  test("cancel between turns stops only the work it runs but cannot name", async () => {
+    const { agent, chat } = setup();
+    const shell = { type: "terminal", terminalId: "t1" } as const;
+    const unnamed = (reason: string) =>
+      ({ type: "_acp-adapter/unreported-work", reason }) as BackgroundWork;
+
+    await agent.play([{ type: "start" }]);
+    await agent.play([{ type: "stop", background: [shell, unnamed("native_running")] }]);
+    chat.cancel();
+    expect(chat.state.background).toEqual([shell]);
+
+    await agent.play([{ type: "stop", background: [unnamed("coverage_lost")] }]);
+    chat.cancel();
+    expect(chat.state.background).toEqual([unnamed("coverage_lost")]);
   });
 
   test("gives back a prompt it holds, which then never runs", async () => {

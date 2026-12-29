@@ -369,7 +369,8 @@ function apply(state: ChatState, event: ChatEvent): ChatState {
     case "prompt-withdraw-refused":
       return withSubmission(state, event.id, { asking: false });
     case "cancel-requested":
-      return isWorking(state) ? { ...state, cancelling: true } : state;
+      if (isWorking(state)) return { ...state, cancelling: true };
+      return listsUnnamed(state) ? { ...state, stopAsked: true } : state;
     case "connection-closed":
       return cutOff(state, event.error);
     case "permission-asked": {
@@ -510,6 +511,22 @@ export function isWorking(transcript: Transcript): boolean {
 }
 
 /**
+ * Whether a cancel has something to stop: the work in the foreground, or what
+ * the agent runs between turns and cannot name. Work it names, left running
+ * in the background, is not a cancel's to stop.
+ */
+export function canStop(state: ChatState): boolean {
+  return isWorking(state) || listsUnnamed(state);
+}
+
+function listsUnnamed(state: ChatState): boolean {
+  return state.background?.some((w) => w.type === UNREPORTED_WORK) ?? false;
+}
+
+/** The type acp-adapter lists work as that it cannot account for. */
+export const UNREPORTED_WORK = "_acp-adapter/unreported-work";
+
+/**
  * The prompts waiting at the foot of the conversation, in the order they were
  * written: those sent while the agent worked, or behind one not yet taken in,
  * and those it did not take in. One on its way while nothing ran reads as the
@@ -545,9 +562,12 @@ function applyNotification(
   notification: UpdateSessionNotification,
   at?: number,
 ): ChatState {
-  const next = settled(applyUpdate(state, notification, at), notification.update);
+  let next = settled(applyUpdate(state, notification, at), notification.update);
   const { sessionId, update } = notification;
   if (sessionId !== state.sessionId || update.sessionUpdate !== "state_update") return next;
+  if (next.stopAsked && (isWorking(next) || !listsUnnamed(next))) {
+    next = { ...next, stopAsked: false };
+  }
   if (authRequired(update)) {
     // The agent tells its state again, the failure with it, as its background work changes.
     if (state.signedOut) return next;

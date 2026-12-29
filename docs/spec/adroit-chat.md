@@ -780,7 +780,11 @@ last `at`, in a replay too; without it, the row is timed as any other call.
   otherwise that message. The whole error, its code, message and data,
   opens from that line, to read and copy, and wraps long lines as tool
   output does.
-- The stop key, Ctrl+C by default, stops the work running.
+- The stop key, Ctrl+C by default, stops the work running. Between turns it
+  stops what the agent runs but cannot name (acp-adapter's unreported work),
+  never the shells, subagents and tasks listed by name. That line says that
+  the agent was asked, until it leaves the list; where the agent lost track
+  of its work, it says that only closing the session is sure to end it.
 - A prompt is shown as it was written, every line break kept, its Markdown
   drawn. Each folds to its first line from the chevron in its corner, which
   then says how many lines and images it holds; the folded prompt opens
