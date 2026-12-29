@@ -622,10 +622,8 @@ export const Sending: Story = {
     await waitFor(() => expect(root()?.querySelector(".message.user.sending")).toBeTruthy());
     // On its way, it is the user's message, not a queued one.
     expect(root()?.querySelector(".queued-msg")).toBeNull();
-    // Below it, the transcript says the agent is awaited.
-    expect(root()?.querySelector('.reply-wait[role="status"]')?.textContent).toContain(
-      "Waiting for the agent",
-    );
+    // Only once it has waited a while does a line below say that the agent works.
+    expect(root()?.querySelector(".activity")).toBeNull();
   },
 };
 /** Each prompt sent while Claude Code works waits as a ghost that can be sent now, held or taken back. */

@@ -1017,7 +1017,8 @@ export const chatStyles = css`
   .row.quiet:is(.cancelled, .ended) .status {
     color: var(--text-4);
   }
-  .tool .duration {
+  .tool .duration,
+  .activity .duration {
     flex: none;
     margin-left: auto;
     min-width: 4.5ch;
@@ -1223,7 +1224,8 @@ export const chatStyles = css`
    * run through the letters would be painted again at every frame.
    */
   .tool.running > summary:not(:has(.waiting)) > .title,
-  .row.quiet.running .title {
+  .row.quiet.running .title,
+  .activity .title {
     --glow-from: 0.65;
     color: var(--text);
     animation: glow 0.8s ease-in-out infinite alternate;
@@ -1237,7 +1239,8 @@ export const chatStyles = css`
     font-size: calc(11.5 * var(--px));
     color: var(--coord);
   }
-  .tool .told {
+  .tool .told,
+  .activity .told {
     flex: 1;
     min-width: 0;
     font-family: var(--mono);
@@ -1582,17 +1585,16 @@ export const chatStyles = css`
     color: var(--text);
     animation: glow 0.8s ease-in-out infinite alternate;
   }
-  .reply-wait {
-    display: flex;
-    align-items: center;
-    gap: calc(6 * var(--px));
-    padding: calc(2 * var(--px)) calc(10 * var(--px));
-    font-size: calc(12 * var(--px));
+  /* Takes the very place of a tool's row, its chevron's width left free, so the row that comes next moves nothing. */
+  .activity {
+    border-block: 1px solid transparent;
+    padding: 1px calc(28 * var(--px)) 1px calc(10 * var(--px));
     user-select: none;
   }
-  .reply-wait svg {
-    flex: none;
+  .activity .status {
     color: var(--run);
+  }
+  .activity .status svg {
     animation: spin 1s linear infinite;
   }
   /* Where the conversation's earlier history stands, above its first row. */

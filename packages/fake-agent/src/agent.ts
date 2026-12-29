@@ -1,6 +1,7 @@
 import { takesApiKey, UNREPORTED_WORK } from "@adroit-app/chat-core";
 import type {
   Abilities,
+  Activity,
   AuthHandle,
   BackgroundWork,
   Delivering,
@@ -65,6 +66,11 @@ export type Step =
       /** What still runs in the background, as acp-adapter lists it with the state. */
       background?: BackgroundWork[];
     }
+  /**
+   * Tells what it is doing (`_acp-adapter/session/activity`), begun `ago` ms
+   * before now; null once that is over.
+   */
+  | { type: "activity"; activity: Without<Activity, "startedAt"> | null; ago?: number }
   | { type: "wait"; ms: number }
   /** Asks the user's permission and, live, goes on with what the chosen option leads to. */
   | {
@@ -567,6 +573,11 @@ export class FakeAgent implements ChatConnection {
         }
         return;
       }
+      case "activity":
+        this.#client?.activityChanged?.(
+          step.activity && { ...step.activity, startedAt: Date.now() - (step.ago ?? 0) },
+        );
+        return;
       case "wait":
         await this.#wait(step.ms, generation);
         return;

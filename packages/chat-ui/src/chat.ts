@@ -25,6 +25,7 @@ import {
   type Earlier,
   type Compacted,
   type CompactionEntry,
+  currentActivity,
   formatElapsed,
   startedSubagent,
   type CompletionItem,
@@ -56,7 +57,9 @@ import {
   handledCount,
   isProgress,
   canStop,
+  isReadable,
   isWorking,
+  lastMessage,
   PROGRESS_SILENCE,
   type ProgressEntry,
   type ProgressState,
@@ -119,6 +122,7 @@ import {
 import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, noChange, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { activityLine, WORKING_AFTER } from "./activity-line.ts";
 import { askLine, questionBody, questionsAskLine } from "./ask-line.ts";
 import { dragsFiles, filesOf, readImage } from "./attach.ts";
 import { composerCue } from "./attention.ts";
@@ -1677,7 +1681,8 @@ export class AdroitChat extends LitElement {
 
   /**
    * Draws the Chat again when the first finished line of the background list
-   * is to leave it, or the first progress row falls silent, the wait rounded
+   * is to leave it, the first progress row falls silent, or the agent has
+   * been quiet long enough for the line that says it works, the wait rounded
    * up to whole seconds: lines that finished together leave in one drawing,
    * not one each. What still runs counts on in `<adroit-elapsed>`, by itself,
    * rather than by drawing the whole Chat once a second.
@@ -1691,6 +1696,10 @@ export class AdroitChat extends LitElement {
       const left = time - now;
       if (left > 0 && left < first) first = left;
     };
+    const activity = this._state ? currentActivity(this._state) : null;
+    if (activity?.type === "working" && activity.startedAt !== null) {
+      due(activity.startedAt + WORKING_AFTER);
+    }
     for (const e of this._state?.entries ?? []) {
       if (e.kind === "background-end" && e.at) due(e.at.time + BACKGROUND_LINGER);
       if (isProgress(e) && progressState(e, now) === "running") {
@@ -2139,18 +2148,29 @@ export class AdroitChat extends LitElement {
       (item) => item.key,
       (item) => item.draw(),
     )}
-    ${
-      state.awaiting !== null
-        ? html`<div class="reply-wait" role="status">
-            ${icon("loader", 12)}<span class="shimmer">Waiting for the agent…</span>
-          </div>`
-        : nothing
-    }
+    ${this.#activity(state)}
     ${repeat(
       queued(state),
       (p) => p.id,
       (p) => this.#ghost(p),
     )}`;
+  }
+
+  /**
+   * What the agent is doing while no row says so, laid out as a tool's row,
+   * where the next one will land. A screen reader is told what it is, not
+   * each count of it.
+   */
+  #activity(state: ChatState): unknown {
+    const line = activityLine(currentActivity(state), Date.now());
+    if (!line) return nothing;
+    return html`<div class="row activity" role="status" title=${line.hint ?? nothing}>
+      <span class="status">${icon("loader", 13)}</span
+      ><span class="kind">${icon(line.icon, 13)}</span
+      ><span class="title">${line.title}</span
+      ><span class="told" aria-hidden="true">${line.detail}</span
+      >${line.since === null ? nothing : html`<span class="duration" aria-hidden="true">${this.#elapsed("", line.since)}</span>`}
+    </div>`;
   }
 
   /**
@@ -2285,7 +2305,13 @@ export class AdroitChat extends LitElement {
       case "agent":
         return this.#agent(entry, isWorking(transcript) && entry === last);
       case "thought":
-        return this.#thought(entry, isWorking(transcript) && entry === last);
+        return this.#thought(
+          entry,
+          isWorking(transcript) &&
+            entry === last &&
+            // A tool's input being written comes after the thinking.
+            !(transcript === state && state.doing?.type === "tool_input"),
+        );
       case "session-message":
         return this.#fromParent(entry);
       case "tool":
@@ -2402,7 +2428,7 @@ export class AdroitChat extends LitElement {
   #thought(entry: MessageEntry, now: boolean): unknown {
     const text = textOf(entry.content);
     // A thought known only by its count has nothing to read; the count goes with the turn's usage.
-    if (entry.tally || !text.trim()) return nothing;
+    if (!isReadable(entry)) return nothing;
     const open = thinkingOpen({
       running: now,
       foldThinking: this.foldThinking,
@@ -4255,15 +4281,6 @@ export interface OpenLocation extends Location {
 function keyOf(row: Row, entries: Entry[]): string {
   const entry = entries[row.index] as Entry;
   return `${row.type}:${entry.kind}:${entry.id}`;
-}
-
-function lastMessage(entries: Entry[]): Entry | undefined {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i];
-    if (e?.kind === "agent" || e?.kind === "thought") return e;
-    if ((e?.kind === "tool" && !isProgress(e)) || e?.kind === "user") return undefined;
-  }
-  return undefined;
 }
 
 function toolState(status: string): "running" | "failed" | "cancelled" | "paused" | "done" {
