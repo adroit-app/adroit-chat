@@ -1,8 +1,18 @@
-import type { AvailableCommand, CompletionItem, CompletionProvider } from "@adroit-app/chat-core";
+import type {
+  AvailableCommand,
+  CompletionItem,
+  CompletionProvider,
+  TextReferences,
+} from "@adroit-app/chat-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Keymap, keymapOf } from "./keymap.ts";
 import { type ComposedInput, Composer, type ComposerHost } from "./prompt-composer.ts";
-import { type MarkRange, PromptChangeEvent, type PromptState } from "./prompt-input.ts";
+import {
+  type MarkRange,
+  PromptChangeEvent,
+  PromptOpenEvent,
+  type PromptState,
+} from "./prompt-input.ts";
 
 /** An input that keeps what the composer asks of it, and changes as a user would. */
 class FakeInput extends EventTarget implements ComposedInput {
@@ -108,6 +118,7 @@ function host(
     history?: string[];
     commands?: AvailableCommand[];
     stops?: boolean;
+    references?: TextReferences;
   } = {},
 ): Host {
   const h: Host = {
@@ -120,6 +131,7 @@ function host(
     commandProvider: () => null,
     commands: () => options.commands ?? [],
     keymap: () => options.keymap ?? keymapOf(null, false),
+    references: () => options.references ?? null,
     history: () => options.history ?? [],
     attach: (f) => h.attached.push(f),
     submit: () => h.submitted++,
@@ -210,6 +222,69 @@ describe("mention tokens through a prompt input", () => {
     const { input } = await accepted();
 
     expect(input.marked).toEqual([{ from: 0, to: 12 }]);
+  });
+
+  test("what the host opens by its name is marked as it is typed, and opened when clicked", () => {
+    const opened: string[] = [];
+    const references: TextReferences = {
+      find: (text) => {
+        const at = text.indexOf("#k2m4");
+        return at < 0 ? [] : [{ from: at, to: at + 5, title: "Fix the login" }];
+      },
+      open: (reference) => opened.push(reference),
+    };
+    const { input } = composerOver(host({ references }));
+
+    input.type("ask #k2m");
+    expect(input.marked).toEqual([]);
+    input.type("ask #k2m4");
+    expect(input.marked).toEqual([{ from: 4, to: 9, opens: "Fix the login" }]);
+
+    input.dispatchEvent(new PromptOpenEvent("#k2m4"));
+    expect(opened).toEqual(["#k2m4"]);
+    expect(input.state.text).toBe("ask #k2m4");
+  });
+
+  test("clicking a name leaves no completion open on it", async () => {
+    const references: TextReferences = {
+      find: () => [{ from: 0, to: 3 }],
+      open: () => {},
+    };
+    const { composer, input } = composerOver(host({ providers: [files()], references }));
+    input.type("@sr", 2);
+    await vi.runAllTimersAsync();
+    expect(composer.completion).not.toBeNull();
+
+    input.dispatchEvent(new PromptOpenEvent("@sr"));
+    await vi.runAllTimersAsync();
+
+    expect(composer.completion).toBeNull();
+  });
+
+  test("text put in the place of another is marked anew, alike as its marks may be", () => {
+    const references: TextReferences = {
+      find: () => [{ from: 0, to: 5, title: "Claude" }],
+      open: () => {},
+    };
+    const { composer, input } = composerOver(host({ references }));
+    composer.setDraft("#k2m4 a");
+    input.marked = [];
+
+    composer.setDraft("#p7q9 a");
+
+    expect(input.marked).toEqual([{ from: 0, to: 5, opens: "Claude" }]);
+  });
+
+  test("a name the host comes to know is marked in the draft written before", () => {
+    const h = host();
+    const { composer, input } = composerOver(h);
+    input.type("#k2m4");
+    expect(input.marked).toEqual([]);
+
+    h.references = () => ({ find: () => [{ from: 0, to: 5 }], open: () => {} });
+    composer.referencesChanged();
+
+    expect(input.marked).toEqual([{ from: 0, to: 5, opens: "#k2m4" }]);
   });
 
   test("a mention edited inside is no longer marked", async () => {

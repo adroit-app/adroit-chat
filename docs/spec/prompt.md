@@ -21,7 +21,8 @@ caret, and:
 | `prompt-closed` | An event the input dispatches once it can no longer be written in; the Chat then goes back to its built-in input |
 | `set(text, caret?)` | Replaces the text, the caret at `caret` or at the end |
 | `replace(from, to, text)` | Replaces that range with `text`, the caret after it |
-| `marks(ranges)` | Draws those ranges of the text as mention tokens, until the next call |
+| `marks(ranges)` | Draws those ranges of the text as mention tokens, until the next call; one with `opens` opens what that names when clicked |
+| `prompt-open` | An event, a `PromptOpenEvent` with the range's text as `reference`, the input dispatches when the user clicks such a range with no modifier key; an input that cannot tell never does |
 | `hint(text)` | Draws `text` faintly after the text, or nothing for `null`; it is never written into the text |
 | `placeholder(text)` | Shows `text` while the text is empty |
 | `editable(state)` | `"editable"`, `"readonly"` while what the prompt mentions is read, or `"disabled"` with no session |
@@ -64,7 +65,8 @@ Neovim starts with the user's own configuration under `NVIM_APPNAME`
 suit a prompt: no status line, no command line height, wrapping, and
 insert mode on entering. The tokens are drawn with the
 `AdroitChatToken` highlight group and the hint with `AdroitChatHint`,
-which a configuration can change.
+which a configuration can change. A token that opens something opens on a
+click where Neovim draws it whole on one line of its screen.
 
 The `adroit-chat` crate runs Neovim with its `neovim` feature:
 `neovim::Editors` answers the page's requests and gives what each editor

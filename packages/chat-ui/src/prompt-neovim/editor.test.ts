@@ -149,7 +149,7 @@ describe("what is sent to Neovim", () => {
 
     editor.set("@sr", 3);
     editor.replace(0, 3, "@src/main.ts ");
-    editor.marks([{ from: 0, to: 12 }]);
+    editor.marks([{ from: 0, to: 12, opens: "Fix the login" }]);
     editor.hint(null);
     await settled();
 

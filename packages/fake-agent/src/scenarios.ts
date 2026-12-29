@@ -725,6 +725,26 @@ export const SCENARIOS: Scenario[] = [
     ]),
   },
   {
+    id: "references",
+    title: "Names the host opens",
+    description:
+      "A prompt and a reply that name other sessions by their codes: in text, beside Japanese, in inline code, and where a code is left as it is.",
+    steps: turn("Hand it to #k2m4, or to #p7q9.", [
+      {
+        type: "say",
+        text: [
+          "I handed it to #k2m4 and told `#p7q9` of it. 続きは#k2m4で進みます。",
+          "",
+          "Issue #95, #k2m4s and #zzzz name no session, and [#k2m4](https://example.com/) is a link of its own.",
+          "",
+          "```sh",
+          "echo '#k2m4'",
+          "```",
+        ].join("\n"),
+      },
+    ]),
+  },
+  {
     id: "long-output",
     title: "A long tool output",
     description: "A command whose output runs long: plain text, never Markdown.",

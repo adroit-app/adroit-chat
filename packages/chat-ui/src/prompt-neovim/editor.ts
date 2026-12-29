@@ -100,7 +100,8 @@ export class NeovimEditor {
   }
 
   marks(ranges: readonly MarkRange[]): void {
-    this.#send({ op: "marks", ranges });
+    // What a range opens is the page's to know; the host takes the ranges alone.
+    this.#send({ op: "marks", ranges: ranges.map(({ from, to }) => ({ from, to })) });
   }
 
   hint(text: string | null): void {

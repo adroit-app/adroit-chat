@@ -1,19 +1,24 @@
 import type { CSSResultOrNative } from "lit";
 import {
+  isPlainClick,
   type MarkRange,
   PromptChangeEvent,
   type PromptEditable,
   type PromptInput,
+  PromptOpenEvent,
   type PromptState,
 } from "../prompt-input.ts";
 import { NeovimEditor } from "./editor.ts";
 import {
   composed,
+  nameAt,
   type NeovimFrame,
+  type NeovimLine,
   type NeovimStyle,
   type Segment,
   segments,
   typed,
+  type WrittenName,
 } from "./frame.ts";
 import { typedKeys } from "./keys.ts";
 import type { NeovimBackground, NeovimLink } from "./protocol.ts";
@@ -22,6 +27,9 @@ import { Typing } from "./typing.ts";
 
 /** The most bytes of keys sent at once; longer text is pasted. */
 const KEYS_AT_ONCE = 4096;
+
+/** A name in the text that opens something, and what it opens. */
+type OpeningName = WrittenName & { opens: string };
 
 /** Columns given before the input is laid out, until it is. */
 const UNMEASURED_COLUMNS = 80;
@@ -92,6 +100,8 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
   readonly #composing = element("div", "neovim-composing");
   readonly #probe = element("span", "neovim-probe", "0".repeat(10));
   #columns = UNMEASURED_COLUMNS;
+  #drawnLines: readonly NeovimLine[] = [];
+  #ranges: readonly MarkRange[] = [];
   #resizing: ResizeObserver | null = null;
   #editable: PromptEditable = "editable";
   #listening: AbortController | null = null;
@@ -137,6 +147,15 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
       event.preventDefault();
       this.focus();
     });
+    this.#lines.addEventListener("click", (event) => {
+      const link = this.#linkAt(event);
+      const { caret, anchor } = this.#editor.state;
+      if (link && caret === anchor && isPlainClick(event)) {
+        this.dispatchEvent(new PromptOpenEvent(link.name));
+      }
+    });
+    this.#lines.addEventListener("pointermove", (event) => this.#point(this.#linkAt(event)));
+    this.#lines.addEventListener("pointerleave", () => this.#point(undefined));
     const typing = new Typing(this.field, {
       keys: (keys) => this.#editor.keys(keys),
       text: (text) => this.#send(text),
@@ -211,7 +230,45 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
   }
 
   marks(ranges: readonly MarkRange[]): void {
+    this.#ranges = ranges;
     this.#editor.marks(ranges);
+  }
+
+  /** Read as they are asked for: what is beside a name changes without the ranges. */
+  #links(): OpeningName[] {
+    const { text } = this.#editor.state;
+    return this.#ranges.flatMap(({ from, to, opens }) =>
+      opens === undefined
+        ? []
+        : [
+            {
+              name: text.slice(from, to),
+              before: text.charAt(from - 1),
+              after: text.charAt(to),
+              opens,
+            },
+          ],
+    );
+  }
+
+  /** The name under the pointer that opens something, read off the screen Neovim drew. */
+  #linkAt({ clientX, clientY }: MouseEvent): OpeningName | undefined {
+    const links = this.#links();
+    if (links.length === 0) return undefined;
+    const at = [...this.#lines.children].findIndex((line) => {
+      const box = line.getBoundingClientRect();
+      return box.top <= clientY && clientY < box.bottom;
+    });
+    const line = this.#drawnLines[at];
+    if (!line) return undefined;
+    const left = this.#lines.getBoundingClientRect().left;
+    return nameAt(line, Math.floor((clientX - left) / this.#cell()), links);
+  }
+
+  #point(link: OpeningName | undefined): void {
+    this.#lines.style.cursor = link ? "pointer" : "";
+    if (link) this.#lines.title = `Open ${link.opens}`;
+    else this.#lines.removeAttribute("title");
   }
 
   hint(text: string | null): void {
@@ -246,6 +303,7 @@ class NeovimPromptInput extends EventTarget implements NeovimPrompt {
 
   #draw(frame: NeovimFrame): void {
     this.element.dataset.mode = frame.mode;
+    this.#drawnLines = frame.lines;
     this.#lines.replaceChildren(
       ...frame.lines.map((line, at) =>
         element(

@@ -19,7 +19,7 @@ export type NeovimRequest =
   | { op: "resize"; editor: string; columns: number; rows: number }
   | { op: "set"; editor: string; text: string; caret?: number }
   | { op: "replace"; editor: string; from: number; to: number; text: string }
-  | { op: "marks"; editor: string; ranges: readonly MarkRange[] }
+  | { op: "marks"; editor: string; ranges: ReadonlyArray<Pick<MarkRange, "from" | "to">> }
   | { op: "hint"; editor: string; text: string | null }
   | { op: "background"; editor: string; background: NeovimBackground }
   | { op: "close"; editor: string };

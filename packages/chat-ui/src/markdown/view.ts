@@ -1,9 +1,10 @@
-import type { PathLookup } from "@adroit-app/chat-core";
+import type { PathLookup, TextReferences } from "@adroit-app/chat-core";
 import type { Library } from "@arto-app/markdown/wasm";
 import { LitElement, type PropertyValues } from "lit";
 import { blockKey, kept, type Shown } from "./blocks.ts";
 import { draw, render } from "./frontend.ts";
 import { PathLinker } from "./path-links.ts";
+import { linkReferences } from "./reference-links.ts";
 import { type MarkdownHost, type MarkdownPolicy, sameFields } from "./render.ts";
 
 /** The blocks a library draws, each kept whole: a diagram, a formula, code, an SVG image. */
@@ -45,6 +46,7 @@ export class MarkdownView extends LitElement {
     streaming: { type: Boolean },
     lineBreaks: { type: Boolean, attribute: "line-breaks" },
     paths: { attribute: false },
+    references: { attribute: false },
   };
 
   declare source: string;
@@ -57,6 +59,8 @@ export class MarkdownView extends LitElement {
   declare lineBreaks: boolean;
   /** Which files are there, to link the absolute paths in the text that name one; without it, none is linked. */
   declare paths: PathLookup | null | undefined;
+  /** What the host opens by its name in the text, to link it; without it, nothing is. */
+  declare references: TextReferences | null | undefined;
   #viewer: HTMLElement | null = null;
   #html = "";
   #libraries: Library[] = [];
@@ -94,6 +98,9 @@ export class MarkdownView extends LitElement {
       boxWideHtml(article);
       this.#linkPaths(article);
       this.#viewer.replaceChildren(article);
+    } else if (changed.has("references") || (this.references && changed.has("streaming"))) {
+      const article = this.#viewer.firstElementChild;
+      if (article instanceof HTMLElement) this.#linkReferences(article);
     }
     void draw(this.#viewer, this.#libraries, theme, this.policy.highlight !== "off");
   }
@@ -104,6 +111,10 @@ export class MarkdownView extends LitElement {
     if (article instanceof HTMLElement) this.#linkPaths(article);
   }
 
+  #linkReferences(article: HTMLElement): void {
+    linkReferences(article, this.references ?? null, this.streaming ?? false);
+  }
+
   /**
    * Links the paths known to be there, so that a message drawn again keeps
    * its links, and asks for the others: those there are linked once answered,
@@ -111,13 +122,24 @@ export class MarkdownView extends LitElement {
    */
   #linkPaths(article: HTMLElement): void {
     const paths = this.paths;
-    if (!paths) return;
-    const named = this.#linker.link(article, paths, this.streaming ?? false);
+    if (!paths) {
+      this.#linkReferences(article);
+      return;
+    }
+    const named = this.#linkBoth(article, paths);
     void paths.ask(named)?.then(() => {
       if (this.paths === paths && this.#viewer?.firstElementChild === article) {
-        this.#linker.link(article, paths, this.streaming ?? false);
+        this.#linkBoth(article, paths);
       }
     });
+  }
+
+  /** Links paths first, over whole text: a reference's link within a path would cut it short. */
+  #linkBoth(article: HTMLElement, paths: PathLookup): Set<string> {
+    linkReferences(article, null, false);
+    const named = this.#linker.link(article, paths, this.streaming ?? false);
+    this.#linkReferences(article);
+    return named;
   }
 
   /**
