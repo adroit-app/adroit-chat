@@ -216,6 +216,54 @@ export const BackgroundOther: Story = {
   },
 };
 
+/**
+ * The stop key between turns stops the work the agent cannot name, and only
+ * that: its line leaves once the agent says so, and what the agent names runs
+ * on. Where the agent lost track of its work, the line says that the key
+ * cannot stop it, and what does.
+ */
+export const BackgroundStopKey: Story = {
+  ...story("background-other"),
+  name: "Stop key, work the agent cannot name",
+  play: async ({ canvasElement }) => {
+    const chat = chatOf(canvasElement);
+    await waitFor(() => expect(lines(canvasElement)).toHaveLength(4));
+    const press = () => {
+      const key = new KeyboardEvent("keydown", {
+        key: "c",
+        ctrlKey: true,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      chat.dispatchEvent(key);
+      return key.defaultPrevented;
+    };
+    expect(press()).toBe(true);
+    await waitFor(() =>
+      expect(lines(canvasElement).map((l) => said(l)[0])).toEqual([
+        "Watch the docs deploy",
+        "Index the docs",
+        "Subagent",
+      ]),
+    );
+    // Nothing is left for the key to stop, so it is left to the page.
+    expect(press()).toBe(false);
+    expect(lines(canvasElement)).toHaveLength(3);
+
+    const lost = { type: "_acp-adapter/unreported-work", reason: "coverage_lost" } as Listed;
+    await (chat.connection as FakeAgent).play([{ type: "stop", background: [lost] }]);
+    const now = () => lines(canvasElement).map((l) => said(l)[1]);
+    await waitFor(() =>
+      expect(now()).toEqual(["The agent can no longer account for work it reported"]),
+    );
+    expect(press()).toBe(true);
+    await waitFor(() =>
+      expect(now()).toEqual(["Cannot tell what to stop; closing the session ends it"]),
+    );
+  },
+};
+
 /** A shell's line opens its output over the conversation, the line marked as the one open. */
 export const BackgroundShell: Story = {
   ...story("background"),

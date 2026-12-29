@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ContentBlock, SessionUpdate } from "./acp.ts";
 import { chatError } from "./errors.ts";
-import { type ChatEvent, isWorking, lastTurn, queued, reduce } from "./reduce.ts";
+import { canStop, type ChatEvent, isWorking, lastTurn, queued, reduce } from "./reduce.ts";
 import { type ChatState, type Entry, initialState } from "./state.ts";
 
 const SESSION = "s1";
@@ -136,6 +136,28 @@ describe("foreground work", () => {
     expect(state.activity).toBe("unknown");
     expect(isWorking(state)).toBe(false);
   });
+
+  test.each([
+    ["nothing", [], false],
+    ["a shell", [{ type: "terminal", terminalId: "t1" }], false],
+    ["a subagent", [{ type: "subagent", sessionId: "a1" }], false],
+    ["a task", [{ type: "_acp-adapter/task", taskId: "k1" }], false],
+    ["work the agent cannot name", [{ type: "_acp-adapter/unreported-work" }], true],
+    [
+      "it beside a shell",
+      [{ type: "terminal", terminalId: "t1" }, { type: "_acp-adapter/unreported-work" }],
+      true,
+    ],
+  ])(
+    "whether there is something to stop after the turn, with %s in the background",
+    (_, background, stops) => {
+      const idle = { sessionUpdate: "state_update", state: "idle", background } as SessionUpdate;
+      const state = play(update(idle));
+
+      expect(canStop(state)).toBe(stops);
+      expect(canStop(play(update(idle), { type: "connection-closed", error: null }))).toBe(false);
+    },
+  );
 
   test("the background work list is kept as last reported", () => {
     const state = play(

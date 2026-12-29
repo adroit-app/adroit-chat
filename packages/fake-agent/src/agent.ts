@@ -1,4 +1,4 @@
-import { takesApiKey } from "@adroit-app/chat-core";
+import { takesApiKey, UNREPORTED_WORK } from "@adroit-app/chat-core";
 import type {
   Abilities,
   AuthHandle,
@@ -192,6 +192,8 @@ export class FakeAgent implements ChatConnection {
   driver: Driver | null = null;
   #client: ChatClient | null = null;
   #working = false;
+  /** What it last listed as running in the background. */
+  #background: BackgroundWork[] = [];
   #generation = 0;
   #held: Array<{
     prompt: ContentBlock[];
@@ -406,7 +408,15 @@ export class FakeAgent implements ChatConnection {
     if (this.#working) {
       this.#working = false;
       this.#send({ sessionUpdate: "state_update", state: "idle", stopReason: "cancelled" });
+      return;
     }
+    // As acp-adapter: what it lost track of stays listed.
+    const left = this.#background.filter(
+      (w) => !("reason" in w && w.type === UNREPORTED_WORK && w.reason === "native_running"),
+    );
+    if (left.length === this.#background.length) return;
+    this.#background = left;
+    this.#send({ sessionUpdate: "state_update", state: "idle", background: left } as SessionUpdate);
   }
 
   /** Plays `steps`; resolves when they are played or the work is cancelled. */
@@ -521,6 +531,7 @@ export class FakeAgent implements ChatConnection {
       }
       case "start":
         if (!step.session) this.#working = true;
+        if (!step.session && step.background) this.#background = step.background;
         this.#send(
           {
             sessionUpdate: "state_update",
@@ -531,6 +542,7 @@ export class FakeAgent implements ChatConnection {
         );
         return;
       case "stop": {
+        if (!step.session && step.background) this.#background = step.background;
         this.#send(
           {
             sessionUpdate: "state_update",

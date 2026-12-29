@@ -55,6 +55,7 @@ import {
   inputStateOf,
   handledCount,
   isProgress,
+  canStop,
   isWorking,
   PROGRESS_SILENCE,
   type ProgressEntry,
@@ -851,7 +852,7 @@ export class AdroitChat extends LitElement {
 
   stop(): void {
     if (this.#composer.mentions.resolving) this.#composer.mentions.abort();
-    else if (this.#inputState.working) this.#controller?.cancel();
+    else if (this._state && canStop(this._state)) this.#controller?.cancel();
   }
 
   /** The keys in effect: `keymap` over the default, for a host to read too. */
@@ -4195,8 +4196,9 @@ ${terminal?.output ?? ""}</pre>
 
   /**
    * Acts on the stop key: stops reading the draft's mentions, or else the
-   * work running. With text selected it does neither, so that the key copies
-   * the text, as Ctrl+C does everywhere else.
+   * work running, what the agent runs between turns and cannot name included.
+   * With text selected it does neither, so that the key copies the text, as
+   * Ctrl+C does everywhere else.
    */
   #stopKey(e: KeyboardEvent): boolean {
     const state = this._state;
@@ -4205,7 +4207,7 @@ ${terminal?.output ?? ""}</pre>
       this.#composer.mentions.abort();
       return true;
     }
-    if (!isWorking(state)) return false;
+    if (!canStop(state)) return false;
     this.#controller?.cancel();
     return true;
   }
@@ -4297,13 +4299,18 @@ function statusIcon(status: string): IconName {
 
 /**
  * What other background work is doing: a task's latest summary and the tool
- * it called last, else its type; why unreported work cannot be named; else
- * what is said of its kind.
+ * it called last, else its type; why unreported work cannot be named, or what
+ * became of a stop asked of it; else what is said of its kind.
  */
 function otherDoing(line: BackgroundLine, about: OtherWork): unknown {
   const { summary, lastTool } = line.progress ?? { summary: null, lastTool: null };
   if (summary !== null) {
     return lastTool === null ? summary : html`${summary} · <code>${lastTool}</code>`;
+  }
+  if (line.stopAsked) {
+    return line.reason === "uncertain" || line.reason === "coverage_lost"
+      ? "Cannot tell what to stop; closing the session ends it"
+      : "Asked the agent to stop it";
   }
   const code = lastTool ?? line.doing;
   if (code !== null) return html`<code>${code}</code>`;

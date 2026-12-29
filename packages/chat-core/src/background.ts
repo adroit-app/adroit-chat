@@ -1,5 +1,12 @@
 import type { BackgroundWork } from "./acp.ts";
-import { backgroundKeys, isWorking, subagentResult, terminalResult, workOf } from "./reduce.ts";
+import {
+  backgroundKeys,
+  isWorking,
+  subagentResult,
+  terminalResult,
+  UNREPORTED_WORK,
+  workOf,
+} from "./reduce.ts";
 import type {
   BackgroundEndEntry,
   BackgroundResult,
@@ -34,6 +41,8 @@ export interface BackgroundLine {
   progress?: TaskProgress;
   /** Why the agent cannot say what unreported work is; absent when it gives no reason the Chat knows. */
   reason?: UnreportedReason;
+  /** The user asked to stop this work, which the agent cannot name, and it is listed yet. */
+  stopAsked?: true;
 }
 
 /** What a background task last reported doing, each part none when not told. */
@@ -124,9 +133,13 @@ function otherLine(
     if (tool?.kind !== "tool") return line;
     return { ...line, name: tool.title || null, elapsed: spanned(tool.times, now) };
   }
-  if (work.type === "_acp-adapter/unreported-work") {
-    const reason = fields.reason;
-    return isReason(reason) ? { ...line, reason } : line;
+  if (work.type === UNREPORTED_WORK) {
+    const { reason } = fields;
+    return {
+      ...line,
+      ...(isReason(reason) ? { reason } : {}),
+      ...(state.stopAsked ? { stopAsked: true } : {}),
+    };
   }
   const description = text("description") ?? text("title");
   const taskType = text("taskType");
