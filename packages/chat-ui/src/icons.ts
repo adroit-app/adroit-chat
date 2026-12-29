@@ -2,6 +2,9 @@ import alertCircle from "@tabler/icons/outline/alert-circle.svg?raw";
 import alertTriangle from "@tabler/icons/outline/alert-triangle.svg?raw";
 import appWindow from "@tabler/icons/outline/app-window.svg?raw";
 import arrowBarToDown from "@tabler/icons/outline/arrow-bar-to-down.svg?raw";
+import arrowLeft from "@tabler/icons/outline/arrow-left.svg?raw";
+import arrowRight from "@tabler/icons/outline/arrow-right.svg?raw";
+import arrowUpRight from "@tabler/icons/outline/arrow-up-right.svg?raw";
 import arrowUp from "@tabler/icons/outline/arrow-up.svg?raw";
 import arrowsRightLeft from "@tabler/icons/outline/arrows-right-left.svg?raw";
 import ban from "@tabler/icons/outline/ban.svg?raw";
@@ -23,6 +26,7 @@ import slash from "@tabler/icons/outline/slash.svg?raw";
 import sparkles from "@tabler/icons/outline/sparkles.svg?raw";
 import filePencil from "@tabler/icons/outline/file-pencil.svg?raw";
 import fold from "@tabler/icons/outline/fold.svg?raw";
+import helpCircle from "@tabler/icons/outline/help-circle.svg?raw";
 import hourglass from "@tabler/icons/outline/hourglass.svg?raw";
 import infoCircle from "@tabler/icons/outline/info-circle.svg?raw";
 import lock from "@tabler/icons/outline/lock.svg?raw";
@@ -60,7 +64,10 @@ const ICONS = {
   alertTriangle,
   appWindow,
   arrowBarToDown,
+  arrowLeft,
+  arrowRight,
   arrowUp,
+  arrowUpRight,
   arrowsRightLeft,
   ban,
   bell,
@@ -82,6 +89,7 @@ const ICONS = {
   arrowsHorizontal,
   filePencil,
   fold,
+  helpCircle,
   hourglass,
   infoCircle,
   lock,

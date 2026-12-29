@@ -540,6 +540,16 @@ export const chatStyles = css`
     align-items: center;
     gap: calc(8 * var(--px));
   }
+  .message.user .passed-on {
+    margin-bottom: calc(4 * var(--px));
+    padding-right: calc(76 * var(--px));
+    font-size: calc(11 * var(--px));
+    color: var(--text-4);
+  }
+  .message.user .passed-on code {
+    font-family: var(--mono);
+    color: var(--coord);
+  }
   .message.user .when {
     font-size: calc(11 * var(--px));
   }
@@ -1264,6 +1274,62 @@ export const chatStyles = css`
   .tool .note:empty {
     margin-left: calc(-6 * var(--px));
   }
+  /*
+   * A message to or from another session: a tool's row, coloured only at its
+   * mark and its label, and only where the peer waits, went quiet or failed.
+   */
+  .tool.peer.begins {
+    margin-top: calc(14 * var(--px));
+  }
+  .parts-inner > .tool.peer:first-child {
+    margin-top: 0;
+  }
+  .tool.peer .title {
+    max-width: 45%;
+    color: var(--text-2);
+  }
+  /* Where the row is narrow the text gives way first, then the name: what kind it is stays to read. */
+  .peer .peer-label {
+    flex: none;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .peer .peer-label + .note {
+    margin-left: calc(-2 * var(--px));
+  }
+  .peer .note code {
+    font-family: var(--mono);
+    font-size: calc(11 * var(--px));
+  }
+  .tool.peer.waits :is(.status, .peer-label) {
+    color: var(--wait);
+  }
+  .tool.peer.failed .peer-label {
+    color: var(--fail);
+  }
+  .tool.peer.queued .status {
+    color: var(--text-4);
+  }
+  .peer .tool-box .section > .label {
+    flex-wrap: wrap;
+    padding-right: 0;
+  }
+  .tool-box .box-button {
+    white-space: nowrap;
+  }
+  .peer .tool-box .section > .body .markdown-body {
+    font-size: calc(13 * var(--px));
+  }
+  .tool-box .box-button[aria-pressed="true"] {
+    color: var(--text);
+    background: var(--select);
+  }
+  .tool-box .box-button:focus-visible {
+    outline: calc(2 * var(--px)) solid var(--run);
+  }
   .tool-box {
     margin: calc(4 * var(--px)) 0 calc(8 * var(--px)) calc(19 * var(--px));
     padding: calc(8 * var(--px)) calc(10 * var(--px));
@@ -1350,7 +1416,7 @@ export const chatStyles = css`
     flex: 1;
     min-width: 0;
   }
-  .tool-box .wrap-toggle {
+  .tool-box :is(.wrap-toggle, .box-button) {
     display: inline-flex;
     align-items: center;
     gap: calc(3 * var(--px));
@@ -1364,7 +1430,7 @@ export const chatStyles = css`
     color: var(--text-3);
     cursor: pointer;
   }
-  .tool-box .wrap-toggle:hover {
+  .tool-box :is(.wrap-toggle, .box-button):hover {
     color: var(--text);
     background: var(--raised);
   }

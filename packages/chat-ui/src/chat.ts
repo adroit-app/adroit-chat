@@ -46,6 +46,7 @@ import {
   type FileFinder,
   firstLine,
   formatBytes,
+  formatClock,
   formatDuration,
   hostCommandOf,
   IMAGE_MAX_DIMENSION,
@@ -55,6 +56,7 @@ import {
   imagesOf,
   inputStateOf,
   handledCount,
+  isPeerRow,
   isProgress,
   canStop,
   isReadable,
@@ -81,11 +83,14 @@ import {
   type NoticeEntry,
   type OpenImage,
   openAsks,
+  type Peer,
+  type PeerEntry,
   type PermissionOption,
   type PlanUpdateContent,
   type PromptContext,
   type PromptDelivery,
   parseLocation,
+  promptBlocks,
   promptOf,
   queued,
   type RequestPermissionRequest,
@@ -136,6 +141,7 @@ import { tileRow } from "./gallery.ts";
 import { type Ghost, type GhostAction, ghostOf, reattached } from "./ghost.ts";
 import { type IconName, icon, kindIcon } from "./icons.ts";
 import { actionOf, chordLabel, type Keymap, keymapOf } from "./keymap.ts";
+import { peerLine, peerMark } from "./peer-row.ts";
 import { picksTemplate } from "./picks.ts";
 import { type Completion, Composer } from "./prompt-composer.ts";
 import { foldedAmount } from "./prompt-fold.ts";
@@ -289,6 +295,7 @@ export class AdroitChat extends LitElement {
     toolWrap: { attribute: "tool-wrap" },
     openLocation: { attribute: false },
     openLink: { attribute: false },
+    openPeer: { attribute: false },
     openLocationEnabled: { type: Boolean, attribute: "open-location-enabled" },
     fileFinder: { attribute: false },
     _pick: { state: true },
@@ -359,6 +366,8 @@ export class AdroitChat extends LitElement {
   declare openLocation: ((location: OpenLocation) => boolean | undefined) | null;
   /** Opens a web or mail link the user clicked, as `openLocation` does files. */
   declare openLink: ((url: string) => boolean | undefined) | null;
+  /** Goes to another session, from a message to or from it; without one, such a message offers no way there. */
+  declare openPeer: ((peer: Peer) => void) | null;
   /** A listener of `open-location` opens files: paths are drawn as links. */
   declare openLocationEnabled: boolean;
   /**
@@ -496,6 +505,8 @@ export class AdroitChat extends LitElement {
   #views = new Map<string, string>();
   /** Thinking the user opened (true) or folded (false), whatever it would be otherwise. */
   #thoughts = new Map<string, boolean>();
+  /** Messages between sessions the user switched to what the agent saw of them. */
+  #originals = new Set<string>();
   #cards = new Set<string>();
   /** Prompts the user folded to their first line. */
   #prompts = new Set<string>();
@@ -565,6 +576,7 @@ export class AdroitChat extends LitElement {
     this.toolWrap = "wrap";
     this.openLocation = null;
     this.openLink = null;
+    this.openPeer = null;
     this.openLocationEnabled = false;
     this.fileFinder = null;
     this._pick = null;
@@ -1072,7 +1084,7 @@ export class AdroitChat extends LitElement {
       const found = entries.findIndex((entry) => entry.id === named);
       if (found >= 0) at = found;
     }
-    return entries.slice(0, at + 1).findLast((entry) => entry.kind === "user")?.id ?? null;
+    return entries.slice(0, at + 1).findLast((entry) => promptBlocks(entry) !== null)?.id ?? null;
   }
 
   /** Scrolls the transcript to its start, as a reader going back up does, every row drawn. */
@@ -2112,12 +2124,14 @@ export class AdroitChat extends LitElement {
         turnAt = row.index;
         continue;
       }
+      // What another session said while the agent worked is a row of that turn, as a tool's is.
+      const starts = entry?.kind === "user" && !(isPeerRow(entry) && entry.takenIn);
       // A prompt after a finished turn starts what comes next, as does background work
       // finishing after it, or progress that begins after it: the turn's line goes before it.
       if (
         turn &&
         turn.outcome !== "running" &&
-        (entry?.kind === "user" ||
+        (starts ||
           entry?.kind === "background-end" ||
           (isProgress(entry) &&
             (toolTimes(entry)?.startedAt ?? 0) > (turn.times?.endedAt ?? Infinity)))
@@ -2132,6 +2146,15 @@ export class AdroitChat extends LitElement {
         lastList.push({
           key: keyOf(row, state.entries),
           draw: () => this.#compaction(entry, { fold, history: earlier }),
+        });
+        continue;
+      }
+      if (isPeerRow(entry)) {
+        // History told without turns does not say what began one.
+        const begins = starts || (entry.kind === "user" && turnAt < 0);
+        lastList.push({
+          key: keyOf(row, state.entries),
+          draw: () => this.#peer(entry, state, begins),
         });
         continue;
       }
@@ -2299,9 +2322,16 @@ export class AdroitChat extends LitElement {
   }
 
   #entry(entry: Entry, state: ChatState, last: Entry | undefined, transcript: Session): unknown {
+    if (isPeerRow(entry)) return this.#peer(entry, transcript);
     switch (entry.kind) {
       case "user":
-        return this.#user(entry.content, false, entry.id, entry.at);
+        return this.#user(
+          promptBlocks(entry) ?? [],
+          false,
+          entry.id,
+          entry.at,
+          entry.message?.peer,
+        );
       case "agent":
         return this.#agent(entry, isWorking(transcript) && entry === last);
       case "thought":
@@ -2360,8 +2390,14 @@ export class AdroitChat extends LitElement {
     </button>`;
   }
 
-  /** A prompt; one in the transcript, by its `id`, folds to its first line. */
-  #user(content: ContentBlock[], sending = false, id?: string, at?: Instant): TemplateResult {
+  /** A prompt; one in the transcript, by its `id`, folds to its first line. `by` is the session that passed it on. */
+  #user(
+    content: ContentBlock[],
+    sending = false,
+    id?: string,
+    at?: Instant,
+    by?: Peer,
+  ): TemplateResult {
     const clock = promptClock(at);
     const folded = id !== undefined && this.#prompts.has(id);
     const text = this.#mentions(content);
@@ -2394,7 +2430,7 @@ export class AdroitChat extends LitElement {
       ${
         folded
           ? html`<div class="first-line">${firstLine(text)}</div>`
-          : html`${this.#markdown(text, {}, false, true)} ${this.#attachments(content, true)}`
+          : html`${by ? html`<div class="passed-on">Your words, passed on by <code>#${by.code}</code></div>` : nothing}${this.#markdown(text, {}, false, true)} ${this.#attachments(content, true)}`
       }
     </div>`;
   }
@@ -2637,6 +2673,82 @@ export class AdroitChat extends LitElement {
     </details>`;
   }
 
+  /**
+   * A message to or from another session: a tool's row, whichever way it
+   * went, opened to the whole of it. One that `begins` a turn stands off
+   * from the turn before.
+   */
+  #peer(entry: PeerEntry, transcript: Session, begins = false): TemplateResult {
+    const { message } = entry;
+    const mark = peerMark(message, entry.kind === "tool" ? entry.status : null);
+    const line = peerLine(message);
+    const open = this.openTools !== this.#tools.has(entry.id);
+    const startedAt = entry.kind === "tool" ? toolTimes(entry)?.startedAt : entry.at?.time;
+    const waiting =
+      entry.kind === "tool" &&
+      (this.#askLookup()?.waiting(transcript.sessionId).has(entry.id) ?? false);
+    return html`<details
+      class="part tool peer ${mark.tone} ${begins ? "begins" : ""}"
+      ?open=${open}
+      data-entry=${entry.id}
+    >
+      <summary
+        aria-label=${waiting ? `Waiting for you. ${line.spoken}` : line.spoken}
+        @click=${(e: Event) => {
+          e.preventDefault();
+          this.#toggle(this.#tools, entry.id);
+        }}
+      >
+        <span class="status">${icon(mark.icon, 13)}</span>
+        <span class="kind">${icon(message.direction === "in" ? "arrowLeft" : "arrowRight", 13)}</span>
+        <span class="title" title="${line.code} ${line.name}"><code>${line.code}</code> ${line.name}</span>
+        ${line.label ? html`<span class="peer-label">${line.label}</span>` : nothing}
+        <span class="note">${line.label && line.text ? "· " : nothing}${inline(line.text)}</span>
+        ${waiting ? html`<span class="waiting">Waiting for you</span>` : nothing}
+        ${startedAt == null ? nothing : html`<span class="duration">${formatClock(startedAt)}</span>`}
+        <span class="chevron">${icon("chevronRight", 12)}</span>
+      </summary>
+      ${open ? this.#peerBox(entry, transcript) : nothing}
+    </details>`;
+  }
+
+  #peerBox(entry: PeerEntry, transcript: Session): TemplateResult {
+    const { message } = entry;
+    const original = this.#originals.has(entry.id);
+    const { openPeer } = this;
+    return html`<div class="tool-box">
+      <div class="section wrap">
+        <div class="label">
+          <span>${message.direction === "in" ? "Received" : "Sent"}</span>
+          <button
+            type="button"
+            class="box-button"
+            aria-pressed=${original ? "true" : "false"}
+            @click=${() => this.#toggle(this.#originals, entry.id)}
+          >
+            What the agent saw
+          </button>
+          ${
+            openPeer
+              ? html`<button type="button" class="box-button" @click=${() => openPeer(message.peer)}>
+                  ${icon("arrowUpRight", 11)}Go to session
+                </button>`
+              : nothing
+          }
+        </div>
+        ${
+          original && entry.kind === "tool"
+            ? nothing
+            : html`<div class="body">
+                ${this.#markdown(original && entry.kind === "user" ? textOf(entry.content) : message.text)}
+                ${entry.kind === "user" ? this.#attachments(entry.content) : nothing}
+              </div>`
+        }
+      </div>
+      ${original && entry.kind === "tool" ? this.#toolSections(entry, transcript) : nothing}
+    </div>`;
+  }
+
   /** The ask the Chat answered, or waits on, for tool call `id` of the session `transcript` is. */
   #askFor(id: string, transcript: Session): AskEntry | null {
     return this.#askLookup()?.askFor(transcript.sessionId, id) ?? null;
@@ -2656,6 +2768,10 @@ export class AdroitChat extends LitElement {
   }
 
   #toolBox(tool: ToolEntry, transcript: Session): TemplateResult {
+    return html`<div class="tool-box">${this.#toolSections(tool, transcript)}</div>`;
+  }
+
+  #toolSections(tool: ToolEntry, transcript: Session): TemplateResult {
     const parts = drawnParts(tool, this.toolRenderer, this.#askFor(tool.id, transcript));
     const diffs = toolDiffs(tool);
     const terminals = toolTerminals(tool).flatMap((id) => {
@@ -2663,8 +2779,7 @@ export class AdroitChat extends LitElement {
       return t ? [t] : [];
     });
     const images = imagesOf(tool.content);
-    return html`<div class="tool-box">
-      ${parts.input ? this.#section(tool.id, "input", "Input", this.#drawn(parts.input, tool.id)) : nothing}
+    return html`${parts.input ? this.#section(tool.id, "input", "Input", this.#drawn(parts.input, tool.id)) : nothing}
       ${parts.output ? this.#section(tool.id, "output", "Output", this.#drawn(parts.output, tool.id)) : nothing}
       ${
         images.length > 0
@@ -2693,8 +2808,7 @@ export class AdroitChat extends LitElement {
           html`<pre class="terminal">${t.output}</pre>
             ${t.exitStatus ? html`<div class="path">exit ${t.exitStatus.exitCode ?? t.exitStatus.signal}</div>` : nothing}`,
         ),
-      )}
-    </div>`;
+      )}`;
   }
 
   /** One part of a tool's box: its label, a switch between wrapping and scrolling long lines, and what it holds. */
@@ -3397,7 +3511,7 @@ export class AdroitChat extends LitElement {
                       ${opened ? "Fewer steps" : earlierSteps(earlier)}
                     </button>`
                   : nothing
-              }${shown.map((s) => this.#tool(s, subagent ?? state))}
+              }${shown.map((s) => (isPeerRow(s) ? this.#peer(s, subagent ?? state) : this.#tool(s, subagent ?? state)))}
             </div>`
           : nothing
       }

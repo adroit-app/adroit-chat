@@ -26,6 +26,7 @@ the element, gives it a connection, and may set how it renders.
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 | `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path, moves it to a window of its own |
+| `openPeer` | — | Goes to another session, `(peer) => void`, from a message to or from it (see [Messages between sessions](#messages-between-sessions)) |
 | `promptContext` | — | The context each prompt the user sends goes with, `(prompt) => string[]`: text the agent reads with the prompt that is never the user's message |
 
 `send(text, { images })` sends a prompt, with any images, as the composer
@@ -744,7 +745,48 @@ last `at`, in a replay too; without it, the row is timed as any other call.
   as working, is not one of a turn's tools, and does not count as the agent's
   answer to a prompt.
 
+### Messages between sessions
+
+A host whose sessions write to each other tells the Chat which prompts and
+which tool calls are such messages, in `_meta.adroitChat.message` of a
+`user_message` or `user_message_chunk`, of a tool call, or of an update to
+one:
+
+```ts
+interface PeerMessage {
+  direction: "in" | "out";                          // received, or sent
+  peer: { id: string; code: string; name: string | null }; // the other session; its code without "#"
+  text: string;                                     // what was said, as Markdown
+  label?: string;                                   // what kind of message it is, such as "Finished"
+  state?: "asks" | "quiet" | "failed" | "queued";
+  words?: true;                                     // the user's own words, which the peer passed on
+}
+```
+
+Each update carries the whole object, and the last one holds. An object that
+does not read as this is ignored, and an entry that never had a readable one
+is drawn as the prompt or the tool call it is. `words` is only of a prompt.
+
+- The message is one row among the tool rows: which way it went, the peer's
+  code and name, the label and the first line of the text, and when it was
+  taken or sent, when it has a time. Only a peer that asks, went quiet or
+  failed colours the row. While a call that sends one runs, fails, or waits
+  on the user, its row says so as any tool's does.
+- Opened, it holds the whole text, a switch to what the agent saw — the
+  prompt as it was given, or the call's input and output — and, when the host
+  gave `openPeer`, a button that calls it with the peer.
+- One received is not the user's prompt: it is not recalled, never titles the
+  session, is not counted among a compaction's prompts, and neither
+  `promptInView` nor the keys for the next and previous prompt stop at it. It
+  begins a turn as a prompt does; one that comes while the agent works is a
+  row of the turn under way.
+- To the transcript's keys, a search, `openTools` and a copy it is a tool
+  row, whose copy is its text.
+- With `words`, it stays the user's prompt in all of these, shown as `text`
+  under a line that names the session that passed it on.
+
 ## What the user can rely on
+
 
 - The transcript is what the agent reported, in the order it first reported
   each thing; reopening a session shows the same.

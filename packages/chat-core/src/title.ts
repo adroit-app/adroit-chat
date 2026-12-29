@@ -1,3 +1,4 @@
+import { promptBlocks } from "./peer.ts";
 import type { Entry } from "./state.ts";
 import { firstLine, textOf } from "./text.ts";
 
@@ -7,14 +8,14 @@ import { firstLine, textOf } from "./text.ts";
  * the first prompt, else "New session".
  */
 export function displayTitle(
-  state: { title: string | null; entries: readonly Pick<Entry, "kind">[] },
+  state: { title: string | null; entries: readonly Entry[] },
   local: string | null,
 ): string {
   if (local?.trim()) return local.trim();
   if (state.title?.trim()) return state.title.trim();
-  const first = state.entries.find((e) => e.kind === "user") as
-    | (Entry & { kind: "user" })
-    | undefined;
-  const line = first ? firstLine(textOf(first.content)).trim() : "";
-  return line || "New session";
+  for (const entry of state.entries) {
+    const prompt = promptBlocks(entry);
+    if (prompt) return firstLine(textOf(prompt)) || "New session";
+  }
+  return "New session";
 }
