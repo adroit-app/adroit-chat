@@ -2125,18 +2125,19 @@ export const chatStyles = css`
     color: var(--fail);
   }
   /* Paths the host can open: links only when it can, and only under the pointer. */
-  a.loc {
+  a.loc,
+  a.ref {
     color: inherit;
     text-decoration: none;
     border-radius: calc(2 * var(--px));
   }
   /* In a sentence nothing but its look tells a path that opens from one that does not. */
-  .markdown-body a.loc {
+  .markdown-body :is(a.loc, a.ref) {
     color: inherit;
     text-decoration: underline dotted;
   }
   a.loc:is(:hover, :focus-visible),
-  .markdown-body a.loc:is(:hover, :focus-visible) {
+  .markdown-body :is(a.loc, a.ref):is(:hover, :focus-visible) {
     color: var(--run);
     text-decoration: underline;
     outline: none;
@@ -3459,6 +3460,10 @@ export const chatStyles = css`
     border-radius: calc(4 * var(--px));
     background: var(--run-tint);
     box-shadow: 0 0 0 calc(1 * var(--px)) var(--run-tint);
+  }
+  /* The text over it is the text area's, so only the line under it tells a token that opens. */
+  .tokens .token.opens {
+    text-decoration: underline dotted var(--text-2);
   }
   .ghost .typed {
     color: transparent;

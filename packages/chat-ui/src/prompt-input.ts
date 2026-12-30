@@ -17,6 +17,8 @@ export interface PromptState {
 export interface MarkRange {
   readonly from: number;
   readonly to: number;
+  /** What a click on it opens, told beside the pointer; without it, a click only moves the caret. */
+  readonly opens?: string;
 }
 
 /** Whether the text can be written: `readonly` while what it mentions is read, `disabled` with no session. */
@@ -32,6 +34,26 @@ export class PromptChangeEvent extends Event {
   }
 }
 
+/** Dispatched on a `PromptInput` when the user clicks a marked range that opens something. */
+export class PromptOpenEvent extends Event {
+  /** The text of the range. */
+  readonly reference: string;
+
+  constructor(reference: string) {
+    super("prompt-open");
+    this.reference = reference;
+  }
+}
+
+/** Whether `event` is a plain click: one with a modifier, or one that ends a word's selection, is the text's. */
+export function isPlainClick(event: MouseEvent): boolean {
+  return (
+    event.button === 0 &&
+    event.detail <= 1 &&
+    !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+  );
+}
+
 /** The selected range of `state`, start before end; empty at the caret with nothing selected. */
 export function selectionOf(state: PromptState): MarkRange {
   return {
@@ -43,7 +65,8 @@ export function selectionOf(state: PromptState): MarkRange {
 /**
  * Where the Chat takes the text of a prompt from: it holds the text and the
  * caret, says when the user changes them with `prompt-change`, applies the
- * edits the Chat asks for, and draws the tokens and the hint it is given.
+ * edits the Chat asks for, draws the tokens and the hint it is given, and
+ * says with `prompt-open` when the user clicks a token that opens something.
  * A `keydown` or `paste` on `element` the Chat acts on is prevented before
  * the input sees it, and the input leaves such an event alone. Once it can
  * no longer be written in, it dispatches `prompt-closed`, and the Chat goes

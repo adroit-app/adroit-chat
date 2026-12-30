@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { composed, type NeovimLine, type Segment, segments, typed } from "./frame.ts";
+import { composed, type NeovimLine, nameAt, type Segment, segments, typed } from "./frame.ts";
 
 /** A line as the host tells it, from the cells Neovim filled. */
 function line(cells: string[], runs?: NeovimLine["runs"]): NeovimLine {
@@ -7,6 +7,33 @@ function line(cells: string[], runs?: NeovimLine["runs"]): NeovimLine {
 }
 
 const cellsOf = (drawn: Segment[]) => drawn.reduce((sum, segment) => sum + segment.cells, 0);
+
+describe("a name on the screen Neovim draws", () => {
+  const written = line(["続", "", "#", "k", "2", " ", "#", "k", "2", "x"]);
+  const name = (text: string, before = "", after = "") => ({ name: text, before, after });
+
+  test("is found on each of its cells, counted past wide characters", () => {
+    expect(
+      [0, 1, 2, 3, 4, 5].map((column) => nameAt(written, column, [name("#k2", "続", " ")])?.name),
+    ).toEqual([undefined, undefined, "#k2", "#k2", "#k2", undefined]);
+    expect(nameAt(line(["a", "続", "", "b"]), 2, [name("続", "a", "b")])?.name).toBe("続");
+  });
+
+  test("is not the same letters within another word", () => {
+    expect(nameAt(written, 7, [name("#k2", "続", " ")])).toBeUndefined();
+    expect(nameAt(written, 7, [name("#k2", " ", "x")])?.name).toBe("#k2");
+  });
+
+  test("may have anything beside it past the screen's edge, and blank cells at the text's end", () => {
+    expect(nameAt(line(["#", "k"]), 0, [name("#k", "a", "b")])?.name).toBe("#k");
+    expect(nameAt(line(["#", "k", " "]), 0, [name("#k")])?.name).toBe("#k");
+  });
+
+  test("is none past the line's end", () => {
+    expect(nameAt(written, 10, [name("#k2x")])).toBeUndefined();
+    expect(nameAt(written, -1, [name("#k2")])).toBeUndefined();
+  });
+});
 
 describe("a line Neovim draws", () => {
   test("keeps the columns after a wide character where Neovim has them", () => {

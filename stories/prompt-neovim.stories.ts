@@ -77,6 +77,54 @@ export const NeovimCompletes: Story = {
   },
 };
 
+/** A name the host opens is a token too, and a click on its cells opens it. */
+export const NeovimOpens: Story = {
+  name: "Neovim input: opens a name",
+  render: (args, { globals }) =>
+    withNeovim(args, globals.theme === "light" ? "light" : "dark", "続きは #k2m4 へ"),
+  play: async ({ canvasElement }) => {
+    const { chat, root, lines } = await neovim(canvasElement);
+    const opened: string[] = [];
+    chat.references = {
+      find: (text) => {
+        const at = text.indexOf("#k2m4");
+        return at < 0 ? [] : [{ from: at, to: at + 5, title: "Fix the login" }];
+      },
+      open: (reference) => opened.push(reference),
+    };
+    await waitFor(() => expect(lines()[0]).toContain("#k2m4"));
+    const name = () =>
+      [...root().querySelectorAll<HTMLElement>(".neovim-line span")].find(
+        (s) => s.textContent === "#k2m4" && s.style.backgroundColor !== "",
+      );
+    await waitFor(() => expect(name()).toBeTruthy());
+    const click = (x: number) => {
+      const box = (name() as HTMLElement).getBoundingClientRect();
+      const at = { clientX: box.left + x, clientY: box.top + 4, bubbles: true, detail: 1 };
+      name()?.dispatchEvent(new MouseEvent("click", at));
+    };
+    click(-4);
+    expect(opened).toEqual([]);
+    click(4);
+    expect(opened).toEqual(["#k2m4"]);
+
+    // Text written right after the name leaves it one that opens.
+    const written = chat.draft;
+    chat.draft = "続きは #k2m4";
+    await waitFor(() => expect(lines()[0]?.trimEnd()).toBe("続きは #k2m4"));
+    const field = root().querySelector(".neovim-input") as HTMLTextAreaElement;
+    field.focus();
+    await userEvent.keyboard(",");
+    await waitFor(() => expect(lines()[0]).toContain("#k2m4,"));
+    await waitFor(() => expect(name()).toBeTruthy());
+    click(4);
+    expect(opened).toEqual(["#k2m4", "#k2m4"]);
+    field.blur();
+    chat.draft = written;
+    await waitFor(() => expect(lines()[0]).toContain(written));
+  },
+};
+
 /** The cursor shows where the keys go, so a prompt without the focus draws none. */
 export const NeovimUnfocused: Story = {
   name: "Neovim input: unfocused",

@@ -28,7 +28,8 @@ interface Piece {
   growing: boolean;
 }
 
-function textBeside(node: Text, side: "previousSibling" | "nextSibling"): string {
+/** A little of the text drawn on the same line right beside `node`. */
+export function textBeside(node: Node, side: "previousSibling" | "nextSibling"): string {
   let at: Node = node;
   while (!at[side]) {
     const parent = at.parentElement;
@@ -41,7 +42,8 @@ function textBeside(node: Text, side: "previousSibling" | "nextSibling"): string
   return side === "previousSibling" ? text.slice(-1) : text.slice(0, 2);
 }
 
-function pieces(article: HTMLElement, growing: boolean): Piece[] {
+/** The text of `article` that may be linked, in the pieces it is drawn in. */
+export function pieces(article: HTMLElement, growing: boolean): Piece[] {
   const walker = document.createTreeWalker(
     article,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -58,19 +60,17 @@ function pieces(article: HTMLElement, growing: boolean): Piece[] {
     if (node instanceof Text && node.data.trim() !== "") nodes.push(node);
   }
   const last = nodes.at(-1);
-  return nodes
-    .filter((node) => /[\\/]/.test(node.data))
-    .map((node) => {
-      const before = textBeside(node, "previousSibling");
-      const after = textBeside(node, "nextSibling");
-      return {
-        node,
-        text: before + node.data + after,
-        from: before.length,
-        to: before.length + node.data.length,
-        growing: growing && node === last,
-      };
-    });
+  return nodes.map((node) => {
+    const before = textBeside(node, "previousSibling");
+    const after = textBeside(node, "nextSibling");
+    return {
+      node,
+      text: before + node.data + after,
+      from: before.length,
+      to: before.length + node.data.length,
+      growing: growing && node === last,
+    };
+  });
 }
 
 /**
@@ -94,6 +94,7 @@ export class PathLinker {
     // All of them: a longer path may take in the link after it too.
     if (longer.some((path) => lookup.exists(path))) before.forEach(unlink);
     for (const { node, text, ...options } of pieces(article, growing)) {
+      if (!/[\\/]/.test(node.data)) continue;
       const key = `${options.from}:${options.to}:${options.growing}:${text}`;
       const paths = read.get(key) ?? this.#read.get(key) ?? writtenPaths(text, options);
       read.set(key, paths);

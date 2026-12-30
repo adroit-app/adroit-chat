@@ -8,14 +8,18 @@ import {
   type CompletionRange,
   findTrigger,
   Mentions,
+  referencesIn,
+  type TextReferences,
   tokenEdit,
 } from "@adroit-app/chat-core";
 import { filesOf } from "./attach.ts";
 import { movedSelection } from "./composer.ts";
 import { actionOf, type Keymap } from "./keymap.ts";
 import {
+  type MarkRange,
   type PromptEditable,
   type PromptInput,
+  PromptOpenEvent,
   type PromptState,
   selectionOf,
 } from "./prompt-input.ts";
@@ -53,6 +57,8 @@ export interface ComposerHost {
   commandProvider(): CompletionProvider | null;
   commands(): AvailableCommand[];
   keymap(): Keymap;
+  /** What the host opens by its name in the text. */
+  references(): TextReferences | null;
   /** The prompts sent before, oldest first, to recall. */
   history(): readonly string[];
   attach(files: File[]): void;
@@ -133,6 +139,7 @@ export class Composer {
     this.#told = null;
     input.addEventListener("prompt-change", this.#onChange);
     input.addEventListener("prompt-closed", this.#onClosed);
+    input.addEventListener("prompt-open", this.#onOpen);
     // Capturing on the element hears the keys before the input's own handlers on it.
     input.element.addEventListener("keydown", this.#onKey, { capture: true });
     input.element.addEventListener("paste", this.#onPaste, { capture: true });
@@ -146,6 +153,7 @@ export class Composer {
     if (!old) return;
     old.removeEventListener("prompt-change", this.#onChange);
     old.removeEventListener("prompt-closed", this.#onClosed);
+    old.removeEventListener("prompt-open", this.#onOpen);
     old.element.removeEventListener("keydown", this.#onKey, { capture: true });
     old.element.removeEventListener("paste", this.#onPaste, { capture: true });
     this.#input = null;
@@ -156,6 +164,34 @@ export class Composer {
     this.closeCompletion();
     this.#host.inputClosed();
   };
+
+  #onOpen = (event: Event): void => {
+    if (!(event instanceof PromptOpenEvent)) return;
+    // The click put the caret in the name, which completes as it does when typed.
+    this.closeCompletion();
+    this.#host.references()?.open(event.reference);
+  };
+
+  /** Reads the draft again for what the host opens, which changed. */
+  referencesChanged(): void {
+    this.#tell();
+  }
+
+  /** The accepted items and the references in the draft, in order. */
+  #marks(): MarkRange[] {
+    const tokens: MarkRange[] = this.#mentions
+      .tokens(this.#draft)
+      .map(({ start, end }) => ({ from: start, to: end }));
+    const known = this.#host.references();
+    if (!known) return tokens;
+    const links = referencesIn(this.#draft, known).map(({ from, to, title }) => ({
+      from,
+      to,
+      opens: title ?? this.#draft.slice(from, to),
+    }));
+    const beside = tokens.filter((t) => !links.some((l) => l.from < t.to && t.from < l.to));
+    return [...beside, ...links].sort((a, b) => a.from - b.from);
+  }
 
   /**
    * What the input shows that the Chat decides: its placeholder, whether it
@@ -227,7 +263,11 @@ export class Composer {
   #change(text: string, edit?: (input: ComposedInput) => void): void {
     const changed = text !== this.#draft;
     this.#draft = text;
-    if (this.#input && edit) edit(this.#input);
+    if (this.#input && edit) {
+      edit(this.#input);
+      // Text put in the place of another takes the marks on that one with it.
+      if (this.#told) this.#told.marks = "";
+    }
     this.#tell();
     if (changed) this.#host.draftChanged(text);
   }
@@ -236,16 +276,14 @@ export class Composer {
   #tell(): void {
     const input = this.#input;
     if (!input) return;
-    const marks = this.#mentions
-      .tokens(this.#draft)
-      .map(({ start, end }) => ({ from: start, to: end }));
+    const marks = this.#marks();
     const view = this.#view;
     const suggestion = this.#suggestion();
     const hint = suggestion ?? argumentHint(this.#draft, this.#host.commands());
     // The suggestion is drawn where the placeholder would be, so only one of them shows.
     const placeholder = suggestion === null ? (view?.placeholder ?? "") : "";
     const told = this.#told;
-    const key = JSON.stringify(marks);
+    const key = JSON.stringify(marks.map((m) => [m, this.#draft.slice(m.from, m.to)]));
     if (told?.marks !== key) input.marks(marks);
     if (told?.hint !== hint || told === null) input.hint(hint);
     if (view && told?.placeholder !== placeholder) input.placeholder(placeholder);

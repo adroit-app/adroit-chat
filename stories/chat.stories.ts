@@ -1,4 +1,9 @@
-import { formatClock, type SessionUpdate } from "@adroit-app/chat-core";
+import {
+  formatClock,
+  PathLookup,
+  type SessionUpdate,
+  type TextReferences,
+} from "@adroit-app/chat-core";
 import { type AdroitChat, SAFE_MARKDOWN } from "@adroit-app/chat-ui";
 import {
   FAKE_FILES,
@@ -1891,6 +1896,132 @@ export const AbsolutePaths: Story = {
     chat.scrollToStart();
   },
 };
+
+/** What the host opens by its name, such as another session by its code, is a link in messages and in the draft. */
+export const References: Story = {
+  name: "Names the host opens",
+  render: (args, { globals }) => {
+    const chat = mount(scenario("references"), args, globals.theme === "light" ? "light" : "dark");
+    const opened: string[] = [];
+    Object.assign(window, { opened });
+    chat.references = sessionsNamed({ k2m4: "Fix the login", p7q9: "Write the docs" }, opened);
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const { opened } = window as unknown as { opened: string[] };
+    const root = () => chat.shadowRoot as ShadowRoot;
+    const links = (within: string) => [...root().querySelectorAll<HTMLElement>(`${within} a.ref`)];
+    const names = (within: string) => links(within).map((l) => l.textContent);
+    await waitFor(() => expect(names(".message.agent")).toEqual(["#k2m4", "#p7q9", "#k2m4"]));
+    expect(names(".message.user")).toEqual(["#k2m4", "#p7q9"]);
+    expect(links(".message.agent")[0]?.title).toBe("Open Fix the login");
+
+    const address = location.hash;
+    links(".message.agent")[1]?.click();
+    links(".message.user")[0]?.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(opened).toEqual(["#p7q9", "#k2m4"]);
+    expect(location.hash).toBe(address);
+    links(".message.user")[0]?.blur();
+
+    // A link that still leads somewhere is left as it is; the others come and go.
+    const kept = links(".message.agent")[0];
+    chat.references = sessionsNamed({ k2m4: "Renamed", zzzz: "New" }, opened);
+    await waitFor(() => expect(names(".message.agent")).toEqual(["#k2m4", "#k2m4", "#zzzz"]));
+    expect(links(".message.agent")[0]).toBe(kept);
+    expect(kept?.title).toBe("Open Renamed");
+    chat.references = null;
+    await waitFor(() => expect(names("")).toEqual([]));
+    chat.references = sessionsNamed({ k2m4: "Fix the login", p7q9: "Write the docs" }, opened);
+    await waitFor(() => expect(names(".message.agent")).toHaveLength(3));
+
+    // At the end of a reply still written, a name may be cut short.
+    const reply = root().querySelector(".message.agent adroit-markdown") as HTMLElement;
+    const view = document.createElement("adroit-markdown");
+    for (const name of ["policy", "host", "theme", "references"]) {
+      Reflect.set(view, name, Reflect.get(reply, name));
+    }
+    Object.assign(view, { source: "Ask #k2m4", streaming: true });
+    reply.after(view);
+    await waitFor(() => expect(view.textContent).toContain("#k2m4"));
+    expect(view.querySelector("a.ref")).toBeNull();
+    Object.assign(view, { streaming: false });
+    await waitFor(() => expect(view.querySelector("a.ref")?.textContent).toBe("#k2m4"));
+    // A path that holds a name is one path, however late the finder answers.
+    let answer = () => {};
+    const slow = new PathLookup({
+      existing: (paths) =>
+        new Promise((resolve) => {
+          answer = () => resolve(paths.filter((path) => path === "/repo/fix #k2m4.md"));
+        }),
+      find: async () => [],
+    });
+    Object.assign(view, { source: "Read /repo/fix #k2m4.md, #k2m4", paths: slow });
+    const linked = () => [...view.querySelectorAll("a")].map((l) => l.textContent);
+    await waitFor(() => expect(linked()).toEqual(["#k2m4", "#k2m4"]));
+    answer();
+    await waitFor(() => expect(linked()).toEqual(["/repo/fix #k2m4.md", "#k2m4"]));
+    Object.assign(view, { paths: null });
+    // HTML in a message cannot make a link that opens one.
+    Object.assign(view, {
+      source: '<a class="ref" href="#">#p7q9</a>',
+      policy: { ...SAFE_MARKDOWN, rawHtml: "allow" },
+    });
+    await waitFor(() => expect(view.textContent?.trim()).toBe("#p7q9"));
+    const before = opened.length;
+    // Its own address would take the test's page away.
+    view.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    view.querySelector<HTMLElement>("a")?.click();
+    expect(opened).toHaveLength(before);
+    view.remove();
+
+    // In the draft, a plain click on the name opens it and leaves the text as it was.
+    chat.draft = "Ask #k2m4 again, not #zzzz";
+    const token = () => root().querySelector<HTMLElement>(".tokens .token.opens");
+    await waitFor(() => expect(token()?.textContent).toBe("#k2m4"));
+    // Its mark lies right under the text, which alone is seen.
+    const plain = root().querySelector(".tokens") as HTMLElement;
+    const drawn = getComputedStyle(token() as HTMLElement);
+    expect(drawn.color).toBe("rgba(0, 0, 0, 0)");
+    expect(drawn.fontSize).toBe(getComputedStyle(plain).fontSize);
+    const area = root().querySelector(".draft textarea") as HTMLTextAreaElement;
+    const click = (x: number, more: MouseEventInit = {}) => {
+      const box = (token() as HTMLElement).getBoundingClientRect();
+      const at = { clientX: box.left + x, clientY: box.top + box.height / 2 };
+      area.dispatchEvent(new PointerEvent("pointermove", at));
+      area.dispatchEvent(new MouseEvent("click", { ...at, detail: 1, ...more }));
+    };
+    click(-4);
+    expect(area.style.cursor).toBe("");
+    click(4, { shiftKey: true });
+    click(4, { detail: 2 });
+    expect(opened).toHaveLength(before);
+    area.setSelectionRange(4, 7);
+    click(4);
+    expect(opened).toHaveLength(before);
+    area.setSelectionRange(6, 6);
+    click(4);
+    expect(area.style.cursor).toBe("pointer");
+    expect(area.title).toBe("Open Fix the login");
+    expect(opened.slice(before)).toEqual(["#k2m4"]);
+    expect(chat.draft).toBe("Ask #k2m4 again, not #zzzz");
+    area.dispatchEvent(new PointerEvent("pointerleave"));
+    chat.scrollToStart();
+  },
+};
+
+/** Sessions by their codes, as a host that runs several gives them. */
+function sessionsNamed(sessions: Record<string, string>, opened: string[]): TextReferences {
+  return {
+    find: (text) =>
+      [...text.matchAll(/(?<![\w#])#([a-z0-9]{4})(?!\w)/g)].flatMap((found) => {
+        const title = sessions[found[1] ?? ""];
+        return title ? [{ from: found.index, to: found.index + found[0].length, title }] : [];
+      }),
+    open: (reference) => opened.push(reference),
+  };
+}
 
 /** A host whose file finder fails leaves the reply as it was written. */
 export const AbsolutePathsUnanswered: Story = {

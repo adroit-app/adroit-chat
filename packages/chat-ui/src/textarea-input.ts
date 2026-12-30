@@ -1,8 +1,10 @@
 import {
+  isPlainClick,
   type MarkRange,
   PromptChangeEvent,
   type PromptEditable,
   type PromptInput,
+  PromptOpenEvent,
   type PromptState,
 } from "./prompt-input.ts";
 
@@ -10,13 +12,13 @@ import {
 export function segments(
   text: string,
   ranges: readonly MarkRange[],
-): Array<{ text: string; token: boolean }> {
-  const parts: Array<{ text: string; token: boolean }> = [];
+): Array<{ text: string; token: boolean; opens?: string }> {
+  const parts: Array<{ text: string; token: boolean; opens?: string }> = [];
   let at = 0;
-  for (const { from, to } of ranges) {
+  for (const { from, to, opens } of ranges) {
     if (from < at || to > text.length || from >= to) continue;
     parts.push({ text: text.slice(at, from), token: false });
-    parts.push({ text: text.slice(from, to), token: true });
+    parts.push({ text: text.slice(from, to), token: true, ...(opens !== undefined && { opens }) });
     at = to;
   }
   parts.push({ text: text.slice(at), token: false });
@@ -79,6 +81,8 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
   readonly #typed: HTMLSpanElement;
   readonly #hint: HTMLSpanElement;
   #ranges: readonly MarkRange[] = [];
+  /** The tokens drawn that open something, by what each opens. */
+  #links = new Map<HTMLElement, string>();
   #hintText: string | null = null;
   #told: { text: string; caret: number; anchor: number } = { text: "", caret: 0, anchor: 0 };
   #width = -1;
@@ -110,7 +114,16 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
       this.#redraw();
       this.#tell(true);
     });
-    this.#area.addEventListener("click", () => this.#tell(true));
+    this.#area.addEventListener("click", (event) => {
+      this.#tell(true);
+      const link = this.#linkAt(event);
+      const selects = this.#area.selectionStart !== this.#area.selectionEnd;
+      if (link && !selects && isPlainClick(event)) {
+        this.dispatchEvent(new PromptOpenEvent(link.textContent ?? ""));
+      }
+    });
+    this.#area.addEventListener("pointermove", (event) => this.#point(this.#linkAt(event)));
+    this.#area.addEventListener("pointerleave", () => this.#point(null));
     this.#area.addEventListener("keyup", () => this.#tell(false));
     this.#area.addEventListener("select", () => this.#tell(false));
     this.#area.addEventListener("scroll", () => {
@@ -222,17 +235,36 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
     this.element.classList.toggle("below", below);
   }
 
+  /** The link drawn under the pointer: the text area lies over it and takes the event. */
+  #linkAt({ clientX: x, clientY: y }: MouseEvent): HTMLElement | null {
+    for (const link of this.#links.keys()) {
+      for (const box of link.getClientRects()) {
+        if (box.left <= x && x < box.right && box.top <= y && y < box.bottom) return link;
+      }
+    }
+    return null;
+  }
+
+  #point(link: HTMLElement | null): void {
+    this.#area.style.cursor = link ? "pointer" : "";
+    const opens = link && this.#links.get(link);
+    if (opens) this.#area.title = `Open ${opens}`;
+    else this.#area.removeAttribute("title");
+  }
+
   #drawTokens(): void {
     const parts = segments(this.#area.value, this.#ranges);
     const none = !parts.some((p) => p.token);
     // With no token there is nothing to lay out again under the text.
     if (none && this.#tokens.hidden) return;
     this.#tokens.hidden = none;
+    this.#links.clear();
     this.#tokens.replaceChildren(
-      ...parts.map(({ text, token }) => {
+      ...parts.map(({ text, token, opens }) => {
         if (!token) return text;
         const span = document.createElement("span");
-        span.className = "token";
+        span.className = opens === undefined ? "token" : "token opens";
+        if (opens !== undefined) this.#links.set(span, opens);
         span.textContent = text;
         return span;
       }),

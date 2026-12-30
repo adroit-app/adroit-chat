@@ -108,6 +108,7 @@ import {
   sameInputState,
   sessionFiles,
   suggestionText,
+  type TextReferences,
   type ToolEntry,
   type Transcript,
   type TurnEntry,
@@ -184,6 +185,7 @@ import {
   servedPath,
 } from "./markdown/render.ts";
 import { linkedPath } from "./markdown/path-links.ts";
+import { linkedReference } from "./markdown/reference-links.ts";
 import type { MarkdownView } from "./markdown/view.ts";
 import "./markdown/view.ts";
 import type { ImageActions } from "./image-actions.ts";
@@ -299,6 +301,7 @@ export class AdroitChat extends LitElement {
     openPeer: { attribute: false },
     openLocationEnabled: { type: Boolean, attribute: "open-location-enabled" },
     fileFinder: { attribute: false },
+    references: { attribute: false },
     _pick: { state: true },
     _unfound: { state: true },
     linkifyPaths: { attribute: false },
@@ -379,6 +382,8 @@ export class AdroitChat extends LitElement {
    * which absolute paths written in a reply are there, to be drawn as links.
    */
   declare fileFinder: FileFinder | null;
+  /** What the host opens by its name in a message or the draft, such as a session by its code: a link there. */
+  declare references: TextReferences | null;
   /** The files a clicked path may name, offered at it for the user to choose. */
   declare _pick: { location: Location; open: (file: string) => void; files: string[] } | null;
   /** Says beside a clicked path that it names no file, for a moment. */
@@ -582,6 +587,7 @@ export class AdroitChat extends LitElement {
     this.fileFinder = null;
     this._pick = null;
     this._unfound = null;
+    this.references = null;
     this.linkifyPaths = true;
     this.fontScale = null;
     this._localTitle = null;
@@ -639,6 +645,7 @@ export class AdroitChat extends LitElement {
     commandProvider: () => this.#commandProvider,
     commands: () => this.#commands,
     keymap: () => this.effectiveKeymap,
+    references: () => this.references,
     history: () => promptTexts(this._state?.entries ?? []),
     attach: (files) => void this.attach(files),
     submit: () => void this.#submit(),
@@ -1277,6 +1284,7 @@ export class AdroitChat extends LitElement {
       this.#composer.bind(this.#input);
       this.#adoptInputStyles();
     }
+    if (changed.has("references")) this.#composer.referencesChanged();
     if (changed.has("_state") || changed.has("_localTitle")) this.#titleChanged();
     // Back at the newest output, what comes next lets go of the rows drawn for
     // reading back; away from it, what comes next takes no row from the reader.
@@ -1626,6 +1634,12 @@ export class AdroitChat extends LitElement {
         ...(file ? { path: file } : {}),
         source: "markdown",
       });
+      return;
+    }
+    const reference = path.map(linkedReference).find((r) => r !== undefined);
+    if (reference !== undefined) {
+      e.preventDefault();
+      this.references?.open(reference);
       return;
     }
     const written = path.map(linkedPath).find((l) => l !== undefined);
@@ -2063,12 +2077,14 @@ export class AdroitChat extends LitElement {
     streaming = false,
     lineBreaks = false,
     paths: PathLookup | null = null,
+    references: TextReferences | null = null,
   ): TemplateResult {
     return html`<adroit-markdown
       .source=${source}
       .streaming=${streaming}
       .lineBreaks=${lineBreaks}
       .paths=${paths}
+      .references=${references}
       .policy=${{ ...this.#policy, ...options }}
       .host=${this.#host}
       theme=${this.#themeName}
@@ -2229,7 +2245,7 @@ export class AdroitChat extends LitElement {
           >${icon(mark[ghost.state], 11)}${label[ghost.state]} · ${ghost.time}</span
         >${ghost.buttons.map(({ action, disabled }) => this.#ghostButton(p, action, disabled, ghost.now))}
       </div>
-      ${this.#markdown(text, {}, false, true)} ${this.#attachments(p.prompt)}
+      ${this.#markdown(text, {}, false, true, null, this.references)} ${this.#attachments(p.prompt)}
       ${p.error ? this.#errorBox(`pending:${p.id}`, p.error) : nothing}
     </div>`;
   }
@@ -2433,7 +2449,7 @@ export class AdroitChat extends LitElement {
       ${
         folded
           ? html`<div class="first-line">${firstLine(text)}</div>`
-          : html`${by ? html`<div class="passed-on">Your words, passed on by <code>#${by.code}</code></div>` : nothing}${this.#markdown(text, {}, false, true)} ${this.#attachments(content, true)}`
+          : html`${by ? html`<div class="passed-on">Your words, passed on by <code>#${by.code}</code></div>` : nothing}${this.#markdown(text, {}, false, true, null, this.references)} ${this.#attachments(content, true)}`
       }
     </div>`;
   }
@@ -2447,14 +2463,14 @@ export class AdroitChat extends LitElement {
   #fromParent(entry: SessionMessageEntry, given: string | null = null): TemplateResult {
     return html`<div class="part message user from-parent" data-entry=${entry.id}>
       <div class="who">Task from the agent${given === null ? nothing : ` · ${given}`}</div>
-      ${this.#markdown(textOf(entry.content))}
+      ${this.#markdown(textOf(entry.content), {}, false, false, null, this.references)}
     </div>`;
   }
 
   #agent(entry: MessageEntry, streaming: boolean): TemplateResult {
     const text = textOf(entry.content);
     return html`<div class="part message agent" data-entry=${entry.id}>
-      ${text.trim() ? this.#markdown(text, {}, streaming, false, this.#replyPaths) : nothing} ${this.#attachments(entry.content)}
+      ${text.trim() ? this.#markdown(text, {}, streaming, false, this.#replyPaths, this.references) : nothing} ${this.#attachments(entry.content)}
       ${
         this.#replyTokens.has(entry.id)
           ? html`<div class="reply-meta">${tokens(this.#replyTokens.get(entry.id) ?? 0)} thinking tokens</div>`
@@ -2743,7 +2759,7 @@ export class AdroitChat extends LitElement {
           original && entry.kind === "tool"
             ? nothing
             : html`<div class="body">
-                ${this.#markdown(original && entry.kind === "user" ? textOf(entry.content) : message.text)}
+                ${this.#markdown(original && entry.kind === "user" ? textOf(entry.content) : message.text, {}, false, false, null, this.references)}
                 ${entry.kind === "user" ? this.#attachments(entry.content) : nothing}
               </div>`
         }

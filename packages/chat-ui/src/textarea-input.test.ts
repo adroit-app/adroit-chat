@@ -17,6 +17,14 @@ describe("the built-in input's tokens", () => {
     ]);
   });
 
+  test("tell which of them open something", () => {
+    expect(segments("#a", [{ from: 0, to: 2, opens: "A" }])[1]).toEqual({
+      text: "#a",
+      token: true,
+      opens: "A",
+    });
+  });
+
   test("are none for no ranges", () => {
     expect(segments("plain", [])).toEqual([{ text: "plain", token: false }]);
   });

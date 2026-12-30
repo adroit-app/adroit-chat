@@ -98,6 +98,44 @@ export function segments(line: NeovimLine, cursor?: number): Segment[] {
   return out;
 }
 
+/** A name in the text, with the characters beside it, empty at the text's ends. */
+export interface WrittenName {
+  name: string;
+  before: string;
+  after: string;
+}
+
+/** Whether `drawn`, beside a name on the screen, may be `written`: at the screen's edge anything may. */
+function mayBe(written: string, drawn: string): boolean {
+  return drawn === "" || drawn === written || (written.trim() === "" && drawn.trim() === "");
+}
+
+/**
+ * Which of `names` is written in `line` on the cell `column`, counted in
+ * cells. The same letters within another word are not it. One that wraps
+ * onto another line of the screen is not found.
+ */
+export function nameAt<Name extends WrittenName>(
+  line: NeovimLine,
+  column: number,
+  names: Iterable<Name>,
+): Name | undefined {
+  if (column < 0 || column >= line.cells.length) return undefined;
+  // Cells a wide character's second one leaves empty stand on the character before.
+  const upTo = (cell: number) => line.cells.slice(0, cell).join("").length;
+  const at = line.cells[column] === "" ? upTo(column) - 1 : upTo(column);
+  const text = line.cells.join("");
+  for (const written of names) {
+    const { name, before, after } = written;
+    for (let from = text.indexOf(name); from !== -1; from = text.indexOf(name, from + 1)) {
+      const to = from + name.length;
+      const same = mayBe(before, text.charAt(from - 1)) && mayBe(after, text.charAt(to));
+      if (same && from <= at && at < to) return written;
+    }
+  }
+  return undefined;
+}
+
 /** The command line's `text` with the character at `cursor`, counted in characters, marked. */
 export function typed(text: string, cursor: number): Array<{ text: string; cursor?: boolean }> {
   const chars = [...text];

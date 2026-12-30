@@ -26,6 +26,7 @@ the element, gives it a connection, and may set how it renders.
 | `pickImages` | — | Lets the user choose images to attach, as the host's own dialog |
 | `openImage` | — | Shows an image the user clicked, as the host's own viewer |
 | `imageActions` | — | What the host does with an image the Chat shows over itself: opens it in the system's app, shows it in the file manager, offers it to the share sheet, copies it or its path, moves it to a window of its own |
+| `references` | — | What the host opens by its name in a message or the prompt (see [Opening what the host knows by name](#opening-what-the-host-knows-by-name)) |
 | `openPeer` | — | Goes to another session, `(peer) => void`, from a message to or from it (see [Messages between sessions](#messages-between-sessions)) |
 | `promptContext` | — | The context each prompt the user sends goes with, `(prompt) => string[]`: text the agent reads with the prompt that is never the user's message |
 
@@ -513,6 +514,36 @@ finder does not find, or fails to answer, stays text. URLs, code blocks and
 the text of other links are left alone, and a Windows share
 (`\\server\share`) is never looked for, since asking would sign in to the
 server it names.
+
+## Opening what the host knows by name
+
+A host may know things by names a text can hold, such as another session by
+its code, `#k2m4`. It gives them in `references`:
+
+```ts
+interface TextReferences {
+  find(text: string): readonly { from: number; to: number; title?: string }[];
+  open(reference: string): void;
+}
+```
+
+What `find` finds in a message, the user's or the agent's, in text or in
+inline code, is a link, and clicking it, or pressing Enter on it, asks the
+host to `open` the name as written. The Chat shows `title` beside the
+pointer. Code blocks and the text of other links are left alone, and a name
+at the end of a reply still being written waits until what follows it shows
+that it is whole. `find` is asked at every key and every word that streams
+in, so it answers at once, from what the host holds.
+
+In the draft, such a name is drawn as a token that opens on a plain click or
+tap. A click with a modifier key, a double click after the first, and a
+selection are the text's as ever. The name stays text the user wrote: it is
+sent as written, and Backspace takes one character of it.
+
+Giving another object in `references` has the messages and the draft looked
+through again, so a host gives a new one when what it knows has changed, and
+only then. A link that still holds stays in place. This needs neither
+`openLocation` nor a finder.
 
 ## Images
 
