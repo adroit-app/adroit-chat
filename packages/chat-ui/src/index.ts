@@ -4,7 +4,7 @@ export type { ScrollAmount } from "./follow.ts";
 export type { TranscriptAction } from "./transcript-keys.ts";
 export type { SearchState, TranscriptNavigator } from "./transcript-nav.ts";
 export * from "./prompt-input.ts";
-export type { MarkdownHost, MarkdownPolicy } from "./markdown/render.ts";
+export type { HostFiles, ImageUnread, MarkdownHost, MarkdownPolicy } from "./markdown/render.ts";
 export { SAFE_MARKDOWN } from "./markdown/render.ts";
 export * from "./tools.ts";
 export * from "./scale.ts";

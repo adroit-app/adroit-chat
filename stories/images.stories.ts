@@ -3,6 +3,7 @@ import {
   type AdroitImageViewer,
   bytesOf,
   type ImageActions,
+  type ImageUnread,
   SAFE_MARKDOWN,
 } from "@adroit-app/chat-ui";
 import type { OpenImage, SessionUpdate } from "@adroit-app/chat-core";
@@ -682,6 +683,56 @@ export const LeftOut: Story = {
       "allow web images",
     );
     expect(root.querySelector('img[src^="https:"]')).toBeNull();
+  },
+};
+
+const notRead: Scenario = {
+  id: "unread-images",
+  title: "Images the host did not read",
+  description:
+    "Local images the policy lets in, which the host did not read: each says the host's reason, and one that the host gave none.",
+  steps: [
+    { type: "user", text: "Show me the screenshots." },
+    { type: "start" },
+    {
+      type: "say",
+      text: [
+        "The questions page: ![questions](/tmp/shots/questions.png)",
+        "",
+        "The wallpaper: ![wallpaper](</Library/Desktop Pictures/wallpaper.png>)",
+        "",
+        "The whole screen: ![screen](/tmp/shots/screen.png)",
+        "",
+        "And the icon: ![icon](icons/app.png)",
+      ].join("\n"),
+    },
+    { type: "stop", reason: "end_turn" },
+  ],
+};
+
+/** A local image the policy lets in but the host did not read says the host's reason, or only that it was not read. */
+export const NotRead: Story = {
+  name: "Not read",
+  render: (args, { globals }) => {
+    const chat = seeing(notRead, { ...args, localImages: "inline" }, theme(globals));
+    const unread: Record<string, ImageUnread> = {
+      "/tmp/shots/questions.png": { why: "missing" },
+      "/Library/Desktop Pictures/wallpaper.png": { why: "outside" },
+      "/tmp/shots/screen.png": { why: "large", size: 20.5 * 2 ** 20, max: 16 << 20 },
+    };
+    chat.files = { stat: () => null, read: () => null, unread: (path) => unread[path] ?? null };
+    return frame(chat);
+  },
+  play: async ({ canvasElement }) => {
+    const chat = canvasElement.querySelector("adroit-chat") as AdroitChat;
+    const root = chat.shadowRoot as ShadowRoot;
+    await waitFor(() => expect(root.querySelectorAll(".image-left-out")).toHaveLength(4));
+    const why = (kind: string) => root.querySelector(`.image-left-out.${kind} .why`)?.textContent;
+    expect(why("missing")).toContain("not found");
+    expect(why("outside")).toContain("outside the session's folder");
+    expect(why("large")).toContain("20.5 MiB");
+    expect(why("unknown")).toBe("The image could not be read");
+    expect(root.querySelector(".image-left-out.local")).toBeNull();
   },
 };
 

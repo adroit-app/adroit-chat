@@ -126,7 +126,6 @@ import {
   withHostCommands,
   workOf,
 } from "@adroit-app/chat-core";
-import type { Files } from "@arto-app/markdown/wasm";
 import { html, LitElement, noChange, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { activityLine, WORKING_AFTER } from "./activity-line.ts";
@@ -179,6 +178,7 @@ import { markdownSheet } from "./markdown/frontend.ts";
 import { svgElementImage } from "./markdown/picture.ts";
 import {
   fenced,
+  type HostFiles,
   type MarkdownHost,
   type MarkdownPolicy,
   SAFE_MARKDOWN,
@@ -351,8 +351,8 @@ export class AdroitChat extends LitElement {
   declare cwd: string | null;
   /** The model and mode the host started the agent with, shown read only where the agent offers no choice of them. */
   declare startedWith: StartedWith | null;
-  /** The host's files, for a policy that lets local images be read. */
-  declare files: Files | null;
+  /** The host's files, for a policy that lets local images be read, and why one was not read. */
+  declare files: HostFiles | null;
   /** Where the host serves local images, for a policy that defers them. */
   declare imageBaseUrl: string | null;
   /** Tool calls start opened, each closing on a click, as for a review of what was run. */

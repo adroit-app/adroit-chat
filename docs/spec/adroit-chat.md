@@ -13,7 +13,7 @@ the element, gives it a connection, and may set how it renders.
 | `toolRenderer` | — | How each tool call's input and output are drawn, over the defaults |
 | `cwd` | `cwd` | The directory relative paths in the agent's Markdown start from |
 | `startedWith` | — | The model and mode the host started the agent with, `{ model, mode }`, which the composer shows read only where the agent offers no choice of them |
-| `files` | — | The host's files, for a policy that reads local images |
+| `files` | — | The host's files, for a policy that reads local images, and why one it was asked for was not read |
 | `imageBaseUrl` | `image-base-url` | Where the host serves local images, for a policy that defers them |
 | `openTools` | `open-tools` | Tool calls start opened |
 | `keymap` | — | The composer's keys for sending, a new line, sending now and stopping, over the defaults |
@@ -676,7 +676,7 @@ the session could not open, `signInRequired`; its client hears
 | `svg` | boolean | on |
 | `htmlEmbed` | boolean | off |
 
-Punctuation is shown as it was typed: a double dash, straight quotes or three dots in a path, a command or a sentence are never replaced with a dash, curly quotes or an ellipsis. A fenced `svg` block is drawn as an image of its markup, never put in the page as markup, with a switch to its code. A blocked image is shown by its alt text, with why it is not shown and which option of the policy would show it. A deferred image is asked for at `imageBaseUrl`, then `/`, then its absolute path, with `.` and `..` resolved, percent-encoded. Nothing is fetched to render a
+Punctuation is shown as it was typed: a double dash, straight quotes or three dots in a path, a command or a sentence are never replaced with a dash, curly quotes or an ellipsis. A fenced `svg` block is drawn as an image of its markup, never put in the page as markup, with a switch to its code. A blocked image is shown by its alt text, with why it is not shown and which option of the policy would show it. A local image the policy lets in but the host did not read is shown the same way, with the reason the host gives beside its `files`: nothing is at the path, the path is outside the folders the host reads images from, the file is larger than the host shows, the host is still reading it, or the read failed in the host's own words; given none, only that it could not be read, never which setting to change. A deferred image is asked for at `imageBaseUrl`, then `/`, then its absolute path, with `.` and `..` resolved, percent-encoded. Nothing is fetched to render a
 message unless the host loosens the policy.
 
 While a message streams in, a fenced block whose closing fence has not

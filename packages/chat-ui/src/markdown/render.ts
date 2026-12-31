@@ -37,12 +37,29 @@ export const SAFE_MARKDOWN: Readonly<MarkdownPolicy> = Object.freeze({
   htmlEmbed: false,
 });
 
+/**
+ * Why the host did not read a local image the policy let it read: nothing is
+ * at the path, the path lies outside the folders it reads images from, it is
+ * still reading it, the file holds more bytes (`size`) than it shows (`max`),
+ * or the read failed in words of the host's own.
+ */
+export type ImageUnread =
+  | { why: "missing" | "outside" | "reading" }
+  | { why: "large"; size: number; max: number }
+  | { why: "failed"; reason: string };
+
+/** The host's files as the renderer reads them, and why one it asked for was not read. */
+export interface HostFiles extends Files {
+  /** Why `path`, as `stat` was asked for it, was not read; null when it was, or was never asked for. */
+  unread?(path: string): ImageUnread | null;
+}
+
 /** What only the host can give the renderer: where relative paths start, and its files. */
 export interface MarkdownHost {
   /** The file relative links and images resolve against, as if the Markdown were in it. */
   basePath: string;
   /** The files local images are read from; without them, no local file exists. */
-  files?: Files | null;
+  files?: HostFiles | null;
   /** Where the host serves the local images a `defer` policy leaves to it. */
   deferredImageBaseUrl?: string | null;
 }
@@ -141,8 +158,9 @@ export function renderMarkdown(
   const html = streaming && openFence(markdown) ? withBlockInProgress(broken, policy) : broken;
   const leftOut = (src: string): LeftOut | null => {
     if (src.startsWith("data:") || (base && src.startsWith(`${base}/`))) return null;
-    if (/^https?:\/\//i.test(src)) return policy.remoteImages === "load" ? null : "remote";
-    return "local";
+    if (/^https?:\/\//i.test(src)) return policy.remoteImages === "load" ? null : { why: "remote" };
+    if (policy.localImages === "block") return { why: "local" };
+    return unreadAt(src, host) ?? { why: "unknown" };
   };
   return {
     html: withoutImages(policy.svg ? withSvgImages(html) : html, leftOut),
@@ -204,14 +222,61 @@ function webImagesNamed<T extends { html: string }>(detached: T, loaded: T): T {
  */
 const EVERY_FILE: Files = { stat: (path) => ({ path, len: 1 }), read: () => null };
 
-/** Why an image is left out: the policy blocks local images, or web images. */
-export type LeftOut = "local" | "remote";
+/**
+ * Why an image is left out: the policy blocks local or web images, the host
+ * did not read it for a reason it gives, or for one it does not.
+ */
+export type LeftOut = { why: "local" | "remote" | "unknown" } | ImageUnread;
 
-const LEFT_OUT: Record<LeftOut, string> = {
-  local: "Local images are not shown: allow local images in the Markdown settings to show it",
-  remote:
-    "Web images are not loaded, as loading one tells its server you read it: allow web images in the Markdown settings to load it",
-};
+/** What tells the user why an image is left out, and what would show it when something would. */
+export function leftOutText(left: LeftOut): string {
+  switch (left.why) {
+    case "local":
+      return "Local images are not shown: allow local images in the Markdown settings to show it";
+    case "remote":
+      return "Web images are not loaded, as loading one tells its server you read it: allow web images in the Markdown settings to load it";
+    case "missing":
+      return "The image was not found: no file is at this path";
+    case "outside":
+      return "The image is not read: it lies outside the session's folder and the machine's temporary folders";
+    case "large":
+      return `The image is too large to show: ${mebibytes(left.size)}, where up to ${mebibytes(left.max)} is shown`;
+    case "failed":
+      return `The image could not be read: ${left.reason}`;
+    case "reading":
+      return "Reading the image…";
+    case "unknown":
+      return "The image could not be read";
+  }
+}
+
+/** `bytes` in MiB, to a tenth. */
+function mebibytes(bytes: number): string {
+  return `${Math.round(bytes / 2 ** 16) / 16} MiB`;
+}
+
+/**
+ * Why the host did not read the local image at `src`, asked by the paths the
+ * renderer asked its files for: the source resolved against the base as
+ * written into the HTML, with its entities and percent-escapes, and as the
+ * file system spells it. The answer that says most wins: any reason over a
+ * missing file, a missing file over none.
+ */
+function unreadAt(src: string, host: MarkdownHost): ImageUnread | null {
+  const files = host.files;
+  if (!files?.unread) return null;
+  const resolved = src.startsWith("/")
+    ? src
+    : `${host.basePath.slice(0, host.basePath.lastIndexOf("/"))}/${src}`;
+  const spelt = unescaped(resolved);
+  let found: ImageUnread | null = null;
+  for (const path of new Set([resolved, spelt, fromUrl(resolved), fromUrl(spelt)])) {
+    const unread = files.unread(path);
+    if (unread && unread.why !== "missing") return unread;
+    found ??= unread;
+  }
+  return found;
+}
 
 /**
  * `html` with each image arto deferred, written as `base/<id>` and an
@@ -276,12 +341,31 @@ export function librariesFor(needed: readonly Library[], policy: MarkdownPolicy)
  */
 export function withoutImages(html: string, leftOut: (src: string) => LeftOut | null): string {
   return html.replace(/<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => {
-    const why = leftOut(attribute(tag, "src") ?? "");
-    if (why === null) return tag;
+    const left = leftOut(attribute(tag, "src") ?? "");
+    if (left === null) return tag;
     const alt = (attribute(tag, "alt") ?? "").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    const reason = LEFT_OUT[why];
-    return `<span class="image-left-out ${why}" title="${reason}"><span class="alt">${alt || "image"}</span><span class="why">${reason}</span></span>`;
+    const reason = escaped(leftOutText(left));
+    return `<span class="image-left-out ${left.why}" title="${reason}"><span class="alt">${alt || "image"}</span><span class="why">${reason}</span></span>`;
   });
+}
+
+/** `text` as it is written into HTML text or a quoted attribute. */
+function escaped(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/** The text an HTML attribute's value `written` with `escaped`'s entities stands for. */
+function unescaped(written: string): string {
+  return written
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&amp;", "&");
 }
 
 function attribute(tag: string, name: string): string | null {
