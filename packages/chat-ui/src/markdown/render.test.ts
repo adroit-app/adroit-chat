@@ -6,6 +6,7 @@ import {
   type ArtoRenderer,
   callFor,
   fenced,
+  type HostFiles,
   type MarkdownPolicy,
   renderMarkdown,
   SAFE_MARKDOWN,
@@ -226,12 +227,119 @@ describe("an svg block", () => {
 });
 
 test("an image left out keeps its alt text, escaped, and says why and what would show it", () => {
-  const left = withoutImages('<img src="x.png" alt="<b>">', () => "local");
+  const left = withoutImages('<img src="x.png" alt="<b>">', () => ({ why: "local" }));
   expect(left).toContain('<span class="alt">&lt;b&gt;</span>');
+  expect(left).toContain('class="image-left-out local"');
   expect(left).toContain("local images");
   expect(left).toContain("Markdown settings");
-  expect(withoutImages('<img src="https://a/b.png">', () => "remote")).toContain("web images");
+  expect(withoutImages('<img src="https://a/b.png">', () => ({ why: "remote" }))).toContain(
+    "web images",
+  );
   expect(withoutImages('<img src="x.png">', () => null)).toBe('<img src="x.png">');
+});
+
+describe("a local image the policy lets in but the host did not read", () => {
+  const inline = { ...SAFE_MARKDOWN, localImages: "inline" as const };
+  const unread = (unread: HostFiles["unread"]): HostFiles => ({
+    stat: () => null,
+    read: () => null,
+    unread,
+  });
+  const why = (markdown: string, files: HostFiles | null, policy: MarkdownPolicy = inline) => {
+    const { html } = renderMarkdown(arto, markdown, policy, { ...host, files });
+    const match = /class="image-left-out ([^"]*)"[^>]*>.*?<span class="why">([^<]*)</.exec(html);
+    return match ? { kind: match[1], text: match[2] } : null;
+  };
+
+  test("says that nothing is at the path when the host found no file", () => {
+    expect(
+      why(
+        "![a](/abs/shot.png)",
+        unread(() => ({ why: "missing" })),
+      ),
+    ).toEqual({
+      kind: "missing",
+      text: expect.stringContaining("not found"),
+    });
+  });
+
+  test("says that the path is outside the folders the host reads images from", () => {
+    expect(
+      why(
+        "![a](/etc/shot.png)",
+        unread(() => ({ why: "outside" })),
+      ),
+    ).toEqual({
+      kind: "outside",
+      text: expect.stringMatching(/outside the session's folder.*temporary folders/),
+    });
+  });
+
+  test("says how large the image is and how large one may be, in MiB", () => {
+    const large = unread(() => ({ why: "large", size: 20.5 * 2 ** 20, max: 16 << 20 }));
+    expect(why("![a](/abs/big.png)", large)).toEqual({
+      kind: "large",
+      text: expect.stringMatching(/too large.*20\.5 MiB.*16 MiB/),
+    });
+  });
+
+  test("passes on the host's own words for a read that failed, escaped", () => {
+    const failed = unread(() => ({ why: "failed", reason: 'the stream <ended> "early"' }));
+    const left = why("![a](/abs/shot.png)", failed);
+    expect(left).toEqual({ kind: "failed", text: expect.stringContaining("could not be read") });
+    expect(left?.text).toContain("the stream &lt;ended&gt; &quot;early&quot;");
+  });
+
+  test("says that the host is still reading it", () => {
+    expect(
+      why(
+        "![a](/abs/shot.png)",
+        unread(() => ({ why: "reading" })),
+      ),
+    ).toEqual({
+      kind: "reading",
+      text: expect.stringContaining("Reading"),
+    });
+  });
+
+  test("says only that it could not be read when the host gives no reason, never to change a setting", () => {
+    for (const files of [unread(() => null), { stat: () => null, read: () => null }, null]) {
+      const left = why("![a](/abs/shot.png)", files);
+      expect(left).toEqual({ kind: "unknown", text: expect.stringContaining("could not be read") });
+      expect(left?.text).not.toContain("settings");
+    }
+  });
+
+  test("asks the host by the path it was asked to read: relative to the base, and in the spelling of the URL or the file", () => {
+    const asked: string[] = [];
+    const files = unread((path) => {
+      asked.push(path);
+      return path === "/abs/b c.png" ? { why: "outside" } : { why: "missing" };
+    });
+    expect(why("![a](./shots/a.png)", files)?.kind).toBe("missing");
+    expect(asked).toContain("/work/app/./shots/a.png");
+    expect(why("![b](</abs/b c.png>)", files)?.kind).toBe("outside");
+    expect(asked).toContain("/abs/b%20c.png");
+  });
+
+  test("asks by the path with and without the entities the HTML writes it with", () => {
+    const asked: string[] = [];
+    const files = unread((path) => {
+      asked.push(path);
+      return path === "/abs/a&b.png" ? { why: "outside" } : { why: "missing" };
+    });
+    expect(why("![a](</abs/a&b.png>)", files)?.kind).toBe("outside");
+    expect(asked).toContain("/abs/a&amp;b.png");
+  });
+
+  test("while the policy blocks local images, says so, whatever the host would say", () => {
+    const left = why(
+      "![a](/abs/shot.png)",
+      unread(() => ({ why: "missing" })),
+      SAFE_MARKDOWN,
+    );
+    expect(left).toEqual({ kind: "local", text: expect.stringContaining("allow local images") });
+  });
 });
 
 describe("local images the host serves", () => {
