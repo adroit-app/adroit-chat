@@ -106,6 +106,9 @@ export function callFor(
       rawHtml: policy.rawHtml,
       math: policy.math,
       htmlEmbed: policy.htmlEmbed,
+      // Off, whatever the policy: agents write paths, flags and quotes, and a
+      // path whose double dash became one character is not found on disk.
+      smartPunctuation: false,
       ...(deferred ? { deferredImageBaseUrl: deferred } : {}),
     },
     files,

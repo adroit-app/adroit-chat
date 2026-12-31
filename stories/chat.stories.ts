@@ -1862,6 +1862,13 @@ export const AbsolutePaths: Story = {
     Object.assign(view, { streaming: false });
     await waitFor(() => expect(last()).toEqual(["/tmp/notes old.md"]));
 
+    // A path with a double dash in it is drawn as typed, and linked whole.
+    const dashed = "/tmp/claude/-Users-me--local-share-adroit/mock-dark.png";
+    files.push(dashed.slice(1));
+    Object.assign(view, { source: `Saved to ${dashed}.` });
+    await waitFor(() => expect(last()).toEqual([dashed]));
+    files.pop();
+
     // A Markdown link to a `file:` URL opens the file the URL names.
     files.push("work/app/C#.md", "work/app/a%20b.md");
     for (const [url, absolutePath, line] of [

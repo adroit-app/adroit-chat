@@ -95,6 +95,13 @@ describe("the safe defaults", () => {
     expect(rendered("```html-embed\n<b>x</b>\n```").html).toContain("&lt;b&gt;");
   });
 
+  test("show punctuation as typed: a path's double dash, quotes and dots stay what they are", () => {
+    const path = "/tmp/claude/-Users-me--local-share/mock-dark.png";
+    const { html } = rendered(`Saved to ${path}, "quoted" and so on...`);
+    expect(html).toContain(path);
+    expect(html).toContain("&quot;quoted&quot; and so on...");
+  });
+
   test("highlight code with the common languages and draw diagrams", () => {
     expect(rendered("```mermaid\ngraph LR\nA-->B\n```\n\n```sh\nls\n```").libraries).toEqual([
       "mermaid",
@@ -104,7 +111,7 @@ describe("the safe defaults", () => {
 });
 
 describe("each option reaches the renderer", () => {
-  test("raw HTML, math and embeds are passed as arto-markdown names them", () => {
+  test("raw HTML, math and embeds are passed as arto-markdown names them, smart punctuation never", () => {
     const arto = spy();
     renderMarkdown(
       arto,
@@ -112,7 +119,12 @@ describe("each option reaches the renderer", () => {
       { ...SAFE_MARKDOWN, rawHtml: "allow", math: true, htmlEmbed: true },
       host,
     );
-    expect(arto.calls[0]?.options).toEqual({ rawHtml: "allow", math: true, htmlEmbed: true });
+    expect(arto.calls[0]?.options).toEqual({
+      rawHtml: "allow",
+      math: true,
+      htmlEmbed: true,
+      smartPunctuation: false,
+    });
   });
 
   test("blocking remote images renders detached, loading them renders as is", () => {
