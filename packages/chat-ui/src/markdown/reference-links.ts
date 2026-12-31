@@ -1,5 +1,5 @@
 import { type FoundReference, referencesIn, type TextReferences } from "@adroit-app/chat-core";
-import { pieces, textBeside } from "./path-links.ts";
+import { type Piece, pieces, textBeside, wrap } from "./path-links.ts";
 
 /** What each link drawn at a reference opens. Kept off the element, where raw HTML in a message could write its own. */
 const drawn = new WeakMap<Element, string>();
@@ -27,10 +27,11 @@ export function linkReferences(
     else unlink(link);
   }
   if (!known) return;
-  for (const { node, text, ...options } of pieces(article, growing)) {
+  for (const piece of pieces(article, growing)) {
+    const { text, from, to, growing: unfinished } = piece;
     // From the last, so that the offsets of those before it still hold.
-    for (const found of referencesIn(text, known, options).reverse()) {
-      drawLink(node, found.from - options.from, found.to - options.from, found);
+    for (const found of referencesIn(text, known, { from, to, growing: unfinished }).reverse()) {
+      drawLink(piece, found);
     }
   }
 }
@@ -52,16 +53,14 @@ function entitle(link: HTMLAnchorElement, reference: string, { title }: FoundRef
   link.title = `Open ${title ?? reference}`;
 }
 
-function drawLink(node: Text, start: number, end: number, found: FoundReference): void {
-  node.splitText(end);
-  const written = node.splitText(start);
+function drawLink(piece: Piece, found: FoundReference): void {
+  const written = piece.text.slice(found.from, found.to);
   const link = document.createElement("a");
   link.className = "ref";
   link.href = "#";
-  drawn.set(link, written.data);
-  entitle(link, written.data, found);
-  written.replaceWith(link);
-  link.append(written);
+  drawn.set(link, written);
+  entitle(link, written, found);
+  wrap(piece, found.from, found.to, link);
 }
 
 function unlink(link: Element): void {

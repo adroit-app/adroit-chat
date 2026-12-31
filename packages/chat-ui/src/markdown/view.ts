@@ -3,7 +3,7 @@ import type { Library } from "@arto-app/markdown/wasm";
 import { LitElement, type PropertyValues } from "lit";
 import { blockKey, kept, type Shown } from "./blocks.ts";
 import { draw, render } from "./frontend.ts";
-import { PathLinker } from "./path-links.ts";
+import { PathLinker, unlinkPaths } from "./path-links.ts";
 import { linkReferences } from "./reference-links.ts";
 import { type MarkdownHost, type MarkdownPolicy, sameFields } from "./render.ts";
 
@@ -66,6 +66,7 @@ export class MarkdownView extends LitElement {
   #libraries: Library[] = [];
   #blocks: Shown<Element>[] = [];
   readonly #linker = new PathLinker();
+  #colouring: MutationObserver | null = null;
 
   protected override createRenderRoot(): HTMLElement {
     return this;
@@ -96,13 +97,43 @@ export class MarkdownView extends LitElement {
       article.innerHTML = rendered.html;
       this.#keepDrawn(article, theme);
       boxWideHtml(article);
+      // A code block kept from an earlier draw holds the links drawn under the lookup of then.
+      if (changed.has("paths")) unlinkPaths(article);
       this.#linkPaths(article);
       this.#viewer.replaceChildren(article);
+      this.#watchColouring(article);
     } else if (changed.has("references") || (this.references && changed.has("streaming"))) {
       const article = this.#viewer.firstElementChild;
       if (article instanceof HTMLElement) this.#linkReferences(article);
     }
     void draw(this.#viewer, this.#libraries, theme, this.policy.highlight !== "off");
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#colouring?.disconnect();
+  }
+
+  /**
+   * Links the paths in a code block again once the highlighter has coloured
+   * it: it writes the block's markup anew, in pieces, which takes the links
+   * with it. Colouring comes when the block nears the viewport, at no time
+   * the draw can wait for.
+   */
+  #watchColouring(article: HTMLElement): void {
+    this.#colouring?.disconnect();
+    this.#colouring = new MutationObserver((records) => {
+      if (!this.paths || this.#viewer?.firstElementChild !== article) return;
+      const coloured = records.some(
+        ({ target }) => target instanceof HTMLElement && target.dataset.highlighted === "yes",
+      );
+      if (coloured) this.#linkPaths(article);
+    });
+    this.#colouring.observe(article, {
+      attributes: true,
+      attributeFilter: ["data-highlighted"],
+      subtree: true,
+    });
   }
 
   /** Links the paths in the text that are there by now. */

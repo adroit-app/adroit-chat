@@ -469,7 +469,7 @@ Enter on, goes to the host:
   wrote, a link in Markdown whose target is a file (relative, absolute or
   `file://`), and, unless `linkifyPaths` is false, inline code in a reply
   that names a file under the session's folder and an absolute path written
-  in a reply (see below): an `open-location` event,
+  in a reply, in its text or its code blocks (see below): an `open-location` event,
   or `openLocation(location)`, with the path as written (a Markdown link's
   percent-decoded: `My%20Notes.md` is `My Notes.md`; an `@../path` sent with
   its file is that file's own path), `absolutePath`
@@ -504,13 +504,15 @@ A fragment at the end of a Markdown link is not part of the file's name:
 `line` 10. With a finder, a file whose name does hold the `#` is opened
 instead when it is there.
 
-With a finder, an absolute path written in a reply, in text or in inline
-code, is a link when the finder says it is there, inside or outside the
-session's folder. Spaces and Japanese may be part of it: it is as long as
-the longest path that is there, and what follows it in the sentence stays
-text. The links come in once the finder has answered, and moving nothing;
+With a finder, an absolute path written in a reply, in text, in inline
+code or in a code block, is a link when the finder says it is there, inside
+or outside the session's folder. Spaces and Japanese may be part of it: it
+is as long as the longest path that is there, and what follows it in the
+sentence stays text. A path in a code block is one link however the
+highlighter colours its parts, and stays one once the block is coloured.
+The links come in once the finder has answered, and moving nothing;
 a path not there yet is looked for again when the turn ends. What the
-finder does not find, or fails to answer, stays text. URLs, code blocks and
+finder does not find, or fails to answer, stays text. URLs and
 the text of other links are left alone, and a Windows share
 (`\\server\share`) is never looked for, since asking would sign in to the
 server it names.
