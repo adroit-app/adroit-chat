@@ -674,7 +674,7 @@ the session could not open, `signInRequired`; its client hears
 | `svg` | boolean | on |
 | `htmlEmbed` | boolean | off |
 
-A fenced `svg` block is drawn as an image of its markup, never put in the page as markup, with a switch to its code. A blocked image is shown by its alt text, with why it is not shown and which option of the policy would show it. A deferred image is asked for at `imageBaseUrl`, then `/`, then its absolute path, with `.` and `..` resolved, percent-encoded. Nothing is fetched to render a
+Punctuation is shown as it was typed: a double dash, straight quotes or three dots in a path, a command or a sentence are never replaced with a dash, curly quotes or an ellipsis. A fenced `svg` block is drawn as an image of its markup, never put in the page as markup, with a switch to its code. A blocked image is shown by its alt text, with why it is not shown and which option of the policy would show it. A deferred image is asked for at `imageBaseUrl`, then `/`, then its absolute path, with `.` and `..` resolved, percent-encoded. Nothing is fetched to render a
 message unless the host loosens the policy.
 
 While a message streams in, a fenced block whose closing fence has not
