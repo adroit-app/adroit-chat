@@ -1769,6 +1769,7 @@ const ABSOLUTE_FILES = [
   "home/me/Documents/garden/garden plan 植え替えリストの一覧（初版）.md",
   "tmp/scratchpad/slack.md",
   "etc/app/My Settings.toml",
+  "tmp/2024/notes.md",
   ...FAKE_FILES.map((file) => `work/app/${file}`),
 ];
 
@@ -1810,9 +1811,18 @@ export const AbsolutePaths: Story = {
       "/etc/app/My Settings.toml:12:3",
       "/work/app/src/main.ts",
       slack,
+      // In the code blocks: a path on a line of its own, a folder after a flag, and
+      // a path the highlighter splits at its number.
+      slack,
+      "/tmp/scratchpad",
+      "/tmp/2024/notes.md",
     ];
     await waitFor(() => expect(links().map((l) => l.textContent)).toEqual(written));
     expect(links()[2]?.closest("li")?.textContent).toBe(`${slack}（Slack の下書き）`);
+    const ini = root().querySelector(".message.agent pre code.language-ini") as HTMLElement;
+    await waitFor(() => expect(ini.querySelector(".hljs-number")?.textContent).toBe("2024"));
+    expect(ini.querySelector("a.loc")?.textContent).toBe("/tmp/2024/notes.md");
+    expect(ini.textContent).toBe("notes=/tmp/2024/notes.md\n");
 
     links()[1]?.click();
     expect(opened.at(-1)).toEqual({
@@ -1856,7 +1866,8 @@ export const AbsolutePaths: Story = {
       Reflect.set(view, name, Reflect.get(reply, name));
     }
     Object.assign(view, { source: "See /tmp/notes old.md", streaming: true });
-    reply.after(view);
+    // Beside the Chat, not in its transcript: a view that grows there marks new output.
+    canvasElement.append(view);
     const last = () => [...view.querySelectorAll("a.loc")].map((l) => l.textContent);
     await waitFor(() => expect(last()).toEqual(["/tmp/notes"]));
     Object.assign(view, { streaming: false });
@@ -1869,7 +1880,33 @@ export const AbsolutePaths: Story = {
     await waitFor(() => expect(last()).toEqual([dashed]));
     files.pop();
 
+    // In a code block still being written, a line a newline closed is complete; only the last may grow.
+    Object.assign(view, { source: "```\n/tmp/notes/a.md\n/tmp/notes old", streaming: true });
+    await waitFor(() => expect(last()).toEqual(["/tmp/notes/a.md", "/tmp/notes"]));
+    Object.assign(view, {
+      source: "```\n/tmp/notes/a.md\n/tmp/notes old.md\n```",
+      streaming: false,
+    });
+    await waitFor(() => expect(last()).toEqual(["/tmp/notes/a.md", "/tmp/notes old.md"]));
+
+    // A finder that knows none of them takes the links out of a code block kept as it was drawn.
+    const none = new PathLookup({ existing: async () => [], find: async () => [] });
+    Object.assign(view, { paths: none });
+    await waitFor(() => expect(last()).toEqual([]));
+    Object.assign(view, { paths: Reflect.get(reply, "paths") });
+    await waitFor(() => expect(last()).toEqual(["/tmp/notes/a.md", "/tmp/notes old.md"]));
+
+    // The text on either side of a link already in a code block is not one path.
+    Object.assign(view, {
+      source: '<pre><code>/tmp/notes<a href="https://example.com/">x</a>/a.md</code></pre>',
+      policy: { ...SAFE_MARKDOWN, rawHtml: "allow", highlight: "off" },
+    });
+    await waitFor(() => expect(last()).toEqual(["/tmp/notes"]));
+    expect(view.querySelector("a.loc a, a a.loc")).toBeNull();
+    Object.assign(view, { policy: Reflect.get(reply, "policy") });
+
     // A Markdown link to a `file:` URL opens the file the URL names.
+    reply.after(view);
     files.push("work/app/C#.md", "work/app/a%20b.md");
     for (const [url, absolutePath, line] of [
       ["file:///work/app/My%20Notes.md", "/work/app/My Notes.md"],
