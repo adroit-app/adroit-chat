@@ -823,9 +823,13 @@ is drawn as the prompt or the tool call it is. `words` is only of a prompt.
 
 - The transcript is what the agent reported, in the order it first reported
   each thing; reopening a session shows the same.
-- The newest output stays in view while the user reads there; output that
-  comes while they read further up is marked, with a way back down. Opening
-  a part does not move the view.
+- The newest output stays in view while the user reads there. Once they
+  scroll away from the end, however little, what they read stays where it is
+  on the screen, whatever is added, removed or resized in the transcript:
+  only their own scrolling moves it, until it brings them back to the end.
+  Where what they read is itself gone, as a thought that folds, what is left
+  below it stays. Output that comes meanwhile is marked, with a way back down.
+  Opening a part does not move the view.
 - Every scrollbar of the Chat and its views looks the same, and is in sight
   only while the reader scrolls what it belongs to, and a moment after. A
   page around the Chat gives its own the same with `scrollbarStyles` and

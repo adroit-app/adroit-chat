@@ -410,7 +410,8 @@ export const chatStyles = css`
   }
 
   /* Where output came in while the transcript was read further up. */
-  .part[data-new-from] {
+  .part[data-new-from],
+  .part[data-new-before] {
     margin-top: calc(26 * var(--px));
   }
   .part[data-new-from]::before {

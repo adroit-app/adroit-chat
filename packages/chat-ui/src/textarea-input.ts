@@ -216,12 +216,18 @@ export class TextareaPromptInput extends EventTarget implements PromptInput {
     this.#sized = text;
     // The field is let go to its least height only where its text may take
     // less than before: each key would otherwise lay the whole Chat out twice.
-    if (!grew) area.style.height = "auto";
+    // What it is in stays as high meanwhile: the transcript above, higher for
+    // that moment, would be scrolled back from its end by the browser.
+    if (!grew) {
+      this.element.style.height = `${this.element.getBoundingClientRect().height}px`;
+      area.style.height = "auto";
+    }
     if (!grew || area.scrollHeight > area.clientHeight) {
       area.style.height = `${area.scrollHeight}px`;
       // Only text taller than the field may be, at its cap, scrolls.
       area.style.overflowY = area.scrollHeight > area.clientHeight ? "auto" : "";
     }
+    if (!grew) this.element.style.height = "";
     if (!this.#tokens.hidden) this.#tokens.scrollTop = area.scrollTop;
     this.#edges();
   }

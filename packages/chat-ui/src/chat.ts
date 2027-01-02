@@ -1274,6 +1274,7 @@ export class AdroitChat extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    this.#follower?.drawing();
     if (changed.has("fontScale")) {
       const scale = fontScaleProperty(this.fontScale);
       if (scale === null) this.style.removeProperty(FONT_SCALE_PROPERTY);
@@ -1341,15 +1342,20 @@ export class AdroitChat extends LitElement {
     void changed;
     const scroller = this.renderRoot.querySelector<HTMLElement>(".parts");
     const inner = this.renderRoot.querySelector<HTMLElement>(".parts-inner");
-    if (scroller && inner && !this.#follower) {
+    const floor = this.renderRoot.querySelector<HTMLElement>(".parts-floor");
+    if (scroller && inner && floor && !this.#follower) {
       this.#follower = new Follower(
         scroller,
         inner,
+        floor,
         this.renderRoot.querySelector(".jump-latest"),
         () => this.#fillIfShort(),
       );
       this.#touchScroll = new TouchScroll(scroller, () => this.#drawEarlierIfNear());
     }
+    // Another connection is another conversation: nothing read in the last one is left to keep in place.
+    if (changed.has("connection")) this.#follower?.toEnd();
+    else this.#follower?.drawn();
     this.#nav.redraw();
     if (changed.has("_state")) {
       this.#tellPromptInView();
@@ -1869,9 +1875,9 @@ export class AdroitChat extends LitElement {
                 >`
               : nothing
           }
-          <div class="parts-inner">${
+          <div class="parts-floor"><div class="parts-inner">${
             composerOnly ? noChange : state ? this.#transcriptFromStart(state) : nothing
-          }</div>
+          }</div></div>
         </div>
         ${this.#search()}
         ${
