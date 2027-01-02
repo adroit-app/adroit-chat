@@ -327,7 +327,7 @@ export const BackgroundFinished: Story = {
     expect(getComputedStyle(name).textOverflow).toBe("ellipsis");
     done.style.width = "";
     // The quiet line comes after the turn that left the work running, and opens what it did.
-    const reply = [...root.querySelectorAll(".parts > .parts-inner .message.agent")].at(-1) as Node;
+    const reply = [...root.querySelectorAll(".parts .parts-inner .message.agent")].at(-1) as Node;
     expect(reply.compareDocumentPosition(done)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // The turn had ended: its line stays under it, before the work that finished after it.
     const turnEnd = root.querySelector(".parts .turn-end") as Node;
